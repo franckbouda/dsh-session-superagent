@@ -103,6 +103,8 @@ test('运行时：投影区分空与未知，提示词和两层准入可直接�
   assert.equal(projectRuntime({ outbox: [] }, { health: [] }).records.outbox.total, 0)
   assert.equal(view.deployment.status, 'ready')
   assert.match(renderRuntimePrompt('resume', { ticketId: 't1', reason: 'continue' }, { locale: 'en' }), /Human resume requested for t1/)
+  assert.match(renderRuntimePrompt('resume', { ticketId: 't1', reason: 'continue' }, { locale: 'fr' }), /Reprise manuelle demandée pour t1/)
+  assert.equal(createModularRuntimeState({ locale: 'fr-FR' }).locale, 'fr')
   let assessments = 0
   const decision = await evaluateAdmission({ candidate: {}, gate: () => 'reject', assessment: () => { assessments += 1; return 'accept' } })
   assert.equal(decision.disposition, 'reject')

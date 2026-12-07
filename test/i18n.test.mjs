@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createPromptConfig, DEFAULT_PROMPTS, PROMPT_KEYS } from '../lib/rooms/prompt-config.js'
 import {
   DEFAULT_LANGUAGE,
+  SUPPORTED_LANGUAGES,
   MissingTemplateVariableError,
   TemplateNotFoundError,
   normalizeLanguage,
@@ -53,9 +54,9 @@ test('i18n：缺参、null/undefined 与继承属性都抛出结构化错误', (
   assert.throws(() => interpolate('{value}', []), /object/)
 })
 
-test('i18n：真实四张默认模板都能以 zh/en 完整渲染', () => {
+test('i18n：真实四张默认模板都能以 zh/en/fr 完整渲染', () => {
   const translator = createI18n(createPromptConfig())
-  for (const language of ['zh', 'en']) {
+  for (const language of ['zh', 'en', 'fr']) {
     for (const key of PROMPT_KEYS) {
       const rendered = translator.t(key, VALUES, language)
       assert.ok(rendered.length > 0)
@@ -65,6 +66,8 @@ test('i18n：真实四张默认模板都能以 zh/en 完整渲染', () => {
   }
   assert.match(translator.t('wake', VALUES, 'zh'), /主理鱼/)
   assert.match(translator.t('wake', VALUES, 'en'), /Superagent/)
+  assert.match(translator.t('wake', VALUES, 'fr'), /Superagent/)
+  assert.deepEqual(SUPPORTED_LANGUAGES, ['zh', 'en', 'fr'])
 })
 
 test('i18n：zh 缺键回退 en，en 缺键也回退 zh，并标记实际语言', () => {
@@ -81,14 +84,19 @@ test('i18n：zh 缺键回退 en，en 缺键也回退 zh，并标记实际语言'
   assert.equal(translator.t('onlyZh', { value: 0 }, 'zh-CN'), '中文 0')
 })
 
-test('i18n：语言标签归一，未知请求回退 zh，缺失键与关闭回退都显式失败', () => {
+test('i18n：语言标签归一（含 fr），未知请求回退 zh，缺失键与关闭回退都显式失败', () => {
   assert.equal(DEFAULT_LANGUAGE, 'zh')
   assert.equal(normalizeLanguage('zh-Hans-CN'), 'zh')
   assert.equal(normalizeLanguage('EN_us'), 'en')
-  assert.equal(normalizeLanguage('fr-FR'), 'zh')
+  assert.equal(normalizeLanguage('fr-FR'), 'fr')
+  assert.equal(normalizeLanguage('fr_CA'), 'fr')
+  assert.equal(normalizeLanguage('de-DE'), 'zh')
 
   const translator = createI18n({ zh: { hello: '你好' }, en: { hello: 'Hello' } })
-  assert.equal(translator.t('hello', {}, 'fr-FR'), '你好')
+  // 请求 fr 但目录没有 fr 时回退 en（otherLanguage(fr)=en），而不是 zh。
+  assert.equal(translator.t('hello', {}, 'fr-FR'), 'Hello')
+  // 真正未知的语言仍回退 zh。
+  assert.equal(translator.t('hello', {}, 'de-DE'), '你好')
   assert.throws(() => translator.t('absent'), TemplateNotFoundError)
   const strict = createI18n({ zh: { hello: '你好' }, en: {} }, { fallbackLanguage: false })
   assert.throws(() => strict.t('hello', {}, 'en'), (error) => {
@@ -124,9 +132,37 @@ test('i18n：覆盖模板同样执行严格缺参检查，不把占位符留给�
   })
 })
 
+test('i18n：fr 缺键回退 en，fr 模板缺参抛错带 language=fr', () => {
+  const translator = createI18n({
+    fr: { onlyFr: 'Bonjour {value}', shared: 'Français' },
+    en: { onlyEn: 'English {value}', shared: 'English' },
+    zh: { shared: '中文' },
+  })
+  assert.equal(translator.t('onlyFr', { value: 7 }, 'fr'), 'Bonjour 7')
+  assert.equal(translator.t('onlyEn', { value: 8 }, 'fr'), 'English 8')
+  assert.equal(translator.t('shared', {}, 'fr'), 'Français')
+  assert.deepEqual(translator.resolve('onlyEn', 'fr'), {
+    key: 'onlyEn', language: 'en', fallback: true, text: 'English {value}',
+  })
+  assert.throws(() => translator.t('onlyFr', {}, 'fr'), (error) => {
+    assert.ok(error instanceof MissingTemplateVariableError)
+    assert.deepEqual(error.missing, ['value'])
+    assert.equal(error.key, 'onlyFr')
+    assert.equal(error.language, 'fr')
+    return true
+  })
+  // fr 与 en 都缺键 → TemplateNotFoundError，解析链是 [fr, en]。
+  assert.throws(() => translator.t('absent', {}, 'fr'), (error) => {
+    assert.ok(error instanceof TemplateNotFoundError)
+    assert.deepEqual(error.languages, ['fr', 'en'])
+    return true
+  })
+})
+
 test('i18n：非法目录、空文案与未知目录语言都拒绝', () => {
   assert.throws(() => createI18n([]), /object/)
-  assert.throws(() => createI18n({ fr: { hello: 'bonjour' } }), /language/)
+  assert.throws(() => createI18n({ de: { hello: 'Hallo' } }), /language/)
+  assert.equal(createI18n({ fr: { hello: 'bonjour' } }).t('hello', {}, 'fr'), 'bonjour')
   assert.throws(() => createI18n({ zh: [] }), /object/)
   assert.throws(() => createI18n({ zh: { hello: '' } }), /non-empty/)
   assert.throws(() => createI18n({ zh: { '': 'bad' } }), /key/)
