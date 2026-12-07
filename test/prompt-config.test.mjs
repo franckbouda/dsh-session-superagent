@@ -14,9 +14,9 @@ function variables(template) {
   return [...new Set([...template.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map((match) => match[1]))].sort()
 }
 
-test('提示词房：只有 wake/ack/outbox/resume 四张单会话模板，zh/en 变量一致', () => {
+test('提示词房：只有 wake/ack/outbox/resume 四张单会话模板，zh/en/fr 变量一致', () => {
   assert.deepEqual(PROMPT_KEYS, ['wake', 'ack', 'outbox', 'resume'])
-  assert.deepEqual(PROMPT_LANGUAGES, ['zh', 'en'])
+  assert.deepEqual(PROMPT_LANGUAGES, ['zh', 'en', 'fr'])
   for (const language of PROMPT_LANGUAGES) {
     assert.deepEqual(Object.keys(DEFAULT_PROMPTS[language]).sort(), [...PROMPT_KEYS].sort())
     assert.ok(Object.isFrozen(DEFAULT_PROMPTS[language]))
@@ -24,6 +24,7 @@ test('提示词房：只有 wake/ack/outbox/resume 四张单会话模板，zh/en
   assert.ok(Object.isFrozen(DEFAULT_PROMPTS))
   for (const key of PROMPT_KEYS) {
     assert.deepEqual(variables(DEFAULT_PROMPTS.zh[key]), variables(DEFAULT_PROMPTS.en[key]), key)
+    assert.deepEqual(variables(DEFAULT_PROMPTS.zh[key]), variables(DEFAULT_PROMPTS.fr[key]), key)
   }
   const all = PROMPT_LANGUAGES.flatMap((language) => PROMPT_KEYS.map((key) => DEFAULT_PROMPTS[language][key])).join('\n')
   assert.doesNotMatch(all, /orchestrator|worker pool|团队多角色|多智能体角色/i)
@@ -80,12 +81,29 @@ test('提示词房：默认对象被冻结，覆盖动作不能反向污染默�
 })
 
 test('提示词房：未知键、未知语言、空模板和非对象输入都显式拒绝', () => {
-  assert.throws(() => createPromptConfig({ fr: { wake: 'bonjour' } }), /language/)
+  assert.throws(() => createPromptConfig({ de: { wake: 'bonjour' } }), /language/)
   assert.throws(() => createPromptConfig({ zh: { orchestrator: 'bad' } }), /unknown prompt/)
   assert.throws(() => createPromptConfig({ zh: { wake: '  ' } }), /non-empty/)
   assert.throws(() => createPromptConfig([]), /object/)
   assert.throws(() => createPromptConfig({ zh: [] }), /object/)
   assert.throws(() => setPromptOverride(createPromptConfig(), 'worker', 'zh', 'bad'), /unknown prompt/)
-  assert.throws(() => setPromptOverride(createPromptConfig(), 'wake', 'fr', 'bad'), /language/)
-  assert.throws(() => clearPromptOverride(createPromptConfig(), 'wake', 'fr'), /language/)
+  assert.throws(() => setPromptOverride(createPromptConfig(), 'wake', 'de', 'bad'), /language/)
+  assert.throws(() => clearPromptOverride(createPromptConfig(), 'wake', 'de'), /language/)
+})
+
+test('提示词房：fr 目录完整、支持部分覆盖、设置与清除', () => {
+  const base = createPromptConfig()
+  assert.deepEqual(Object.keys(base.fr).sort(), [...PROMPT_KEYS].sort())
+  assert.equal(base.fr.wake, DEFAULT_PROMPTS.fr.wake)
+  const over = createPromptConfig({ fr: { wake: 'Salut {repo} : {items} ; {goal}' } })
+  assert.equal(over.fr.wake, 'Salut {repo} : {items} ; {goal}')
+  assert.equal(over.fr.ack, DEFAULT_PROMPTS.fr.ack)
+  const set = setPromptOverride(base, 'ack', 'fr', 'Traité {repo} {numbers} : {note}')
+  assert.equal(set.fr.ack, 'Traité {repo} {numbers} : {note}')
+  assert.equal(set.fr.wake, DEFAULT_PROMPTS.fr.wake)
+  const cleared = clearPromptOverride(set, 'ack', 'fr')
+  assert.equal(cleared.fr.ack, DEFAULT_PROMPTS.fr.ack)
+  assert.ok(Object.isFrozen(base.fr) && Object.isFrozen(base))
+  assert.equal(DEFAULT_PROMPTS.fr.resume.includes('Reprise manuelle'), true)
+  assert.equal(DEFAULT_PROMPTS.fr.wake.includes('[Superagent]'), true)
 })
