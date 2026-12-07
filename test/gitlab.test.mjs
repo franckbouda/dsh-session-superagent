@@ -13,6 +13,7 @@ import {
   listGitlabItems, fetchGitlabLastComment, fetchGitlabItemComments, addGitlabComment, addGitlabLabel,
   gitlabWhoami, gitlabRepo, getGitlabItem, mapGitlabRepoAccess,
   DEFAULT_ACK_LABEL_GITLAB, isValidGitlabLabel, suggestGitlabLabel, ensureGitlabLabel, gitlabHasLabel,
+  listGitlabMrPs, fetchGitlabMrComments, fetchGitlabMrApprovals,
 } from '../lib/gitlab.js'
 
 // 真机形状（gitlab-com/www-gitlab-com issue 35366，2026-12-07 实测）
@@ -342,4 +343,102 @@ test('gitlabProjectId：命名空间路径 URL-encoded（含子组）', () => {
   assert.equal(gitlabProjectId('o/r'), 'o%2Fr')
   assert.equal(gitlabProjectId('group/sub/proj'), 'group%2Fsub%2Fproj')
   assert.equal(gitlabProjectId('  o/r  '), 'o%2Fr', '先 trim')
+})
+
+// ---------------------------------------------------------------------------
+// MR 追踪（issue #9）：listGitlabMrPs / fetchGitlabMrComments / fetchGitlabMrApprovals
+// 夹具取自 doc/api/merge_requests 与 doc/api/notes 示例形状（2026-12-08 核对）。
+// ---------------------------------------------------------------------------
+
+const gitlabMr = (over = {}) => ({
+  id: 9001, iid: 7, project_id: 5,
+  title: 'Add MR watch', state: 'opened',
+  draft: false, work_in_progress: false,
+  author: { id: 11, username: 'me', name: 'Me' },
+  source_branch: 'feat/mr-watch', target_branch: 'main',
+  sha: 'aaa1111',
+  source_project: { id: 6, path_with_namespace: 'forker/demo' },
+  target_project: { id: 5, path_with_namespace: 'acme/demo' },
+  detailed_merge_status: 'can_be_merged',
+  head_pipeline: { id: 77, status: 'failed', sha: 'aaa1111' },
+  ...over,
+})
+
+const okFetch = (body) => async () => ({ ok: true, status: 200, headers: {}, text: async () => JSON.stringify(body) })
+
+test('listGitlabMrPs：MR → PR 模型（fork 判定字段、草稿、pipeline/merge 状态、headAuthor 保守空）', async () => {
+  const requested = []
+  const fetchImpl = async (url) => { requested.push(String(url)); return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([gitlabMr()]) } }
+  const res = await listGitlabMrPs({ repo: 'acme/demo', token: 't', author: 'me', fetchImpl })
+  assert.equal(res.ok, true)
+  assert.equal(res.prs.length, 1)
+  const pr = res.prs[0]
+  assert.equal(pr.number, 7)
+  assert.equal(pr.title, 'Add MR watch')
+  assert.equal(pr.draft, false)
+  assert.equal(pr.headRepo, 'forker/demo', 'source_project → headRepo（≠ baseRepo → isForkPr）')
+  assert.equal(pr.baseRepo, 'acme/demo')
+  assert.equal(pr.headLogin, 'me')
+  assert.equal(pr.headRef, 'feat/mr-watch')
+  assert.equal(pr.headOid, 'aaa1111')
+  assert.equal(pr.headAuthor, '', 'commit 通道保守关闭：列表里没有 commit 作者')
+  assert.equal(pr.mergeStatus, 'can_be_merged')
+  assert.equal(pr.pipelineStatus, 'failed')
+  // 请求形状：state=opened + author 过滤 + 翻页参数
+  assert.match(requested[0], /merge_requests\?state=opened/)
+  assert.match(requested[0], /author_username=me/)
+  assert.match(requested[0], /per_page=100/)
+})
+
+test('listGitlabMrPs：work_in_progress 老字段也算草稿；首页失败返回结构化错误', async () => {
+  const res = await listGitlabMrPs({ repo: 'acme/demo', fetchImpl: okFetch([gitlabMr({ draft: false, work_in_progress: true })]) })
+  assert.equal(res.prs[0].draft, true, '老版本 GitLab 用 work_in_progress')
+  const bad = await listGitlabMrPs({ repo: 'acme/demo', fetchImpl: async () => ({ ok: false, status: 401, headers: {}, text: async () => '401 Unauthorized' }) })
+  assert.equal(bad.ok, false)
+  assert.equal(bad.status, 401)
+})
+
+test('fetchGitlabMrComments：notes → PR 评论通道形状（系统注记过滤、URL 带 MR 路径与 only_comments）', async () => {
+  const requested = []
+  const fetchImpl = async (url) => {
+    requested.push(String(url))
+    return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([
+      { id: 101, body: 'Hello', author: { username: 'alice' }, created_at: '2026-12-08T00:00:00Z', system: false },
+      { id: 102, body: 'assigned to @bob', author: { username: 'me' }, created_at: '2026-12-08T00:01:00Z', system: true },
+    ]) }
+  }
+  const res = await fetchGitlabMrComments({ repo: 'acme/demo', number: 7, fetchImpl })
+  assert.equal(res.ok, true)
+  assert.equal(res.comments.length, 1, '系统注记要滤掉')
+  assert.deepEqual(res.comments[0], { id: 101, author: 'alice', body: 'Hello', createdAt: '2026-12-08T00:00:00Z' })
+  assert.match(requested[0], /merge_requests\/7\/notes/, 'MR 评论走 merge_requests 路径（issues 路径拿不到）')
+  assert.match(requested[0], /activity_filter=only_comments/)
+  assert.match(requested[0], /sort=asc/, 'GitLab notes 默认 desc，必须显式 asc')
+})
+
+test('fetchGitlabMrComments：缺 number 时报错且不发请求', async () => {
+  let called = 0
+  const fetchImpl = async () => { called += 1; return { ok: true, status: 200, headers: {}, text: async () => '[]' } }
+  const res = await fetchGitlabMrComments({ repo: 'acme/demo', fetchImpl })
+  assert.equal(res.ok, false)
+  assert.equal(called, 0)
+})
+
+test('fetchGitlabMrApprovals：approved_by → review 通道（合成 id = 数量、state、无时间）', async () => {
+  const res = await fetchGitlabMrApprovals({ repo: 'acme/demo', number: 7, fetchImpl: okFetch({ approved_by: [{ user: { username: 'bob' } }, { user: { username: 'carol' } }], approvals_required: 2, approvals_left: 0 }) })
+  assert.equal(res.ok, true)
+  assert.equal(res.approvals.length, 2)
+  assert.deepEqual(res.approvals.map((a) => a.author), ['bob', 'carol'])
+  assert.equal(res.approvals[0].id, 2, '合成水位 id = approved_by 数量')
+  assert.equal(res.approvals[0].state, 'APPROVED')
+  assert.equal(res.approvals[0].submittedAt, '', 'GitLab 不返回审批时间')
+})
+
+test('fetchGitlabMrApprovals：无人审批 → 空列表（合法）；401 → 结构化错误', async () => {
+  const empty = await fetchGitlabMrApprovals({ repo: 'acme/demo', number: 7, fetchImpl: okFetch({ approved_by: [] }) })
+  assert.equal(empty.ok, true)
+  assert.deepEqual(empty.approvals, [])
+  const bad = await fetchGitlabMrApprovals({ repo: 'acme/demo', number: 7, fetchImpl: async () => ({ ok: false, status: 401, headers: {}, text: async () => '401 Unauthorized' }) })
+  assert.equal(bad.ok, false)
+  assert.equal(bad.status, 401, 'approvals 端点匿名也 401（与 notes/labels 相同）')
 })

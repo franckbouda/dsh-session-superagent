@@ -8,7 +8,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { buildWakeSections, formatWatchText, wakeCriteria, mergeWakeTexts } from '../lib/watch.js'
-import { normalizeWakeLocale, WAKE_FR } from '../lib/wake-text.js'
+import { normalizeWakeLocale, WAKE_FR, buildMrWakeText } from '../lib/wake-text.js'
+import { buildPrWakeText } from '../lib/pr-watch.js'
 import {
   stateReasonNote, assignmentNote, stalenessNote, linkedPrNote, commentSummaryLine,
 } from '../lib/gh-format.js'
@@ -137,4 +138,51 @@ test('cas inversé : mergeWakeTexts zh reste identique', () => {
   assert.ok(merged.includes('这一小段时间内有 2 处变化'))
   assert.ok(merged.includes('—— 第 1 处 ——'))
   assert.ok(merged.includes('接下来：'))
+})
+
+// ---------------------------------------------------------------------------
+// Issue #9 —— réveil MR GitLab : zh délègue à buildPrWakeText (identité byte à
+// byte), fr intégral dans wake-text.js. Cas inversés inclus (locale inconnue).
+// ---------------------------------------------------------------------------
+
+const mrOpts = (over = {}) => ({
+  base: 'acme/demo', number: 7, title: 'Mon MR', branch: 'feat/x',
+  comments: [{ id: 1, author: 'alice', body: 'Bonjour', createdAt: '2026-12-08T00:00:00Z' }],
+  reviews: [{ id: 1, author: 'bob', state: 'APPROVED', submittedAt: '', inlineCount: 0 }],
+  mrState: { mergeStatus: 'can_be_merged', pipelineStatus: 'failed' },
+  ...over,
+})
+
+test('buildMrWakeText : fr — structure isomorphe au zh, chaînes toutes fr, ancre machine conservée', () => {
+  const fr = buildMrWakeText(mrOpts({ locale: 'fr', more: 2 }))
+  assert.ok(fr.includes('【PR 响应】acme/demo#7'), 'ancre machine wakeSourceFacts conservée')
+  assert.ok(fr.includes('nouveau(x) commentaire(s)'), 'titre fr')
+  assert.ok(fr.includes('Review : bob (pas vous) approuvée'), 'review fr')
+  assert.ok(fr.includes('Commenter : alice (pas vous)'), 'commenter fr')
+  assert.ok(fr.includes('Date : 2026-12-08T00:00:00Z'), 'date fr')
+  assert.ok(fr.includes('État du MR : Pipeline : en échec · Fusion : fusionnable'), 'état MR fr')
+  assert.ok(fr.includes('Encore 2 commentaire(s)'), 'troncature fr')
+  assert.ok(!fr.includes('评论者'), 'pas de ligne zh « 评论者 »')
+  assert.ok(!fr.includes('处理建议'), 'pas de ligne zh « 处理建议 »')
+  assert.ok(!fr.includes('MR 状态：'), 'pas de ligne zh « MR 状态 »')
+})
+
+test('buildMrWakeText : zh — délègue à buildPrWakeText (préfixe identique) + ligne état MR', () => {
+  const opts = mrOpts()
+  const mr = buildMrWakeText(opts)
+  const pr = buildPrWakeText(opts)
+  assert.ok(mr.startsWith(pr), 'zh = sortie buildPrWakeText + pied de page additif')
+  assert.ok(mr.includes('MR 状态：流水线：失败 · 合并：可合并'), 'ligne état MR zh')
+  // Troncature zh gérée par le builder (plus par l'appelant)
+  const truncated = buildMrWakeText(mrOpts({ more: 3 }))
+  assert.ok(truncated.includes('还有 3 条评论没展开'), 'ligne troncature zh')
+})
+
+test('cas inversé : buildMrWakeText — locale inconnue retombe sur zh ; GitLab sans état → pas de ligne état', () => {
+  const zh = buildMrWakeText(mrOpts({ locale: 'en' }))
+  assert.ok(zh.includes('评论者'), 'locale inconnue → zh')
+  assert.ok(!zh.includes('Commenter'), 'pas dérivé en fr')
+  const noState = buildMrWakeText(mrOpts({ mrState: null }))
+  assert.ok(!noState.includes('MR 状态：'), 'pas d\'état MR → pas de ligne')
+  assert.ok(!noState.includes('État du MR'), 'idem fr')
 })
