@@ -23,6 +23,7 @@ process.env.DSH_SUPERAGENT_STATE = tempDir('zhuli-gitlab-provider-import-')
 process.env.DSH_SUPERAGENT_NO_POLL = '1'
 
 const mod = await import('../lib/index.js')
+import { parsePrCursor } from '../lib/pr-watch.js'
 const tools = []
 const routes = new Map()
 const sessionId = 'session-gitlab-provider'
@@ -233,16 +234,134 @@ test('watch_start：gitlab:owner/name 建守 + 体检走 REST + repoAccess 落�
   }
 })
 
-test('watch_pr_start：GitLab 仓库当场拒绝（MR 追踪是 issue #9），不建守', async () => {
+test('watch_pr_start：GitLab 仓库被接受（issue #9 已实现 MR 追踪），建守', async () => {
   const restore = useTempState('zhuli-gitlab-pr-', '1')
   try {
     const out = await prStart.execute({ repo: 'gitlab:acme/demo' })
     const text = typeof out === 'string' ? out : JSON.stringify(out)
-    assert.match(text, /issue #9/)
+    assert.match(text, /watching PR acme\/demo/)
     const state = mod.__test.readState()
-    const hasPrWatcher = Object.values(state.watchers || {})
-      .some((w) => w && w.provider === 'gitlab' && w.kind === 'pr')
-    assert.equal(hasPrWatcher, false)
+    const prWatcher = Object.values(state.watchers || {})
+      .find((w) => w && w.provider === 'gitlab' && w.kind === 'pr')
+    assert.ok(prWatcher, 'PR 守应已建立')
+    assert.equal(prWatcher.id, 'pr:gitlab:acme/demo#' + sessionId)
+  } finally {
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// MR 轮询主体：pollPrOnce 的 GitLab 分支（评论 + 审批唤醒、水位推进、自评论不唤醒）
+// ---------------------------------------------------------------------------
+
+/** GitLab MR 真机形状（doc/api/merge_requests 示例 + 2026-12-08 核对）。 */
+const gitlabMrRaw = (over = {}) => ({
+  id: 9001, iid: 7, project_id: 5,
+  title: 'Add MR watch', state: 'opened',
+  draft: false, work_in_progress: false,
+  author: { id: 11, username: 'me', name: 'Me' },
+  source_branch: 'feat/mr-watch', target_branch: 'main',
+  sha: 'aaa1111',
+  source_project: { id: 6, path_with_namespace: 'forker/demo' },
+  target_project: { id: 5, path_with_namespace: 'acme/demo' },
+  detailed_merge_status: 'can_be_merged',
+  head_pipeline: { id: 77, status: 'failed', sha: 'aaa1111' },
+  ...over,
+})
+
+test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、无新动静不重唤、自评论不自唤', async () => {
+  const restore = useTempState('zhuli-gitlab-mr-', '1')
+  const wakeCalls = []
+  const wake = (ctx, sid, text, settled) => {
+    wakeCalls.push(text)
+    if (settled) settled({ ok: true })
+    return { ok: true }
+  }
+  const notes = [
+    { id: 101, body: 'Please fix the edge case', author: { username: 'alice' }, created_at: '2026-12-08T00:00:00Z', system: false },
+    { id: 102, body: 'assigned to @me', author: { username: 'me' }, created_at: '2026-12-08T00:01:00Z', system: true },
+  ]
+  const approvals = { approved_by: [{ user: { username: 'bob' } }], approvals_required: 1, approvals_left: 0 }
+  const requested = []
+  const fetchImpl = async (input) => {
+    const url = String(input)
+    requested.push(url)
+    if (url.includes('/merge_requests?')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([gitlabMrRaw()]) }
+    if (url.includes('/merge_requests/7/notes')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify(notes) }
+    if (url.includes('/merge_requests/7/approvals')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify(approvals) }
+    if (url.includes('/api/v4/user')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify({ username: 'me' }) }
+    return { ok: false, status: 404, headers: {}, text: async () => '{}' }
+  }
+  try {
+    const entry = {
+      id: 'pr:gitlab:acme/demo#session-gitlab-mr', repo: 'acme/demo', provider: 'gitlab',
+      sessionId: 'session-gitlab-mr', kind: 'pr', intervalSec: 300, enabled: true,
+      observe: false, audit: false, adversarialAudit: false, auditMode: 'subagent', goal: null,
+      seenComments: {}, watermarkVersion: 2, round: 0, obs: {},
+    }
+    // ① 首轮：已有评论（alice）+ 审批（bob）→ 唤醒一次，水位记到 101/1
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
+    assert.equal(wakeCalls.length, 1, '首轮应交付已有评论+审批')
+    assert.match(wakeCalls[0], /【PR 响应】acme\/demo#7/)
+    assert.match(wakeCalls[0], /alice/, '评论者要出现')
+    assert.match(wakeCalls[0], /bob/, '审批者要出现')
+    assert.match(wakeCalls[0], /MR 状态：流水线：失败 · 合并：可合并/, 'GitLab 状态行（zh）')
+    assert.ok(!wakeCalls[0].includes('assigned to @me'), '系统注记不该当评论展开')
+    const delivered = entry.obs['pr:7/comment'] && entry.obs['pr:7/comment'].delivered
+    assert.ok(delivered, '水位行应写入')
+    const cursor1 = parsePrCursor(delivered.cursor)
+    assert.equal(cursor1.commentId, 101)
+    assert.equal(cursor1.reviewId, 1, '审批水位 = approved_by 数量（合成 id）')
+    // 请求形状核对
+    assert.ok(requested.some((u) => u.includes('/api/v4/projects/acme%2Fdemo/merge_requests?state=opened')))
+    assert.ok(requested.some((u) => u.includes('/merge_requests/7/notes') && u.includes('activity_filter=only_comments')))
+    assert.ok(requested.some((u) => u.includes('/merge_requests/7/approvals')))
+
+    // ② 第二轮：无新动静 → 不重唤
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
+    assert.equal(wakeCalls.length, 1, '无新动静不该再唤醒')
+
+    // ③ 第三轮：新评论（103）+ 新审批（carol，数量 1→2）→ 再唤醒
+    notes.push({ id: 103, body: 'Any update?', author: { username: 'alice' }, created_at: '2026-12-08T01:00:00Z', system: false })
+    approvals.approved_by.push({ user: { username: 'carol' } })
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
+    assert.equal(wakeCalls.length, 2)
+    assert.match(wakeCalls[1], /Any update\?/)
+    assert.match(wakeCalls[1], /carol/)
+    const cursor3 = parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor)
+    assert.equal(cursor3.commentId, 103)
+    assert.equal(cursor3.reviewId, 2)
+
+    // ④ 反向用例：我们自己的人工评论不自唤醒
+    notes.push({ id: 104, body: 'my own note', author: { username: 'me' }, created_at: '2026-12-08T02:00:00Z', system: false })
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
+    assert.equal(wakeCalls.length, 2, '自己的评论不许把自己叫醒')
+  } finally {
+    restore()
+  }
+})
+
+test('pollPrOnce：GitLab MR 分支——approvals 失败（401）记错误、不推水位', async () => {
+  const restore = useTempState('zhuli-gitlab-mr401-', '1')
+  const wakeCalls = []
+  const wake = (ctx, sid, text, settled) => { wakeCalls.push(text); if (settled) settled({ ok: true }); return { ok: true } }
+  const fetchImpl = async (input) => {
+    const url = String(input)
+    if (url.includes('/merge_requests?')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([gitlabMrRaw()]) }
+    if (url.includes('/merge_requests/7/notes')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([]) }
+    if (url.includes('/merge_requests/7/approvals')) return { ok: false, status: 401, headers: {}, text: async () => '401 Unauthorized' }
+    return { ok: false, status: 404, headers: {}, text: async () => '{}' }
+  }
+  try {
+    const entry = {
+      id: 'pr:gitlab:acme/demo#session-gitlab-mr401', repo: 'acme/demo', provider: 'gitlab',
+      sessionId: 'session-gitlab-mr401', kind: 'pr', intervalSec: 300, enabled: true,
+      observe: false, audit: false, adversarialAudit: false, auditMode: 'subagent', goal: null,
+      seenComments: {}, watermarkVersion: 2, round: 0, obs: {},
+    }
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
+    assert.equal(wakeCalls.length, 0, '审批拿不到就不该唤醒')
+    assert.match(String(entry.lastError), /401|Unauthorized|令牌|凭证/i)
   } finally {
     restore()
   }

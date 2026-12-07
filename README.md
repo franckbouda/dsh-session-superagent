@@ -163,7 +163,7 @@ https://gitlab.com/owner/name   # 直接粘地址
 GitLab 同样没有 ETag，每轮会真读一次列表。**公开仓库也需要 PAT**：notes/labels
 端点匿名一律 401（2026-12-07 实测）—— 令牌经凭证路由的 `gitlabToken` 字段配置
 （与 Gitee 令牌同一入口），面板入口随后补。嵌套 group（`gitlab:group/sub/proj`）支持。
-MR 追踪尚未实现（issue #9）：目前只支持 issue 守；`watch_pr_start` 会当场拒绝 GitLab 仓库。
+MR 追踪（issue #9）已支持：`watch_pr_start` 接受 `gitlab:owner/name`（评论 + 审批；commit 通道与 Gitee 一样保守关闭 —— MR 列表里没有 commit 作者）。唤醒文本 zh+fr（随品牌 locale），带 MR 状态行（流水线 / 可合并）。
 
 ## 安全与限制
 
@@ -192,7 +192,7 @@ MR 追踪尚未实现（issue #9）：目前只支持 issue 守；`watch_pr_star
 
 ## 验证
 
-当前共 1615 项单测；以下为 2.0.0 大版本以来的验证记录：20 房边界、11 项 UI 静态审计。隔离 preflight **exit 0：41 PASS + 3 个预期 SKIP**，profile 0 漂移；2.0.1 headless 实例启动、重挂 interval 与工具注册通过。新导航真实 Chromium **18/18**：旧中栏缺席、会话隔离、全局目标会话新建、头部 pressed/toggle/Tooltip、键盘、双主题与 700px 完整矩阵通过。两组双盲均已签收：核心 25 请求与 10 类跨会话写保护零发现，UI 原四项复核全部 CLOSED。用户已确认整版 UI 并允许推实验仓；已合入主仓 main，tag / Release / npm 同批发。
+当前共 1626 项单测；以下为 2.0.0 大版本以来的验证记录：20 房边界、11 项 UI 静态审计。隔离 preflight **exit 0：41 PASS + 3 个预期 SKIP**，profile 0 漂移；2.0.1 headless 实例启动、重挂 interval 与工具注册通过。新导航真实 Chromium **18/18**：旧中栏缺席、会话隔离、全局目标会话新建、头部 pressed/toggle/Tooltip、键盘、双主题与 700px 完整矩阵通过。两组双盲均已签收：核心 25 请求与 10 类跨会话写保护零发现，UI 原四项复核全部 CLOSED。用户已确认整版 UI 并允许推实验仓；已合入主仓 main，tag / Release / npm 同批发。
 
 ### 贡献归属门禁
 
