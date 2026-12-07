@@ -8,6 +8,7 @@ import {
   issueCursor,
   createGithubProvider,
   createGiteeProvider,
+  createGitlabProvider,
   runProviderConformance,
 } from '../lib/rooms/data-provider.js'
 
@@ -148,6 +149,43 @@ test('数据源房：Gitee 可选 ack 使用裸数组标签体', async () => {
   assert.equal(addLabel.init.body, '["主理鱼-已处理"]')
 })
 
+test('数据源房：GitLab 可选 ack 使用对象标签体，且只收 issue（MR 是 issue #9）', async () => {
+  const writes = []
+  const provider = createGitlabProvider({
+    token: 'secret',
+    fetchImpl: async (url, init) => {
+      writes.push({ url, init })
+      const method = init && init.method
+      if (method === 'GET') {
+        if (String(url).includes('/labels?')) return { ok: true, status: 200, text: async () => '[{"name":"主理鱼:已处理"}]' }
+        if (/\/issues\/\d+$/.test(String(url))) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({
+            iid: 7, title: 't', description: 'd', state: 'opened',
+            labels: [{ name: '主理鱼:已处理' }], author: { username: 'u' },
+            user_notes_count: 1, updated_at: '2026-12-07T00:00:00Z',
+            web_url: 'https://gitlab.com/o/r/-/issues/7',
+          }) }
+        }
+        return { ok: true, status: 200, text: async () => '[]' }
+      }
+      return { ok: true, status: 200, text: async () => '{}' }
+    },
+  })
+  assert.deepEqual(provider.capabilities(), ['issues', 'comments', 'ack'])
+  const out = await provider.acknowledge({ repo: 'o/r', number: 7, label: '主理鱼:已处理', note: 'done' })
+  assert.equal(out.ok, true)
+  assert.equal(out.labelCreated, false)
+  const addLabel = writes.find((call) => call.url.endsWith('/issues/7/labels'))
+  assert.equal(addLabel.init.body, '{"labels":["主理鱼:已处理"]}')
+  const note = writes.find((call) => call.url.endsWith('/issues/7/notes'))
+  assert.equal(note.init.body, '{"body":"done"}')
+  // 反向：MR 回写明确拒绝，不发任何请求
+  const before = writes.length
+  const prOut = await provider.acknowledge({ repo: 'o/r', number: 7, label: 'x', kind: 'pull' })
+  assert.equal(prOut.ok, false)
+  assert.equal(writes.length, before)
+})
+
 test('数据源房：可选评论针脚接上后才声明 comments 能力', () => {
   const without = createGithubProvider({ run: async () => ({ code: 0, stdout: 'HTTP/2 200\n\n[]' }) })
   assert.equal(without.capabilities().includes('comments'), false)
@@ -158,11 +196,12 @@ test('数据源房：可选评论针脚接上后才声明 comments 能力', () =
   assert.equal(withComments.capabilities().includes('comments'), true)
 })
 
-test('数据源房：同一一致性套件覆盖 fake/GitHub/Gitee', async () => {
+test('数据源房：同一一致性套件覆盖 fake/GitHub/Gitee/GitLab', async () => {
   const providers = [
     minimalProvider(),
     createGithubProvider({ run: async () => ({ code: 0, stdout: 'HTTP/2 200\n\n[]' }) }),
     createGiteeProvider({ fetchImpl: async () => ({ ok: true, status: 200, text: async () => '[]' }) }),
+    createGitlabProvider({ fetchImpl: async () => ({ ok: true, status: 200, text: async () => '[]' }) }),
   ]
   for (const provider of providers) {
     const checks = await runProviderConformance(provider)

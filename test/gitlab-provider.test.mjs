@@ -1,0 +1,388 @@
+// issue #8：GitLab provider 接线验收 —— 只走真实工具 / HTTP 入口，不改生产实现。
+// 所有状态都落在临时目录；GitLab 请求全部由本地假 fetch 应答（形状与真机一致，见 lib/gitlab.js 头注释）。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
+import { parseRepoSpec, defaultAckLabelFor } from '../lib/watch.js'
+
+const ENV_KEYS = ['DSH_SUPERAGENT_STATE', 'DSH_SUPERAGENT_NO_POLL']
+const snapshotEnv = () => Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]))
+const restoreEnv = (snapshot) => {
+  for (const key of ENV_KEYS) {
+    if (snapshot[key] === undefined) delete process.env[key]
+    else process.env[key] = snapshot[key]
+  }
+}
+
+// import 之前先指向临时目录，杜绝任何装载期写入真实 ~/.dsh 的可能。
+const processEnv = snapshotEnv()
+const processFetch = globalThis.fetch
+process.env.DSH_SUPERAGENT_STATE = tempDir('zhuli-gitlab-provider-import-')
+process.env.DSH_SUPERAGENT_NO_POLL = '1'
+
+const mod = await import('../lib/index.js')
+const tools = []
+const routes = new Map()
+const sessionId = 'session-gitlab-provider'
+const ctx = {
+  tools: { register: (tool) => tools.push(tool) },
+  webServer: {
+    register: (route) => {
+      routes.set(route.path, route)
+      return () => {}
+    },
+  },
+  agents: { currentInitiator: () => ({ id: sessionId }), get: () => null },
+  get: () => null,
+  on() {},
+  effect: (fn) => fn(),
+  inject: () => {},
+}
+mod.apply(ctx)
+
+const start = tools.find((tool) => tool.name === 'watch_start')
+const prStart = tools.find((tool) => tool.name === 'watch_pr_start')
+const stop = tools.find((tool) => tool.name === 'watch_stop')
+assert.ok(start && prStart && stop, '验收所需的工具都已注册')
+
+test.after(() => {
+  globalThis.fetch = processFetch
+  restoreEnv(processEnv)
+})
+
+function useTempState(prefix, noPoll) {
+  const previous = snapshotEnv()
+  process.env.DSH_SUPERAGENT_STATE = tempDir(prefix)
+  process.env.DSH_SUPERAGENT_NO_POLL = noPoll
+  assertTempStateDir(prefix)
+  return () => restoreEnv(previous)
+}
+
+// —— 路由层假 req/res（同 test/routes.test.mjs 的模式）——
+function makeReq(method, url, body, headers) {
+  const handlers = {}
+  const req = {
+    method,
+    url,
+    headers: headers || {},
+    on(event, cb) {
+      ;(handlers[event] ||= []).push(cb)
+      return req
+    },
+    destroy() {},
+  }
+  queueMicrotask(() => {
+    if (body !== undefined) for (const cb of handlers.data || []) cb(Buffer.from(body))
+    for (const cb of handlers.end || []) cb()
+  })
+  return req
+}
+
+function makeRes() {
+  return {
+    statusCode: 200,
+    headers: {},
+    chunks: [],
+    setHeader(k, v) {
+      this.headers[k] = v
+    },
+    end(chunk) {
+      if (chunk !== undefined) this.chunks.push(chunk)
+    },
+    get body() {
+      return this.chunks.join('')
+    },
+    json() {
+      return JSON.parse(this.body)
+    },
+  }
+}
+
+async function call(method, path, body, headers) {
+  const route = routes.get(path.split('?')[0])
+  assert.ok(route, '路由不存在：' + path.split('?')[0])
+  const res = makeRes()
+  await route.handler(makeReq(method, path, body === undefined ? undefined : JSON.stringify(body), headers), res)
+  return res
+}
+
+// —— GitLab 真机形状 fixtures（与 lib/gitlab.js 头注释、test/gitlab.test.mjs 同源）——
+// 假令牌用片段拼接：连续书写的 glpat-… 会被 GitHub push protection 当成真密钥拦下（422）。
+const GITLAB_TOKEN = ['glpat', 'testtoken00000000000000'].join('-')
+const gitlabProject = (extra = {}) => ({
+  id: 42,
+  path_with_namespace: 'acme/demo',
+  visibility: 'public',
+  issues_enabled: true,
+  archived: false,
+  permissions: { project_access: { access_level: 40 }, group_access: null },
+  ...extra,
+})
+const gitlabIssue = (iid, extra = {}) => ({
+  id: iid,
+  iid,
+  project_id: 42,
+  title: 'GitLab issue ' + iid,
+  description: 'body',
+  state: 'opened',
+  labels: [{ name: 'bug' }],
+  assignees: [],
+  author: { username: 'alice' },
+  user_notes_count: 0,
+  updated_at: '2026-12-07T12:00:00Z',
+  created_at: '2026-12-07T11:00:00Z',
+  web_url: 'https://gitlab.com/acme/demo/-/issues/' + iid,
+  ...extra,
+})
+
+function writeGitlabSecret() {
+  writeFileSync(join(process.env.DSH_SUPERAGENT_STATE, 'secrets.json'),
+    JSON.stringify({ gitlabToken: GITLAB_TOKEN }), { mode: 0o600 })
+}
+
+// ---------------------------------------------------------------------------
+// 纯函数：仓库解析与 ack 标签默认值
+// ---------------------------------------------------------------------------
+
+test('parseRepoSpec：gitlab: 前缀、URL、嵌套 group（含反向用例与 GitHub/Gitee 回归守护）', () => {
+  assert.deepEqual(parseRepoSpec('gitlab:acme/demo'),
+    { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
+  assert.deepEqual(parseRepoSpec('gitlab：acme/demo'),
+    { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
+  assert.deepEqual(parseRepoSpec('https://gitlab.com/acme/demo'),
+    { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
+  assert.deepEqual(parseRepoSpec('https://gitlab.com/acme/demo.git'),
+    { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
+  // 嵌套 group：GitLab 保留全部段；GitHub/Gitee 保持取前两段的旧行为
+  assert.deepEqual(parseRepoSpec('gitlab:group/sub/proj'),
+    { ok: true, provider: 'gitlab', repo: 'group/sub/proj', spec: 'gitlab:group/sub/proj' })
+  assert.equal(parseRepoSpec('o/r').provider, 'github')
+  assert.equal(parseRepoSpec('gitee:o/r').provider, 'gitee')
+  assert.equal(parseRepoSpec('a/b/c').repo, 'a/b')
+  // 反向：缺段、点段、非法字符、不支持的主机
+  assert.equal(parseRepoSpec('gitlab:acme').ok, false)
+  assert.equal(parseRepoSpec('gitlab:acme/../b').ok, false)
+  assert.equal(parseRepoSpec('gitlab:ac me/demo').ok, false)
+  const badHost = parseRepoSpec('https://example.com/o/r')
+  assert.equal(badHost.ok, false)
+  assert.match(badHost.error, /gitlab\.com/)
+})
+
+test('ack 标签默认值：GitLab 用「主理鱼:已处理」，配置可覆盖，Gitee/GitHub 不变', () => {
+  assert.equal(defaultAckLabelFor('gitlab', {}), '主理鱼:已处理')
+  assert.equal(defaultAckLabelFor('gitlab', { gitlab: 'custom:label' }), 'custom:label')
+  assert.equal(defaultAckLabelFor('gitee', {}), '主理鱼-已处理')
+  assert.equal(defaultAckLabelFor('github', {}), '主理鱼:已处理')
+  // GitLab 允许半角冒号（真实示例 automation:ml）；空值/控制字符回落默认
+  assert.equal(mod.normalizeDefaultAckLabel('automation:ml', 'gitlab', '主理鱼:已处理'), 'automation:ml')
+  assert.equal(mod.normalizeDefaultAckLabel('   ', 'gitlab', '主理鱼:已处理'), '主理鱼:已处理')
+  assert.equal(mod.normalizeDefaultAckLabel('bad\u0001name', 'gitlab', '主理鱼:已处理'), '主理鱼:已处理')
+  const brand = mod.resolveBrandConfig({})
+  assert.equal(brand.defaultAckLabels.gitlab, '主理鱼:已处理')
+  assert.equal(brand.defaultAckLabels.github, '主理鱼:已处理')
+  assert.equal(brand.defaultAckLabels.gitee, '主理鱼-已处理')
+})
+
+test('wakeSourceFacts：GitLab 嵌套 group 的 repo 也能从唤醒文本推导', () => {
+  const nested = mod.__test.wakeSourceFacts('【主理鱼】group/sub/proj 有 2 条新动态\n正文', {})
+  assert.equal(nested.repo, 'group/sub/proj')
+  const flat = mod.__test.wakeSourceFacts('【主理鱼】acme/demo 有 1 条新动态\n正文', {})
+  assert.equal(flat.repo, 'acme/demo')
+})
+
+// ---------------------------------------------------------------------------
+// 工具入口：watch_start / watch_pr_start
+// ---------------------------------------------------------------------------
+
+test('watch_start：gitlab:owner/name 建守 + 体检走 REST + repoAccess 落地', async () => {
+  const restore = useTempState('zhuli-gitlab-start-', '0')
+  const originalFetch = globalThis.fetch
+  const requested = []
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    requested.push({ url, init })
+    const pathname = new URL(url).pathname
+    if (pathname === '/api/v4/projects/acme%2Fdemo') {
+      return { ok: true, status: 200, text: async () => JSON.stringify(gitlabProject()) }
+    }
+    return { ok: false, status: 404, text: async () => '{}' }
+  }
+  try {
+    writeGitlabSecret()
+    await start.execute({ repo: 'gitlab:acme/demo' })
+    const id = 'gitlab:acme/demo#' + sessionId
+    const entry = mod.__test.readState().watchers[id]
+    assert.ok(entry, 'watcher 应已建立：' + id)
+    assert.equal(entry.provider, 'gitlab')
+    assert.equal(entry.repo, 'acme/demo')
+    assert.equal(entry.ackLabel, '主理鱼:已处理')
+    // 体检走 GitLab REST（不是 gh），并带上令牌头
+    const precheck = requested.find((r) => r.url.includes('/api/v4/projects/acme%2Fdemo'))
+    assert.ok(precheck, '体检应请求 GET /api/v4/projects/acme%2Fdemo')
+    assert.equal(precheck.init && precheck.init.headers && precheck.init.headers['private-token'], GITLAB_TOKEN)
+    // repoAccess：access_level 40 ≥ 30 → push=true；公开仓库
+    assert.equal(entry.repoAccess.push, true)
+    assert.equal(entry.repoAccess.private, false)
+    assert.equal(entry.repoAccess.hasIssues, true)
+  } finally {
+    globalThis.fetch = originalFetch
+    try { await stop.execute({ repo: 'gitlab:acme/demo' }) } catch { /* 清理失败不影响断言 */ }
+    restore()
+  }
+})
+
+test('watch_pr_start：GitLab 仓库当场拒绝（MR 追踪是 issue #9），不建守', async () => {
+  const restore = useTempState('zhuli-gitlab-pr-', '1')
+  try {
+    const out = await prStart.execute({ repo: 'gitlab:acme/demo' })
+    const text = typeof out === 'string' ? out : JSON.stringify(out)
+    assert.match(text, /issue #9/)
+    const state = mod.__test.readState()
+    const hasPrWatcher = Object.values(state.watchers || {})
+      .some((w) => w && w.provider === 'gitlab' && w.kind === 'pr')
+    assert.equal(hasPrWatcher, false)
+  } finally {
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 轮询主体：pollOnce 的 GitLab 分支（空列表 / 401 / 观察记录）
+// ---------------------------------------------------------------------------
+
+test('pollOnce：GitLab 分支——空列表「未变化」、401 标 needsReauth、since 生效、observe 记录本会唤醒', async () => {
+  const restore = useTempState('zhuli-gitlab-poll-', '1')
+  const originalFetch = globalThis.fetch
+  const requested = []
+  // 每个仓库一个可切换的应答
+  const cases = {
+    'acme%2Fdemo': { status: 200, body: '[]' },
+    'acme%2Fobs': { status: 200, body: '[]' },
+  }
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    requested.push(url)
+    const pathname = new URL(url).pathname
+    const match = pathname.match(/^\/api\/v4\/projects\/([^/]+)\/issues$/)
+    if (match) {
+      const c = cases[match[1]] || { status: 404, body: '{}' }
+      return { ok: c.status < 400, status: c.status, text: async () => c.body }
+    }
+    if (pathname.includes('/notes')) return { ok: true, status: 200, text: async () => '[]' }
+    if (pathname === '/api/v4/user') return { ok: true, status: 200, text: async () => '{"username":"testbot"}' }
+    return { ok: false, status: 404, text: async () => '{}' }
+  }
+  try {
+    writeGitlabSecret()
+    await start.execute({ repo: 'gitlab:acme/demo' })
+    await start.execute({ repo: 'gitlab:acme/obs', observe: true })
+    const demoId = 'gitlab:acme/demo#' + sessionId
+    const obsId = 'gitlab:acme/obs#' + sessionId
+
+    // ① 空列表 → 「未变化（GitLab 无 ETag…）」，不推错误
+    // 注意：pollOnce 改的是传入的 entry 对象；落盘由轮询循环负责（直接调用时不写盘），
+    // 所以断言打在同一个对象引用上，不重新 readState。
+    const entry = mod.__test.readState().watchers[demoId]
+    await mod.__test.pollOnce(ctx, entry, 60000, null)
+    assert.ok(!entry.lastError, '空列表不该产生错误，实际：' + String(entry.lastError))
+    assert.match(entry.lastDeferred, /未变化（GitLab 无 ETag/)
+    assert.equal(entry.deferReason, 'unchanged')
+    assert.ok(requested.some((u) => u.includes('/api/v4/projects/acme%2Fdemo/issues')),
+      '应请求 GitLab issues 列表')
+    assert.ok(!requested.some((u) => u.includes('updated_after')), '首轮没有水位，不该带 since')
+
+    // ② 401 → needsReauth + 错误文案指向 GitLab 令牌；第二轮带上 updated_after
+    cases['acme%2Fdemo'] = { status: 401, body: '{"message":"401 Unauthorized"}' }
+    await mod.__test.pollOnce(ctx, entry, 60000, null)
+    assert.equal(entry.needsReauth, true)
+    assert.match(String(entry.lastError), /GitLab/)
+    assert.match(String(entry.lastError), /令牌|凭证|PAT/i)
+    const lastDemoUrl = requested.filter((u) => u.includes('/api/v4/projects/acme%2Fdemo/issues')).pop()
+    assert.match(lastDemoUrl, /updated_after=/, '有水位后应带 updated_after 省流量')
+
+    // ③ observe 守：有条目时记录「本会唤醒」，不真唤醒
+    cases['acme%2Fobs'] = { status: 200, body: JSON.stringify([gitlabIssue(7)]) }
+    const obsEntry = mod.__test.readState().watchers[obsId]
+    await mod.__test.pollOnce(ctx, obsEntry, 60000, null)
+    assert.equal(obsEntry.deferReason, 'observe')
+    assert.match(obsEntry.lastDeferred, /仅观察：本轮本会唤醒 1 条（#7）/)
+    assert.ok(!obsEntry.lastWake, 'observe 守不该产生真实唤醒')
+    // 注意：observe 档在 splitBatch/fetchLastComments **之前**就短路返回（轻量记录），
+    // 所以这里不断言 notes 探针 —— 那条路径由下面的 fetchLastComments 直测覆盖。
+  } finally {
+    globalThis.fetch = originalFetch
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// fetchLastComments 的 GitLab 分支：逐条 notes + self 判定用 GitLab 登录名
+// ---------------------------------------------------------------------------
+
+test('fetchLastComments：GitLab 分支逐条取 notes，跳过 system note，self 用 GitLab 登录名', async () => {
+  const restore = useTempState('zhuli-gitlab-lastcomment-', '1')
+  const originalFetch = globalThis.fetch
+  const requested = []
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    requested.push(url)
+    const pathname = new URL(url).pathname
+    if (pathname.includes('/notes')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify([
+        { id: 1, body: 'system note', system: true, author: { username: 'bot' }, created_at: '2026-12-07T10:00:00Z' },
+        { id: 2, body: 'human note', system: false, author: { username: 'alice' }, created_at: '2026-12-07T11:00:00Z' },
+      ]) }
+    }
+    if (pathname === '/api/v4/user') return { ok: true, status: 200, text: async () => '{"username":"testbot"}' }
+    return { ok: false, status: 404, text: async () => '{}' }
+  }
+  try {
+    writeGitlabSecret()
+    const item = { number: '7', comments: 1, user: { login: 'alice' }, updated_at: '2026-12-07T12:00:00Z' }
+    await mod.__test.fetchLastComments('acme/obs', [item], 3, { provider: 'gitlab', token: GITLAB_TOKEN })
+    assert.ok(requested.some((u) => u.includes('/api/v4/projects/acme%2Fobs/issues/7/notes')),
+      '应请求 issue #7 的 notes（activity_filter=only_comments）')
+    const notesUrl = requested.find((u) => u.includes('/notes'))
+    assert.match(notesUrl, /activity_filter=only_comments/, '应带 only_comments 过滤')
+    assert.match(notesUrl, /sort=asc/, '应显式 asc（GitLab 默认 desc）')
+    assert.ok(requested.some((u) => u.includes('/api/v4/user')), '应取 GitLab 登录名做 self 判定')
+    assert.ok(item.lastComment, 'lastComment 应落地')
+    assert.equal(item.lastComment.login, 'alice', 'system note 应被跳过，取到最后一条人工评论')
+    assert.equal(item.lastComment.self, false, 'testbot ≠ alice')
+  } finally {
+    globalThis.fetch = originalFetch
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 凭证路由：GitLab 令牌形状校验（与 Gitee 的 T19 纪律同款）
+// ---------------------------------------------------------------------------
+
+test('credentials 路由：GitLab 令牌校验 glpat- 形状，可配置可清除，Gitee 不受影响', async () => {
+  const restore = useTempState('zhuli-gitlab-cred-', '1')
+  try {
+    const ok = await call('POST', '/session-superagent/credentials', { gitlabToken: ['glpat', 'abc123XYZ456789ABCDE'].join('-') })
+    assert.equal(ok.statusCode, 200)
+    assert.equal(ok.json().credentials.gitlabToken, 'configured')
+
+    const bad = await call('POST', '/session-superagent/credentials', { gitlabToken: 'not-a-pat' })
+    assert.equal(bad.statusCode, 400)
+    assert.match(bad.json().error, /glpat-/)
+
+    const cleared = await call('POST', '/session-superagent/credentials', { gitlabToken: '' })
+    assert.equal(cleared.statusCode, 200)
+    assert.equal(cleared.json().credentials.gitlabToken, 'none')
+
+    // 回归守护：Gitee 令牌的既有校验不变
+    const gitee = await call('POST', '/session-superagent/credentials', { giteeToken: 'a'.repeat(32) })
+    assert.equal(gitee.statusCode, 200)
+    assert.equal(gitee.json().credentials.giteeToken, 'configured')
+    const giteeBad = await call('POST', '/session-superagent/credentials', { giteeToken: 'zzz' })
+    assert.equal(giteeBad.statusCode, 400)
+  } finally {
+    restore()
+  }
+})

@@ -32,6 +32,7 @@ const {
   statusView,
 } = await import('../lib/watch.js')
 const { DEFAULT_ACK_LABEL_GITEE } = await import('../lib/gitee.js')
+const { DEFAULT_ACK_LABEL_GITLAB } = await import('../lib/gitlab.js')
 
 const BRAND = '夜莺'
 const ACK_GITHUB = '夜莺:已处理'
@@ -78,17 +79,19 @@ const issue = (number) => ({
   labels: [],
 })
 
-test('Config：默认品牌与两个默认 ack 标签，自定义字段各自生效', () => {
+test('Config：默认品牌与三个默认 ack 标签，自定义字段各自生效', () => {
   assert.equal(typeof Config, 'function', 'lib/index.js 必须导出 schemastery Config')
   const defaults = Config({})
   assert.equal(defaults.brandName, DEFAULT_BRAND_NAME)
   assert.equal(defaults.defaultAckLabel, DEFAULT_ACK_LABEL)
   assert.equal(defaults.defaultAckLabelGitee, DEFAULT_ACK_LABEL_GITEE)
+  assert.equal(defaults.defaultAckLabelGitlab, DEFAULT_ACK_LABEL_GITLAB)
 
   const custom = Config({ brandName: BRAND })
   assert.equal(custom.brandName, BRAND)
   assert.equal(custom.defaultAckLabel, DEFAULT_ACK_LABEL, '没填的字段要由 schema 补默认值')
   assert.equal(custom.defaultAckLabelGitee, DEFAULT_ACK_LABEL_GITEE)
+  assert.equal(custom.defaultAckLabelGitlab, DEFAULT_ACK_LABEL_GITLAB)
 })
 
 test('normalize：trim、空值回落、非法 Gitee 标签回落默认', () => {
@@ -137,6 +140,8 @@ test('statusView 用配置的默认 ack（按 provider），显式 ack 不动', 
     statusView([{ repo: 'a/b', provider: 'github', sessionId: 's', ackLabel: 'team:done' }], options).watchers[0].ackLabel,
     'team:done',
   )
+  // GitLab：配置映射里没有 gitlab 键时回落插件默认（与 GitHub/Gitee 同一口径）
+  assert.equal(statusView([{ repo: 'a/b', provider: 'gitlab', sessionId: 's' }], options).watchers[0].ackLabel, DEFAULT_ACK_LABEL_GITLAB)
   // 不传时保持旧默认
   assert.equal(statusView([{ repo: 'a/b', provider: 'github', sessionId: 's' }]).watchers[0].ackLabel, DEFAULT_ACK_LABEL)
   assert.equal(statusView([{ repo: 'a/b', provider: 'gitee', sessionId: 's' }]).watchers[0].ackLabel, DEFAULT_ACK_LABEL_GITEE)
@@ -157,16 +162,21 @@ test('/state 顶层下发 brandName 与 defaultAckLabels；缺省 ack 按品牌�
       id: 'acme/explicit#session-brand', repo: 'acme/explicit', provider: 'github',
       sessionId: 'session-brand', intervalSec: 60, enabled: false, ackLabel: 'team:done',
     },
+    'gitlab:acme/legacy#session-brand': {
+      id: 'gitlab:acme/legacy#session-brand', repo: 'acme/legacy', provider: 'gitlab',
+      sessionId: 'session-brand', intervalSec: 60, enabled: false,
+    },
   }
   __test.writeState(state)
 
   const body = await getState()
   assert.equal(body.brandName, BRAND, '/state 必须下发品牌名')
-  assert.deepEqual(body.defaultAckLabels, { github: ACK_GITHUB, gitee: ACK_GITEE })
+  assert.deepEqual(body.defaultAckLabels, { github: ACK_GITHUB, gitee: ACK_GITEE, gitlab: DEFAULT_ACK_LABEL_GITLAB })
   const byId = new Map(body.watchers.map((w) => [w.id, w]))
   assert.equal(byId.get('acme/legacy#session-brand').ackLabel, ACK_GITHUB)
   assert.equal(byId.get('gitee:acme/legacy#session-brand').ackLabel, ACK_GITEE)
   assert.equal(byId.get('acme/explicit#session-brand').ackLabel, 'team:done', '已有显式 ack 不能被默认覆盖')
+  assert.equal(byId.get('gitlab:acme/legacy#session-brand').ackLabel, DEFAULT_ACK_LABEL_GITLAB, 'GitLab 守按配置派生默认 ack')
 })
 
 test('历史 Gitee 守存的旧标签仍被迁移，但不吞掉配置默认值', () => {
