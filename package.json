@@ -61,6 +61,7 @@
     "lib/rooms/modular-runtime.js",
     "lib/rooms/modular-outbox-host.js",
     "lib/gh-format.js",
+    "lib/wake-text.js",
     "lib/pr-watch.js",
     "lib/repo-scan.js",
     "lib/redact.js",
