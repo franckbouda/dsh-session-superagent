@@ -97,3 +97,28 @@ test('wakeSourceFacts：标签在行尾、只有一条、以及没有标签三�
   assert.equal(mk('(issue) 标签: only-one https://a/b/1').labels, 'only-one', '单标签 + URL')
   assert.equal(mk('(issue) 无标签行 https://a/b/1').labels, undefined, '没有标签时不该编一个空的')
 })
+
+// ── Issue #3 : 唤醒正文法语化（locale fr）后的 source 推导 ──────────
+// 法语 wake 的 repo / cause / 标签必须和 zh 一样能被 wakeSourceFacts 正确抽出，
+// 否则 Hub 按 source 拼 subject 时，法语守会丢掉仓库与标签。
+test('wakeSourceFacts：法语 wake 抽出 repo、cause=issue 与 Étiquettes 标签', () => {
+  const body = '【主理鱼】acme/widgets — 1 nouvelle(s) activité(s) : #42 [open] Titre — @alice (issue) Étiquettes : p1, bug Assignés : @x https://github.com/acme/widgets/issues/42'
+  const facts = __test.wakeSourceFacts(body, 'github')
+  assert.equal(facts.repo, 'acme/widgets')
+  assert.equal(facts.cause, 'issue', '法语新动态抬头 → issue')
+  assert.equal(facts.labels, 'p1,bug', 'Étiquettes 在 Assignés 前停住')
+  assert.equal(facts.channel, 'github')
+})
+
+test('wakeSourceFacts：法语首次同步无活动字样 → cause=repo（与 zh 对齐）', () => {
+  const body = '【主理鱼】acme/widgets — première synchronisation : 3 élément(s) en attente dans le dépôt : #1 [open] T — @a (issue) https://x/1'
+  const facts = __test.wakeSourceFacts(body)
+  assert.equal(facts.repo, 'acme/widgets')
+  assert.equal(facts.cause, 'repo')
+})
+
+test('wakeSourceFacts（反向）：无法/中活动字样的文本不得猜成 issue', () => {
+  const facts = __test.wakeSourceFacts('【主理鱼】o/r nouveau commit : abc1234 auteur @x')
+  assert.notEqual(facts.cause, 'issue')
+})
+
