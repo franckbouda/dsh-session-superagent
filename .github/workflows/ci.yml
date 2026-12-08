@@ -47,6 +47,12 @@ jobs:
       - name: 门禁（单测 / 语法 / 路由 / 打包内容 / 文案 / 术语 / UI）
         run: node scripts/preflight.mjs --fast ${{ github.event_name == 'pull_request' && '--no-maintenance' || '' }}
 
+      # Issue #63 : la suite du workspace packages/dsh-gate a sa propre commande test ;
+      # on l'exécute en étape isolée pour que son échec rende la CI rouge et que les
+      # deux décomptes (plugin / workspace) soient publiés séparément.
+      - name: Workspace dsh-gate（suite isolée，décompte séparé）
+        run: cd packages/dsh-gate && npm test
+
       - name: UI 体检（写死颜色 / 可访问性 / 官方结构）
         run: node scripts/ui-audit.mjs
 

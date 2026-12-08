@@ -14,7 +14,8 @@ import { tempDir } from './fixtures/tmpdir.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPT = join(ROOT, 'scripts', 'check-profile-version.mjs')
-const PKG = 'dsh-session-superagent'
+// Issue #64 : le paquet inspecté suit les métadonnées du dépôt (fork), pas l'amont.
+const PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).name
 
 /** 造一个假 DSH_HOME：profiles/<name>/{package.json, node_modules/<pkg>/package.json}。 */
 function makeHome({ declared, installed }) {
