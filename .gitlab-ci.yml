@@ -28,6 +28,8 @@ default:
     - cd ../..
     - node scripts/ui-audit.mjs
     - node scripts/check-docs.mjs
+    # Issue #55 : dérive i18n détectée en MR (manifeste source/cible/empreinte).
+    - node scripts/i18n-coverage.mjs --check
     - npm pack --dry-run
 
 .test-node22:

@@ -53,6 +53,10 @@ jobs:
       - name: Workspace dsh-gate（suite isolée，décompte séparé）
         run: cd packages/dsh-gate && npm test
 
+      # Issue #55 : dérive i18n détectée en PR (manifeste source/cible/empreinte).
+      - name: Couverture française + dérive i18n
+        run: node scripts/i18n-coverage.mjs --check
+
       - name: UI 体检（写死颜色 / 可访问性 / 官方结构）
         run: node scripts/ui-audit.mjs
 
