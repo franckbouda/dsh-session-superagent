@@ -7,6 +7,7 @@
 // 夹具取自 2026-12-07 gitlab.com 公开 API 真机响应 + 官方文档 doc/api/notes 示例（issue #7）。
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { isForkPr } from '../lib/pr-watch.js'
 
 import {
   GITLAB_API, gitlabProjectId, normalizeGitlabState, normalizeGitlabItem, normalizeGitlabList,
@@ -222,14 +223,23 @@ test('写评论：POST /issues/:iid/notes，body 参数；token 进 private-toke
   assert.equal(captured2.headers['private-token'], undefined, '缺 token 时不发认证头')
 })
 
-test('打标签：POST /issues/:iid/labels，body {labels: [name]}（POST = 追加，不是 PUT 全量替换）', async () => {
+test('addGitlabLabel uses the issue update API with additive label semantics', async () => {
   let captured = null
-  const res = await addGitlabLabel({ repo: 'o/r', token: 't', number: 7, label: '  主理鱼:已处理  ', fetchImpl: async (url, init) => { captured = { url, init }; return created201() } })
+  const res = await addGitlabLabel({ repo: 'o/r', token: 't', number: 7, label: '  主理鱼:已处理  ', fetchImpl: async (url, init) => { captured = { url, init }; return okRes({}) } })
   assert.equal(res.ok, true)
-  assert.ok(captured.url.endsWith('/projects/o%2Fr/issues/7/labels'), captured.url)
-  assert.deepEqual(JSON.parse(captured.init.body), { labels: ['主理鱼:已处理'] }, '标签名 trim、数组形状')
+  assert.equal(captured.url, GITLAB_API + '/projects/o%2Fr/issues/7')
+  assert.equal(captured.init.method, 'PUT')
+  assert.deepEqual(JSON.parse(captured.init.body), { add_labels: '主理鱼:已处理' })
   const empty = await addGitlabLabel({ repo: 'o/r', number: 7, label: '   ', fetchImpl: async () => created201() })
   assert.equal(empty.ok, false, '空标签名 → 报错，不发请求')
+})
+
+test('GitLab rejects comma-delimited ack labels before making a request', async () => {
+  let requests = 0
+  const options = { repo: 'o/r', number: 7, label: 'first,second', fetchImpl: async () => { requests++; return okRes({}) } }
+  assert.equal((await addGitlabLabel(options)).ok, false)
+  assert.equal((await ensureGitlabLabel(options)).ok, false)
+  assert.equal(requests, 0)
 })
 
 test('whoami / repo / 单条 issue：URL 与归一', async () => {
@@ -365,6 +375,21 @@ const gitlabMr = (over = {}) => ({
 })
 
 const okFetch = (body) => async () => ({ ok: true, status: 200, headers: {}, text: async () => JSON.stringify(body) })
+
+test('GitLab project MR list identifies forks by project IDs without extra requests', async () => {
+  const rows = [
+    { iid: 1, source_project_id: 41372369, target_project_id: 278964 },
+    { iid: 2, source_project_id: 278964, target_project_id: 278964 },
+    { iid: 3, source_project_id: null, target_project_id: 278964 },
+    { iid: 4, source_project: { path_with_namespace: 'group/demo' }, target_project_id: 278964 },
+  ]
+  let requests = 0
+  const fetchImpl = async () => { requests++; return okRes(rows) }
+  const result = await listGitlabMrPs({ repo: 'gitlab-org/gitlab', fetchImpl })
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.prs.map(isForkPr), [true, false, false, false])
+  assert.equal(requests, 1)
+})
 
 test('listGitlabMrPs：MR → PR 模型（fork 判定字段、草稿、pipeline/merge 状态、headAuthor 保守空）', async () => {
   const requested = []

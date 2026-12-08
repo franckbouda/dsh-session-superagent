@@ -149,8 +149,9 @@ test('数据源房：Gitee 可选 ack 使用裸数组标签体', async () => {
   assert.equal(addLabel.init.body, '["主理鱼-已处理"]')
 })
 
-test('数据源房：GitLab 可选 ack 使用对象标签体，且只收 issue（MR 是 issue #9）', async () => {
+test('GitLab provider acknowledges an issue without replacing existing labels', async () => {
   const writes = []
+  const labels = ['priority']
   const provider = createGitlabProvider({
     token: 'secret',
     fetchImpl: async (url, init) => {
@@ -161,12 +162,17 @@ test('数据源房：GitLab 可选 ack 使用对象标签体，且只收 issue�
         if (/\/issues\/\d+$/.test(String(url))) {
           return { ok: true, status: 200, text: async () => JSON.stringify({
             iid: 7, title: 't', description: 'd', state: 'opened',
-            labels: [{ name: '主理鱼:已处理' }], author: { username: 'u' },
+            labels, author: { username: 'u' },
             user_notes_count: 1, updated_at: '2026-12-07T00:00:00Z',
             web_url: 'https://gitlab.com/o/r/-/issues/7',
           }) }
         }
         return { ok: true, status: 200, text: async () => '[]' }
+      }
+      if (method === 'PUT' && url.endsWith('/issues/7')) {
+        const body = JSON.parse(init.body)
+        assert.deepEqual(body, { add_labels: '主理鱼:已处理' })
+        labels.push(body.add_labels)
       }
       return { ok: true, status: 200, text: async () => '{}' }
     },
@@ -175,8 +181,7 @@ test('数据源房：GitLab 可选 ack 使用对象标签体，且只收 issue�
   const out = await provider.acknowledge({ repo: 'o/r', number: 7, label: '主理鱼:已处理', note: 'done' })
   assert.equal(out.ok, true)
   assert.equal(out.labelCreated, false)
-  const addLabel = writes.find((call) => call.url.endsWith('/issues/7/labels'))
-  assert.equal(addLabel.init.body, '{"labels":["主理鱼:已处理"]}')
+  assert.deepEqual(labels, ['priority', '主理鱼:已处理'])
   const note = writes.find((call) => call.url.endsWith('/issues/7/notes'))
   assert.equal(note.init.body, '{"body":"done"}')
   // 反向：MR 回写明确拒绝，不发任何请求
