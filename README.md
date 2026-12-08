@@ -9,7 +9,7 @@
   puis traite les affaires selon les règles du dépôt.
 </p>
 
-> 🇫🇷 Traduction française (issue #19) — la version zh ([README.md](README.md)) reste la source de vérité ; cette page est additive. Les valeurs de configuration (noms de marque, étiquettes, chemins, commandes) ne sont pas traduites.
+> 🇫🇷 Traduction française (issue #19) — la version zh ([README.zh.md](README.zh.md)) reste la référence de contenu ; cette page est le README principal depuis la restructuration du owner (2026-12-08). Les valeurs de configuration (noms de marque, étiquettes, chemins, commandes) ne sont pas traduites.
 
 <p align="center">
   <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.3-green.svg" alt="version"></a>

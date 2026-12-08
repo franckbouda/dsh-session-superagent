@@ -9,7 +9,7 @@
   醒来后按仓库规则把事办了。
 </p>
 
-> 🇫🇷 [Lecture en français](README.fr.md) — traduction additive (issue #19) ; la version zh reste la source de vérité.
+> 🇫🇷 [Lecture en français](README.md) — le README principal est désormais la version française (restructuration du owner, 2026-12-08) ; cette page zh reste la référence de contenu.
 
 <p align="center">
   <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.3-green.svg" alt="version"></a>

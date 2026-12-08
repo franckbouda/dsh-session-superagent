@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-08T23:07:15.675Z",
-  "sources": 387,
+  "generatedAt": "2026-12-08T23:49:17.744Z",
+  "sources": 388,
   "targets": 1,
   "coverage": 0.3,
   "entries": {
@@ -39,10 +39,10 @@
       "target": null,
       "targetFp": null
     },
-    "README.md": {
-      "fp": "1f0b0e3cf7752b61",
-      "target": "README.fr.md",
-      "targetFp": "d5cfc7c233842646",
+    "README.zh.md": {
+      "fp": "74a54f42b6a60ef6",
+      "target": "README.md",
+      "targetFp": "cea2e88f01ecfb44",
       "parity": "ok"
     },
     "SECURITY.md": {

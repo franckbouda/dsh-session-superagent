@@ -76,7 +76,7 @@
     "lib/semver.js",
     "cordis.patch.yml",
     "README.md",
-    "README.fr.md",
+    "README.zh.md",
     "AGENTS.md",
     "SETUP.md",
     "CHANGELOG.md",

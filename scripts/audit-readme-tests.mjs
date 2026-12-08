@@ -13,7 +13,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
 // 审核 T25：以前用 `match` 只取**第一处** —— README 里第二处写错也看不见。
 // README 同时说「369 项单测」的地方不止一处，全部收集，要求它们一致。
-const claims = [...readme.matchAll(/(\d+)\s*项单测/g)].map((m) => m[1])
+// Le README principal est passé au français (restructuration owner 2026-12-08) :
+// collecter les deux motifs (zh « N 项单测 » et fr « N tests unitaires »).
+const claims = [
+  ...[...readme.matchAll(/(\d+)\s*项单测/g)].map((m) => m[1]),
+  ...[...readme.matchAll(/Actuellement\s+(\d+)\s+tests unitaires/g)].map((m) => m[1]),
+]
 const claimed = claims.length > 0 ? claims[0] : null
 const claimsDisagree = new Set(claims).size > 1
 

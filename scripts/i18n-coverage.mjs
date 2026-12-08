@@ -86,15 +86,22 @@ function parity(src, tgt, srcRel, tgtRel) {
   return diffs
 }
 
+// Restructuration owner 2026-12-08 : README.md est désormais le README PRINCIPAL en
+// français ; la référence zh vit dans README.zh.md. On donc exclude README.md des sources
+// zh et on apparie README.zh.md -> README.md (et non README.zh.fr.md).
+const FR_MAIN = 'README.md'
+const TARGET_ALIAS = { 'README.zh.md': 'README.md' }
+
 const sources = listSources(ROOT)
 const entries = {}
 const drift = []
 const warns = []
 let targets = 0
 for (const src of sources) {
+  if (src === FR_MAIN) continue
   const content = readFileSync(join(ROOT, src), 'utf8')
   const fp = sha(content)
-  const targetRel = src.replace(/\.md$/, '.fr.md')
+  const targetRel = TARGET_ALIAS[src] || src.replace(/\.md$/, '.fr.md')
   const targetAbs = join(ROOT, targetRel)
   const hasTarget = existsSync(targetAbs)
   if (hasTarget) targets += 1
