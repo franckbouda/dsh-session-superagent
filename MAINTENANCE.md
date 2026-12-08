@@ -7,9 +7,10 @@
 
 | 项 | 值 |
 |---|---|
-| 仓库 | **主仓 `MYCF711/dsh-session-superagent`**（`remote=upstream`）—— 所有 tag / Release / npm 都从这里出 |
-| 实验仓 | `MYCF711/dsh-session-superagent-refactor`（`remote=origin`）—— 模块化房间重构的**历史快照**，停在 `95b5a72`，早已不跟随主线。**不要从这里取版本**。 |
-| npm 包名 | `dsh-session-superagent` |
+| 仓库 | **fork `franckbouda/dsh-session-superagent`** —— 当前谱系：所有 tag / Release / npm 都从这里出 |
+| 上游（历史） | `MYCF711/dsh-session-superagent`（`remote=upstream`）—— 分叉起点与历史快照；**不再从上游发布** |
+| 实验仓 | `MYCF711/dsh-session-superagent-refactor` —— 模块化房间重构的**历史快照**，停在 `95b5a72`。**不要从这里取版本**。 |
+| npm 包名 | `dabou-dsh-superagent`（fork 谱系；上游名 `dsh-session-superagent` 仅历史） |
 | 当前版本 | `0.0.3`（已发布：tag `v0.0.3` / GitHub Release `v0.0.3` / npm `latest=0.0.3`，main CI 双 Node 通过） |
 | 上游基线 | 上游 `MYCF711/dsh-session-superagent` 的 `0.11.0` 是**分叉起点**，不是当前能力上限 |
 | 形态 | DSH 插件：15 个工具 + 16 条路由 + 客户端面板与状态栏圆环 |

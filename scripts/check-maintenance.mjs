@@ -126,11 +126,13 @@ const since = tags.has(tag) ? run('git', ['diff', '--name-only', tag + '..HEAD',
 const dirtyFiles = since.split('\n').filter(Boolean)
 const dirty = dirtyFiles.length
 check(
-  '自上个 tag 起未改动运行时代码（未 bump 不算错，只提示）',
+  // Issue #70 : ce contrôle est BLOQUANT à la livraison (exit 1) — le libellé doit le dire,
+  // pas «只提示». Un runtime modifié sans bump doit obtenir une nouvelle version avant publish.
+  '自上个 tag 起未改动运行时代码（阻塞项：运行时代码有改动必须先 bump 再交付）',
   dirty === 0,
   dirty === 0
     ? '干净（已扫 lib/ bin/ client.js ui-*.js cordis.patch.yml packages/dsh-gate/{lib,bin,gates}；scripts/ 是验收工装，不计）'
-    : dirty + ' 个文件已改，尚未 bump 版本：' + dirtyFiles.slice(0, 5).join(' / ') + (dirty > 5 ? ' …' : ''),
+    : dirty + ' 个运行时代码文件自上个 tag 已改但版本未 bump —— 阻塞发布：按 UPDATING.md 先出新版本号再交付：' + dirtyFiles.slice(0, 5).join(' / ') + (dirty > 5 ? ' …' : ''),
 )
 
 
