@@ -453,7 +453,7 @@ test('/update 只读地报告版本（离线/在线都必须给出 current）', 
   assert.equal(typeof body.current, 'string', '必须给出当前版本')
   assert.equal(typeof body.hasUpdate, 'boolean', 'hasUpdate 必须是布尔值')
   // 命令模板里必须带包名，客户复制出去就能跑
-  assert.ok(String(body.command).includes('dsh-session-superagent'), 'command 要含包名：' + body.command)
+  assert.ok(String(body.command).includes('dabou-dsh-superagent'), 'command 要含包名：' + body.command)
 })
 
 test('面板可设限流：batchLimit / maxWakesPerHour 会被夹紧并回传', async () => {

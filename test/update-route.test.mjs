@@ -239,7 +239,7 @@ test('成功：省略 version 时使用 checkUpdate 的 latest，不使用 @late
   let registryCalls = 0
   globalThis.fetch = async (url) => {
     registryCalls += 1
-    assert.equal(String(url), 'https://registry.npmjs.org/dsh-session-superagent/latest')
+    assert.equal(String(url), 'https://registry.npmjs.org/dabou-dsh-superagent/latest')
     return { ok: true, json: async () => ({ version: '0.9.272', dist: {} }) }
   }
   const requests = []
@@ -349,7 +349,8 @@ test('installed 不可用时无 version POST 以 running 防降级，installed �
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   for (const installedVersion of [null, 'not-semver', '0.1000.0']) {
     let runs = 0
-    globalThis.fetch = async () => ({ ok: true, json: async () => ({ version: '0.9.272', dist: {} }) })
+    // latest 必须低于 running (0.0.1) 才构成「静默降级」场景（版本基线重置后同步调整 stub）
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ version: '0.0.0', dist: {} }) })
     const route = await setup({
       installedVersion,
       runner: async () => { runs += 1; return { code: 0 } },
