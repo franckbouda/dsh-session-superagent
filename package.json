@@ -49,6 +49,7 @@
     "lib/rooms/thread-subscription.js",
     "lib/rooms/execution-assignment.js",
     "lib/rooms/executor-host.js",
+    "lib/host-service.js",
     "lib/rooms/session-create.js",
     "lib/rooms/outbox.js",
     "lib/rooms/admission-eval.js",

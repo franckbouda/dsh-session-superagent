@@ -48,3 +48,18 @@ test('executor-host 缺能力和相对 workdir 显式失败，不回退当前 se
   )
   assert.equal(workerSessionId('ticket:x'), 'worker-ticket:x')
 })
+
+
+test('executor with a Cordis-like ctx: sessionController found via ctx.get (issue #15)', async () => {
+  const services = { sessionController: { resolveAgent: async (id) => ({ agent: { id } }) } }
+  const ctx = new Proxy({}, {
+    get(_t, prop) {
+      if (prop === 'get') return (name) => services[name]
+      throw new Error(`cannot get property "${prop}" without inject`)
+    },
+  })
+  const out = await createDshExecutor(ctx).start({ ticket: { id: 't1' }, assignment: { workdir: '/tmp/t1' } })
+  assert.equal(out.ok, true)
+  assert.equal(out.sessionId, 'worker-t1')
+})
+
