@@ -50,7 +50,7 @@ gh run list --workflow ci --limit 3
 
 ```bash
 node scripts/check-maintenance.mjs                 # 六项：CHANGELOG / tag / 四处版本一致
-gh release view v<版本> --repo MYCF711/dsh-session-superagent --json name,isLatest
+gh release view v<版本> --repo franckbouda/dsh-session-superagent --json name,isLatest
 node -e "console.log(require('<安装副本>/package.json').version)"
 ```
 
@@ -61,7 +61,7 @@ node -e "console.log(require('<安装副本>/package.json').version)"
 也可以在终端运行：
 
 ```bash
-dsh plugin --profile <p> update dsh-session-superagent
+dsh plugin --profile <p> update dabou-dsh-superagent
 ```
 
 升级走的是**装的时候那条来源**：从 npm 装的就重新解析 npm 的 latest；从 `file:` 或 github 规格装的按那条重解析。
@@ -69,7 +69,7 @@ dsh plugin --profile <p> update dsh-session-superagent
 分不清当时怎么装的就直接重新 add 一次覆盖：
 
 ```bash
-dsh plugin --profile <p> add dsh-session-superagent@latest
+dsh plugin --profile <p> add dabou-dsh-superagent@latest
 ```
 
 > 宿主正在安装/更新其它插件时，CLI 安装可能卡在 `package.json.lock`，报 `atomic-write: timed out waiting for the writer lock`。等当前安装结束后重试，或指定精确版本号即可；不要同时开多个安装。

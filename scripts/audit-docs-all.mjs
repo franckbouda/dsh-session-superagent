@@ -59,6 +59,15 @@ const cmp = (a, b) => {
   return 0
 }
 
+// Fork 版本重置（0.0.1）后「当前版本」不再是版本空间上限：历史 0.x.y（CHANGELOG、子包）
+// 在文档里仍然合法。门槛保持原意——只拦「高于已发布历史上限」的未来稿。
+const historyVersions = [...readFileSync(join(root, 'CHANGELOG.md'), 'utf8').matchAll(/\b(0\.\d+\.\d+)\b/g)].map((m) => m[1])
+for (const sub of readdirSync(join(root, 'packages'))) {
+  const subPkg = join(root, 'packages', sub, 'package.json')
+  if (existsSync(subPkg)) historyVersions.push(JSON.parse(readFileSync(subPkg, 'utf8')).version)
+}
+const ceiling = [current, ...historyVersions].reduce((a, b) => (cmp(b, a) > 0 ? b : a), '0.0.0')
+
 const problems = { tools: [], routes: [], versions: [], paths: [] }
 
 for (const file of files) {
@@ -78,8 +87,9 @@ for (const file of files) {
   }
   // 审核 T25：以前写死 0.[89].x —— 0.10.0 这种会被整条放过。
   // 改成「0.x.y 都算本项目的候选」，再用「比当前版本大」筛（Node 22.x 是 22 开头，天然不进来）。
-  for (const match of text.matchAll(/\b(0\.\d+\.\d+)\b/g)) {
-    if (cmp(match[1], current) > 0) problems.versions.push({ rel, id: match[1] })
+  // 版本必须独立出现：嵌在更长版本串里的（如 Chromium 156.0.8078.96 的 0.8078.96）不是项目版本声明。
+  for (const match of text.matchAll(/(?<![\d.])\b(0\.\d+\.\d+)\b(?![\d.])/g)) {
+    if (cmp(match[1], ceiling) > 0) problems.versions.push({ rel, id: match[1] })
   }
   // 文件路径：全 docs/ 都要能解析（老文档最容易把人带到不存在的文件）
   // 例外：描述**别的仓库**的文档（官方 GUI 源码等），路径本来就不在我们仓库里。

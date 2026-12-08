@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MYCF711/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-2.0.118-green.svg" alt="version"></a>
+  <a href="https://github.com/MYCF711/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.1-green.svg" alt="version"></a>
   <a href="https://www.npmjs.com/package/dsh-session-superagent"><img src="https://img.shields.io/npm/v/dsh-session-superagent?color=4D6BFE" alt="npm"></a>
   <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="license">
 </p>
@@ -69,10 +69,10 @@
 DSH 插件要装进 profile，`npm i` 不会让它生效：
 
 ```bash
-dsh plugin --profile desktop add dsh-session-superagent
+dsh plugin --profile desktop add dabou-dsh-superagent
 
 # 锁定版本（把 <版本> 换成你要的，例如 2.0.99）
-dsh plugin --profile desktop add dsh-session-superagent@<版本>
+dsh plugin --profile desktop add dabou-dsh-superagent@<版本>
 ```
 
 装完重载宿主。开发时用 `file:` 安装，新增文件后要跑 `pnpm run sync:profile`，否则插件会整体不挂载。
@@ -208,7 +208,7 @@ node scripts/check-pr-attribution.mjs --pr 49 --against 41 --repo MYCF711/dsh-se
 
 | 说法 | 来源 |
 |---|---|
-| 当前版本 `2.0.118` | [package.json](package.json)；已打 tag `v2.0.118`、已发 GitHub Release、已发布 npm（`npm view dsh-session-superagent version`） |
+| 当前版本 `0.0.1` | [package.json](package.json)；已打 tag `v0.0.1`、已发 GitHub Release、已发布 npm（`npm view dabou-dsh-superagent version`） |
 | 项目起点 | [deepseek-ai/dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) |
 | DSH 原生 UI | [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)、`$DSH_HOME/DSH-UI-official.md`、`docs/ui-decomp/` |
 | 图标 | [DSH-X/docs/icon-app.png](https://github.com/yyh-001/DSH-X/blob/Staging/docs/icon-app.png)（MIT） |

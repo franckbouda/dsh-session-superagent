@@ -1,6 +1,6 @@
 # SETUP：主理鱼安装剧本
 
-> 给 coding agent：陪操作者把 `dsh-session-superagent` 装进当前 DSH，并绑到一个现有会话。
+> 给 coding agent：陪操作者把 `dabou-dsh-superagent` 装进当前 DSH，并绑到一个现有会话。
 > 操作者只需对自己的 agent 说：「读仓库根目录的 SETUP.md，按它带我安装主理鱼。」
 
 ## 0. 纪律
@@ -52,7 +52,7 @@ printf 'DSH_PROFILE=%s\nDSH_HOME=%s\n' "${DSH_PROFILE-}" "${DSH_HOME-}"
 
 用一条消息列全以下内容，末尾只问「按此计划执行吗？」：
 
-- **安装**：目标 profile；执行 `dsh plugin --profile <profile> add dsh-session-superagent`，已挂载则跳过重复安装。
+- **安装**：目标 profile；执行 `dsh plugin --profile <profile> add dabou-dsh-superagent`，已挂载则跳过重复安装。
 - **绑定**：仓库、当前会话、过滤/作者白名单、`isolated`（开启时含 `workdir`）、goal。
 - **默认值**：`intervalSec:60`、单次 5 条、单 watcher 每小时 6 次、整会话每小时 12 次、默认 ack 标签（GitHub `主理鱼:已处理` / Gitee `主理鱼-已处理`）—— 这三项（`brandName` / `defaultAckLabel` / `defaultAckLabelGitee`）可由插件配置覆盖，计划里按**实际配置**写，见 README「配置」一节；未选的过滤参数省略。
 - **操作者步骤**：需要登录时在自己终端跑 `gh auth login`；token 只填面板凭证字段。Gitee 需要 ack 时先建标签 `主理鱼-已处理`（Gitee 不允许半角冒号），GitHub 首次 ack 会自动建 `主理鱼:已处理`。
@@ -67,7 +67,7 @@ printf 'DSH_PROFILE=%s\nDSH_HOME=%s\n' "${DSH_PROFILE-}" "${DSH_HOME-}"
 2. **装进当前 profile**（把占位符换成已确认值）：
 
    ```bash
-   dsh plugin --profile <profile> add dsh-session-superagent
+   dsh plugin --profile <profile> add dabou-dsh-superagent
    ```
 
    不用 `npm i` 代替 profile 安装。`dsh` 不在 PATH 时保留原报错，把同一条命令交给操作者在自己的 DSH 终端执行。

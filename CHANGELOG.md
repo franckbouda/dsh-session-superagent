@@ -3,6 +3,14 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.1] - 2026-12-08
+
+Fork première release indépendante : sur instruction du owner (issue #14, 2026-12-08), le versionnaging repart de zéro à 0.0.1 et le nom du paquet npm devient `dabou-dsh-superagent`.
+
+- La commande d'installation suit le nouveau nom : `dsh plugin --profile <profile> add dabou-dsh-superagent` ; l'identité du plugin DSH (`dsh-session-superagent`) et le nom de la ligne profile restent inchangés (changer l'id d'une ligne est un major selon §5 — non fait dans ce batch)；
+- Embarque tout le travail fork depuis le baseline 2.0.118 : suivi GitLab (#7-#9), action de sync amont (#6), correction d'injection sessionController (#16)；
+- zh reste la source de vérité, fr est additif.
+
 ## [2.0.118] - 2026-12-07
 
 ### Added：`watch_doctor` 会报「有权限但没挂守、且有 open issue/PR」的仓库
