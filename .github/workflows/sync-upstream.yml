@@ -1,0 +1,31 @@
+name: Sync amont (rapport)
+
+# Issue #6 : détecter les mises à jour du dépôt amont
+# (MYCF711/dsh-session-superagent) et produire un rapport de portage.
+# v1 : rapport seul (stdout + job summary) — le portage/traduction reste
+# une PR humaine. Questions tranchées (issue #6) : validation humaine
+# (pas d’auto-merge), périmètre = chaînes zh des fichiers changés côté
+# amont (marqueures [fork] = portage sans conflit attendu), déclencheur
+# = manuel (workflow_dispatch) + quotidien (schedule).
+# Le chemin zh reste la source de vérité : ce workflow ne modifie aucun
+# fichier (permissions: contents: read).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rapport de sync amont
+        run: node scripts/sync-upstream.mjs
+        env:
+          UPSTREAM_URL: https://github.com/MYCF711/dsh-session-superagent.git
+          UPSTREAM_BRANCH: main
