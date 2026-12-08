@@ -3,6 +3,16 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.3] - 2026-12-08
+
+Correctifs client.js des issues #20 / #50 / #51 / #52 :
+
+- **#20 Superagent introuvable** : la moitié navigateur s'enregistre désormais sous `dabou-dsh-superagent` (nom du paquet publié) — le manifeste hôte demande le module par nom de paquet ; l'ancien nom de paquet laissait le panneau non monté ;
+- **#50** : `routeCandidates` (helper pur) keeps the canonical route always probed and dedupes candidates — an old `/rN` prefix can no longer hide the canonical route after a prefix change ;
+- **#51** : `isIdempotentMethod` (helper pur) — automatic replay on transport error is reserved to idempotent actions ; a mutation with uncertain outcome throws a `resultUnknown` error instead of being resent (double billing) ;
+- **#52** : French becomes a first-class locale (`fr`, `fr-FR`, `fr_CA`…) in `modularCopy` with a complete `fr` catalog (key parity with zh asserted) ;
+- tests : `test/client-issues.test.mjs` (6 cases) ; five versions + CHANGELOG + MAINTENANCE aligned on 0.0.3.
+
 ## [0.0.2] - 2026-12-08
 
 Fix de câblage du bundle après le renommage npm (issue #14) :

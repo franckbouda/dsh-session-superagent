@@ -6,8 +6,31 @@
  * the read-only host route the server half registers; no credential ever
  * crosses this boundary.
  */
+// Issue #20 : la moitié navigateur doit s'enregistrer sous le nom du paquet publié —
+// le manifeste de l'hôte (name de la ligne bundle) demande le module par nom de paquet ;
+// s'enregistrer sous l'ancien nom de paquet laisse le panneau non monté (« Superagent introuvable »).
+//
+// Issues #50 / #51 : deux helpers purs gardés au top level pour que les tests puissent
+// les extraire et les tester unitairement sans booter React.
+const CANONICAL_BASE = '/session-superagent'
+
+function routeCandidates(canonical, current) {
+  const out = [canonical]
+  if (current && current !== canonical) out.push(current)
+  for (let i = 2; i <= 8; i += 1) {
+    const c = canonical + '/r' + i
+    if (!out.includes(c)) out.push(c)
+  }
+  return out
+}
+
+function isIdempotentMethod(init) {
+  const m = String((init && init.method) || 'GET').toUpperCase()
+  return m === 'GET' || m === 'HEAD' || m === 'OPTIONS'
+}
+
 window.__ModuleLoader__.load({
-  id: 'dsh-session-superagent',
+  id: 'dabou-dsh-superagent',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -440,7 +463,7 @@ window.__ModuleLoader__.load({
     }
 
     // 客户端版本探针：每次模块加载写一次，用来确认浏览器里跑的是哪一版
-    const CLIENT_VERSION = '0.0.2'
+    const CLIENT_VERSION = '0.0.3'
 
     // 会话级导航使用官方 root/session slot。服务是可选的：老宿主没有它们时，
     // 全局页仍可用，头部入口明确禁用，Dock 保留旧操作列表；不能用猜来的路由代替真实服务。
@@ -715,7 +738,7 @@ window.__ModuleLoader__.load({
     }
 
     const UPDATE_UNKNOWN_HINT = '请求结果未知，请先重新检查 installed/running，再手动确认'
-    let BASE = '/session-superagent'
+    let BASE = CANONICAL_BASE
     /**
      * 挑「最新的那个服务端实例」。
      *
@@ -724,8 +747,9 @@ window.__ModuleLoader__.load({
      * 所以不能只看「注册成功」，要按实例自报的版本 + routeBase 匹配来选。
      */
     async function discoverBase() {
-      const candidates = [BASE]
-      for (let i = 2; i <= 8; i += 1) candidates.push('/session-superagent/r' + i)
+      // Issue #50 : la route canonique doit toujours être sondée (un ancien /rN ne doit
+      // pas la cacher après un changement de préfixe), candidates dédupliqués.
+      const candidates = routeCandidates(CANONICAL_BASE, BASE)
       let best = null
       for (const base of candidates) {
         try {
@@ -784,6 +808,15 @@ window.__ModuleLoader__.load({
         res = await fetch(BASE + path, init)
       } catch (error) {
         if (updatePost) throw unknownUpdateError(error)
+        // Issue #51 : relance automatique réservée aux actions idempotentes. Une mutation
+        // dont la réponse a été perdue a pu déjà prendre effet côté hôte — la renvoyer
+        // pourrait facturer deux fois. On lève une erreur « résultat inconnu » ; l'UI
+        // relit l'état au lieu de rejouer.
+        if (!isIdempotentMethod(init)) {
+          const failure = error instanceof Error ? error : new Error(String(error))
+          failure.resultUnknown = true
+          throw failure
+        }
         // 前缀失效（这一代被新实例接管并释放了）：重新探一次再试，还不行就把错抛出去
         if (retried) throw error
         await discoverBase()
@@ -1802,11 +1835,48 @@ window.__ModuleLoader__.load({
           clean: 'Clean', editing: 'Editing',
         },
       },
+      // Issue #52 : le français devient une locale de première classe (fr, fr-FR, fr_CA…).
+      fr: {
+        tab: 'Salles', records: 'Ticket records', execution: 'Exécution en cours', health: 'Déploiement et santé', outbox: 'Outbox', draft: 'Brouillon',
+        unknown: 'Inconnu', none: 'Aucun', yes: 'Oui', no: 'Non', all: 'Tous', filterEmpty: 'Aucun Ticket ne correspond à ce filtre.',
+        total: 'Total', open: 'À prendre', assigned: 'En cours', waiting: 'En attente', ended: 'Terminé',
+        currentTicket: 'Ticket actuel', assignment: 'Assignment', session: 'Session', running: 'En cours', queued: 'En file',
+        active: 'Tickets actifs', maxWorkers: 'Limite worker', paused: 'En pause', status: 'État', stateDir: 'Répertoire d’état', problem: 'Problème',
+        pending: 'À envoyer', sending: 'Envoi', sent: 'Envoyé', failed: 'Échec', gone: 'Perdu',
+        attempts: 'Tentatives', history: 'Historique', resumes: 'Reprises', workdir: 'Répertoire de travail',
+        createdAt: 'Créé le', updatedAt: 'Mis à jour le', endedAt: 'Terminé le', endReason: 'Raison de fin',
+        recordsUnknown: 'Ticket records inconnus.', recordsEmpty: 'Aucun Ticket records.',
+        executionUnknown: 'Exécution en cours inconnue.', executionEmpty: 'Aucune exécution en cours.',
+        executionIntro: 'Affiche le Ticket actuel, l’Assignment et la charge worker ; arrêter termine le Ticket actuel, pas une pause globale.',
+        executorRunning: 'Exécuteur en marche', processingPaused: 'Exécution worker en pause', executionIdle: 'Aucune exécution en cours',
+        pauseProcessing: 'Mettre les workers en pause', resumeProcessing: 'Reprendre les workers', pauseMessage: 'Ne met en pause ou en reprise que la nouvelle exécution automatique des workers ; les règles de réveil inline existantes sont inchangées.',
+        openSession: 'Ouvrir la Session',
+        healthUnknown: 'Éléments de santé inconnus.', healthEmpty: 'Aucun élément de santé.',
+        outboxUnknown: 'Outbox inconnu.', outboxEmpty: 'Outbox vide.', draftUnknown: 'Brouillon inconnu.',
+        back: 'Retour aux Ticket records', identifiers: 'Identifiants et exécution',
+        resume: 'Reprendre', stop: 'Arrêter', flush: 'Envoyer l’Outbox', save: 'Enregistrer le brouillon', clear: 'Vider le brouillon',
+        confirm: 'Confirmer', cancel: 'Annuler', resumeTitle: 'Reprendre le Ticket', stopTitle: 'Arrêter le Ticket',
+        resumeMessage: (id) => 'Reprendre ' + id + ' ? Une nouvelle assignation reste nécessaire avant de continuer.',
+        stopMessage: (id) => 'Arrêter ' + id + ' ? L’exécution en cours va se terminer.',
+        draftValue: 'Contenu du brouillon', revision: 'revision', phase: 'Phase', dirty: 'Modifié', unsaved: 'Non enregistré',
+        discard: 'Abandonner les modifications', saving: 'Enregistrement…', saveFailed: 'Échec de l’enregistrement, le brouillon reste en local.',
+        clearFailed: 'Échec du vidage, le brouillon est conservé.', invalidJson: 'Le brouillon doit être un JSON valide.',
+        states: {
+          open: 'À prendre', assigned: 'En cours', waiting: 'En attente', ended: 'Terminé',
+          pending: 'À envoyer', sending: 'Envoi', sent: 'Envoyé', failed: 'Échec', gone: 'Perdu',
+          ready: 'Prêt', error: 'Erreur', starting: 'Démarrage', paused: 'En pause', unknown: 'Inconnu',
+          clean: 'Propre', editing: 'En édition',
+        },
+      },
     }
 
     function modularCopy(locale) {
       const tag = String(locale || '').trim().toLowerCase().replaceAll('_', '-')
-      return MODULAR_VIEW_TEXT[tag === 'en' || tag.startsWith('en-') ? 'en' : 'zh']
+      // Issue #52 : le français est une locale de première classe (fr, fr-FR, fr_CA…),
+      // plus un repli silencieux vers le chinois.
+      if (tag === 'en' || tag.startsWith('en-')) return MODULAR_VIEW_TEXT.en
+      if (tag === 'fr' || tag.startsWith('fr-')) return MODULAR_VIEW_TEXT.fr
+      return MODULAR_VIEW_TEXT.zh
     }
 
     function modularCount(value, copy) {
