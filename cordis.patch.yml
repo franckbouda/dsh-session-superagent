@@ -29,7 +29,7 @@
 # no ordering race.
 - insert:
     - id: session-superagent
-      name: dsh-session-superagent
+      name: dabou-dsh-superagent
 
     - id: preset-hub
       name: '@deepseek-ai/dsh-agent-preset'
