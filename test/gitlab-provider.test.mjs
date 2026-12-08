@@ -324,10 +324,14 @@ test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、�
     // ③ 第三轮：新评论（103）+ 新审批（carol，数量 1→2）→ 再唤醒
     notes.push({ id: 103, body: 'Any update?', author: { username: 'alice' }, created_at: '2026-12-08T01:00:00Z', system: false })
     approvals.approved_by.push({ user: { username: 'carol' } })
-    await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl, wake })
     assert.equal(wakeCalls.length, 2)
     assert.match(wakeCalls[1], /Any update\?/)
-    assert.match(wakeCalls[1], /carol/)
+    assert.match(wakeCalls[1], /^【Suivi MR】acme\/demo#7 — 1 nouveau commentaire, 2 approbations/)
+    assert.match(wakeCalls[1], /^Revue de carol — approbation$/m)
+    assert.match(wakeCalls[1], /^État de la MR : Pipeline : en échec · Fusion : fusionnable$/m)
+    assert.doesNotMatch(wakeCalls[1], /\p{Script=Han}/u)
+    assert.deepEqual(mod.__test.wakeSourceFacts(wakeCalls[1], 'gitlab'), { repo: 'acme/demo', cause: 'pr', channel: 'gitlab' })
     const cursor3 = parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor)
     assert.equal(cursor3.commentId, 103)
     assert.equal(cursor3.reviewId, 2)
@@ -502,6 +506,127 @@ test('credentials 路由：GitLab 令牌校验 glpat- 形状，可配置可清�
     const giteeBad = await call('POST', '/session-superagent/credentials', { giteeToken: 'zzz' })
     assert.equal(giteeBad.statusCode, 400)
   } finally {
+    restore()
+  }
+})
+
+test('watch_pr_ack distingue le diagnostic français d’une erreur brute renvoyée par GitLab', async () => {
+  const restore = useTempState('gitlab-pr-ack-fr-', '1')
+  const originalFetch = globalThis.fetch
+  try {
+    const registered = []
+    mod.apply({ ...ctx, tools: { register: (tool) => registered.push(tool) } }, { locale: 'fr' })
+    const prStartFr = registered.find((tool) => tool.name === 'watch_pr_start')
+    const prAckFr = registered.find((tool) => tool.name === 'watch_pr_ack')
+    await prStartFr.execute({ repo: 'gitlab:acme/demo' })
+    const args = { repo: 'gitlab:acme/demo', pr: 7 }
+    globalThis.fetch = async () => new Response('{}', { status: 200 })
+    const invalidShape = await prAckFr.execute(args)
+    assert.match(invalidShape, /La liste des commentaires doit être un tableau\./)
+    assert.doesNotMatch(invalidShape, /\p{Script=Han}/u)
+    globalThis.fetch = async () => new Response('远程 number is required', { status: 403 })
+    assert.match(await prAckFr.execute(args), /远程 number is required/)
+    globalThis.fetch = async () => new Response('{}', { status: 200 })
+    const jsonError = JSON.parse(await prAckFr.execute({ ...args, format: 'json' }))
+    assert.equal(jsonError.schemaVersion, 1)
+    assert.equal(jsonError.error, '拿最新评论失败：评论列表不是数组')
+  } finally {
+    globalThis.fetch = originalFetch
+    restore()
+  }
+})
+
+// Real tool and adapters, with an isolated state directory and an in-memory HTTP transport.
+const sentinelGitlab = 'fixture-gitlab-only'
+const sentinelGitee = 'fixture-gitee-only'
+const bothForgeTokens = { gitlabToken: sentinelGitlab, giteeToken: sentinelGitee }
+for (const [provider, scenario, credentials, expectedAuth] of [
+  ['gitlab', 'deux identifiants', bothForgeTokens, { 'private-token': sentinelGitlab }],
+  ['gitlab', 'Gitee seulement', { giteeToken: sentinelGitee }, {}],
+  ['gitee', 'deux identifiants', bothForgeTokens, { authorization: 'token ' + sentinelGitee }],
+  ['gitee', 'GitLab seulement', { gitlabToken: sentinelGitlab }, {}],
+]) {
+  test('watch_pr_ack sans commentId isole les identifiants : ' + provider + ', ' + scenario, async (t) => {
+    const restore = useTempState('forge-pr-ack-', '1')
+    try {
+      const requests = []
+      const authorized = Object.keys(expectedAuth).length > 0
+      t.mock.method(globalThis, 'fetch', async (url, options) => {
+        requests.push({ url: new URL(url), method: options.method, headers: Object.fromEntries(new Headers(options.headers)), body: options.body })
+        return authorized
+          ? new Response(JSON.stringify([{ id: 47, body: 'note' }]), { status: 200 })
+          : new Response('fixture 401', { status: 401 })
+      })
+      const registered = []
+      mod.apply({ ...ctx, tools: { register: (tool) => registered.push(tool) } }, { locale: 'fr' })
+      const prStartFr = registered.find((tool) => tool.name === 'watch_pr_start')
+      const prAckFr = registered.find((tool) => tool.name === 'watch_pr_ack')
+      const repo = provider + ':acme/demo'
+      await prStartFr.execute({ repo })
+      writeFileSync(join(process.env.DSH_SUPERAGENT_STATE, 'secrets.json'), JSON.stringify(credentials), { mode: 0o600 })
+      const result = await prAckFr.execute({ repo, pr: 7, format: 'json' })
+
+      assert.equal(requests.length, 1)
+      const [request] = requests
+      assert.equal(request.method, 'GET')
+      assert.equal(request.url.origin, 'https://' + provider + '.com')
+      assert.equal(request.url.pathname, provider === 'gitlab'
+        ? '/api/v4/projects/acme%2Fdemo/merge_requests/7/notes' : '/api/v5/repos/acme/demo/pulls/7/comments')
+      assert.deepEqual(request.headers, { accept: 'application/json', ...expectedAuth })
+      assert.ok(!request.url.href.includes(sentinelGitlab) && !request.url.href.includes(sentinelGitee))
+      assert.equal(request.body, undefined)
+      const receipt = JSON.parse(result)
+      const [watcher] = Object.values(mod.__test.readState().watchers)
+      if (authorized) {
+        assert.equal(receipt.provider, provider)
+        assert.equal(receipt.seenCommentId, 47)
+        assert.equal(watcher.seenComments['7'], 47)
+      } else {
+        assert.match(receipt.error, /fixture 401/)
+        assert.equal(watcher.seenComments['7'], undefined)
+      }
+    } finally {
+      restore()
+    }
+  })
+}
+
+test('watch_ack livre les consignes françaises à la boîte d’envoi sans modifier la note ni le marqueur', async () => {
+  const restore = useTempState('gitlab-ack-label-fr-', '1')
+  const originalFetch = globalThis.fetch
+  try {
+    const registered = []
+    mod.apply({ ...ctx, tools: { register: (tool) => registered.push(tool) } }, { locale: 'fr' })
+    const startFr = registered.find((tool) => tool.name === 'watch_start')
+    const ackFr = registered.find((tool) => tool.name === 'watch_ack')
+    await startFr.execute({ repo: 'gitlab:acme/demo' })
+    globalThis.fetch = () => { throw new Error('appel réseau inattendu') }
+    const note = 'Compte rendu déjà relu 原文'
+    const response = await ackFr.execute({ repo: 'acme/demo', number: 7, label: 'a\u0001b', note })
+    assert.match(response, /Intervention nécessaire/)
+    const message = mod.__test.readState().outbox.find((row) => row.ticketId === 'ticket:gitlab:acme/demo#7')
+    assert.equal(message.status, 'failed')
+    assert.equal(message.body, note)
+    assert.equal(message.channel.label, 'a\u0001b')
+    assert.equal(message.lastError, 'Le nom de l’étiquette GitLab doit contenir au moins un caractère et ne contenir aucun caractère de contrôle.')
+  } finally {
+    globalThis.fetch = originalFetch
+    restore()
+  }
+})
+
+test('La pré-vérification signale en français un dépôt GitLab archivé', async () => {
+  const restore = useTempState('gitlab-archived-fr-', '0')
+  const originalFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify(gitlabProject({ archived: true })), { status: 200 })
+    const registered = []
+    mod.apply({ ...ctx, tools: { register: (tool) => registered.push(tool) } }, { locale: 'fr' })
+    const startFr = registered.find((tool) => tool.name === 'watch_start')
+    const result = await startFr.execute({ repo: 'gitlab:acme/demo' })
+    assert.match(result, /acme\/demo est archivé et accessible en lecture seule/)
+  } finally {
+    globalThis.fetch = originalFetch
     restore()
   }
 })

@@ -88,6 +88,8 @@ test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TE
   assert.deepEqual(frKeys, zhKeys, 'parité de clés zh/fr (y compris states)')
   assert.deepEqual(Object.keys(catalog.fr.states).sort(), Object.keys(catalog.zh.states).sort(), 'parité des sous-états')
   assert.notEqual(catalog.fr.tab, catalog.zh.tab, 'le fr doit être traduit, pas recopié')
+  assert.deepEqual([catalog.fr.records, catalog.fr.outbox, catalog.fr.assignment, catalog.fr.revision],
+    ['Liste des tickets', 'Boîte d’envoi', 'Attribution', 'Révision'])
   const modularCopy = new Function('MODULAR_VIEW_TEXT', extractFunction('modularCopy').replace(/\n    /g, '\n') + '; return modularCopy')(catalog)
   for (const locale of ['fr', 'fr-FR', 'fr_CA', 'FR', 'fr-CA']) {
     assert.equal(modularCopy(locale), catalog.fr, 'locale fr attendue : ' + locale)

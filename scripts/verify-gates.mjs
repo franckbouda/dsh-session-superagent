@@ -35,6 +35,7 @@ const RECOVER_DIR = join(root, '.gate-recover-verify')
 const RECOVER_MANIFEST = join(RECOVER_DIR, 'manifest.json')
 const WATCHED = [
   "README.md",
+  "README.zh.md",
   "client.js",
   "package.json",
   "lib/gh-format.js",
@@ -123,16 +124,21 @@ const record = (name, detected, detail) => {
 
 // ① README 单测数：把数字改错，preflight 的对应项必须红
 {
-  const path = join(root, 'README.md')
-  const original = readFileSync(path, 'utf8')
-  try {
-    writeFileSync(path, original.replace(/(\d+) 项单测/, '9999 项单测'))
-    // 只跑这一条检查（把真实用例数传进去），不必跑整套 preflight
-    const res = run(['scripts/audit-readme-tests.mjs', '215'])
-    record('README 单测数（注入错数字）', res.code !== 0 && /9999/.test(res.out))
-  } finally {
-    writeFileSync(path, original)
-  }
+  const cases = [['README.md', /\d+(?=\s+tests unitaires)/], ['README.zh.md', /\d+(?=\s*项单测)/]]
+  const caught = cases.map(([name, pattern]) => {
+    const path = join(root, name)
+    const original = readFileSync(path, 'utf8')
+    try {
+      const expected = original.match(pattern)?.[0]
+      if (!expected) return false
+      writeFileSync(path, original.replace(pattern, '9999'))
+      const res = run(['scripts/audit-readme-tests.mjs', expected])
+      return res.code !== 0 && res.out.includes('FAIL README 单测数  ' + name + ' : 9999')
+    } finally {
+      writeFileSync(path, original)
+    }
+  })
+  record('README 单测数（注入错数字）', caught.every(Boolean), 'README.md / README.zh.md')
 }
 
 // ② 知识库有据：临时写一条 ✅ 到不存在的版本，检查必须红
@@ -166,10 +172,19 @@ const record = (name, detected, detail) => {
   try {
     // 注入**可见文字**（children），不是 aria-label —— 快照只收可见文案，
     // 以前锚在第一个 '全部暂停' 上，恰好命中 aria-label，于是「改坏了也不红」（假绿）。
-    const mutated = original.replace("}, '全部暂停') : null", "}, '全部暂停（注入）') : null")
-    writeFileSync(path, mutated)
-    const res = run(['scripts/render-panel-copy.mjs', '--check'])
-    record('面板文案快照（注入改字）', res.code !== 0)
+    const originalLabel = "}, uiText('全部暂停', 'Tout suspendre')) : null"
+    const mutations = [
+      ['面板文案.md', "}, uiText('全部暂停（注入）', 'Tout suspendre')) : null"],
+      ['面板文案.fr.md', "}, uiText('全部暂停', 'Tout suspendre (mutation)')) : null"],
+    ]
+    const caught = mutations.map(([name, label]) => {
+      const mutated = original.replace(originalLabel, label)
+      if (mutated === original) return false
+      writeFileSync(path, mutated)
+      const res = run(['scripts/render-panel-copy.mjs', '--check'])
+      return res.code !== 0 && res.out.includes('FAIL docs/' + name + ' differs')
+    })
+    record('面板文案快照（注入改字）', caught.every(Boolean))
   } finally {
     writeFileSync(path, original)
   }
@@ -205,24 +220,28 @@ const record = (name, detected, detail) => {
   }
 }
 
-// 信息密度：往「判定」页多塞四个 Section，density 脚本必须红
+// 信息密度：往实际渲染的判定页注入七个区块 Both locales must report the breached limit.
 {
   const path = join(root, 'client.js')
   const original = readFileSync(path, 'utf8')
-  try {
-    const inject = [
-      "h(Section, { key: 'zzz1', title: '注入块一' }, null),",
-      "h(Section, { key: 'zzz2', title: '注入块二' }, null),",
-      "h(Section, { key: 'zzz3', title: '注入块三' }, null),",
-      "h(Section, { key: 'zzz4', title: '注入块四' }, null),",
-      "h(Section, { key: 'trace', title: '追溯一条'",
-    ].join(String.fromCharCode(10) + '        ')
-    const injected = original.replace("h(Section, { key: 'trace', title: '追溯一条'", inject)
-    writeFileSync(path, injected)
-    const res = run(['scripts/audit-density.mjs'])
-    record('信息密度（注入 4 个区块）', res.code !== 0)
-  } finally {
-    writeFileSync(path, original)
+  const anchor = '}, judge, timeline) : null,'
+  const name = '信息密度（注入 7 个区块）'
+  if (original.split(anchor).length !== 2) {
+    record(name, false, 'Point d’injection du panneau Décisions introuvable ou ambigu.')
+  } else {
+    const sections = Array.from({ length: 7 }, (_, index) =>
+      "h(Section, { key: 'density-" + index + "', title: uiText('密度标记', 'Balise de densité') })")
+    const injected = original.replace(anchor, '}, judge, timeline, ' + sections.join(', ') + ') : null,')
+    try {
+      writeFileSync(path, injected)
+      const res = run(['scripts/audit-density.mjs'])
+      const failures = res.out.split('\n').filter((line) => line.startsWith('FAIL '))
+      const caught = [['zh', '密度标记'], ['fr', 'Balise de densité']].every(([locale, marker]) =>
+        failures.some((line) => line.startsWith('FAIL ' + locale + '/judge ') && line.includes(' > 6 : ') && line.includes(marker)))
+      record(name, res.code !== 0 && caught, 'zh/judge + fr/judge')
+    } finally {
+      writeFileSync(path, original)
+    }
   }
 }
 
@@ -351,16 +370,23 @@ const record = (name, detected, detail) => {
   }
 }
 
-// ⑰ npm pack 内容：把 test/ 临时加进 files，打包清单会带出测试目录 -> 检查必须红
+// ⑰ npm pack : ensure that each fault is rejected for its own reason.
 {
   const path = join(root, 'package.json')
   const original = readFileSync(path, 'utf8')
+  const manifest = JSON.parse(original)
+  const cases = [
+    { overrides: { files: [...manifest.files, 'test'] }, reason: 'fichiers interdits', file: 'test/' },
+    { overrides: { bundleDependencies: [] }, reason: 'fichiers manquants', file: 'node_modules/@mycf711/dsh-gate/lib/display-fr.js' },
+    { overrides: { bundleDependencies: [...manifest.bundleDependencies, '@deepseek-ai/schemastery'] }, reason: 'fichiers interdits', file: 'node_modules/@deepseek-ai/' },
+  ]
   try {
-    const data = JSON.parse(original)
-    data.files = [...(data.files || []), 'test']
-    writeFileSync(path, JSON.stringify(data, null, 2) + String.fromCharCode(10))
-    const res = run(['scripts/audit-pack.mjs'])
-    record('npm pack 内容（注入 test/ 打包）', res.code !== 0)
+    const detected = cases.map(({ overrides, reason, file }) => {
+      writeFileSync(path, JSON.stringify({ ...manifest, ...overrides }, null, 2) + '\n')
+      const res = run(['scripts/audit-pack.mjs'])
+      return res.code === 1 && res.out.includes(reason) && res.out.includes(file)
+    })
+    record('npm pack 内容（注入 test/、缺失翻译、额外依赖）', detected.every(Boolean), detected.map((ok) => ok ? 'PASS' : 'FAIL').join(' / '))
   } finally {
     writeFileSync(path, original)
   }

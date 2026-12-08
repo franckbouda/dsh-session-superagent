@@ -51,9 +51,35 @@ for (const file of files) {
 // 反向检查：docs/kb/ 下每篇是否至少被索引进 docs/kb/README.md（孤儿文档没人会看到）
 const kbDir = join(ROOT, 'docs', 'kb')
 const index = readFileSync(join(kbDir, 'README.md'), 'utf8')
-const orphans = readdirSync(kbDir)
-  .filter((name) => name.endsWith('.md') && name !== 'README.md')
-  .filter((name) => !index.includes(name))
+const kbArticles = readdirSync(kbDir).filter((name) =>
+  name.endsWith('.md') && !name.endsWith('.fr.md') && name !== 'README.md')
+const orphans = kbArticles.filter((name) => !index.includes(name))
+
+// Every original article must appear once in the French index. Follow the
+// French article where one exists and identify links to Chinese originals.
+for (const name of readdirSync(kbDir)) {
+  if (name.endsWith('.fr.md') && name !== 'README.fr.md' && !kbArticles.includes(name.replace(/\.fr\.md$/, '.md'))) {
+    orphans.push(name)
+  }
+}
+const frenchIndex = readFileSync(join(kbDir, 'README.fr.md'), 'utf8')
+const articleRows = [...frenchIndex.matchAll(/^\| \[.*?\]\(([^)]+\.md)\) \| [^|]+ \| (Français|Chinois) \|$/gm)]
+const indexed = new Map()
+const hostedKb = 'https://github.com/franckbouda/dsh-session-superagent/blob/main/docs/kb/'
+for (const [, link, language] of articleRows) {
+  const target = link.startsWith(hostedKb) ? link.slice(hostedKb.length) : link
+  const name = target.replace(/\.fr\.md$/, '.md')
+  if (indexed.has(name) || !kbArticles.includes(name)) orphans.push('README.fr.md → ' + target)
+  indexed.set(name, { target, language })
+}
+for (const name of kbArticles) {
+  const translated = name.replace(/\.md$/, '.fr.md')
+  const available = existsSync(join(kbDir, translated))
+  const row = indexed.get(name)
+  if (row?.target !== (available ? translated : name) || row.language !== (available ? 'Français' : 'Chinois')) {
+    orphans.push('README.fr.md → ' + (available ? translated : name))
+  }
+}
 
 // 板块自检：索引顶部的「板块 → 篇数」必须和各板块下实际列出的条数一致，
 // 否则重构索引时很容易出现"表头写 11 篇、下面只列 9 篇"。

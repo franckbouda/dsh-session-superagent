@@ -44,6 +44,7 @@ function walkDocs(dir, out = []) {
 
 const files = [
   join(root, 'README.md'),
+  join(root, 'README.zh.md'),
   join(root, 'MAINTENANCE.md'),
   join(root, 'HANDOFF.md'),
   ...walkDocs(join(root, 'docs')),
@@ -151,7 +152,7 @@ for (const [label, list] of [
 // 范围限定很重要：`docs/报告-*` 与 `official-decomp/` 是**历史快照**，
 // 里面的「8 个工具」说的是当时的情况，不是对当前状态的声明 —— 拿它跟今天比是误报。
 const CURRENT_STATE_DOCS = [
-  'README.md', 'MAINTENANCE.md', 'AGENTS.md', 'docs/01-架构.md',
+  'README.md', 'README.zh.md', 'MAINTENANCE.md', 'AGENTS.md', 'docs/01-架构.md',
   'docs/设计-Hub三栏UI.md', 'docs/json-契约.md',
 ]
 const wantToolCount = tools.size
@@ -164,6 +165,12 @@ for (const rel of CURRENT_STATE_DOCS) {
   // 排除「工具数」「工具名」这类不是数量的词。
   for (const m of text.matchAll(/(?<![0-9])(\d{1,3})\s*个?\s*工具(?!数|名|集)/g)) {
     if (Number(m[1]) !== wantToolCount) badCounts.push(rel + ' 写「' + m[1] + ' 个工具」→ 实际 ' + wantToolCount)
+  }
+  if (rel === 'README.md') {
+    for (const m of text.matchAll(/(?<![0-9])(\d{1,3})\s+(outils|routes? HTTP)\b/gi)) {
+      const expected = m[2].toLowerCase() === 'outils' ? wantToolCount : wantRouteCount
+      if (Number(m[1]) !== expected) badCounts.push(rel + ' : ' + m[0] + ', attendu ' + expected)
+    }
   }
   for (const m of text.matchAll(/(\d{1,3})\s*条\s*(?:HTTP\s*)?路由/g)) {
     if (Number(m[1]) !== wantRouteCount) badCounts.push(rel + ' 写「' + m[1] + ' 条路由」→ 实际 ' + wantRouteCount)

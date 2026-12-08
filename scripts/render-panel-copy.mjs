@@ -7,14 +7,12 @@
 //   node scripts/render-panel-copy.mjs           # 打印
 //   node scripts/render-panel-copy.mjs --write   # 写入 docs/面板文案.md
 //   node scripts/render-panel-copy.mjs --check   # 与文件比对
-import { existsSync, writeFileSync } from 'node:fs'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deskForm, deskQueue, loadClient, walk, watcher } from '../test/fixtures/panel-harness.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const target = join(root, 'docs', '面板文案.md')
 
 const snap = {
   loading: false,
@@ -43,103 +41,90 @@ const snap = {
   },
 }
 
-const { registrations, render } = loadClient()
-const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
 
-// 触发页同时收集 Issue 与 PR 两种类型：审计三项只在 PR 显示，onlyNewComments 只在 Issue 显示。
-// 只在本脚本里改（deskForm 是模块级对象，独立进程跑完即弃），不动测试夹具的默认形态。
-deskForm.watchKind = 'issue'
-
-const TABS = [
-  ['overview', '总览'],
-  ['judge', '判定'],
-  ['trigger', '触发'],
-  ['settings', '设置'],
+const tabs = [
+  ['overview', '总览', 'Vue d’ensemble'],
+  ['judge', '判定', 'Décisions'],
+  ['trigger', '触发', 'Déclencheurs'],
+  ['settings', '设置', 'Réglages'],
 ]
 
-const lines = []
-lines.push('# 面板文案（由 `scripts/render-panel-copy.mjs` 生成，不要手改）')
-lines.push('')
-lines.push('四个 tab 上客户能读到的文字。改文案会让 `--check` 变红 —— **改动必须是有意的**。')
-lines.push('')
+function renderSnapshot(locale) {
+  const french = locale === 'fr'
+  const { registrations, render, context } = loadClient()
+  const desk = registrations.find((entry) => entry.opts.name === 'main' && entry.opts.key === 'session-superagent')
+  // Examples come from the simulated host, just like titles and notes entered by users.
+  const body = french ? {
+    ...snap.body, locale, sessionTitle: 'Session de maintenance', defaultAckLabels: { github: 'traité' },
+    watchers: snap.body.watchers.map((item) => ({
+      ...item, title: 'Maintenance des composants', ackLabel: 'traité',
+      lastDeferred: 'Cette session a déjà reçu 12 réveils en une heure.',
+      lastError: 'Requête API GitHub : EOF',
+    })),
+  } : snap.body
+  if (french) {
+    context.get('sessions').list.getSnapshot = () => ({
+      phase: 'ready', byId: { s1: { title: 'Session de maintenance' }, 'session-a': { title: 'Session A' } },
+    })
+  }
+  const lines = french
+    ? ['# Textes du panneau', '', 'Cette référence est générée par `scripts/render-panel-copy.mjs` à partir du panneau français et de données de démonstration.', '']
+    : ['# 面板文案（由 `scripts/render-panel-copy.mjs` 生成，不要手改）', '',
+      '四个 tab 上客户能读到的文字。改文案会让 `--check` 变红 —— **改动必须是有意的**。', '']
 
-for (const [tab, label] of TABS) {
-  const kinds = tab === 'trigger' ? ['issue', 'pr'] : [deskForm.watchKind]
-  const text = kinds.flatMap((kind) => {
-    deskForm.watchKind = kind
-    return walk(render(desk, deskQueue(snap, null, {}, tab)))
-      .filter((node) => node.type === '#text')
-      .map((node) => node.text.trim())
-      .filter(Boolean)
-  })
-  const unique = []
-  for (const item of text) if (!unique.includes(item)) unique.push(item)
-  lines.push('## ' + label + '（' + tab + '）')
-  lines.push('')
-  lines.push('`' + unique.length + '` 条文字：')
-  lines.push('')
-    for (const item of unique) lines.push('- ' + item.replace(/\n/g, ' '))
-  lines.push('')
-}
-
-// 首次使用（空态）：没配守、没凭证、没有用量 —— 客户第一眼看到的东西
-const emptySnap = {
-  loading: false,
-  error: null,
-  body: { sessionGoal: null, sessionTitle: null, credentials: {}, sessionUsage: null, watchers: [] },
-}
-
-for (const [tab, label] of TABS) {
-  const tree = render(desk, deskQueue(emptySnap, null, {}, tab))
-  const text = walk(tree)
-    .filter((node) => node.type === '#text')
-    .map((node) => node.text.trim())
-    .filter(Boolean)
-  const unique = []
-  for (const item of text) if (!unique.includes(item)) unique.push(item)
-  if (tab === 'overview') {
-    lines.push('## 首次使用（空态 · ' + label + '）')
-    lines.push('')
-    lines.push('`' + unique.length + '` 条文字：')
-    lines.push('')
+  function section(heading, tab, data, kinds) {
+    const unique = new Set()
+    for (const kind of kinds) {
+      const fixture = { loading: false, error: null, body: data }
+      const queue = deskQueue(fixture, null, {}, tab)
+      queue[3] = { ...deskForm, watchKind: kind }
+      if (french) queue[23] = 'SuperAgent'
+      for (const node of walk(render(desk, queue))) {
+        if (node.type === '#text' && node.text.trim()) unique.add(node.text.trim())
+      }
+    }
+    lines.push('## ' + heading, '', french ? unique.size + ' libellés.' : '`' + unique.size + '` 条文字：', '')
     for (const item of unique) lines.push('- ' + item.replace(/\n/g, ' '))
     lines.push('')
   }
+
+  for (const [tab, zh, fr] of tabs) {
+    section(french ? fr : zh + '（' + tab + '）', tab, body, tab === 'trigger' ? ['issue', 'pr'] : ['issue'])
+  }
+  section(french ? 'Premier démarrage' : '首次使用（空态 · 总览）', 'overview',
+    { locale, sessionGoal: null, sessionTitle: null, credentials: {}, sessionUsage: null, watchers: [] }, ['issue'])
+  // Preserve the byte-for-byte reference of the original Chinese snapshot.
+  if (!french) lines.push('')
+  return lines.join('\n')
 }
 
-const body = lines.join(String.fromCharCode(10)) + String.fromCharCode(10)
-
-// 分级门禁：面板里允许少数长句，但不允许越来越多。
-// 上限取 3 —— 超过就说明"这次又想用长句糊过去"，该拆了。
-const LIMIT_CHARS = 80
-const MAX_LONG = 3
-const allText = lines.filter((line) => line.startsWith('- ')).map((line) => line.slice(2))
-const longOnes = allText.filter((item) => [...item].length > LIMIT_CHARS)
-const worst = allText.reduce((max, item) => Math.max(max, [...item].length), 0)
-
-const mode = process.argv[2] || ''
+const mode = process.argv.find((arg) => arg === '--check' || arg === '--write')
+const selected = process.argv.find((arg) => arg.startsWith('--locale='))?.slice('--locale='.length)
 const limitFlag = process.argv.indexOf('--limit')
-const maxLong = limitFlag > 0 ? Number(process.argv[limitFlag + 1]) : MAX_LONG
-
-if (mode === '--write') {
-  writeFileSync(target, body)
-  console.log('已写入 docs/面板文案.md（' + body.split(String.fromCharCode(10)).length + ' 行）')
-} else if (mode === '--check') {
-  const saved = existsSync(target) ? readFileSync(target, 'utf8') : ''
-  const stats = '最长 ' + worst + ' 字符；超过 ' + LIMIT_CHARS + ' 字符的 ' + longOnes.length + ' 条（上限 ' + maxLong + '）'
-  if (longOnes.length > maxLong) {
-    console.log('FAIL ' + stats)
-    for (const item of longOnes.slice(0, 5)) console.log('  ' + [...item].length + ' 字符：' + item.slice(0, 50))
-    process.exitCode = 1
-  } else if (saved === body) {
-    console.log('PASS 面板文案与当前实现一致（' + body.split(String.fromCharCode(10)).length + ' 行；' + stats + '）')
+const maxLong = limitFlag > 0 ? Number(process.argv[limitFlag + 1]) : 3
+const locales = mode ? ['zh', 'fr'] : [selected || 'zh']
+for (const locale of locales) {
+  if (locale !== 'zh' && locale !== 'fr') throw new Error('Unsupported snapshot locale: ' + locale)
+  const name = locale === 'fr' ? '面板文案.fr.md' : '面板文案.md'
+  const target = join(root, 'docs', name)
+  const body = renderSnapshot(locale)
+  if (mode === '--write') {
+    writeFileSync(target, body)
+    console.log('Wrote docs/' + name)
+  } else if (mode === '--check') {
+    const items = body.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2))
+    const longOnes = items.filter((item) => [...item].length > 80)
+    if (locale === 'zh' && longOnes.length > maxLong) {
+      console.error('FAIL ' + longOnes.length + ' Chinese strings exceed 80 characters (maximum ' + maxLong + ')')
+      process.exitCode = 1
+    }
+    if (!existsSync(target) || readFileSync(target, 'utf8') !== body) {
+      console.error('FAIL docs/' + name + ' differs. Run node scripts/render-panel-copy.mjs --write and review the diff.')
+      process.exitCode = 1
+    } else {
+      console.log('PASS docs/' + name + ' (' + items.length + ' visible strings)')
+    }
   } else {
-    const savedLines = saved.split(String.fromCharCode(10))
-    const nowLines = body.split(String.fromCharCode(10))
-    const changed = nowLines.filter((line, index) => savedLines[index] !== line).length
-    console.log('提示 面板文案有变化：约 ' + changed + ' 行不同 —— 确认后跑 node scripts/render-panel-copy.mjs --write')
-    process.exitCode = 1
+    console.log(body)
   }
-} else {
-  console.log(body)
 }

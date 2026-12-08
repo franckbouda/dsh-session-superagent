@@ -1,0 +1,331 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { gateDisplayRules } from '../packages/dsh-gate/lib/display-fr.js'
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import { tempDir, assertTempStateDir } from './fixtures/tmpdir.mjs'
+import { describeToolFr } from '../lib/tool-descriptions-fr.js'
+import { serverCopy } from '../lib/server-copy.js'
+
+process.env.DSH_SUPERAGENT_STATE = tempDir('dsh-fr-server-')
+process.env.DSH_SUPERAGENT_NO_POLL = '1'
+process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS = '5'
+process.env.DSH_SUPERAGENT_OFFLINE = '1'
+process.env.DSH_SUPERAGENT_UPDATE_OFFLINE = '1'
+assertTempStateDir('server-fr.test.mjs')
+
+const { apply, Config, resolveBrandConfig, __test } = await import('../lib/index.js')
+const { classifyGhError } = await import('../lib/gh-format.js')
+
+function mount(options, withRoutes = false) {
+  const tools = new Map()
+  const routes = new Map()
+  const ctx = {
+    tools: { register(tool) { tools.set(tool.name, tool) } },
+    agents: { currentInitiator: () => ({ id: 'fr-session' }), get: () => null },
+    get: () => null,
+    on() {},
+    effect: (fn) => fn(),
+  }
+  if (withRoutes) ctx.webServer = { register(route) { routes.set(route.path, route); return () => {} } }
+  apply(ctx, options)
+  return { tools, routes, ctx }
+}
+
+test('French tool descriptions cover every registered tool and parameter without changing schema types', async () => {
+  const options = { locale: 'fr_CA', defaultAckLabel: '标签-{0}' }
+  const baseline = mount({}).tools
+  const french = mount(options).tools
+  assert.deepEqual([...french.keys()], [...baseline.keys()])
+  for (const [name, tool] of french) {
+    const source = baseline.get(name)
+    const fr = describeToolFr(name, resolveBrandConfig(options))
+    assert.ok(fr, name)
+    assert.equal(tool.description, fr.description)
+    assert.notEqual(tool.description, source.description)
+    assert.deepEqual(tool.parameters.required, source.parameters.required)
+    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), Object.keys(source.parameters.properties).sort())
+    for (const [key, spec] of Object.entries(tool.parameters.properties)) {
+      assert.deepEqual(spec.type, source.parameters.properties[key].type, name + '.' + key)
+      if (source.parameters.properties[key].description) {
+        assert.ok(fr.parameters[key], name + '.' + key)
+        assert.equal(spec.description, fr.parameters[key])
+      }
+    }
+  }
+  assert.match(french.get('watch_ack').parameters.properties.label.description, /标签-\{0\}/)
+  assert.match(Config.dict.locale.meta.description.fr, /français/)
+})
+
+test('tool display language survives headless operation and preserves raw values and JSON receipts', async () => {
+  const zh = mount({}).tools
+  const fr = mount({ locale: 'fr-FR' }).tools
+  for (const [name, args, expected] of [
+    ['watch_status', {}, '(Aucune veille)'],
+    ['watch_pr_status', {}, '(Aucune veille de PR)'],
+    ['github', {}, '[error: paramètre obligatoire manquant : "path"]'],
+    ['watch_pr_ack', { pr: -1 }, '[error: pr doit être un entier positif.]'],
+    ['watch_trace', { number: 12, repo: '正常-{0}-$&' }, 'Aucune veille ne suit 正常-{0}-$&.'],
+    ['hub_inbox', {}, 'La boîte de réception est vide.'],
+    ['session_create', { repo: 'a/b', workdir: 'relative' }, 'workdir doit être un chemin absolu'],
+    ['watch_doctor', { repo: 'a/b' }, 'Aucune veille configurée'],
+  ]) {
+    const result = await fr.get(name).execute(args)
+    assert.ok(result.includes(expected), name + ': ' + result)
+    if (name !== 'github') {
+      const structured = { ...args, format: 'json' }
+      assert.equal(await fr.get(name).execute(structured), await zh.get(name).execute(structured), name + ' JSON')
+    }
+  }
+  const hint = classifyGhError('HTTP 401', serverCopy('fr'))
+  assert.match(hint.hint, /Authentification gh expirée/)
+  assert.equal(hint.kind, 'auth')
+  assert.equal(hint.short, 'HTTP 401')
+})
+
+test('French state is available before a watcher or modular record exists', async () => {
+  const { routes } = mount({ locale: 'fr-FR' }, true)
+  const route = routes.get('/session-superagent/state')
+  const res = { statusCode: 0, setHeader() {}, end(text) { this.body = JSON.parse(text) } }
+  await route.handler({ method: 'GET', url: '/session-superagent/state', headers: {} }, res)
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.body.locale, 'fr')
+  assert.equal(res.body.modular.locale, 'fr')
+  assert.deepEqual(res.body.watchers, [])
+  assert.equal(res.body.triageSignals[0].label, 'Réouverture')
+  const diagnostic = routes.get('/session-superagent/diagnose')
+  await diagnostic.handler({ method: 'GET', url: '/session-superagent/diagnose', headers: {} }, res)
+  assert.match(res.body.text, /Veilles configurées : 0/)
+  assert.doesNotMatch(res.body.text, /[\p{Script=Han}]/u)
+})
+
+test('CLI language precedence and counters use the missing-state and failed-probe paths', () => {
+  const cli = fileURLToPath(new URL('../bin/check.mjs', import.meta.url))
+  const env = {
+    ...process.env,
+    DSH_SUPERAGENT_STATE: join(process.env.DSH_SUPERAGENT_STATE, 'missing'),
+    DSH_SUPERAGENT_LOCALE: 'zh',
+    LC_ALL: 'zh',
+  }
+  // An invalid port makes fetch fail before any connection leaves the process.
+  const args = [cli, 'check', '--port', '99999']
+  const result = spawnSync(process.execPath, [...args, '--locale', 'fr-CA'], { encoding: 'utf8', env })
+  assert.equal(result.status, 0)
+  assert.match(result.stdout, /Aucun répertoire d’état/)
+  assert.match(result.stdout, /Autodiagnostic réussi\. Contrôles réussis : 2\. Avertissements : 2\./)
+  assert.doesNotMatch(result.stdout, /[\p{Script=Han}]/u)
+  const zh = spawnSync(process.execPath, args, { encoding: 'utf8', env })
+  assert.equal(zh.status, 0)
+  assert.match(zh.stdout, /自检通过/)
+})
+
+test('French gate routes keep native, customized and saved rules separate across reloads', async (t) => {
+  const { routes, ctx } = mount({ locale: 'fr' }, true)
+  const repo = tempDir('fr-gate-project-')
+  const url = '/session-superagent/gates'
+  async function call(path, body) {
+    const req = new EventEmitter()
+    Object.assign(req, { method: body === undefined ? 'GET' : 'POST', url: path, headers: {} })
+    const res = { setHeader() {}, end(text) { this.json = JSON.parse(text) } }
+    queueMicrotask(() => {
+      if (body !== undefined) req.emit('data', Buffer.from(JSON.stringify(body)))
+      req.emit('end')
+    })
+    await routes.get(path.split('?')[0]).handler(req, res)
+    return res
+  }
+  const get = () => call(url + '?repo=' + encodeURIComponent(repo))
+  const preview = () => call(url + '/preview', { repo, trigger: 'issue.reply', body: ' ' })
+  const initial = (await get()).json
+  const native = initial.config.rules.find((rule) => rule.id === 'empty')
+  assert.equal(Object.keys(initial.displayRules).length, initial.config.rules.length)
+  assert.deepEqual(initial.displayRules.empty, initial.scopes.default.displayRules.empty)
+  assert.match(initial.displayRules.empty.label, /Rédiger/)
+  assert.match(native.label, /[\p{Script=Han}]/u)
+  const firstHit = (await preview()).json.hits[0]
+  assert.equal(firstHit.message, native.message)
+  assert.equal(firstHit.displayMessage, initial.displayRules.empty.message)
+
+  // A user may deliberately reuse exactly the original label and description.
+  const custom = { ...native, message: 'Consigne personnalisée 原文 {0}' }
+  const saved = await call(url, { repo, scope: 'project', config: { version: 1, rules: [custom] } })
+  assert.equal(saved.statusCode, 200)
+  const after = (await get()).json
+  assert.deepEqual(after.scopes.project.config.rules[0], saved.json.config.rules[0])
+  assert.equal(after.config.rules.find((rule) => rule.id === 'empty').label, native.label)
+  assert.equal(after.displayRules.empty, undefined)
+  assert.equal(after.scopes.default.displayRules.empty.label, initial.displayRules.empty.label)
+  assert.ok(after.displayRules.secret)
+  const customHit = (await preview()).json.hits[0]
+  assert.equal(customHit.message, custom.message)
+  assert.equal(customHit.displayMessage, undefined)
+  assert.equal(customHit.displayLabel, undefined)
+
+  const invalid = await call(url, { repo, scope: 'project', config: { rules: [{ id: 'XX?!' }] } })
+  assert.equal(invalid.statusCode, 400)
+  assert.equal(invalid.json.code, 'invalid_config')
+  assert.equal(invalid.json.displayError, 'Identifiant de règle invalide : XX?!')
+  assert.match(invalid.json.error, /[\p{Script=Han}]/u)
+
+  const userConfig = join(repo, 'user.json')
+  const former = process.env.DSH_GATE_USER_CONFIG
+  process.env.DSH_GATE_USER_CONFIG = userConfig
+  t.after(() => {
+    if (former === undefined) delete process.env.DSH_GATE_USER_CONFIG
+    else process.env.DSH_GATE_USER_CONFIG = former
+  })
+  writeFileSync(userConfig, JSON.stringify({
+    rules: [],
+    semantic: { enabled: true, mode: 'block', baseURL: 'http://127.0.0.1:1', model: 'fixture' },
+  }))
+  const semanticPreview = (body) => call(url + '/preview', { repo, trigger: 'merge', body, semantic: true })
+  const empty = (await semanticPreview('')).json
+  assert.equal(empty.hits[0].label, '语义复审')
+  assert.equal(empty.hits[0].displayLabel, 'Revue sémantique')
+  assert.equal(empty.hits[0].message, '空回复不能通过语义复审。')
+  assert.equal(empty.hits[0].displayMessage, 'La revue exige un texte non vide.')
+  assert.equal(empty.semantic.warning, '语义复审收到空回复，已跳过模型调用')
+  assert.equal(empty.semantic.displayWarning, 'Le texte est vide. Le modèle n’a pas été sollicité.')
+
+  const external = '语义复审未通过'
+  let content = JSON.stringify({ pass: false, issues: [{ rule: 'scope', reason: external }] })
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content } }] }))
+  const modelHit = (await semanticPreview('Texte')).json.hits[0]
+  assert.equal(modelHit.message, external)
+  assert.equal(modelHit.displayMessage, undefined)
+  assert.equal(modelHit.displayLabel, 'Revue sémantique')
+  content = ''
+  const optimized = await call(url + '/optimize', { repo, prompt: '用户' })
+  assert.equal(optimized.statusCode, 502)
+  assert.equal(optimized.json.error, '提示词润色失败：模型返回空内容')
+  assert.equal(optimized.json.displayError, 'Échec de la reformulation de la consigne : Le modèle a renvoyé un contenu vide.')
+
+  const thirdParty = { id: 'semantic-empty', label: '语义复审', message: external, severity: 'warn' }
+  let providerInput
+  ctx.get = (name) => name === 'gate' ? { check: async (input) => {
+    providerInput = input
+    return { ok: true, hits: [thirdParty], semantic: { skipped: false, warning: external } }
+  } } : null
+  const projected = (await semanticPreview('Texte')).json
+  assert.deepEqual(providerInput, { trigger: 'merge', text: 'Texte', current: undefined, repo })
+  assert.deepEqual(projected.hits, [thirdParty])
+  assert.deepEqual(projected.semantic, { skipped: false, warning: external })
+})
+
+test('shared gate files keep their own wording even when it matches the bundled text', () => {
+  const dir = tempDir('fr-gate-shared-')
+  const original = JSON.parse(readFileSync(new URL('../packages/dsh-gate/gates/default.json', import.meta.url), 'utf8'))
+  const empty = original.rules.find((rule) => rule.id === 'empty')
+  writeFileSync(join(dir, 'shared.json'), JSON.stringify({ rules: [{ ...empty }] }))
+  const scopes = {
+    default: { config: original },
+    project: { path: join(dir, 'gates.json'), config: { extends: './shared.json', rules: [] } },
+  }
+  const result = gateDisplayRules(original, scopes)
+  assert.equal(result.effective.empty, undefined)
+  assert.ok(result.effective.secret)
+  assert.ok(result.builtin.empty)
+})
+
+test('new events use the watcher language without changing cursors, reason codes or older records', async (t) => {
+  const prior = { at: '2025-01-01T00:00:00Z', kind: 'legacy', text: '历史记录' }
+  const who = { locale: 'fr' }
+  let status = 429
+  const external = '原始 forge {0} $&'
+  t.mock.method(globalThis, 'fetch', async () => new Response(external, { status }))
+  for (const provider of ['gitlab', 'gitee']) {
+    const watcher = { id: 'fr-' + provider, repo: 'o/r', provider, sessionId: 'fr-session', events: [prior] }
+    await __test.pollOnce({}, watcher, 60_000, who)
+    assert.equal(watcher.deferReason, 'ratelimit')
+    assert.equal(watcher.events.at(-1).kind, 'ratelimit')
+    assert.equal(watcher.events.at(-1).text, 'Quota ' + (provider === 'gitlab' ? 'GitLab' : 'Gitee') + ' atteint. Nouvelle tentative dans 60 s.')
+    assert.deepEqual(watcher.events[0], prior)
+    const zh = { ...watcher, events: [] }
+    await __test.pollOnce({}, zh, 60_000, { locale: 'zh' })
+    assert.equal(zh.events.at(-1).kind, 'ratelimit')
+    assert.match(zh.events.at(-1).text, /限流/)
+  }
+  status = 502
+  const failed = { id: 'fr-gitlab', repo: 'o/r', provider: 'gitlab' }
+  await __test.pollOnce({}, failed, 60_000, who)
+  assert.equal(failed.lastError, 'GitLab 502 (connexion à GitLab impossible : ' + external + ')')
+  const stale = { etag: '"old"', events: [prior] }
+  assert.equal(__test.settleNotModified(stale, Date.now(), serverCopy('fr')), 'etag-stale')
+  assert.equal(stale.etag, undefined)
+  assert.match(stale.events.at(-1).text, /ETag peut être périmé/)
+
+  const { ctx } = mount(who)
+  const messages = []
+  const agent = { status: 'running', followup(message) { messages.push(message.content[0].text) } }
+  ctx.agents.get = () => agent
+  t.after(() => __test.clearWakeQueues(ctx))
+  const results = []
+  __test.wakeMerged(ctx, 'fr-session', external, (result) => results.push(result), 'fr-event', undefined, 'github', serverCopy('fr'))
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(results[0].queued, true)
+  assert.match(results[0].reason, /Session occupée. Position dans la file : 1/)
+  assert.deepEqual(messages, [])
+  agent.status = 'idle'
+  await __test.flushWakeQueue(ctx, 'fr-session')
+  assert.deepEqual(messages, [external])
+  assert.equal(results.at(-1).ok, true)
+})
+
+test('issue and PR polls classify invalid replies in French and retain external GitHub errors', async () => {
+  const brand = { locale: 'fr' }
+  const entry = () => ({ id: 'fr-poll', sessionId: 'fr-session', repo: 'o/r', provider: 'github', seenComments: {} })
+  const issue = entry()
+  await __test.pollWithItems({}, issue, 60_000, { body: '{}', etag: '"new"' }, brand)
+  assert.match(issue.lastError, /La réponse doit être un tableau/)
+  assert.equal(issue.etag, undefined)
+  assert.ok(issue.nextAt)
+  const pr = entry()
+  await __test.pollPrOnce({}, pr, 60_000, brand, { selfLogin: '' })
+  assert.match(pr.events.at(-1).text, /^Compte courant indisponible/)
+  assert.equal(pr.events.at(-1).kind, 'error')
+  const raw = '返回内容不是 JSON 对象'
+  const external = entry()
+  await __test.pollPrOnce({}, external, 60_000, brand, {
+    selfLogin: 'me', ghRun: async () => ({ code: 4, stderr: raw, stdout: '' }),
+  })
+  assert.equal(external.lastError, 'Sondage des demandes de fusion : ' + raw)
+  const bad = entry()
+  await __test.pollPrOnce({}, bad, 60_000, brand, {
+    selfLogin: 'me', ghRun: async () => ({ code: 0, stdout: 'truncated' }),
+  })
+  assert.match(bad.lastError, /Sondage des demandes de fusion : La réponse contient du JSON invalide/)
+})
+
+test('French HTTP validation keeps status and stable update error codes', async () => {
+  const routes = mount({ locale: 'fr' }, true).routes
+  async function request(method, name, raw) {
+    const req = Object.assign(new EventEmitter(), { method, url: '/session-superagent/' + name, headers: {} })
+    const res = { setHeader() {}, end(text) { this.json = JSON.parse(text) } }
+    queueMicrotask(() => { if (raw !== undefined) req.emit('data', Buffer.from(raw)); req.emit('end') })
+    await routes.get(req.url.split('?')[0]).handler(req, res)
+    return res
+  }
+  const invalid = await request('POST', 'update', '[')
+  assert.equal(invalid.statusCode, 400)
+  assert.deepEqual(invalid.json, { ok: false, code: 'invalid_body', error: 'Le corps de la requête doit être un objet JSON valide.' })
+  const unsupported = await request('DELETE', 'diagnose')
+  assert.equal(unsupported.statusCode, 405)
+  assert.equal(unsupported.json.error, 'Méthode HTTP non autorisée.')
+  const conflict = await request('GET', 'state?scope=global&sessionId=s')
+  assert.equal(conflict.statusCode, 400)
+  assert.equal(conflict.json.error, 'scope=global et sessionId sont incompatibles.')
+  const badRepo = await request('POST', 'watch', JSON.stringify({ repo: 'invalid', sessionId: 's' }))
+  assert.equal(badRepo.statusCode, 400)
+  assert.equal(badRepo.json.error, 'Indiquez le dépôt sous la forme owner/name.')
+  const unknown = await request('POST', 'watch', JSON.stringify({ action: 'poll', id: '用户-{0}' }))
+  assert.equal(unknown.statusCode, 404)
+  assert.equal(unknown.json.code, 'unknown_watcher')
+  assert.match(unknown.json.error, /^Veille introuvable \(用户-\{0\}\)/)
+  const latest = await request('POST', 'update', '{}')
+  assert.equal(latest.statusCode, 503)
+  assert.equal(latest.json.code, 'latest_unavailable')
+  assert.match(latest.json.error, /version latest au format SemVer strict/)
+})

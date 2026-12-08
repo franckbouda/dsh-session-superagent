@@ -1,8 +1,14 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 安装 / 升级 / 发布流程
-    url: https://github.com/MYCF711/dsh-session-superagent/blob/main/UPDATING.md
-    about: 装不上、升级后没变化、发版流程
-  - name: 维护台账（当前状态与已知问题）
-    url: https://github.com/MYCF711/dsh-session-superagent/blob/main/MAINTENANCE.md
-    about: 先看这里，避免重复提问
+  - name: Installer et mettre à jour le plugin
+    url: https://github.com/franckbouda/dsh-session-superagent/blob/main/SETUP.fr.md
+    about: Choisir le profil, activer le français et vérifier le premier réveil.
+  - name: Vérifier une installation dans DSH
+    url: https://github.com/franckbouda/dsh-session-superagent/blob/main/docs/verification-dsh.fr.md
+    about: Comparer les versions, vérifier le panneau et diagnostiquer une veille.
+  - name: 中文安装与升级说明
+    url: https://github.com/franckbouda/dsh-session-superagent/blob/main/UPDATING.md
+    about: 安装、升级与发布流程
+  - name: 中文维护台账
+    url: https://github.com/franckbouda/dsh-session-superagent/blob/main/MAINTENANCE.md
+    about: 当前状态与已知问题

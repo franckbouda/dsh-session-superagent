@@ -54,3 +54,18 @@ test('临时假源删除 Tooltip openOnClick 时，差异明确标记缺失字�
   assert.equal(difference.inline, undefined)
   assert.match(formatAdapterDifferences(result), /host\.Tooltip\.openOnClick[\s\S]*<缺失>/)
 })
+
+test('Modal parity checks both labels even if the embedded and standalone adapters drift together', () => {
+  for (const labels of ["localize('退出', 'Fermer')", "localize('关闭', 'Close')"]) {
+    const original = "localize('关闭', 'Fermer')"
+    const result = auditAdapterParity({ ...sources,
+      hostSource: hostSource.replace(original, labels),
+      clientSource: clientSource.replace(original, labels),
+    })
+    assert.equal(result.ok, false)
+    const difference = result.differences.find((item) => item.path === 'host.Modal.closeLabel')
+    assert.ok(difference, formatAdapterDifferences(result))
+    assert.equal(difference.standalone, difference.inline)
+    assert.notEqual(difference.standalone, difference.expected)
+  }
+})

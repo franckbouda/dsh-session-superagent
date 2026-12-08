@@ -10,7 +10,11 @@ import {
   isStrictSemver,
   pluginAddArguments,
   resolveDshCommand,
+  resolveProfile,
+  runExclusiveUpdate,
+  validateUpdateBody,
 } from '../lib/update.js'
+import { serverCopy } from '../lib/server-copy.js'
 import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
 
 const STATE_DIR = tempDir('zhuli-update-route-')
@@ -651,7 +655,7 @@ test('严格 semver 接受正式版、预发布与 build 元数据', () => {
     assert.equal(isStrictSemver(version), true, version)
   }
   assert.deepEqual(pluginAddArguments('work-profile', '1.2.3-rc.1+build.5'), [
-    'plugin', '--profile', 'work-profile', 'add', 'dsh-session-superagent@1.2.3-rc.1+build.5',
+    'plugin', '--profile', 'work-profile', 'add', 'dabou-dsh-superagent@1.2.3-rc.1+build.5',
   ])
 })
 
@@ -766,7 +770,7 @@ test('生产 spawn runner 使用固定 argv、shell:false，并截断两路输�
   })
   const pending = runner({ version: '0.9.271', profile: 'spawn-profile', timeoutMs: 1000 })
   assert.equal(invocation.file, '/dsh')
-  assert.deepEqual(invocation.args, ['plugin', '--profile', 'spawn-profile', 'add', 'dsh-session-superagent@0.9.271'])
+  assert.deepEqual(invocation.args, ['plugin', '--profile', 'spawn-profile', 'add', 'dabou-dsh-superagent@0.9.271'])
   assert.equal(invocation.options.shell, false)
   assert.equal(invocation.options.env.DSH_PROFILE, 'spawn-profile')
   assert.equal(invocation.options.env.DSH_PROFILE_DIR, '/dsh-profile')
@@ -824,4 +828,26 @@ test('生产 spawn runner 超时 kill 后等 close，仍返回 timeout', async (
   assert.equal(result.code, 'timeout')
   assert.equal(killed, true)
   assert.match(result.error, /未确认安装成功/)
+})
+
+test('la mise à jour française localise les erreurs internes et préserve le diagnostic du programme appelé', async () => {
+  const say = serverCopy('fr-CA')
+  assert.deepEqual(validateUpdateBody({ version: 'latest' }, say), {
+    ok: false, code: 'invalid_version', error: 'Indiquez une version SemVer exacte pour version, par exemple 0.9.271.',
+  })
+  assert.throws(() => resolveProfile({}, say), { code: 'profile_unavailable', message: /Impossible de déterminer le profil DSH/ })
+  assert.throws(() => resolveDshCommand({ say, env: {}, resourcesPath: '', fileExists: () => false }), {
+    code: 'cli_not_found', message: /Commande DSH introuvable/,
+  })
+  const external = '上游 CLI 的原始诊断'
+  const result = await runExclusiveUpdate({
+    say, version: '0.0.3', env: { DSH_PROFILE: 'desktop' },
+    runner: async (request) => {
+      assert.deepEqual(Object.keys(request).sort(), ['profile', 'timeoutMs', 'version'])
+      return { code: 2, stdout: external, stderr: external }
+    },
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.stdout, external)
+  assert.equal(result.stderr, external)
 })

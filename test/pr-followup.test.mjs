@@ -458,3 +458,19 @@ test('截断场景：commit 与 review 已经整条写进消息，交付后不�
   assert.doesNotMatch(wake.calls[1], /新 commit/, 'sha 已交付，不许重报')
   assert.match(wake.calls[1], /body 11/)
 })
+test('Le suivi GitHub transmet en français le commentaire original, les consignes personnalisées et les métadonnées de routage', async () => {
+  const wake = fakeWake()
+  const goal = 'Respecter la convention 团队 et le ticket T-17.'
+  const entry = entryOf({ id: 'pr:o/r#fr', goal, audit: true, adversarialAudit: true, auditMode: 'inline' })
+  const rows = [{ number: 8, headOid: 'aaa1111', comments: [comment(22, 'alice', 'Please keep this quoted line.')] }]
+  await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-FR' }, { ...deps(rows), wake })
+  assert.equal(wake.calls.length, 1)
+  const text = wake.calls[0]
+  assert.equal(text.split('\n')[0], '【Suivi PR】o/r#8 — 1 nouveau commentaire')
+  assert.ok(text.includes('> Please keep this quoted line.'))
+  assert.ok(text.includes('Objectif : ' + goal))
+  assert.ok(text.includes('Contrôles demandés : audit et audit contradictoire dans cette session.'))
+  assert.doesNotMatch(text.replace(goal, ''), /\p{Script=Han}/u)
+  assert.deepEqual(mod.__test.wakeSourceFacts(text, 'github'), { repo: 'o/r', cause: 'pr', channel: 'github' })
+  assert.equal(parsePrCursor(entry.obs['pr:8/comment'].delivered.cursor).commentId, 22)
+})

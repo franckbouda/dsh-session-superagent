@@ -1,50 +1,79 @@
-// 信息密度体检：每个 tab 默认展开几个区块？
-//
-// 判据（写死，不靠感觉）：**默认展开的区块不该超过 6 个**。
-// 超过就说明"首次打开"要扫的东西太多 —— 该把"只在异常时才需要"的收进折叠。
-//
-// 用法：node scripts/audit-density.mjs
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+// Count the Section components users see when they enter each tab. The three
+// columns within the Hub summary are layout columns, outside this component metric.
+import assert from 'node:assert/strict'
+import { deskQueue, loadClient, walk, watcher } from '../test/fixtures/panel-harness.mjs'
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const src = readFileSync(join(root, 'client.js'), 'utf8')
+const limit = 6
+const tabLabels = {
+  zh: { overview: '总览', judge: '判定', trigger: '触发', settings: '设置', modular: '房间' },
+  fr: { overview: 'Vue d’ensemble', judge: 'Décisions', trigger: 'Déclencheurs', settings: 'Réglages', modular: 'Salles' },
+}
 
-const LIMIT = 6
+function textOf(node) {
+  return walk(node).filter((part) => part.type === '#text').map((part) => part.text).join('').trim()
+}
 
-// 每个 tab 的内容来自一个变量（const judge = h(Section, ...) 的串联）
-const VARS = ['overview', 'judge', 'trigger', 'repoSummary', 'settings']
+function visibleSections(node, result = []) {
+  if (!node || typeof node !== 'object') return result
+  if (typeof node.type === 'function') return visibleSections(node.type(node.props), result)
+  if (node.props?.hidden || node.props?.style?.display === 'none') return result
+  if (node.type === 'section' && node.props.className?.split(/\s+/).includes('dt-section')) result.push(node)
+  const closed = node.type === 'details' && !node.props.open
+  for (const child of node.props?.children || []) {
+    if (!closed || child.type === 'summary') visibleSections(child, result)
+  }
+  return result
+}
 
-function sectionsOf(name) {
-  const start = src.indexOf('const ' + name + ' = ')
-  if (start < 0) return null
-  // 取到下一个顶层 const / return 为止
-  const nextCandidates = VARS.map((v) => src.indexOf('const ' + v + ' = ', start + 10)).filter((i) => i > 0)
-  const end = nextCandidates.length > 0 ? Math.min(...nextCandidates) : src.length
-  const body = src.slice(start, end)
-  const titles = [...body.matchAll(/h\(Section, \{[^}]*title: '([^']+)'/g)].map((m) => m[1])
-  const keys = [...body.matchAll(/h\(Section, \{[^}]*key: '([^']+)'/g)].map((m) => m[1])
-  // 条件渲染（`? h(Section ... : null`）的也算，但标出来
-  return { titles, keys }
+function sectionsInTab(locale, tab, label) {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(({ opts }) => opts.name === 'main' && opts.key === 'session-superagent')
+  const body = {
+    locale, modular: { locale },
+    watchers: [watcher('acme/demo', {
+      lastError: 'fixture', filteredLog: [{ title: 'fixture', number: 1, reason: 'bot' }],
+    })],
+  }
+  const queue = deskQueue({ loading: false, error: null, body }, null, {}, tab)
+  const nodes = walk(render(desk, queue))
+  const selected = nodes.filter((n) => n.props?.role === 'tab' && n.props['aria-selected'] === true)
+  assert.equal(selected.length, 1, 'Expected exactly one selected tab')
+  assert.equal(textOf(selected[0]), label, 'Unexpected tab or locale')
+  const panels = nodes.filter((n) => n.props?.role === 'tabpanel' && n.props.id === selected[0].props['aria-controls'])
+  assert.equal(panels.length, 1, 'Missing or ambiguous active panel')
+
+  const sections = visibleSections(panels[0])
+  assert.ok(sections.length, 'No rendered sections found')
+  return sections.map((section) => {
+    const heading = section.props.children.find((n) => n.type === 'h2')
+    const name = heading?.props.children.find((n) => n.props?.className === 'dt-section-name')
+    const title = textOf(name)
+    assert.ok(title, 'Missing section title')
+    return title
+  })
 }
 
 let worst = 0
-let failed = false
-for (const name of VARS) {
-  const found = sectionsOf(name)
-  if (!found) continue
-  worst = Math.max(worst, found.titles.length)
-  const over = found.titles.length > LIMIT
-  if (over && name !== 'settings') failed = true // 设置页天然多，先不计
-  console.log((over && name !== 'settings' ? 'FAIL ' : 'PASS ') + name.padEnd(12) + found.titles.length + ' 个区块：' + found.titles.join(' / '))
+for (const [locale, tabs] of Object.entries(tabLabels)) {
+  for (const [tab, label] of Object.entries(tabs)) {
+    const key = locale + '/' + tab
+    try {
+      const titles = sectionsInTab(locale, tab, label)
+      // Settings contains the operator's complete configuration and is reported without a cap.
+      if (tab !== 'settings') {
+        worst = Math.max(worst, titles.length)
+        if (titles.length > limit) {
+          console.log('FAIL ' + key + ' ' + titles.length + ' > ' + limit + ' : ' + titles.join(' / '))
+          process.exitCode = 1
+          continue
+        }
+      }
+      console.log('PASS ' + key + ' ' + titles.length + ' : ' + titles.join(' / '))
+    } catch (error) {
+      console.log('FAIL ' + key + ' ' + error.message)
+      process.exitCode = 1
+    }
+  }
 }
-
-console.log('---')
-console.log('最密集的一页有 ' + worst + ' 个区块（上限 ' + LIMIT + '）')
-if (failed) {
-  console.log('FAIL 有页面超过上限 —— 把"只在异常时才需要"的区块收进折叠')
-  process.exitCode = 1
-} else {
-  console.log('PASS 各页面区块数都在上限内')
-}
+// Kept for the existing preflight summary parser.
+console.log('最密集的一页有 ' + worst + ' 个区块（上限 ' + limit + '）')
