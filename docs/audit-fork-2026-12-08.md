@@ -22,8 +22,10 @@ Audit du 8 décembre 2026. La version npm examinée est `dabou-dsh-superagent@0.
 | Intégration continue GitHub | CI sur le SHA initial | Les jobs distants sont passés sur cette référence. [Exécution de référence](https://github.com/franckbouda/dsh-session-superagent/actions/runs/48114782022) |
 | Correctifs GitLab | Tests du connecteur et du provider, plus lectures publiques | 49/49 tests ciblés. Avec les entrées réelles de GitLab.com, la MR !279263 est identifiée comme externe et !279271 comme interne. Le test d’écriture vérifie la requête HTTP sur un transport simulé. |
 | Correctifs GitHub et réveils | Suite ciblée sur la collecte, la livraison et la persistance | 286/286. Cas de page 2 après redémarrage, 304, erreur de page, quota, première installation, collecte en cours et acquittement tardif. |
-| Correctifs des forges avant le dernier test de préflight | `npm test` | 1 654 réussis, 0 échec, 1 ignoré (ACL Windows), soit 1 655 découverts. |
+| Version corrigée | Suite hors ligne du plugin dans le préflight complet, clone propre de `0e0e9d0` | 1 655 réussis, 0 échec, 1 ignoré (ACL Windows), soit 1 656 tests découverts. |
 | CI GitLab proposée | Lint GitLab en simulation avec les jobs développés | Configuration valide, zéro avertissement, deux jobs Node 22 et 24. Aucun projet miroir du fork identifié sur l’instance consultée. L’exécution sur runner reste à réaliser. |
+
+Les 45 contrôles du préflight complet de cette branche se répartissent entre 41 succès, 3 omissions liées au contexte local et 1 échec. La cohérence de maintenance exige une nouvelle version du runtime depuis le tag 0.0.2. Ce point de livraison est suivi dans [#70](https://github.com/franckbouda/dsh-session-superagent/issues/70).
 
 La branche corrige aussi la vérification des totaux documentés et crée un profil temporaire explicite pour l’autocontrôle. Ce dernier est passé de 20/21 à 21/21 dans un clone sans profil utilisateur. La restauration du manifeste d’injection reste suivie dans [#62](https://github.com/franckbouda/dsh-session-superagent/issues/62).
 
@@ -41,7 +43,7 @@ La pagination par numéro de page ne fige pas l’état de GitHub pendant un tra
 
 ## Registre des issues
 
-46 issues ont été ouvertes sur le fork. Deux tickets préexistants, #19 et #20, ont reçu respectivement la feuille de route et la reproduction du défaut de chargement.
+47 issues ont été ouvertes sur le fork. Deux tickets préexistants, #19 et #20, ont reçu respectivement la feuille de route et la reproduction du défaut de chargement.
 
 La priorité P1 signale un parcours bloqué, un risque de perte d’événement ou une écriture incorrecte. P2 couvre un défaut fonctionnel ou de qualification. P3 concerne la maintenance et les améliorations de moindre impact. Chaque ticket contient son constat et ses critères d’acceptation.
 
@@ -93,3 +95,4 @@ La priorité P1 signale un parcours bloqué, un risque de perte d’événement 
 | P2 | CI GitLab | [#66 — Valider le fork sur GitLab avec la même matrice Node que sur GitHub](https://github.com/franckbouda/dsh-session-superagent/issues/66) |
 | P3 | Maintenance | [#67 — Trier les scripts de modification ponctuelle suivis à la racine](https://github.com/franckbouda/dsh-session-superagent/issues/67) |
 | P2 | Validation | [#68 — Calculer le décompte des contrôles documentés indépendamment du contexte de PR](https://github.com/franckbouda/dsh-session-superagent/issues/68) |
+| P2 | Livraison | [#70 — Préparer la version du fork qui distribuera les correctifs de l’audit](https://github.com/franckbouda/dsh-session-superagent/issues/70) |
