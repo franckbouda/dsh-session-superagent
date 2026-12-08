@@ -9,9 +9,11 @@
   醒来后按仓库规则把事办了。
 </p>
 
+> 🇫🇷 [Lecture en français](README.fr.md) — traduction additive (issue #19) ; la version zh reste la source de vérité.
+
 <p align="center">
-  <a href="https://github.com/MYCF711/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.2-green.svg" alt="version"></a>
-  <a href="https://www.npmjs.com/package/dsh-session-superagent"><img src="https://img.shields.io/npm/v/dsh-session-superagent?color=4D6BFE" alt="npm"></a>
+  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.2-green.svg" alt="version"></a>
+  <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="npm"></a>
   <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="license">
 </p>
 
