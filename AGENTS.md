@@ -146,13 +146,12 @@ node scripts/render-preview.mjs preview.html
 1. **五处版本一致** + CHANGELOG 有该版本小节；
 2. **git tag**（`v<version>`）推上去；
 3. **GitHub Release**：`node scripts/release-gh.mjs --latest`（标题只写版本号）。只推 tag 不建 Release，仓库「Releases」栏会继续把上一版标成 Latest；
-4. **npm publish**：不发这一条，`dsh plugin add dsh-session-superagent` 永远装到旧版本 —— 客户看到的就是老 UI。
-   - 令牌在 `D:\MyKey
-pm
-pm_token.txt`，**只经 shell 变量注入临时 npmrc**，不 echo、不复制、不写进仓库：
+4. **npm publish**：不发这一条，`dsh plugin add dabou-dsh-superagent` 永远装到旧版本 —— 客户看到的就是老 UI。
+   - 令牌经 shell 变量注入临时 npmrc（fork 惯例：`secrets.json` 的 `npm_token`，或操作者本机文件），**不 echo、不复制、不写进仓库**：
      ```sh
-     tmpd=$(mktemp -d); export NPM_TOKEN="$(tr -d '
-' < 'D:/MyKey/npm/npm_token.txt')"
+     # fork : le jeton vit dans secrets.json (clé npm_token) — injection façon ci-dessous,
+     # jamais echoé ni commité (le chemin local opérateur reste hors dépôt).
+     tmpd=$(mktemp -d); export NPM_TOKEN="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).npm_token || ""))' '<chemin secrets.json>')"
      printf '//registry.npmjs.org/:_authToken=%s
 ' "$NPM_TOKEN" > "$tmpd/npmrc"
      npm publish --access public --userconfig "$tmpd/npmrc"; rm -rf "$tmpd"
@@ -161,11 +160,13 @@ pm_token.txt`，**只经 shell 变量注入临时 npmrc**，不 echo、不复制
    - npm 侧是异步处理：命令返回 `+ pkg@x.y.z` 不代表已可用，**判据是 `registry.npmjs.org/<pkg>/<version>` 返回 200 且 `dist-tags.latest` 等于该版本**，通常需等 1–3 分钟。
    - 2FA 账号首次会走 staged publish（`409 Cannot publish over previously staged version`），用上面的令牌重发即可完成，不需要 OTP。
 
-判据：发布后 `gh api repos/MYCF711/dsh-session-superagent/releases/latest` 的 `tag_name` 与 `npm view dsh-session-superagent version` 必须都等于刚发的版本。
+判据：发布后 `gh api repos/franckbouda/dsh-session-superagent/releases/latest` 的 `tag_name` 与 `npm view dabou-dsh-superagent version` 必须都等于刚发的版本（tag / Release / npm 三目标都在 fork 上）。
 
-## 十、当前基线
+## 十、当前基线（fork 谱系）
 
-2.0.113；全量 **1548/1548**、房间边界 **20/20**、preflight **42 项**（--fast）/ 43 项（全量）（贡献归属仅 PR CI 执行，本地 / main push 为 SKIP）、UI **11/11**。
+fork `dabou-dsh-superagent` **0.0.3**（tag `v0.0.3` / Release `v0.0.3` / npm `latest=0.0.3`）；全量 **1646**（1645 通过 + 1 跳过，跳过项为 Windows 预留）、房间边界 **20/20**、preflight **42 项**（--fast）/ 43 项（全量）（贡献归属仅 PR CI 执行，本地 / main push 为 SKIP）、UI **11/11**。
+
+上游谱系（历史，不再发布）：`MYCF711/dsh-session-superagent` 基线 2.0.113 / 1548 测试 —— 仅作分叉起点参照，见 MAINTENANCE.md「一、身份」。
 无 `webServer` 的 headless 实例已完成 `watch_start`、重新 import/apply 与 interval 恢复验收；单守异常隔离及 `lastError` 落盘有独立测试。
 真实 Chromium：Issue #58 多段添加 / 编辑 / 删除 / 保存四项通过；Issue #60「只看新评论」新建、编辑保存与两次回读 **4/4** 通过。完整 harness 的 rc.2 Orbit/Modal 三项失败已由未改 main 复现（main 57/60，本分支含 #60 为 65/68），不记为本功能通过项。
 真实 `github` 工具 `POST /markdown` 请求体端到端验证通过（无仓库副作用）。
