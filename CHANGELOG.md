@@ -3,6 +3,14 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.2] - 2026-12-08
+
+Fix de câblage du bundle après le renommage npm (issue #14) :
+
+- `cordis.patch.yml` : le `name` de la ligne bundle (`session-superagent`) suit le nouveau nom de paquet (`dabou-dsh-superagent`) — sans ça, un install neuf du 0.0.1 cherche `node_modules/dsh-session-superagent` (suprimé) → composant « Ne fonctionne pas », panneau/orbite absents ;
+- tests `hub-preset` réalignés sur le nouveau nom de ligne ;
+- cinq versions + CHANGELOG + MAINTENANCE alignés sur 0.0.2.
+
 ## [0.0.1] - 2026-12-08
 
 Fork première release indépendante : sur instruction du owner (issue #14, 2026-12-08), le versionnaging repart de zéro à 0.0.1 et le nom du paquet npm devient `dabou-dsh-superagent`.

@@ -216,7 +216,7 @@ test('Hub 预设：插件本体也在同一个 insert 段里（否则预设引�
   // 且 stderr 只报插件那一行、不报 Hub。也就是说「Hub 存在」根本不能证明插件活着。
   // 测试能做的是钉住「两个声明必须同批一起发」，宿主的静默降级另见 docs 的已知限制。
   assert.ok(PLUGIN_ROW, 'insert 段里必须同时声明 `session-superagent` 插件本体')
-  assert.equal(PLUGIN_ROW.name, 'dsh-session-superagent', '插件行的 name 必须是本包名')
+  assert.equal(PLUGIN_ROW.name, 'dabou-dsh-superagent', '插件行的 name 必须是本包名')
   assert.equal(PLUGIN_ROW.disabled, undefined, '插件本体的声明不该被 disable（disabled 会让 Hub 静默降级到 8 工具）')
 })
 
@@ -386,9 +386,9 @@ function disabledValue(startedBundles) {
 test('Hub 预设：disabled 守卫在两种 profile 下都求值正确（不是只看写法）', () => {
   // 独立审查实测：把表达式里的 `!` 去掉（语义反向）后，web profile 里 Hub **消失**，
   // 而当时的测试只正则匹配 "startedBundles...dsh-web-app"，全绿通过。
-  assert.equal(disabledValue(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-session-superagent']), false,
+  assert.equal(disabledValue(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dabou-dsh-superagent']), false,
     '浏览器型 profile（有 web-app）里必须启用，否则装了插件也看不到「SuperAgent」')
-  assert.equal(disabledValue(['@deepseek-ai/dsh-base', 'dsh-session-superagent']), true,
+  assert.equal(disabledValue(['@deepseek-ai/dsh-base', 'dabou-dsh-superagent']), true,
     'base-only / headless profile（无 web-app）里必须跳过，否则启动审计挂一条「等待服务」')
   assert.equal(disabledValue([]), true, '拿不到 bundle 列表时也必须跳过（宁可没有模式，不要悬空行）')
 })
