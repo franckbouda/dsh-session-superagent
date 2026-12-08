@@ -12,7 +12,7 @@
 > 🇫🇷 Traduction française (issue #19) — la version zh ([README.md](README.md)) reste la source de vérité ; cette page est additive. Les valeurs de configuration (noms de marque, étiquettes, chemins, commandes) ne sont pas traduites.
 
 <p align="center">
-  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.2-green.svg" alt="version"></a>
+  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.3-green.svg" alt="version"></a>
   <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="npm"></a>
   <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="license">
 </p>
@@ -189,7 +189,7 @@ Le suivi MR (issue #9) est supporté : `watch_pr_start` accepte `gitlab:owner/na
 
 ## Vérification
 
-Actuellement 1642 tests unitaires ; ci-dessous les enregistrements de vérification depuis la majeure version 2.0.0 : limites de 20 rooms, audit UI statique 11 points. Preflight isolé **exit 0 : 41 PASS + 3 SKIP prévus**, profil 0 dérive ; démarrage d'instance headless 2.0.1, re-branchement d'interval et enregistrement des outils OK. Chromium réel de la nouvelle navigation **18/18** : ancienne colonne centrale absente, isolation de session, création de session cible globale, pressed/toggle/Tooltip d'en-tête, clavier, matrice complète deux thèmes et 700px OK. Les deux lots en double aveugle sont signés : 25 requêtes cœur et 10 classes de protections d'écriture inter-session sans découverte, les quatre revues UI clos. L'utilisateur a confirmé l'UI complète et autorisé la poussée vers le dépôt expérimental ; fusionné dans main du dépôt principal, tag / Release / npm dans le même lot.
+Actuellement 1646 tests unitaires ; ci-dessous les enregistrements de vérification depuis la majeure version 2.0.0 : limites de 20 rooms, audit UI statique 11 points. Preflight isolé **exit 0 : 41 PASS + 3 SKIP prévus**, profil 0 dérive ; démarrage d'instance headless 2.0.1, re-branchement d'interval et enregistrement des outils OK. Chromium réel de la nouvelle navigation **18/18** : ancienne colonne centrale absente, isolation de session, création de session cible globale, pressed/toggle/Tooltip d'en-tête, clavier, matrice complète deux thèmes et 700px OK. Les deux lots en double aveugle sont signés : 25 requêtes cœur et 10 classes de protections d'écriture inter-session sans découverte, les quatre revues UI clos. L'utilisateur a confirmé l'UI complète et autorisé la poussée vers le dépôt expérimental ; fusionné dans main du dépôt principal, tag / Release / npm dans le même lot.
 
 ### Gate d'attribution des contributions
 

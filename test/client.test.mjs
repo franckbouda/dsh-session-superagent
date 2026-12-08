@@ -23,7 +23,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 test('client.js 注册全局/会话入口与 composer dock，不再注册旧中栏', () => {
   const { id, registrations } = loadClient()
-  assert.equal(id, 'dsh-session-superagent')
+  // Issue #20 : l'id du module navigateur suit le nom du paquet publié (manifeste hôte).
+  assert.equal(id, 'dabou-dsh-superagent')
   const names = registrations.map((r) => r.opts.name + '#' + (r.opts.id || r.opts.key))
   assert.ok(names.includes('main#session-superagent'), names.join(','))
   assert.ok(names.includes('sidebar.panellist#session-superagent'), names.join(','))

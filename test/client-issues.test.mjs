@@ -1,0 +1,99 @@
+// Issues #20 / #50 / #51 / #52 — correctifs client.js (release 0.0.3).
+//
+// #20 passe par le harness réel (loadClient expose l'id du module) ; les trois autres
+// testent des helpers purs extraits du source (client.js est UMD : pas d'import possible).
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadClient } from './fixtures/panel-harness.mjs'
+
+const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..')
+const SRC = readFileSync(join(ROOT, 'client.js'), 'utf8')
+
+/** Extrait un bloc de source par décompte d'accolades (littéraux objet inclus). */
+function extractBlock(marker) {
+  const start = SRC.indexOf(marker)
+  assert.ok(start >= 0, 'bloc introuvable : ' + marker)
+  let depth = 0
+  for (let i = start + marker.length - 1; i < SRC.length; i += 1) {
+    if (SRC[i] === '{') depth += 1
+    else if (SRC[i] === '}') {
+      depth -= 1
+      if (depth === 0) return SRC.slice(start, i + 1)
+    }
+  }
+  throw new Error('accolades non fermées : ' + marker)
+}
+
+function extractFunction(name) {
+  const sig = SRC.indexOf('function ' + name + '(')
+  assert.ok(sig >= 0, 'fonction introuvable : ' + name)
+  const open = SRC.indexOf('{', sig)
+  assert.ok(open > sig, 'accolade ouvrante introuvable : ' + name)
+  let depth = 0
+  for (let i = open; i < SRC.length; i += 1) {
+    if (SRC[i] === '{') depth += 1
+    else if (SRC[i] === '}') {
+      depth -= 1
+      if (depth === 0) return SRC.slice(sig, i + 1)
+    }
+  }
+  throw new Error('accolades non fermées : ' + name)
+}
+
+test('#20 : le module navigateur s\'enregistre sous le nom du paquet publié', () => {
+  const client = loadClient()
+  assert.equal(client.id, 'dabou-dsh-superagent', 'l\'id du module doit suivre le nom npm publié (manifeste hôte)')
+})
+
+test('#50 : la route canonique reste sondée et les candidates sont dédupliquées', () => {
+  const routeCandidates = new Function(extractFunction('routeCandidates') + '; return routeCandidates')()
+  const canonical = '/session-superagent'
+  // Direction 1 : BASE déjà dérivé vers /r2 → la canonique doit rester en tête.
+  const fromDerived = routeCandidates(canonical, canonical + '/r2')
+  assert.equal(fromDerived[0], canonical)
+  assert.ok(fromDerived.includes(canonical + '/r2'), 'l\'ancien préfixe doit aussi être sondé')
+  assert.equal(new Set(fromDerived).size, fromDerived.length, 'pas de doublon')
+  // Direction 2 : retour à la canonique → plus aucun /rN fantôme en double.
+  const fromCanonical = routeCandidates(canonical, canonical)
+  assert.equal(fromCanonical[0], canonical)
+  assert.equal(new Set(fromCanonical).size, fromCanonical.length)
+  assert.ok(fromCanonical.includes(canonical + '/r8'))
+  assert.equal(fromCanonical.length, 8, 'canonique + r2..r8 = 8 candidates')
+})
+
+test('#51 : seule la méthode idempotente autorise la relance automatique', () => {
+  const isIdempotentMethod = new Function(extractFunction('isIdempotentMethod') + '; return isIdempotentMethod')()
+  for (const init of [undefined, {}, { method: 'GET' }, { method: 'head' }, { method: 'OPTIONS' }]) {
+    assert.equal(isIdempotentMethod(init), true, 'idempotent attendu : ' + JSON.stringify(init))
+  }
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'post']) {
+    assert.equal(isIdempotentMethod({ method }), false, 'mutation : ' + method)
+  }
+  // Câblage : le catch de transport doit rejeter la relance AVANT discoverBase pour les mutations.
+  const catchBlock = SRC.slice(SRC.indexOf('} catch (error) {', SRC.indexOf('res = await fetch(BASE + path, init)')))
+  const idempotentGate = catchBlock.indexOf('isIdempotentMethod(init)')
+  const replay = catchBlock.indexOf('await discoverBase()')
+  assert.ok(idempotentGate >= 0 && replay >= 0 && idempotentGate < replay, 'la garde d\'idempotence doit précéder la relance')
+  assert.ok(/failure\.resultUnknown = true/.test(catchBlock), 'mutation au résultat incertain : erreur « résultat inconnu », pas de rejeu')
+})
+
+test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TEXT', () => {
+  const catalog = new Function(extractBlock('const MODULAR_VIEW_TEXT = {').replace('const MODULAR_VIEW_TEXT =', 'return'))()
+  assert.ok(catalog.fr, 'le catalogue fr doit exister')
+  const zhKeys = Object.keys(catalog.zh).sort()
+  const frKeys = Object.keys(catalog.fr).sort()
+  assert.deepEqual(frKeys, zhKeys, 'parité de clés zh/fr (y compris states)')
+  assert.deepEqual(Object.keys(catalog.fr.states).sort(), Object.keys(catalog.zh.states).sort(), 'parité des sous-états')
+  assert.notEqual(catalog.fr.tab, catalog.zh.tab, 'le fr doit être traduit, pas recopié')
+  const modularCopy = new Function('MODULAR_VIEW_TEXT', extractFunction('modularCopy').replace(/\n    /g, '\n') + '; return modularCopy')(catalog)
+  for (const locale of ['fr', 'fr-FR', 'fr_CA', 'FR', 'fr-CA']) {
+    assert.equal(modularCopy(locale), catalog.fr, 'locale fr attendue : ' + locale)
+  }
+  assert.equal(modularCopy('en'), catalog.en)
+  assert.equal(modularCopy('en-US'), catalog.en)
+  assert.equal(modularCopy('zh'), catalog.zh)
+  assert.equal(modularCopy('de'), catalog.zh, 'repli zh conservé pour les autres')
+})
