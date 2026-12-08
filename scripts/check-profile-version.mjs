@@ -26,7 +26,8 @@ import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 
 const FIX = process.argv.includes('--fix')
-const PKG = 'dsh-session-superagent'
+// Issue #64 : le paquet inspecté/réparé suit les métadonnées du dépôt (fork), pas l'amont.
+const PKG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).name
 /** 本仓自己的版本：file: 声明的 profile 要拿它比（profile 里可能是陈旧副本）。 */
 /** 本仓绝对路径（规范化）：用来判断 file: 声明是否指向这里。 */
 const REPO_ROOT_NORM = (() => {

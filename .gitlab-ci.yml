@@ -23,6 +23,9 @@ default:
   script:
     - npm ci --ignore-scripts --no-audit --no-fund
     - node scripts/preflight.mjs --fast --no-maintenance
+    # Issue #63 : suite du workspace dsh-gate en étape isolée (décompte séparé).
+    - cd packages/dsh-gate && npm test
+    - cd ../..
     - node scripts/ui-audit.mjs
     - node scripts/check-docs.mjs
     - npm pack --dry-run

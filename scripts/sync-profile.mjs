@@ -37,18 +37,23 @@ import { createHash } from 'node:crypto'
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, cpSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { homedir } from 'node:os'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const REPAIR = args.includes('--repair')
 const CHECK = args.includes('--check')
 const dirFlag = args.indexOf('--dir')
+// Issue #64 : le paquet examiné/réparé suit les métadonnées du dépôt (nom npm du fork),
+// et le répertoire de données retombe sur homedir() quand DSH_HOME est absent
+// (USERPROFILE n'existe que sous Windows ; sinon '.dsh' relatif sur macOS/Linux).
+const PKG_NAME = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).name
 const DEFAULT_PROFILE = join(
-  process.env.DSH_HOME || join(process.env.USERPROFILE || '', '.dsh'),
+  process.env.DSH_HOME || join(homedir(), '.dsh'),
   'profiles',
   'desktop',
   'node_modules',
-  'dsh-session-superagent',
+  PKG_NAME,
 )
 const DEST = dirFlag >= 0 ? args[dirFlag + 1] : DEFAULT_PROFILE
 
