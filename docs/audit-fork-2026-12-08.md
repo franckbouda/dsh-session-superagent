@@ -22,8 +22,10 @@ Audit du 8 décembre 2026. La version npm examinée est `dabou-dsh-superagent@0.
 | Intégration continue GitHub | CI sur le SHA initial | Les jobs distants sont passés sur cette référence. [Exécution de référence](https://github.com/franckbouda/dsh-session-superagent/actions/runs/48114782022) |
 | Correctifs GitLab | Tests du connecteur et du provider, plus lectures publiques | 49/49 tests ciblés. Avec les entrées réelles de GitLab.com, la MR !279263 est identifiée comme externe et !279271 comme interne. Le test d’écriture vérifie la requête HTTP sur un transport simulé. |
 | Correctifs GitHub et réveils | Suite ciblée sur la collecte, la livraison et la persistance | 286/286. Cas de page 2 après redémarrage, 304, erreur de page, quota, première installation, collecte en cours et acquittement tardif. |
-| Ensemble du plugin corrigé | `npm test` | 1 654 réussis, 0 échec, 1 ignoré (ACL Windows), soit 1 655 découverts. |
+| Correctifs des forges avant le dernier test de préflight | `npm test` | 1 654 réussis, 0 échec, 1 ignoré (ACL Windows), soit 1 655 découverts. |
 | CI GitLab proposée | Lint GitLab en simulation avec les jobs développés | Configuration valide, zéro avertissement, deux jobs Node 22 et 24. Aucun projet miroir du fork identifié sur l’instance consultée. L’exécution sur runner reste à réaliser. |
+
+La branche corrige aussi la vérification des totaux documentés et crée un profil temporaire explicite pour l’autocontrôle. Ce dernier est passé de 20/21 à 21/21 dans un clone sans profil utilisateur. La restauration du manifeste d’injection reste suivie dans [#62](https://github.com/franckbouda/dsh-session-superagent/issues/62).
 
 ## Matrice de qualification des forges
 

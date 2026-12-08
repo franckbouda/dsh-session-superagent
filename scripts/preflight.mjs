@@ -125,6 +125,14 @@ export function summarizeProfileCheck(out) {
   }
 }
 
+// The documented local baseline includes the profile and maintenance checks.
+// PR attribution and the opt-in live-host smoke run have separate prerequisites.
+export function documentedGateCounts(names) {
+  const local = names.filter((name) => name !== '贡献归属' && name !== '冒烟 smoke:observe')
+  const skippedInFast = new Set(FAST_SKIPS.map((item) => item.name))
+  return { fast: local.filter((name) => !skippedInFast.has(name)).length, full: local.length }
+}
+
 // 下面整段是 CLI 主体。为了不让 500 行的缩进变化淹掉真改动，这里只外包一层条件、不重排缩进。
 if (IS_MAIN) {
 
@@ -253,7 +261,9 @@ const tryRun = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: ROOT, encod
 }
 
 // ①.7 门禁自检（注入式验证：确认检查真的会红；--fast 跳过，约 10 秒）
-if (!FAST) {
+if (FAST) {
+  record('门禁自检', 'skip', '--fast 跳过')
+} else {
   const res = tryRun('node', ['scripts/verify-gates.mjs'], { timeout: 180000 })
   const out = String(res.stdout || '')
   const summary = (out.match(/PASS (\d+)\/(\d+) 项注入都被检测到/) || [])
@@ -273,7 +283,7 @@ if (!FAST) {
   const home = process.env.DSH_HOME || join(process.env.USERPROFILE || process.env.HOME || '', '.dsh')
   const profileDir = join(home, 'profiles', 'desktop', 'node_modules', 'dsh-session-superagent')
   if (!existsSync(profileDir)) {
-    console.log('SKIP profile 一致性 --check        没有 profile 安装目录（CI 环境正常）')
+    record('profile 一致性 --check', 'skip', '没有 profile 安装目录（CI 环境正常）')
   } else {
     const res = tryRun('node', ['scripts/sync-profile.mjs', '--check'])
     const out = String(res.stdout || '')
@@ -604,16 +614,16 @@ if (!FAST) {
 
 // ⑧ 冒烟（需要 gh；不可用则 SKIP，不算失败）
 if (FAST) {
-  console.log('SKIP 冒烟 smoke:observe              --fast 跳过')
+  record('冒烟 smoke:observe', 'skip', '--fast 跳过')
 } else {
   const ghOk = tryRun('gh', ['auth', 'status']).status === 0
   if (!ghOk) {
-    console.log('SKIP 冒烟 smoke:observe              gh 未登录')
+    record('冒烟 smoke:observe', 'skip', 'gh 未登录')
   } else {
     const res = tryRun('node', ['scripts/smoke-observe.mjs'], { timeout: 180000 })
     const out = String(res.stdout || '')
     if (out.startsWith('SKIP')) {
-      console.log('SKIP 冒烟 smoke:observe              需要真机宿主（已列进攒批清单）')
+      record('冒烟 smoke:observe', 'skip', '需要真机宿主（已列进攒批清单）')
     } else {
     const okCount = (out.match(/^OK /gm) || []).length
     const badCount = (out.match(/^FAIL /gm) || []).length
@@ -643,7 +653,7 @@ if (FAST) {
     const res = tryRun('node', ['scripts/check-pr-attribution.mjs', ...args], { timeout: 120000 })
     const out = (String(res.stdout || '') + String(res.stderr || '')).trim()
     if (out.startsWith('SKIP')) {
-      console.log(out.replace(/^SKIP /, 'SKIP 贡献归属 '))
+      record('贡献归属', 'skip', out.replace(/^SKIP /, ''))
     } else {
       if (res.status !== 0 && out) console.log(out)
       record('贡献归属', res.status === 0, out.split(String.fromCharCode(10))[0] || `exit ${res.status}`)
@@ -655,7 +665,7 @@ if (FAST) {
 //    本地化自 magpie-plugin-scaffold 的 check-maintenance：六条都不报错也都不崩，
 //    但任何一条不满足，用户拿到的就是旧版。
 if (SKIP_MAINTENANCE) {
-  console.log('SKIP 维护一致性                        --no-maintenance 跳过（PR 分支还没打 tag）')
+  record('维护一致性', 'skip', '--no-maintenance 跳过（PR 分支还没打 tag）')
 } else {
   const res = tryRun('node', ['scripts/check-maintenance.mjs'])
   const out = String(res.stdout || '')
@@ -663,27 +673,12 @@ if (SKIP_MAINTENANCE) {
   record('维护一致性', res.status === 0, res.status === 0 ? '版本/tag/CHANGELOG/徽章 对齐' : '不一致：' + bad.join('；'))
 }
 
-// ⑧ 文档里写死的「N 项检查」必须与本次真实项数一致
-//
-// 同源问题：文档里的数字会腐烂。`docs/真机验证清单.md` 曾长期写
-// 「期望 9 项全 PASS」（实际 40 项）—— 照着它做的人会以为有 31 项没跑。
-//
-// 这一项必须放在**最后**：它要数的是「本次一共跑了多少项」，
-// 包括它自己（所以期望值是 rows.length + 1）。
-//
-// 注意：不能在 audit-docs-all 里做这件事 —— preflight 会调那个脚本，
-// 反过来调就成循环依赖（实测会让「全库文档一致」整项 FAIL）。
+// Compare the documented mode totals with the registered checks. Execution
+// results (including context-dependent skips) are reported separately below.
 {
-  // **两种口径都要认**：`--fast` 跳过若干项，全量不跳。文档里写哪个都行，
-  // 只要等于其中之一。只认当前这次的项数会让「换个 mode 跑就红」——那是噪音不是信号。
-  const here = rows.length + 1
-  // 两个口径相差**固定一项**（全量多跑「门禁自检」这一条；SKIP 项不计入 rows）。
-  // 所以合法值 = {here, here±1}，与「这一次跑的是哪个模式」无关。
-  //
-  // 以前写的是 `modes.add(here - 1)` 加一个 saysFull 分支 —— 只有在 --fast 下才碰巧成立：
-  // 跑全量时 here=43，而那行写「全量 42 项」就判不出来（合法值算出 42/43/44）。
-  // 换 mode 就红的门禁是噪音，不是信号。
-  const modes = new Set([here - 1, here, here + 1])
+  const names = [...rows.map((row) => row.name), '文档项数一致']
+  const counts = documentedGateCounts(names)
+  const modes = new Set([counts.fast, counts.full])
   const docs = ['docs/真机验证清单.md', 'AGENTS.md', 'README.md']
   const bad = []
   for (const rel of docs) {
@@ -700,13 +695,11 @@ if (SKIP_MAINTENANCE) {
     // 语法：preflight|门禁 ... N 项（中间最多 24 个字符，允许「共 **41** 项」这类修饰）
     for (const line of text.split('\n')) {
       if (/早期|历史|曾经|实测|旧版/.test(line)) continue
-      const saysFull = /全量|不带\s*--fast|完整/.test(line)
-      const ok = [here - 1, here, here + 1]
       const re = /(?:preflight|门禁)[^\n]{0,24}?(?<![0-9])(\d{1,3})\s*项(?!数|目)/g
       for (const m of line.matchAll(re)) {
         const n = Number(m[1])
-        if (!ok.includes(n) && !modes.has(n)) {
-          bad.push(rel + ' 写「' + n + ' 项」→ 合法值 ' + [...new Set([...ok, here - 1, here])].sort((x, y) => x - y).join(' / '))
+        if (!modes.has(n)) {
+          bad.push(rel + ' 写「' + n + ' 项」→ --fast ' + counts.fast + ' / 全量 ' + counts.full)
         }
       }
     }

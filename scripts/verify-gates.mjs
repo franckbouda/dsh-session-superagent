@@ -5,7 +5,8 @@
 //
 // 用法：node scripts/verify-gates.mjs
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -297,12 +298,14 @@ const record = (name, detected, detail) => {
 {
   const path = join(root, 'lib', 'index.js')
   const original = readFileSync(path, 'utf8')
+  const profile = mkdtempSync(join(tmpdir(), 'superagent-gate-profile-'))
   try {
     writeFileSync(path, original + String.fromCharCode(10) + "import './zz-not-here.js'" + String.fromCharCode(10))
-    const res = run(['scripts/sync-profile.mjs', '--check'])
-    record('profile 一致性（注入断链 import）', res.code !== 0 && /断链/.test(res.out))
+    const res = run(['scripts/sync-profile.mjs', '--check', '--dir', profile])
+    record('profile 一致性（注入断链 import）', res.code === 2 && /^import +index\.js -> \.\/zz-not-here\.js(?:\s|（)/m.test(res.out))
   } finally {
     writeFileSync(path, original)
+    rmSync(profile, { recursive: true, force: true })
   }
 }
 

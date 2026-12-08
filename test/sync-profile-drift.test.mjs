@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 // 本文件是 CLI 也是模块：import 时只导出纯函数，不会真的跑整轮门禁（主体包在 IS_MAIN 里）。
 // S1 v5：主入口判定（resolveIsMain）也导出成纯函数 —— 直接执行与 import 必须用同一套判断，
 // 且回退分支不许静默 exit 0（v4 审查 F8）。
-import { IS_MAIN, resolveIsMain, summarizeProfileCheck } from '../scripts/preflight.mjs'
+import { documentedGateCounts, IS_MAIN, resolveIsMain, summarizeProfileCheck } from '../scripts/preflight.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPT = join(ROOT, 'scripts', 'sync-profile.mjs')
@@ -547,4 +547,11 @@ test('preflight 被 import 时不跑整轮门禁（子进程对照：只有自�
     { cwd: ROOT, encoding: 'utf8', timeout: 60000 })
   assert.equal(res.status, 0, String(res.stderr || ''))
   assert.equal(String(res.stdout || '').trim(), 'IS_MAIN=false', 'import 不该跑门禁（更不该静默 exit 0）')
+})
+
+test('preflight documentation counts the standard modes independently of optional gate outcomes', () => {
+  const names = ['regular', 'profile 一致性 --check', '维护一致性', '门禁自检', '冒烟 smoke:observe', '贡献归属']
+  assert.deepEqual(documentedGateCounts(names), { fast: 3, full: 4 })
+  assert.deepEqual(documentedGateCounts(names.slice(0, -2)), { fast: 3, full: 4 })
+  assert.deepEqual(documentedGateCounts([...names, 'another standard gate']), { fast: 4, full: 5 })
 })
