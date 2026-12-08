@@ -47,6 +47,9 @@ jobs:
       - name: 门禁（单测 / 语法 / 路由 / 打包内容 / 文案 / 术语 / UI）
         run: node scripts/preflight.mjs --fast ${{ github.event_name == 'pull_request' && '--no-maintenance' || '' }}
 
+      - name: Test the dsh-gate workspace
+        run: npm test --workspace @mycf711/dsh-gate
+
       - name: UI 体检（写死颜色 / 可访问性 / 官方结构）
         run: node scripts/ui-audit.mjs
 
