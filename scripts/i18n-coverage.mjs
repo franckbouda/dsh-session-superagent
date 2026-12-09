@@ -49,6 +49,7 @@ const publishedTranslations = new Map([
 ])
 const frenchEntryPoints = new Set([
   ...publishedTranslations.values(),
+  '.github/PULL_REQUEST_TEMPLATE.md',
   'AGENTS.md', 'CHECKLIST.md', 'CONTRIBUTING.md', 'MAINTENANCE.md',
   'SECURITY.md', 'SETUP.md', 'UPDATING.md',
 ])

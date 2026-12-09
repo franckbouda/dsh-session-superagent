@@ -6,9 +6,9 @@ contact_links:
   - name: Vérifier une installation dans DSH
     url: https://github.com/franckbouda/dsh-session-superagent/blob/main/docs/verification-dsh.fr.md
     about: Comparer les versions, vérifier le panneau et diagnostiquer une veille.
-  - name: 中文安装与升级说明
+  - name: Installation and Upgrade Instructions
     url: https://github.com/franckbouda/dsh-session-superagent/blob/main/UPDATING.md
-    about: 安装、升级与发布流程
-  - name: 中文维护台账
+    about: Installation, Upgrade, and Release Process
+  - name: Maintenance Ledger
     url: https://github.com/franckbouda/dsh-session-superagent/blob/main/MAINTENANCE.md
-    about: 当前状态与已知问题
+    about: Current Status and Known Issues
