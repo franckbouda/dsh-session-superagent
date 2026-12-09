@@ -143,3 +143,52 @@ test('调度房：boot fire 只执行一次并清除 pending', async () => {
   assert.equal(calls.length, 1)
   assert.equal(scheduler.status().bootTimerPending, false)
 })
+
+// ── #49 : respect de la reprise manuelle avec un délai de démarrage nul ──────
+// Bug d'origine : avec bootDelayMs === 0, resume() appelait start() avant le
+// poll manuel ; start() déclenchait aussitôt le poll de boot (run(false)) qui
+// occupait inFlight — le poll manuel retournait alors « in-flight » et le
+// poll de boot (manual:false, soumis au backoff) partait à la place.
+
+function setupManualProbe(overrides = {}) {
+  const polls = []
+  const timers = fakeTimers()
+  const scheduler = createWatchScheduler({
+    poll: async (opts) => { polls.push(opts); return { ok: true } },
+    timers,
+    intervalMs: 60000,
+    bootDelayMs: 0,
+    now: () => 1000000,
+    ...overrides,
+  })
+  return { scheduler, timers, polls }
+}
+
+test('#49 : bootDelayMs=0 — resume déclenche un seul poll, sémantique manuelle', async () => {
+  const { scheduler, polls } = setupManualProbe()
+  scheduler.start()
+  await scheduler.whenIdle()
+  polls.length = 0 // le poll de boot du start initial ne compte pas pour la reprise
+  scheduler.pause()
+  const out = scheduler.resume()
+  await scheduler.whenIdle()
+  assert.equal(out.status, 'started', 'la reprise doit rendre « started » (poll manuel), pas « in-flight »')
+  assert.equal(polls.length, 1, 'un seul poll pour la reprise')
+  assert.equal(polls[0].manual, true, 'le poll de reprise doit porter la sémantique manuelle')
+  assert.equal(scheduler.status().timerPending, true, 'l-intervalle doit rester armé après la reprise')
+  assert.equal(scheduler.status().bootTimerPending, false)
+})
+
+test('#49 : bootDelayMs>0 — resume déclenche un seul poll manuel, boot annulé', async () => {
+  const { scheduler, timers, polls } = setupManualProbe({ bootDelayMs: 25 })
+  scheduler.start()
+  scheduler.pause() // pause清掉 boot ; resume doit refaire un poll manuel seul
+  const out = scheduler.resume()
+  await scheduler.whenIdle()
+  assert.equal(out.status, 'started')
+  assert.equal(polls.length, 1, 'un seul poll pour la reprise')
+  assert.equal(polls[0].manual, true, 'sémantique manuelle même avec délai de démarrage positif')
+  assert.equal(scheduler.status().bootTimerPending, false, 'le boot programmé doit être annulé')
+  assert.equal(scheduler.status().timerPending, true)
+  assert.equal(timers.fireBoot(), false, 'plus aucun boot fireable')
+})
