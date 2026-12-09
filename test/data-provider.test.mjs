@@ -175,8 +175,10 @@ test('数据源房：GitLab 可选 ack 使用对象标签体，且只收 issue�
   const out = await provider.acknowledge({ repo: 'o/r', number: 7, label: '主理鱼:已处理', note: 'done' })
   assert.equal(out.ok, true)
   assert.equal(out.labelCreated, false)
-  const addLabel = writes.find((call) => call.url.endsWith('/issues/7/labels'))
-  assert.equal(addLabel.init.body, '{"labels":["主理鱼:已处理"]}')
+  // #26 : le connecteur GitLab labelise via PUT /issues/:iid + add_labels (la route
+  // POST …/labels n'existe pas côté GitLab ; la clé `labels` remplacerait les étiquettes).
+  const addLabel = writes.find((call) => call.url.endsWith('/issues/7') && call.init && call.init.method === 'PUT')
+  assert.equal(addLabel.init.body, '{"add_labels":"主理鱼:已处理"}')
   const note = writes.find((call) => call.url.endsWith('/issues/7/notes'))
   assert.equal(note.init.body, '{"body":"done"}')
   // 反向：MR 回写明确拒绝，不发任何请求
