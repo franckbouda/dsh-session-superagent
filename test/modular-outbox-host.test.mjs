@@ -329,3 +329,56 @@ test('租约过期才允许另一进程恢复并继续发送', async () => {
   assert.equal(sends, 1)
   assert.equal(store.current.outbox[0].attempts, 2)
 })
+
+// ── #48 : reprise automatique des bails expirés ─────────────────────────────
+// Bug d'origine : le verrou `recovered` (posé au premier flush de l'instance)
+// empêchait toute reprise automatique ensuite ; un message laissé `sending` par
+// un processus mort (bail expiré) n'était jamais repris par cette instance —
+// flush → waiting, nextAt:null, zéro envoi — tant qu'un `recover: true`
+// explicite n'arrivait pas. Et claim() ne surfacait jamais l'échéance du bail
+// d'une tête `sending` (nextAt:null même bail expiré), rendant la reprise
+// planifiable impossible.
+
+test('#48 : bail expiré laissé par un processus mort — repris au flush suivant, sans recover explicite', async () => {
+  const store = modularStore()
+  let sends = 0
+  const host = hostFor(store, async () => { sends += 1; return { ok: true } }, { ownerId: 'process-a', leaseMs: 60_000 })
+  await host.enqueue(draft('m1'), { at: T0 })
+  // Premier flush complet (pose le verrou de reprise de cette instance).
+  const first = await host.flush({ at: T0 })
+  assert.equal(first.sent, 1)
+  // Un autre processus a réclamé m2 puis est mort : état `sending` + bail expiré.
+  const withDead = { ...store.current, outbox: [...store.current.outbox, record('m2', { status: 'sending', attempts: 1, leaseUntil: later(-1), ownerId: 'dead-process' })] }
+  store.replace(withDead)
+  // Flush suivant : le bail expiré doit être repris automatiquement (sans recover explicite).
+  const second = await host.flush({ at: later(10_000) })
+  assert.ok(second.recovery && second.recovery.status === 'recovered', 'le bail expiré doit être repris automatiquement')
+  assert.deepEqual(second.recoveredIds, ['m2'])
+  assert.equal(second.sent, 1)
+  assert.equal(sends, 2)
+  assert.equal(store.current.outbox.find((m) => m.id === 'm2').status, 'sent')
+})
+
+test('#48 : confirmation survenue avant l\'échéance — la reprise suivante est un no-op', async () => {
+  const store = modularStore()
+  const host = hostFor(store, async () => ({ ok: true }), { ownerId: 'process-a', leaseMs: 60_000 })
+  await host.enqueue(draft('m1'), { at: T0 })
+  const first = await host.flush({ at: T0 }) // envoi résolu → settle « sent » avant l'échéance
+  assert.equal(first.sent, 1)
+  // Flush après l'échéance théorique du bail : plus rien à reprendre (message déjà envoyé).
+  const after = await host.flush({ at: later(70_000) })
+  assert.ok(after.recovery && after.recovery.status === 'unchanged', 'reprise = no-op quand la confirmation est passée')
+  assert.equal(after.sent, 0)
+  assert.equal(after.queueStatus, 'empty')
+})
+
+test('#48 : nextAt surface l\'échéance du bail intact (reprise planifiable)', async () => {
+  const store = modularStore({
+    outbox: [record('m1', { status: 'sending', attempts: 1, leaseUntil: later(60_000), ownerId: 'other' })],
+  })
+  const host = hostFor(store, async () => ({ ok: true }), { ownerId: 'process-b' })
+  const report = await host.flush({ at: T0 })
+  assert.equal(report.queueStatus, 'waiting', 'bail valide : pas de reprise, pas de réclamation')
+  assert.equal(report.sent, 0)
+  assert.equal(report.nextAt, later(60_000), 'nextAt doit porter l\'échéance du bail (#48)')
+})
