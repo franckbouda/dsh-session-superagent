@@ -148,8 +148,8 @@ if (selected && !['fr', 'zh'].includes(selected)) throw new Error('Choisissez --
 const locales = selected ? [selected] : mode ? ['zh', 'fr'] : ['zh']
 for (const locale of locales) {
   const french = locale === 'fr'
-  const name = french ? '示例-唤醒消息.fr.md' : '示例-唤醒消息.md'
-  const target = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', name)
+  const name = french ? 'docs/exemple-reveil.fr.md' : 'test/fixtures/first-run.zh.txt'
+  const target = join(dirname(fileURLToPath(import.meta.url)), '..', name)
   const title = french ? '# Exemple de réveil généré par SuperAgent' : '# 唤醒消息示例（由 scripts/first-run.mjs 生成，不要手改）'
   const rendered = renderExample(locale)
   const wanted = title + '\n\n```text\n' + rendered + '```\n'

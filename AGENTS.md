@@ -1,181 +1,158 @@
-# AGENTS.md —— 给 AI 执行者的入口
+# Guide des agents qui contribuent à SuperAgent
 
-> 人请读 [README](./README.md)。这份只回答两件事：
-> **你现在该读哪一份**，以及**忘了哪一条会静默出错**。
->
-> 形态参照 `MYCF711/magpie-plugin-scaffold` 的 AGENTS（定位表 + 坑表），
-> 本地化成本仓库的真实命令与已经踩过的坑。
+Pour découvrir le plugin ou l’installer, commencez par le [README en français](README.fr.md). Ce guide indique les sources à consulter pour chaque changement et les contrôles qui ont déjà permis de détecter des régressions. Il reprend la structure de `MYCF711/magpie-plugin-scaffold` avec les commandes et incidents propres à SuperAgent.
 
----
+## 0. Interface utilisateur et composants natifs de DSH
 
-## 〇、UI 硬约束：原生 DSH 优先，最小自制
+Pour les pages, les sous-vues, les fenêtres, les états vides, les formulaires et la barre d’état, réutilisez la structure et les ressources visuelles officielles de DSH. Avant de modifier un composant, consultez ces références dans l’ordre.
 
-本项目所有页面、二三级界面、弹层、空态、表单和状态栏 UI，**默认采用 DSH 原生 UI 结构树、官方素材与设计语言**，不重新设计一套。
+1. `$DSH_HOME/DSH-UI-official.md` et `$DSH_HOME/dsh-ui-official/`, collection de référence des composants et ressources.
+2. [Arbre de l’interface DSH](docs/design-system.fr.md#composants-fournis-par-dsh-et-écarts-de-référence) et [écarts avec l’interface officielle](docs/design-system.fr.md#composants-fournis-par-dsh-et-écarts-de-référence).
+3. Pour les composants communs à SuperAgent et à l’hôte, [inventaire des ressources](docs/design-system.fr.md#composants-fournis-par-dsh-et-écarts-de-référence).
 
-开工前必读：
+Réutilisez d’abord le composant officiel. S’il nécessite une adaptation, limitez-la à une couche. La création d’un composant dérivé est réservée au cas où l’hôte n’offre aucun équivalent. Consignez sa source, sa justification, son empreinte ou sa version et les vérifications restantes dans la carte des écarts. Appuyez-vous sur l’arbre de référence pour le DOM, les icônes, les couleurs et les interactions des fenêtres. La documentation existante dispense de réextraire l’archive asar ou de déduire une hiérarchie depuis une capture.
 
-1. `D:/DeepSeek Harness/home/DSH-UI-official.md` 与 `D:/DeepSeek Harness/home/dsh-ui-official/`（唯一结构树/素材主库）；
-2. `docs/ui-decomp/01-dsh-ui-tree.md`、`docs/ui-decomp/03-gap-map.md`；
-3. superagent 同源控件需要时读 `docs/ui-decomp/02-superagent-assets.md`。
+Vérifiez la saisie et le clic réels, la navigation au clavier, la restitution du focus, les deux thèmes et l’affichage étroit. Distinguez les résultats du banc de test des interactions réellement vérifiées dans l’hôte.
 
-执行顺序固定：**先查官方结构树和素材 → 能直接复用就直接复用 → 必须适配时只包一层 → 最后才允许最小 derived**。
-官方已有的组件、DOM 结构、图标、颜色 token、弹层行为和交互方式不得手画替代；不得用截图猜层级，不得重复拆 asar。
-只有官方确无同物时才可 derived，且必须在 `docs/ui-decomp/03-gap-map.md` 登记来源、理由、hash/版本与未验项。
+Les vues retenues au niveau de la session couvrent les tickets, l’exécution, la boîte d’envoi, les brouillons et la santé. Comparez le DOM, le CSS, le style calculé, les icônes et les commandes clavier avec DSH. Les fonctions Feishu, multiutilisateur et rôles d’équipe sortent de ce périmètre. Chaque lot demande deux revues indépendantes à l’aveugle, l’une en boîte noire et l’autre face à l’interface officielle. Les personnes chargées de ces revues partent sans connaître les choix d’implémentation ni les défauts déjà identifiés. **Avant tout envoi d’une modification d’interface, l’utilisateur doit avoir vu les captures et confirmé les interactions.**
 
-验收不能只看“能渲染”：真实可编辑/可点击、键盘路径、焦点归还、深浅主题和窄屏都要验。测试桩通过不等于真机交互通过。
+### Navigation par session et environnement d’exécution expérimental
 
-UI 模组采用**选择性官方强复刻**：只对齐会话级需要的 Ticket、执行、Outbox、草稿和健康视图，核对官方 DOM、CSS、computed style、图标与键盘交互；飞书、多人和团队角色不搬。每批产物至少两组独立双盲 Debug（核心黑盒 + 官方 UI 对照），审查员不得预先接收实现思路或已知问题。**UI 模组必须先由用户看图并确认交互，确认前不推送。**
+La [conception de la navigation et du runtime](docs/architecture.fr.md#navigation-et-séparation-des-sessions) consigne les objectifs, les choix et les vérifications.
 
-### 会话级导航与运行时（当前实验线）
+- La session du projet tient le rôle de Lead. Un runtime indépendant peut réutiliser le routeur existant.
+- Le tableau global se trouve dans la page du plugin à gauche et le tableau de bord du projet dans le volet droit de la session. Pendant la migration, l’ancienne vue centrale redirige vers le nouvel emplacement. Elle peut être retirée après validation.
+- Le serveur applique le filtrage par `sessionId` et les protections d’écriture entre sessions.
+- Stabilisez d’abord l’assemblage principal, les transactions et le cycle de vie, puis affinez les modules internes.
+- Utilisez `watch_pr_start` pour les revues et les demandes de reprise. `watch_ack` acquitte la version courante. Depuis la version amont 2.0.4, un commentaire ultérieur, une réouverture ou un nouveau commit sur la branche peut réveiller la session malgré l’étiquette déjà posée.
 
-先读 [设计-会话级导航与运行时.md](./docs/设计-会话级导航与运行时.md)，其中固化了产品结论、目标、验收和踩坑。硬约束：
+## 1. Choisir les documents adaptés à la tâche
 
-- 项目会话即 Lead；独立 Runtime 不等于必须另建独立 Router。
-- 全局中枢放左侧插件页，当前项目工作台放会话右栏；旧中栏只在迁移期重定向，验收后移除。
-- `sessionId` 过滤和跨会话写保护必须在服务端执行，前端隐藏不算隔离。
-- 先收顶层组合根、事务和生命周期，再优化房间；不得用房间数量代替架构质量。
-- 评审/返工评论使用 `watch_pr_start`；`watch_ack` 只结算**当前版本**，之后对方的新留言 / 重开 / 推到分支上的新 commit 仍会唤醒（2.0.4 起；标签不再永久静默）。
+| Tâche | Lecture, dans l’ordre | Vérification attendue |
+| --- | --- | --- |
+| Prendre le projet en main | [README](README.fr.md), puis [maintenance](MAINTENANCE.md) | Pouvoir expliquer les rôles des outils et les conditions de prise en compte des changements serveur. La référence amont de cette grille recensait 15 outils. |
+| Faire un état des lieux ou une passation | État du projet dans le [guide de maintenance](MAINTENANCE.md) | Relever `git status`, relancer les tests avec le mode hors ligne du dépôt et comparer les résultats à la référence concernée. |
+| Modifier l’interrogation périodique, les réveils ou le curseur de suivi | [Architecture](docs/architecture.fr.md), `lib/watch.js`, puis [liste de régression](docs/regressions.fr.md) | Suite complète réussie et au moins un contre-exemple couvrant le comportement inverse. |
+| Modifier Ticket, Thread, Executor ou Outbox | [Conception modulaire](docs/architecture.fr.md#exécution-modulaire), `lib/rooms/modular-runtime.js`, puis `lib/rooms/modular-outbox-host.js` | Contrôles de séparation des 20 modules et tests worker, inline, acquittement et reprise. |
+| Modifier le panneau, une fenêtre ou la barre d’état | Section 0, ressources officielles, [système de conception](docs/design-system.fr.md), puis [textes du panneau](docs/textes-interface.fr.md) | Réemploi des ressources, audit UI à 100 points, capture dans chaque thème, instantanés de texte régénérés avec `--write`. |
+| Modifier un texte visible | [Textes du panneau](docs/textes-interface.fr.md) et cas similaires dans `docs/kb/` | Mettre à jour les instantanés de `render-panel-copy.mjs` et `first-run.mjs`, puis obtenir un preflight réussi. |
+| Documenter ou enrichir la base de connaissances | [Convention en quatre parties](docs/kb/README.md) | Vérifier les quatre contrôles de `check-docs`, y compris l’égalité entre le nombre total de fiches et la somme par rubrique. |
+| Publier une version | [Procédure de publication](UPDATING.md) | Les cinq emplacements de version concordent, le tag, la release GitHub titrée par version et le paquet npm sont publiés. |
+| Diagnostiquer une fonction invisible ou inactive | [Vérifications dans l’hôte](docs/verification-dsh.fr.md), puis `watch_doctor` | Identifier si le processus attend un rechargement, si les styles sont absents ou si les données manquent. |
+| Traiter une PR externe | Section 3 | Reproduire, tester, créditer l’auteur, puis répondre et clôturer si la contribution est intégrée. |
 
----
+Après une modification d’interface ou une publication, vérifiez ce que recevra effectivement l’utilisateur. Le serveur doit avoir rechargé le code, la feuille de style doit être injectée et les instantanés de texte doivent correspondre à l’interface.
 
-## 一、先定位你在哪一步
+## 2. Régressions discrètes déjà rencontrées
 
-别从头读到尾。先看自己在哪一格，只读那一格指的文件。
+Les numéros de version ci-dessous documentent des incidents historiques.
 
-| 你在做什么 | 必读（按顺序） | 做完的判据 |
-|---|---|---|
-| **刚接手**，只知道有这么一个插件 | [README](./README.md) → [MAINTENANCE](./MAINTENANCE.md) | 能说清「15 个工具各干什么」「服务端改动要重启才生效」 |
-| **查现状 / 交接** | [MAINTENANCE](./MAINTENANCE.md) 的「二、当前状态」 | `git status` + `node --test` 复跑，数字与本文件对得上 |
-| **改轮询 / 唤醒 / 水位逻辑** | [docs/01-架构.md](./docs/01-架构.md) → `lib/watch.js` → [docs/回归清单.md](./docs/回归清单.md) | `node --test` 全绿 + **至少加一条反向用例** |
-| **改 Ticket / Thread / Executor / Outbox** | [设计-模块化房间.md](./docs/设计-模块化房间.md) → `lib/rooms/modular-runtime.js` → `lib/rooms/modular-outbox-host.js` | 20 房边界 PASS + worker/inline/ack/恢复测试通过 |
-| **改面板 / 弹层 / 状态栏 UI** | 本文件「〇、UI 硬约束」→ DSH 官方主库 → [docs/design-system.md](./docs/design-system.md) → [docs/面板文案.md](./docs/面板文案.md) | 原生结构/素材已复用 + `ui-audit` 100 分 + 深浅两套各一张图 + 文案快照已 `--write` |
-| **改用户可见文案** | [docs/面板文案.md](./docs/面板文案.md) + `docs/kb/` 同类条目 | `render-panel-copy.mjs` / `first-run.mjs` 快照同步，preflight 绿 |
-| **加文档 / 写知识库** | [docs/kb/README.md](./docs/kb/README.md) 的四段约定 | `check-docs` 四项 PASS（含**总数与板块合计一致**） |
-| **发一个版本** | [UPDATING.md](./UPDATING.md) 全文 | 五处版本一致 + tag + Release（标题只写版本号）+ npm 已发布 |
-| **用户报「不生效 / 看不到」** | [docs/真机验证清单.md](./docs/真机验证清单.md) → `watch_doctor` | 分清是「没重启」「样式没注入」还是「真的没数据」 |
-| **处理外部 PR** | 本文件「三、处理外部 PR」 | 能复现 → 有测试 → 署名合入 → 关闭并回评 |
+| Nº | Symptôme | Vérification ou correction | Référence |
+| --- | --- | --- | --- |
+| 1 | La barre indique une veille sur deux, mais le panneau reste vide en chargement. | Réutiliser la réponse HTTP 304 uniquement si un corps déjà reçu peut être affiché. Sinon, effacer l’ETag et recommencer. | 0.9.167 |
+| 2 | Une issue créée pendant que la session travaille reste ignorée et `cursor` reste nul. | Avancer l’ETag une fois le cycle consommé, y compris si aucun élément n’est nouveau, si l’observation est enregistrée ou si le réveil est livré. | 0.9.168 |
+| 3 | Chaque cycle signale du JSON invalide alors que `gh api` fonctionne manuellement. | Reconnaître la séparation CRLF des en-têtes et du corps avec `--include`. La ligne de statut peut employer LF et les autres en-têtes CRLF. | 0.9.167 |
+| 4 | Le texte d’une fenêtre se superpose et le fond ou les arrondis manquent. | Injecter la feuille de style lors de `apply()`, puis vérifier sa présence à l’ouverture de la fenêtre. | 0.9.159–161 |
+| 5 | Le texte d’âge répète le marqueur de temps relatif. | `ageText()` fournit déjà ce marqueur. L’appelant doit utiliser le résultat complet. | 0.9.166 |
+| 6 | Les mesures de hauteur semblent augmenter après une correction. | `querySelector` renvoie la première correspondance. Identifier la ligne mesurée avec `nth-of-type` ou un indice. | 0.9.151 |
+| 7 | Tous les contrôles réussissent malgré une fonction défaillante. | Comparer les résultats attendus ou leurs propriétés structurées, par exemple le nombre, l’ordre ou les champs. | 0.9.167 |
+| 8 | Les couleurs ou les étiquettes sont illisibles dans un thème. | Utiliser les variables `--dsw-alias-*`. L’audit doit compter zéro couleur en dur et zéro variable inventée. | [Système de conception](docs/design-system.fr.md) |
+| 9 | L’ajout d’un `useState` fait échouer plusieurs tests. | La file des hooks utilise leur position. Ajouter en fin de liste et synchroniser `deskQueue` et `deskHooks` dans l’aperçu. | 0.9.157 |
+| 10 | `git push --tags` échoue avec `already exists`. | Envoyer le nouveau tag explicitement, par exemple `git push origin v0.9.x`. Un conflit sur un ancien tag peut faire rejeter tout le lot. | 0.9.168 |
+| 11 | Un index annonce 158 fiches alors qu’il en contient 176. | Comparer les totaux affichés avec les entrées réelles à l’aide de `check-docs`. | 0.9.169 |
+| 12 | Après fusion dans `main`, une installation reçoit l’ancienne interface. | Livrer ensemble tag, release GitHub, publication npm et documentation. Contrôler la release la plus récente et la version résolue par `dsh plugin add`. | 2.0.0 |
 
-**最容易漏的是「发一个版本」和「改 UI」两行。** 两者的共同点：**代码改对了不等于用户看到了** ——
-服务端要重启、样式表要注入、文案快照要重生成，缺一样，用户看到的就是旧界面。
+## 3. Traiter les pull requests externes
 
----
+1. Reproduire localement la cause annoncée avant la fusion. Une petite sonde ciblée suffit souvent.
+2. Conserver intégralement les tests de l’auteur et ajouter un cas indépendant pour une autre entrée.
+3. Créditer l’auteur dans le changelog, adapter la numérotation et préciser les modifications apportées lors de l’intégration ainsi que leur motif.
+4. Si des corrections restent à faire, proposer précisément le changement et laisser l’auteur le réaliser sur sa branche. Garder la PR ouverte le temps de la revue.
 
-## 二、十一条会静默出错的坑
+La CI des pull requests contrôle les attributions. Elle peut refuser une PR de mainteneur qui duplique une contribution ou une reprise de code publié dans un commentaire sans le `Co-authored-by` correspondant. Pour contrôler manuellement, exécuter `node scripts/check-pr-attribution.mjs --pr N --repo owner/name`.
 
-「症状」列照着你看到的现象查；「判据」是正确做法；「出处」是完整论证。
+## 4. Opérations autorisées et limites
 
-| # | 症状（出问题时你看到什么） | 判据 | 出处 |
-|---|---|---|---|
-| 1 | 状态栏写「1 / 2 主理中」，点开面板却是 0 条 + 空态 + 「正在读取」 | 条件请求（304）**只有本地有可渲染 body 时**才能早退；否则清 etag 重取 | 0.9.167 |
-| 2 | 会话正忙时开的 issue 再也不被处理，`cursor` 一直是 null | **ETag 只在真正消费这一轮之后前移**（无新增 / 仅观察记账后 / 唤醒发送成功后） | 0.9.168 |
-| 3 | 每轮都报「返回内容不是合法 JSON：可能是代理干扰」，手工跑 `gh api` 却正常 | `--include` 的头体分隔**要认 CRLF**（真机是状态行 LF + 响应头 CRLF） | 0.9.167 |
-| 4 | 弹层是一堆叠在一起的裸文字（没底色、没圆角、文字重影） | 样式表要在 `apply()` 注入一次，**弹层打开时再钉一遍**；别只挂在面板组件里 | 0.9.159–161 |
-| 5 | 副行显示「76 秒前前」 | `ageText()` 自带「前」，拼接处不要再加 | 0.9.166 |
-| 6 | 量行高量出奇怪数字（改完反而更高） | `querySelector` 取的是**第一个**匹配；要量「那一条」得指定 `nth-of-type` 或按下标取 | 0.9.151 |
-| 7 | 门禁全绿，但功能是坏的 | **「包含某段文字」不算验证**：要严格相等，或断言结构（数量 / 连号 / 字段） | 0.9.167 |
-| 8 | 某个主题下颜色不对 / 标签变成裸文字 | 只用 `--dsw-alias-*` token；`ui-audit` 的「写死颜色 / 自造 token」必须都是 0 | `docs/design-system.md` |
-| 9 | 新增一个 `useState` 后一批用例同时红 | 面板 hook 队列按**位置**取值：只能在**末尾追加**，并同步 `deskQueue` / 预览 `deskHooks` | 0.9.157 |
-| 10 | `git push --tags` 整批被拒（`already exists`） | 只推新建的那几个：`git push origin v0.9.x`；历史遗留同名 tag 会挡住整批 | 0.9.168 |
-| 11 | 索引写「共 158 篇」，实际 176 篇没人发现 | 文档里的**总数**要与实际条目一致；`check-docs` 现在会拦 | 0.9.169 |
-| 12 | 代码合进 `main` 了，客户装包却是**老 UI**、也没有新入口 | **tag / GitHub Release / npm / 文档四件事必须同批做完**。只推 tag 不建 Release，仓库右栏「Releases」还挂着上一版为 Latest；只建 Release 不发 npm，`dsh plugin add` 永远装到旧版本 | 2.0.0 |
+L’agent peut lire le code, exécuter les tests et les contrôles du dépôt, modifier `lib/`, `test/`, `client.js` et `docs/`, et discuter de conception dans l’issue concernée lorsque cet échange est autorisé.
 
----
+L’arrêt ou le redémarrage de DSH et les modifications de `bundles` dans le profil utilisateur restent à la charge de l’opérateur. Gardez les jetons, clés privées et chemins absolus locaux hors des commits. Attribuez la mention « vérifié » uniquement à une opération réellement exécutée. Les branches des autres contributeurs restent sous leur contrôle.
 
-## 三、处理外部 PR
+## 5. Périmètre des modifications
 
-这个仓库是开源的，PR 会来自陌生人。规则四条：
+| Fichier ou dossier | Exigence |
+| --- | --- |
+| `lib/watch.js`, `lib/redact.js`, `lib/gh-format.js` | Accompagner les changements de fonctions pures de tests. |
+| `lib/index.js` | Décrire l’effet sur l’assemblage du plugin, les interrogations périodiques et le rechargement de l’hôte. |
+| `client.js` | Produire les captures du panneau, des fenêtres ou des styles concernés. |
+| `cordis.patch.yml` | Changer l’identifiant d’une ligne existante relève d’une version majeure. |
+| Documentation | Suivre les changements de code et actualiser les totaux des index concernés. |
 
-1. **先复现，再合入** —— 作者说的根因要能在本地重现（写个十行探针即可）；
-2. **对方的测试原样保留**，另补一条你自己的（防止只修了作者那一种输入）；
-3. **署名 + 重编号** —— CHANGELOG 写明是谁的 PR、我改了什么、为什么改；
-4. **有问题就不合** —— 把要改的点写成可直接抄的代码，让对方自己改（不代改、不关 PR）。
-
-贡献归属由 preflight 的「贡献归属」检查实际执行，不只靠文字约定：维护者重复功能 PR、采用 issue 评论代码却缺 `Co-authored-by` 都会在 PR CI 失败。手动复核：`node scripts/check-pr-attribution.mjs --pr N --repo owner/name`。
-
----
-
-## 四、可以做 / 不可以做
-
-**可以做**：读代码、跑 `node --test` 与全部门禁、改 `lib/` `test/` `client.js` `docs/`、在 issue 里讨论设计。
-
-**不可以做**：关闭或重启宿主的 DSH；改用户 profile 的 `bundles`；提交 token / 私钥 / 本机绝对路径；
-把没跑过的结论写成"通过"；代改别人的分支。
-
-## 五、改动边界
-
-| 目录 | 谁能动 |
-|---|---|
-| `lib/watch.js`、`lib/redact.js`、`lib/gh-format.js` | 纯函数，必须带测试 |
-| `lib/index.js` | 插件装配与轮询主体，改动需说明影响面（可能要重启） |
-| `client.js` | 面板 + 弹层 + 样式表，改完必须出图 |
-| `cordis.patch.yml` | 改行 id 视为 major |
-| 文档 | 跟随代码同步更新；**索引总数要跟着改** |
-
-## 六、开发与验收
+## 6. Développement et validation
 
 ```sh
-npm test                    # 全量单测（必须离线开关；裸 node --test 会真去 spawn gh）
-node scripts/preflight.mjs  # 门禁项数以实跑摘要为准（--fast 跳过门禁自检与冒烟）
-node scripts/ui-audit.mjs   # UI 11 项
+npm test
+node scripts/preflight.mjs
+node scripts/ui-audit.mjs
 node scripts/render-preview.mjs preview.html
 ```
 
-- 改 `client.js` 必须出图：`render-preview.mjs` 双主题；真实交互用 `scripts/verify-panel-chromium.mjs`（`ego-browser nodejs < ...`）。
-- 新增 `useState` 只能在组件 hook 队列末尾追加，并同步 `deskQueue` / 预览 `deskHooks`。
-- 改 UI 先读 `$DSH_HOME/DSH-UI-official.md` 与 `$DSH_HOME/dsh-ui-official/`；不要手画官方组件。
-- 新增/删除文档后跑 `check-docs.mjs`；README 单测数由 `audit-readme-tests.mjs` 校验。
+- `npm test` active les options hors ligne du dépôt. Un `node --test` lancé seul peut réellement invoquer `gh`. Fiez-vous au résumé du preflight exécuté. La référence historique comptait 42 contrôles rapides ou 43 complets, et 11 pour l’interface. Le mode rapide omet l’autocontrôle et l’essai de fonctionnement complet.
+- Un changement de `client.js` nécessite les deux thèmes dans `render-preview.mjs`. Vérifiez les interactions dans Chromium avec `scripts/verify-panel-chromium.mjs` via l’outil prévu par le dépôt, `ego-browser nodejs`.
+- Ajoutez les nouveaux `useState` à la fin de leur file, puis adaptez `deskQueue` et `deskHooks`.
+- Consultez le guide et les ressources de `$DSH_HOME/dsh-ui-official/` avant de travailler sur l’interface. Utilisez les composants officiels disponibles.
+- Après ajout ou suppression d’un document, lancez `node scripts/check-docs.mjs`. `audit-readme-tests.mjs` contrôle les décomptes de tests annoncés dans le README.
 
-## 七、工具与 JSON 契约
+## 7. Outils et contrat JSON
 
-- 工具输出默认文本；`format: 'json'` 返回 `{ schemaVersion: 1, ... }`。
-- 字段稳定性见 `docs/json-契约.md` 与 `test/fixtures/contract-stability.json`；改字段两边一起改。
-- 写操作必须 `confirm: true`（例外：`watch_ack` 本身就是人的确认动作）；凭证只走 `gh` / Gitee token，不返回模型。
+- Les outils produisent du texte par défaut. Quand l’outil prend en charge `format: 'json'`, il renvoie un objet `{ schemaVersion: 1, ... }`.
+- Les changements de champs doivent être répercutés dans le [contrat JSON](docs/contrat-json.fr.md) et `test/fixtures/contract-stability.json`.
+- Les écritures soumises à confirmation nécessitent `confirm: true`. `watch_ack` constitue lui-même l’action de confirmation. Les identifiants passent par l’intégration de forge configurée, notamment `gh` ou les jetons Gitee et GitLab. Le modèle ne reçoit pas les secrets.
 
-## 八、故障排查（agent 版）
+## 8. Diagnostic pour les agents
 
-- 面板空白 / 工具消失 / 路由 404：先看 profile 是否完整，`pnpm run sync:profile:check`；客户用 `dsh plugin ... add` 重装。
-- 代码改了不生效：`file:` 硬链接可能断，`sync:profile:repair`；服务端改动要重载宿主。
-- 轮询报 `inactive context`：旧实例未释放，重载宿主；不要用定时器直接读 `ctx.agents`。
-- 会话已删除：`watch_status` 的 `lastError` 会写；不要盲目重建 watcher。
-- 完整真机清单：`docs/真机验证清单.md`。
+- **Panneau vide, outils absents ou route en 404.** Vérifiez d’abord l’intégrité du profil avec `pnpm run sync:profile:check`. Pour une installation utilisateur, suivez la procédure `dsh plugin ... add` du [guide d’installation](SETUP.md).
+- **Changement invisible.** Dans une installation `file:`, les liens physiques peuvent s’être rompus. `sync:profile:repair` répare la copie concernée. Le rechargement du serveur relève de l’opérateur.
+- **Erreur `inactive context`.** Vérifiez la libération de l’ancienne instance et le rechargement de l’hôte. Un minuteur ne doit pas lire directement `ctx.agents`.
+- **Session supprimée.** Consultez `lastError` dans `watch_status` avant d’envisager la création d’une nouvelle veille.
+- Pour les essais dans l’application, utilisez la [liste de vérification](docs/verification-dsh.fr.md).
 
-## 九、发布
+## 9. Publication
 
-`UPDATING.md` 是唯一流程；发布前 `preflight` 全绿。**四件事同批做完，缺一不可**：
+Suivez la [procédure de publication du fork](UPDATING.md) et exigez un preflight complet réussi. Quatre éléments font partie de la même livraison.
 
-1. **五处版本一致** + CHANGELOG 有该版本小节；
-2. **git tag**（`v<version>`）推上去；
-3. **GitHub Release**：`node scripts/release-gh.mjs --latest`（标题只写版本号）。只推 tag 不建 Release，仓库「Releases」栏会继续把上一版标成 Latest；
-4. **npm publish**：不发这一条，`dsh plugin add dabou-dsh-superagent` 永远装到旧版本 —— 客户看到的就是老 UI。
-   - 令牌经 shell 变量注入临时 npmrc（fork 惯例：`secrets.json` 的 `npm_token`，或操作者本机文件），**不 echo、不复制、不写进仓库**：
-     ```sh
-     # fork : le jeton vit dans secrets.json (clé npm_token) — injection façon ci-dessous,
-     # jamais echoé ni commité (le chemin local opérateur reste hors dépôt).
-     tmpd=$(mktemp -d); export NPM_TOKEN="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).npm_token || ""))' '<chemin secrets.json>')"
-     printf '//registry.npmjs.org/:_authToken=%s
-' "$NPM_TOKEN" > "$tmpd/npmrc"
-     npm publish --access public --userconfig "$tmpd/npmrc"; rm -rf "$tmpd"
-     ```
-   - `npm publish` 会跑 `prepublishOnly` → `preflight --fast`，**先把它跑绿**（常见红项：profile 断链 → `sync-profile.mjs --repair`；改了运行时代码却没 bump → 必须出新版本号）。
-   - npm 侧是异步处理：命令返回 `+ pkg@x.y.z` 不代表已可用，**判据是 `registry.npmjs.org/<pkg>/<version>` 返回 200 且 `dist-tags.latest` 等于该版本**，通常需等 1–3 分钟。
-   - 2FA 账号首次会走 staged publish（`409 Cannot publish over previously staged version`），用上面的令牌重发即可完成，不需要 OTP。
+1. Synchroniser les cinq emplacements de version et la rubrique en tête de `CHANGELOG.md`.
+2. Créer et pousser le tag `v<version>` correspondant au commit validé.
+3. Créer la release GitHub dans `franckbouda/dsh-session-superagent`, avec le tag pour seul titre. Le script historique `scripts/release-gh.mjs --latest` cible le dépôt amont dans cette révision. Le guide de publication donne la commande `gh` du fork.
+4. Publier `dabou-dsh-superagent` sur npm et vérifier le paquet que `dsh plugin add dabou-dsh-superagent` installera.
 
-判据：发布后 `gh api repos/franckbouda/dsh-session-superagent/releases/latest` 的 `tag_name` 与 `npm view dabou-dsh-superagent version` 必须都等于刚发的版本（tag / Release / npm 三目标都在 fork 上）。
+Pour l’authentification, utilisez les identifiants npm fournis par l’opérateur ou la CI. Le fork utilise notamment une clé `npm_token` dans un fichier privé `secrets.json`. Gardez son chemin dans une variable de l’environnement local et limitez l’accès au fichier de configuration npm temporaire. Cet exemple suppose que `NPM_CONFIG_USERCONFIG` désigne cette configuration temporaire.
 
-## 十、当前基线（fork 谱系）
+```sh
+npm publish --access public --userconfig "$NPM_CONFIG_USERCONFIG"
+```
 
-fork `dabou-dsh-superagent` **0.0.4**（tag `v0.0.4` / Release `v0.0.4` / npm `latest=0.0.4`）；全量 **1695**（1694 通过 + 1 跳过，跳过项为 Windows 预留）、房间边界 **20/20**、preflight 项数以实际运行摘要为准（贡献归属仅 PR CI 执行，本地 / main push 为 SKIP）、UI **11/11**。
+Supprimez la configuration temporaire après usage. Le jeton ne doit apparaître ni dans les journaux, ni dans l’historique des commandes, ni dans le dépôt. `npm publish` exécute `prepublishOnly`, qui lance `preflight --fast`. Un profil aux liens rompus ou un changement du code d’exécution dépourvu de nouvelle version peut bloquer cette étape.
 
-上游谱系（历史，不再发布）：`MYCF711/dsh-session-superagent` 基线 2.0.113 / 1548 测试 —— 仅作分叉起点参照，见 MAINTENANCE.md「一、身份」。
-无 `webServer` 的 headless 实例已完成 `watch_start`、重新 import/apply 与 interval 恢复验收；单守异常隔离及 `lastError` 落盘有独立测试。
-真实 Chromium：Issue #58 多段添加 / 编辑 / 删除 / 保存四项通过；Issue #60「只看新评论」新建、编辑保存与两次回读 **4/4** 通过。完整 harness 的 rc.2 Orbit/Modal 三项失败已由未改 main 复现（main 57/60，本分支含 #60 为 65/68），不记为本功能通过项。
-真实 `github` 工具 `POST /markdown` 请求体端到端验证通过（无仓库副作用）。
-未验：真实 DSH WebView 重载后的读屏 / 触摸 / IME、真实仓库内容写操作与 Gitee 写操作。没有实测不得写成通过。
+La publication au registre est asynchrone. Contrôlez une réponse HTTP 200 pour `registry.npmjs.org/<pkg>/<version>`, puis la concordance de `dist-tags.latest` avec la version. Le délai observé historiquement était d’une à trois minutes. Sur certains comptes avec authentification renforcée, l’amont a observé `409 Cannot publish over previously staged version`. Contrôlez d’abord l’état de la version et de la publication en attente, puis suivez le parcours d’authentification demandé par npm.
 
-## 十一、Issue/PR 回复边界
+Enfin, comparez le `tag_name` de `gh api repos/franckbouda/dsh-session-superagent/releases/latest` avec la version renvoyée par `npm view dabou-dsh-superagent version`, en tenant compte du préfixe `v` du tag.
 
-评论只回答**当前 issue/PR 自身**：复现、根因、修复、验证、升级/回滚、需要对方补充的环境信息。
+## 10. Référence historique du fork
 
-- 不写本机运行版本、后台任务、与当前条目无关的修复或发布计划。
-- 客户不是 owner：不把 owner 本机状态写成客户状态，不替客户做决定，不承诺未发布版本。
-- 编辑评论不撤回已发邮件；旧内容可能已被看到。发之前自检：「这条只属于当前 issue/PR 吗？」
+La référence de `dabou-dsh-superagent` enregistrée dans le guide source est **0.0.3** avec le tag et la release `v0.0.3` et, à cette date, `latest=0.0.3` sur npm. Elle comptait 1 646 tests, dont 1 645 réussis et un réservé à Windows, 20 sur 20 pour les frontières de modules, 42 contrôles rapides ou 43 complets et 11 contrôles d’interface sur 11. Le contrôle d’attribution s’exécutait en CI de PR et était ignoré en local et sur un push de `main`. Pour un état actuel, relancez les contrôles et comparez la [maintenance du fork](MAINTENANCE.md).
+
+La version amont `MYCF711/dsh-session-superagent` 2.0.113 et ses 1 548 tests situent le point de départ historique. Les essais suivants ont été consignés à cette époque.
+
+- Sur un hôte sans `webServer`, `watch_start`, le nouvel import suivi de `apply` et la reprise de l’intervalle ont été vérifiés. D’autres tests couvraient l’échec isolé d’une veille et la persistance de `lastError`.
+- Dans Chromium, les quatre opérations d’ajout, d’édition, de suppression et de sauvegarde multisegment de l’issue #58 ont réussi. L’issue #60 comptait quatre validations sur quatre pour la création d’une veille « nouveaux commentaires uniquement », sa modification et deux relectures.
+- Trois échecs du banc complet rc.2 sur Orbit et Modal étaient reproductibles sur `main` sans modification. Les décomptes historiques étaient de 57/60 pour `main` et de 65/68 pour la branche comprenant #60. Ces trois échecs restent distincts des vérifications réussies.
+- L’outil `github` a été utilisé de bout en bout avec `POST /markdown` pour vérifier la transmission du corps de requête sans modifier un dépôt.
+- La lecture d’écran, les interactions tactiles et l’IME après rechargement de la WebView DSH, ainsi que l’écriture de contenu sur un dépôt réel ou sur Gitee, restaient à vérifier.
+
+## 11. Répondre dans une issue ou une PR
+
+Limitez le commentaire à l’élément concerné. Indiquez la reproduction, la cause, la correction, la vérification, les possibilités de mise à jour ou de retour arrière et les renseignements d’environnement qui manquent.
+
+- Écartez la version en cours sur la machine du mainteneur, les tâches d’arrière-plan et les corrections ou publications sans rapport avec le sujet.
+- Distinguez les observations du mainteneur de l’environnement de la personne qui signale le défaut. Laissez-lui les décisions qui lui reviennent et réservez les annonces de version aux publications effectives.
+- Une modification de commentaire ne rappelle pas les courriels déjà envoyés. Avant l’envoi, vérifiez que chaque information concerne réellement cette issue ou cette PR.

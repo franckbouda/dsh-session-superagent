@@ -8316,7 +8316,7 @@ ui-audit → 11/11（100 分）
 需要真机确认的事一直散在四份文档里（弹层走查 / Gitee 联调 / 主题核对 / 长跑），
 每轮都说「下次一起做」，结果一直没做。
 
-新增 [真机走查清单-总.md](docs/真机走查清单-总.md)：**26 条**，按「准备 → 双主题 → 键盘 → 布局边界 → 唤醒闭环 → Gitee → 24h 长跑」排序。
+新增 [真机走查清单-总.md](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E7%9C%9F%E6%9C%BA%E8%B5%B0%E6%9F%A5%E6%B8%85%E5%8D%95-%E6%80%BB.md)：**26 条**，按「准备 → 双主题 → 键盘 → 布局边界 → 唤醒闭环 → Gitee → 24h 长跑」排序。
 每条都有「怎么操作 / 期望看到什么 / 看到别的说明什么」—— 没有这三样的不算一条。
 
 用户只需要回报**不通过的编号**。
@@ -9681,13 +9681,13 @@ node --test → 267/267（原有用例里补了三条断言：kind 与「不得�
 | 漏洞没有私密入口 | 无 `SECURITY.md` | 新增（含本插件的安全模型与已知边界） |
 | 协作面为零 | 无 issue / PR 模板 | 三个 issue 表单 + PR 模板（bug 表单强制填版本/宿主/**是否重启**） |
 | 分支保护 | **无**（`Branch not protected`） | 开 required check（`test (22)` / `test (24)`）+ 禁强推禁删；`enforce_admins=false` 是写明的取舍 |
-| 标准没有文档 | — | [docs/维护标准.md](docs/维护标准.md)：七条底线 + 20 项必备对照 + 十道分水岭 + **故意不做**的清单 |
+| 标准没有文档 | — | [docs/维护标准.md](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E7%BB%B4%E6%8A%A4%E6%A0%87%E5%87%86.md)：七条底线 + 20 项必备对照 + 十道分水岭 + **故意不做**的清单 |
 
 ### 落地物
 - `.github/workflows/ci.yml`（权限最小化 + concurrency 取消旧跑 + fetch-depth 0 + 三步检查）
 - `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml`、`.github/PULL_REQUEST_TEMPLATE.md`
 - `.github/dependabot.yml`、`SECURITY.md`、`docs/维护标准.md`
-- 知识库第 178 条：[标准悬空：写好了没人调用 = 没写](docs/kb/standards-suspended-in-air.md)
+- 知识库第 178 条：[标准悬空：写好了没人调用 = 没写](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/standards-suspended-in-air.md)
 
 ### 证据
 ```

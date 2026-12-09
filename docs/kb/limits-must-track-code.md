@@ -1,31 +1,17 @@
-# "已知限制"要和代码一起改，否则它会变成谎话
+# Maintenir les limites documentées avec le code
 
-## 出处（含坦白）
-- 概念上参考 Keep a Changelog 的 _Guiding Principles_：文档要**反映真实状态**，
-  过时的说明比没有说明更糟（<https://keepachangelog.com/en/1.1.0/#how-do-i-make-a-changelog>）。
-- 但这次不是从文献推的，是**核对出来的**：把 README 的「已知限制」逐条对照代码。
+## Source
 
-## 核对结果（本轮）
-| README 原文 | 实际情况 |
-|---|---|
-| 「单会话单仓库；多仓库请每仓库一个会话」 | **错**。守的 id 是 `repo#sessionId`，同一会话可以有多条守 |
-| 「`node --test # 136 项单测`」 | 过时（实际 143），且每次发版都要改 → 改成「全部单测」 |
-| 没写「服务端改动要重启才生效」 | **缺**。这是本机踩得最多的一条 |
-| 没写「每小时上限是滑动窗口」 | **缺**。客户会以为是整点重置 |
-| 没写「隔离区最多留 5 个」 | **缺**（这轮才加的行为） |
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/limits-must-track-code.md)
 
-## 从这轮得到的两条做法
-1. **限制要写"客户会误判什么"**，不是写"我们实现了什么"。
-   比如"轮询而非 webhook：延迟等于轮询间隔"是有效限制；
-   "单会话单仓库"其实是过时的能力描述。
-2. **易变的数字不要写进 README**。`136 项单测` 这种每版都变的数字，
-   写进去等于给自己造一条"每次发版都要记得改"的负担，而忘记改就是谎话。
-   数字放在 `CHANGELOG`（一次性的）和 `MAINTENANCE`（当前值）里更合适。
+## Fonctionnement
 
-## 是否已落地
-✅ 0.9.1：README「已知限制」修正 1 条、补 3 条、去掉易变计数；
-`docs/whats-new-0.9.md` 从"预告"改为"已发布"并补上 0.9 新增的四项行为。
+Un plafond décrit à plusieurs endroits finit par diverger de la validation du serveur.
 
-## 还没做的
-- 没有自动核对"README 声称的能力"与代码（`check-docs.mjs` 只查链接，不查语义）；
-  这类语义核对目前仍靠人工过一遍。
+## Application à SuperAgent
+
+Faire suivre la valeur normalisée par le schéma, le panneau et les tests. Contrôler aussi les fichiers du profil lors d’un changement de déploiement.
+
+## État de mise en œuvre
+
+✅ 0.9.1 dans l’amont. Les limites et le contenu du profil disposent de contrôles dédiés.

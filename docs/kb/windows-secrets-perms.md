@@ -1,37 +1,39 @@
-# Windows 上 `chmod 0600` 保护不了 token
+# Protéger le fichier de jetons sous Windows
 
-## 出处
-- Node.js 文档 `fs.chmod` 的 Caveats：*"on Windows only the write permission can be changed,
-  and the distinction among the permissions of group, owner, or others is not implemented."*
-  <https://nodejs.org/api/fs.html>
-- `fs.access` 同页也提醒：**它不会检查 ACL**，所以"能访问"不代表"权限没问题"。
+## Source
 
-## 它怎么做的
-Node 在 Windows 上把 `mode` 映射到只读属性，`0o600` 里的 owner/group/others 语义丢掉了。
-真要做，只能走 ACL：用当前用户 SID 授予 `F`，并按固定 SID 删除 Authenticated Users（`S-1-5-11`）、BUILTIN Users（`S-1-5-32-545`）与 Everyone（`S-1-1-0`）的 grant/deny。`/grant:r` 只替换指定主体的 ACE，不能单独依赖它清理其他显式 ACE。
+La documentation de `fs.chmod` précise comment Node.js traite les permissions sous Windows. Seul l’attribut d’écriture est modifiable de cette façon. Les droits Unix distincts pour le propriétaire, le groupe et les autres utilisateurs n’y sont pas appliqués. La même documentation indique que `fs.access` ne vérifie pas les ACL Windows. <https://nodejs.org/api/fs.html>
 
-## 我们能怎么用
-我们把 GitHub token 写在 `<state>/secrets.json`，一直用 `{ mode: 0o600 }` 写 ——
-在 Windows 上**约等于没有保护**。
+## Fonctionnement
 
-改法：写完立刻
-- POSIX：`chmod 0600`；
-- Windows：`icacls <file> /inheritance:r /grant:r *<当前用户SID>:F /remove:g <三组SID> /remove:d <三组SID>`（断开继承，并清掉普通组显式 ACE；SID 前的 `*` 是 icacls 的数字 SID 语法）。
-结果记进 `secretsHardened`，`/diagnose` 里显示「凭证保护: win32-acl / posix-0600 / failed」。
+Le mode `0o600` concerne le propriétaire, le groupe et les autres comptes sur un système POSIX. Sous Windows, pour déterminer qui peut lire le fichier, le plugin intervient sur sa liste de contrôle d’accès (ACL).
 
-## 实测（本机）
+Il accorde le contrôle total (`F`) au SID de l’utilisateur courant et supprime les entrées explicites d’autorisation et de refus de trois groupes. Il s’agit des utilisateurs authentifiés (`S-1-5-11`), du groupe intégré Utilisateurs (`S-1-5-32-545`) et de Tout le monde (`S-1-1-0`). L’option `/grant:r` remplace les droits du seul principal nommé. D’autres entrées explicites nécessitent donc un traitement distinct.
+
+## Application à SuperAgent
+
+Le jeton GitHub était conservé dans `<state>/secrets.json` avec l’option d’écriture `{ mode: 0o600 }`. Sous Windows, cette option laissait les droits de lecture dépendre de l’ACL existante.
+
+- Sur un système POSIX, appliquer `chmod 0600` après l’écriture.
+- Sous Windows, le mécanisme utilise `icacls <fichier> /inheritance:r /grant:r *<SID-utilisateur>:F /remove:g <SID-des-trois-groupes> /remove:d <SID-des-trois-groupes>`. Cette notation résume les opérations. L’implémentation fournit séparément les SID avec le préfixe numérique `*` et retire les autorisations et refus des groupes indiqués.
+
+Le résultat est enregistré dans `secretsHardened`. La route `/diagnose` permet de connaître l’état de protection, `win32-acl`, `posix-0600` ou `failed`.
+
+## Observation sur le poste de test Windows
+
+```text
+Avant      NT AUTHORITY\SYSTEM:(I)(F)
+           BUILTIN\Administrators:(I)(F)
+           OWNER RIGHTS:(I)(F)
+Après      <utilisateur>:(F)
 ```
-收紧前： NT AUTHORITY\SYSTEM:(I)(F)
-         BUILTIN\Administrators:(I)(F)
-         OWNER RIGHTS:(I)(F)
-收紧后： <用户>:(F)
-```
-继承来的 SYSTEM / Administrators 被断开，只剩本人。反向实测先给三组都预置 grant 与 deny，修复后同样只剩本人 `(F)`。
 
-## 是否已落地
-✅ 初版 0.8.62；当前分支补齐显式组 ACE 清理。用例 `test/secrets-acl.test.mjs`：
-调 `hardenSecretsFile` 后用真实 `icacls` 回读，并通过 `Get-Acl.Access` 将主体转换成 SID，断言当前用户有 `FullControl`、三组 grant/deny 均为零；另有一条先预置三组 grant/deny 的反向用例。POSIX 分支验证 `chmod 0600`。
+Dans cet essai, la suppression de l’héritage a retiré les entrées héritées SYSTEM et Administrators. Seul le compte de l’utilisateur restait dans l’ACL observée, avec contrôle total. Un second essai a d’abord ajouté des autorisations et des refus explicites pour les trois groupes. Après le traitement, seul ce compte subsistait également.
 
-## 还没做的
-- 没做**轮换**：token 泄漏后需要人工去面板换；将来可以加"上次使用时间 + 一键轮换"；
-- 没验证断开继承对备份软件的副作用（个人工具，先按最小可见面处理）。
+## Mise en œuvre et vérification
+
+Le mécanisme initial date de la version 0.8.62. Une révision ultérieure de cette branche a ajouté la suppression des entrées explicites des trois groupes. Sous Windows, `test/secrets-acl.test.mjs` appelle `hardenSecretsFile`, relit les droits réels avec `icacls` et compare les identités sous forme de SID via `Get-Acl.Access`. Le test exige `FullControl` pour le compte courant et aucune autorisation ni aucun refus pour ces groupes. Un cas distinct ajoute ces entrées avant d’appliquer la protection. Sous POSIX, le test vérifie le mode `0600`.
+
+## Limites de cette version
+
+Le renouvellement d’un jeton exposé restait manuel. Les pistes évoquées étaient d’afficher la dernière utilisation et de faciliter le renouvellement dans le panneau. Les effets de la suppression de l’héritage sur les logiciels de sauvegarde n’avaient pas été mesurés.

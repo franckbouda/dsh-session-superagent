@@ -1,26 +1,25 @@
-# 第二阶段限流：照 `Retry-After` 等，别猜
+# Respecter le délai Retry-After de GitHub
 
-## 出处
-- GitHub REST 限流文档（primary / secondary 两种限流）：<https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api>
-- **实测证据**：`gh api --include` 的响应头里，`Access-Control-Expose-Headers` 明确列出 `Retry-After`；
-  404 响应里也能看到这一行（说明它是协议里的正式头，不是某个端点专属）。
+## Source
 
-## 它怎么做的
-- **primary limit**：固定窗口（我们 core 是 5000/小时），用 `X-RateLimit-Remaining` / `X-RateLimit-Reset`；
-- **secondary limit**：突发/并发过高触发，响应 403 或 429，并带 `Retry-After: <秒>`。
+GitHub documente les limites principales et secondaires de l’API REST. Les mainteneurs ont également vu `Retry-After` dans la liste `Access-Control-Expose-Headers` de réponses renvoyées par `gh api --include`, y compris un `404`. Cette liste indique qu’un client peut lire l’en-tête lorsqu’il est présent. <https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api>
 
-## 我们能怎么用
-我们已经按 primary 做了自适应（剩余 <500 推到 reset）。但 secondary 是**没有预警**的：
-一旦触发，继续按间隔重试只会延长封禁。所以失败路径要先看 `Retry-After`：
+## Fonctionnement
 
-- 有值 → 就按它等（封顶 1 小时），并在 `lastDeferred` 写「被 GitHub 限流，按 Retry-After 等 N 秒」；
-- 没值 → 走原来的指数退避。
+- Le **quota principal** est mesuré sur une fenêtre donnée. Le quota `core` de l’environnement testé était de 5 000 appels par heure. Son solde et son renouvellement sont indiqués par `X-RateLimit-Remaining` et `X-RateLimit-Reset`.
+- Une **limitation secondaire** peut se déclencher en cas de pic de trafic ou d’appels simultanés. GitHub répond alors `403` ou `429` et peut fournir `Retry-After: <secondes>`. Cet en-tête indique combien de temps attendre avant de réessayer.
 
-## 是否已落地
-✅ 0.8.54（`lib/watch.js:parseGhInclude` 读 `retry-after` + `retryAfterMs`，`lib/index.js` 失败路径接入）。
-用例：真实 403 头解析、正常值、0/非数字当没给、超 1 小时封顶。
+## Application à SuperAgent
 
-## 附：并发偶发红的结论
-之前记录过「整套并发跑偶发 1 例失败」。这轮又跑了 **10 次全绿**，加上前面 4+6 次也算干净；
-回看两次失败都发生在**版本号刚改、文件正在被重写的同一秒**——是"测试读文件"与"我改文件"撞车，不是产品问题。
-判定：**人为窗口，不是 flake**，不再追。
+Le seuil de 500 appels restants annonçait l’approche du quota principal. Une limitation secondaire peut survenir sans avertissement. Le chemin de traitement des échecs examine donc la réponse avant de programmer une nouvelle tentative.
+
+- Si `Retry-After` contient un délai positif exploitable, cette version attend la durée indiquée, plafonnée localement à une heure. `lastDeferred` permet au panneau d’afficher le motif et la durée. Ce plafond local peut écourter une attente demandée par GitHub au-delà d’une heure.
+- En l’absence de valeur exploitable, cette version reprend son délai exponentiel. GitHub indique aussi de tenir compte du solde principal s’il est nul et, à défaut d’autre indication pour une limitation secondaire, d’attendre au moins une minute.
+
+## Mise en œuvre
+
+En 0.8.54, `parseGhInclude` a commencé à lire `retry-after`. `retryAfterMs` calcule la durée retenue par le traitement des erreurs dans `lib/index.js`. Les tests couvrent des en-têtes de réponse `403`, un délai ordinaire, zéro, du texte non numérique et une valeur supérieure à une heure.
+
+## Note historique sur un échec intermittent des tests
+
+L’équipe avait vu deux échecs de la suite concurrente. Dix exécutions supplémentaires ont réussi après deux séries de quatre et six passages réussis. Les deux échecs coïncidaient avec la réécriture des fichiers de version pendant leur lecture par les tests. Les mainteneurs ont attribué ces observations à cette modification simultanée et clos l’investigation.

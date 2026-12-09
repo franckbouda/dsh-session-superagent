@@ -1,28 +1,27 @@
-# 抖动：别让所有守在同一条时间线上发车
+# Décaler les premières interrogations des veilles
 
-## 出处
-- AWS Architecture Blog《Exponential Backoff And Jitter》：<https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/>
-  要点：多个客户端按固定周期重试/轮询时，会**同步**（thundering herd）；加入抖动（jitter）把峰值摊平。
-- 交叉印证：GitHub REST 最佳实践要求「固定节奏轮询」，但社区实现普遍在固定节奏之上加抖动。
-  <https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api>
-- 抓取时间：2026-11-02。
+## Sources
 
-## 它怎么做的
-给每个客户端的**首次**触发加一个随机（或哈希）偏移，之后保持自己的节奏。
-关键是「只错开起始点」，不要每次 tick 都随机，否则节奏抖动会让调试和限流判断都变难。
+AWS explique comment des clients démarrés ensemble et réglés sur la même période produisent des pointes de trafic. Une variation du délai, ou *jitter*, répartit les appels dans le temps. GitHub recommande une cadence fixe pour les intégrations qui interrogent son API. Références consultées par les mainteneurs le 2 novembre 2026.
 
-## 我们能怎么用
-主理鱼可能有 N 条守，间隔都设 60s —— 一旦同时启动（重载后尤其明显），
-它们会在同一毫秒一起打 `gh api`。我们的 `inFlight` 闸是**按 watcher** 的，挡不住跨 watcher 的并发。
+- AWS, *Exponential Backoff and Jitter*. <https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/>
+- GitHub, bonnes pratiques pour l’API REST. <https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api>
 
-改法：`jitterMs(entry.id, max)` 用 **id 哈希**算偏移（可复现，不是随机数），
-范围 0 ~ min(5000ms, 间隔的 10%)；只有**首轮**延迟，之后按 `every` 稳定推进。
+## Fonctionnement
 
-## 是否已落地
-✅ 0.8.52（`lib/watch.js:jitterMs` + `lib/index.js` 的 `startWatcher`）。
-用例：同 key 稳定、落在窗口内、20 条守能散开（>8 个不同偏移）。
+Chaque client reçoit un décalage initial calculé aléatoirement ou à partir de son identifiant. Il conserve ensuite sa période habituelle. Les appels se répartissent dans le temps et leur cadence reste prévisible, ce qui facilite le diagnostic et la lecture des limites.
 
-## 附带的一份实测（说明我们没白改）
-- 单条 watcher 满载状态（seen 500 + history 20 + filteredLog 5）≈ **21.8 KB**，10 条 ≈ **218 KB** —— 有上限，不会无限涨；
-- `gh api` 与 `gh api --include` 稳态耗时几乎相同（~500-650 ms，首次冷启动是异常值），
-  说明 0.8.51 引入 `--include` 没有带来额外开销；真正的大头是进程启动 + 网络。
+## Application à SuperAgent
+
+Après le rechargement de l’hôte, plusieurs veilles réglées sur 60 secondes pouvaient lancer `gh api` au même instant. Le verrou `inFlight` empêche les appels concurrents pour une même veille. Deux veilles distinctes disposent chacune de leur verrou.
+
+La fonction `jitterMs(entry.id, max)` calcule un décalage reproductible à partir de l’identifiant. La fenêtre va de zéro au minimum entre 5 000 ms et 10 % de l’intervalle. Ce décalage concerne uniquement la première interrogation. Les suivantes conservent la période `every`.
+
+## Mise en œuvre
+
+Version 0.8.52, dans `jitterMs` et `startWatcher` de `lib/index.js`. Les tests vérifient la stabilité pour un même identifiant et le respect de la fenêtre. Un échantillon de vingt veilles devait produire plus de huit décalages distincts.
+
+## Mesures du projet à l’époque
+
+- L’état d’une veille contenant 500 entrées `seen`, 20 éléments d’historique et 5 motifs d’exclusion occupait environ 21,8 ko. Dix veilles comparables représentaient environ 218 ko.
+- Hors premier appel à froid, `gh api` et `gh api --include` prenaient environ 500 à 650 ms dans cet environnement. L’ajout de `--include` en 0.8.51 n’y entraînait pas de surcoût mesurable. Le démarrage du processus et le réseau dominaient.

@@ -14,7 +14,7 @@ const kbDir = join(root, 'docs', 'kb')
 const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
 const released = new Set([...changelog.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((m) => m[1]))
 
-const files = readdirSync(kbDir).filter((name) => name.endsWith('.md') && !['README.md', 'README.fr.md'].includes(name))
+const files = readdirSync(kbDir).filter((name) => name.endsWith('.md') && name !== 'README.md')
 const claims = []
 const noClaim = []
 
@@ -25,9 +25,7 @@ for (const name of files) {
   // 现在允许跨行，但只跨到**下一个空行**为止（避免把下一段的版本号算进来）。
   const versions = [...text.matchAll(/✅(?:(?!\n\s*\n)[\s\S]){0,200}?(\d+\.\d+\.\d+)/g)].map((m) => m[1])
   // "写了落地状态"：有专门的段落，或明确写了未落地 —— 不要求必须有 ✅ + 版本号
-  const statesStatus = name.endsWith('.fr.md')
-    ? /^#{1,4}\s+.*(?:mise en œuvre|état d.implémentation|état dans le (?:plugin|projet)|application dans le plugin)/imu.test(text)
-    : text.includes('是否已落地') || text.includes('未落地')
+  const statesStatus = /^#{1,4}\s+.*(?:mise en œuvre|état d.implémentation|état dans le (?:plugin|projet)|application dans le plugin)/imu.test(text)
   if (!statesStatus) noClaim.push(name)
   for (const version of versions) claims.push({ name, version })
 }

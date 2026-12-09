@@ -1,0 +1,190 @@
+# Architecture de SuperAgent
+
+## Couches et responsabilités
+
+| Fichier | Responsabilité |
+|---|---|
+| `lib/index.js` | Assemble le plugin, obtient les services `tools`, `agents` et `webServer`, enregistre les outils et routes HTTP et gère les minuteurs, les fichiers d’état et le cycle de vie des worktrees isolés. |
+| `lib/watch.js` | Regroupe les fonctions de décision sur la nouveauté, les filtres, les réveils, le texte à transmettre, la progression des curseurs, la journalisation des exclusions et les quotas. |
+| `lib/rooms/watermark-state.js` | Maintient `obs` et le numéro de cycle par élément. Assure la fusion ligne par ligne et la migration depuis la v1 au moyen de fonctions pures. |
+| `lib/rooms/watermark-decision.js` | Classe les observations en `fresh`, `retry`, `unchanged`, `handled` ou `capped` et prépare les lots à traiter. |
+| `lib/rooms/data-provider.js` | Définit les capacités obligatoires et facultatives des sources de données et le contrat de cohérence des adaptateurs. Le document amont citait GitHub et Gitee. Le fork intègre également GitLab. |
+| `lib/rooms/delivery.js` | Valide `delivered` ou `handled` après un accusé de réception positif. Un accusé peut couvrir une partie du lot. |
+| `lib/rooms/scheduler.js` | Gère les délais de reprise, la remise en route, les déclenchements manuels et les interrogations déjà en cours (`inFlight`). Ses minuteurs peuvent être injectés pour les tests. |
+| `lib/rooms/projection.js` | Produit les vues figées, en lecture seule, que partagent le panneau, les outils et le diagnostic. |
+| `lib/redact.js` | Masque les informations d’authentification. |
+| `lib/body.js` | Décode le corps des requêtes. Le repli sur GBK permet notamment au serveur de lire certains chemins écrits en chinois. |
+
+`watch.js`, `redact.js` et `body.js` ne dépendent d’aucun paquet `@deepseek-ai/*`. Le moteur de tests de Node peut les exercer sans hôte DSH. Les autres contrôles vérifient les routes, le rendu du client, le rechargement entre instances et les métadonnées. Utilisez `npm test` pour activer le mode hors ligne du dépôt.
+
+## Cycle d’interrogation d’une veille d’issues
+
+Ces onze étapes décrivent les décisions prises à chaque période `intervalSec`. Certains contrôles interviennent également avant la requête pour économiser un appel, notamment la plage horaire.
+
+1. **Vérifier si une interrogation peut démarrer.** La veille doit être activée, le délai de reprise doit être écoulé et aucun cycle ne doit être en cours pour cette veille (`inFlight`).
+2. **Interroger la forge.** Dans l’exemple GitHub, la requête est `gh api repos/<repo>/issues?sort=updated`. Le plugin garde les identifiants en interne.
+3. **Trier les éléments.** Les motifs d’exclusion sont lisibles dans `filteredLog`, limité à cinq entrées. Une étiquette d’acquittement (`ack`) sur un élément sans état local permet d’établir une première référence après un changement de machine. Si l’état existe déjà, l’élément passe à la décision suivante. Un commentaire ultérieur, une réouverture ou une modification de contenu peut changer son empreinte et réveiller la session. `filterReason(item, filters)` vérifie notamment la fermeture, les brouillons, les robots et les listes de sélection. Avec `filters.onlyNewComments`, la veille recherche les derniers commentaires de discussion et de revue de PR. Chaque élément utilise l’heure de son propre dernier commentaire comme curseur. L’absence de nouveauté écarte l’élément. Un échec de lecture est enregistré séparément, sans réveil ni déplacement du curseur, pour permettre une nouvelle tentative. Pour les lignes dont la position diffère de la dernière connue, la veille peut aussi vérifier par lots l’auteur du dernier commentaire. Si c’est la session elle-même, elle marque `__v2SelfEcho` et ajuste le curseur en mémoire pour ce cycle.
+4. **Comparer l’observation avec l’état persistant.** `mergeWatermarkStates` fusionne d’abord `obs` et `round` depuis le disque, en conservant la mise à jour la plus récente de chaque ligne. Les lignes héritées sont ensuite alignées et `decideWatermark` compare le curseur de chaque élément à sa propre observation. Le résultat est `fresh`, `retry`, `unchanged`, `handled` ou `capped`. L’observation ordinaire laisse intacte la référence des éléments non livrés. Cette fusion est nécessaire parce que `watch_ack` relit puis écrit l’état sur disque, tandis que le minuteur conserve une autre instance d’`entry`. Le 6 décembre 2026 à 1 h 07 puis à 1 h 26, l’hôte amont a réveillé deux fois la session pour les mêmes éléments. Une ancienne observation masquait l’acquittement. En épuisant les `retries`, ce défaut pouvait ensuite rendre l’élément silencieux. Le suivi des PR fusionnait déjà l’état dans `pollPrOnce` via `afterFlush`. Le chemin des issues a reçu cette correction en 2.0.117. Si l’unique changement depuis la dernière livraison ou prise en charge est notre propre commentaire, `record.selfEcho` le classe `unchanged` indépendamment de l’étiquette. Les éléments encore non livrés suivent leur traitement habituel.
+5. **Terminer si la liste des candidats est vide.** Effacer le `lastDeferred` périmé. Aucun appel au modèle n’est nécessaire.
+6. **En mode observation seule, consigner le résultat.** Écrire dans `history`, avec `reason=observe`, les éléments qui auraient déclenché un réveil.
+7. **Respecter les heures actives.** Garder les éléments en attente hors plage et conserver les curseurs. [Vérification avant l’appel réseau](kb/active-hours-before-fetch.md)
+8. **Respecter le plafond horaire.** Si le quota est atteint, renseigner `lastDeferred`. Au cycle suivant, un élément encore non livré reste candidat.
+9. **Vérifier la session.** Une session absente produit une erreur. Une session occupée peut différer le réveil. Aucun espace isolé n’est créé pendant cette attente.
+10. **Préparer l’exécution isolée si elle est demandée.** Créer le worktree et insérer son chemin dans le message.
+11. **Remettre le message à l’agent.** `Agent.followup()` reçoit la liste des éléments, le chemin du worktree éventuel, l’objectif de la veille et les critères de fin. Après un accusé positif, le module de livraison valide uniquement les éléments effectivement énumérés dans le corps du message (`listed`). Les autres (`rest`) restent candidats. Les champs de compatibilité v1 gardent leur ancienne représentation. La v2 décide de la nouveauté à partir de chaque élément, sans curseur global. En cas d’échec ou d’occupation, la valeur `delivered` reste inchangée et le plugin applique `bumpFailure` ou remet le travail en file.
+
+## Suivi des réponses à une PR avec watch_pr_start
+
+1. **Rechercher les contributions ouvertes de l’utilisateur** dans le dépôt de destination. L’implémentation historique utilise GitHub GraphQL Search ou l’API REST de Gitee. Le fork gère aussi les merge requests avec l’API REST GitLab.
+2. **Identifier les contributions issues d’un fork.** Sur GitHub, on compare les dépôts `headRepository` et `baseRepository`. Sur GitLab, l’adaptateur utilise les identifiants de projet source et cible lorsqu’ils sont présents.
+3. **Suivre trois voies distinctes.** Le curseur `p1:<id commentaire>:<id revue>:<sha de tête>` conserve la dernière position de chacune. Pour un commentaire tiers, son `databaseId` est comparé au dernier commentaire. Pour une revue, son `databaseId` est comparé au dernier identifiant de revue. Les deux espaces d’identifiants sont distincts. Pour un commit, le SHA de tête doit changer et l’auteur du nouveau commit doit être différent de l’utilisateur. Le canal des commits dépend des données de la forge. Dans le fork, il est actif sur GitHub. Les listes GitLab et Gitee ne fournissent pas l’auteur nécessaire pour ce contrôle.
+4. **Décider si la session doit être réveillée.** Une mise à jour sur l’une de ces voies passe à `decideWatermark` avec `cooldownMs=0`. La limite horaire et la déduplication en file encadrent les réveils.
+5. **Valider uniquement la partie effectivement livrée.** Pour les commentaires, le curseur avance jusqu’au dernier commentaire développé dans le message. Les suivants pourront déclencher un autre réveil. Une revue ou un changement de commit présenté intégralement peut être validé à sa position courante.
+
+Dans `p1:0:<review>:<sha>`, le caractère `-` à la place du SHA signifie que la forge ne l’a pas fourni. À la migration, `observe(force)` aligne une fois les anciens curseurs numériques de commentaires et les lignes v1. Le curseur des commentaires reprend la valeur précédente pour préserver une réponse arrivée pendant la mise à jour. Celui des revues part vide, quitte à représenter une fois une revue récente. Le canal des commits est initialisé avec le SHA courant lorsqu’il est disponible.
+
+## Choix de followup pour livrer le message
+
+`Inbox.append` place un message en file. Lors des essais décrits, une session inactive ne le consommait pas spontanément et le client le présentait comme un brouillon en attente. `Agent.followup()` démarre l’exécution de la session et inscrit le message comme un nouveau tour utilisateur.
+
+## Attendre que la session soit disponible
+
+Lorsqu’un tour est en cours, une entrée peut apparaître dans la zone de saisie en attente du client. L’équipe a retenu le risque qu’une synchronisation ultérieure remette cette saisie dans les brouillons et entraîne un nouvel envoi. Attendre une session `idle` peut reporter la remise au cycle suivant.
+
+### Priorité des modes de livraison et observation d’une session occupée
+
+Les essais amont du 2 décembre 2026 ont distingué le fonctionnement vérifié de l’hypothèse concernant les brouillons.
+
+- **Priorité.** `wake()` privilégie `followup`, puis `steer`, puis `inbox.append`. Lorsque les deux premiers étaient disponibles, le reçu indiquait `via: "followup"`.
+- **Session occupée.** `wake()` consulte `decideWake` avant la remise. Le résultat observé contenait `ok: false`, `busy: true` et un `reason` indiquant que la session en cours serait réessayée après sa libération. La liste des appels effectués était vide. Même si la branche `steer` existe, elle n’était pas atteinte dans ce scénario.
+- **Risque de double envoi.** L’équipe n’a pas pu vérifier le comportement du client dans l’archive `app.asar` de 198 Mo. Il s’agit d’une hypothèse conservée pour justifier l’attente.
+- **Échantillon local.** Sur quatorze veilles examinées, la fiche détaille neuf valeurs `unchanged` et trois `etag-stale` de `deferReason` et ne rapporte aucune valeur `busy`. Elle ne précise pas les deux autres valeurs. Le délai observé sur cette machine s’expliquait principalement par la période d’interrogation et l’absence de changement.
+
+## Fichier d’état
+
+Le chemin par défaut présenté dans la fiche est `~/.dsh/state/session-superagent/watchers.json`. Cet exemple illustre les champs. Les dates conservées dans les anciens champs `cursor` et `seen` restent au format ISO.
+
+```json
+{
+  "watchers": {
+    "<repo>#<sessionId>": {
+      "repo": "o/r", "sessionId": "session-…", "intervalSec": 60,
+      "enabled": true, "observe": false, "isolated": false, "workdir": "E:/repo",
+      "filters": {
+        "labels": ["ai-fix"], "ignoreLabels": [], "skipClosed": true, "skipBots": true,
+        "skipDrafts": true, "onlyAssigned": false, "onlyNewComments": false, "assignee": null
+      },
+      "batchLimit": 5, "maxWakesPerHour": 6, "activeHours": null, "goal": "",
+      "watermarkVersion": 2, "round": 137,
+      "obs": {
+        "issue:2": {
+          "cursor": "h:…", "delivered": { "cursor": "h:…", "round": 136, "at": "…" },
+          "handled": null, "retries": 1, "round": 136
+        }
+      },
+      "cursor": "2026-11-01T09:41:15Z",
+      "seen": { "2": "2026-11-01T09:41:15Z" },
+      "lastReported": { "2": "2026-11-01T09:41:15Z" },
+      "lastPoll": "…", "lastWake": "…", "lastError": null,
+      "filteredLog": [ { "number": 7, "title": "…", "reason": "robot" } ],
+      "history": [ { "at": "…", "numbers": [12], "ok": true, "reason": null } ]
+    }
+  }
+}
+```
+
+**Persistance.** Pour `obs` et `round`, le module d’état v2 fusionne les lignes en fonction du numéro de cycle. Une ancienne interrogation ne peut donc pas annuler un acquittement plus récent. `mergePollResult()` ne réécrit que les champs de résultats autorisés, dont `lastPoll`, `seen`, `cursor`, `filteredLog` et `history`. Les champs de configuration, tels que `enabled`, `filters` et `intervalSec`, proviennent du disque. Ainsi, l’achèvement d’un cycle ne peut pas réactiver une veille qui vient d’être suspendue. La v2 conserve `seen`, `cursor` et `pending` comme miroirs de compatibilité pour les migrations et les anciennes vues. La décision de nouveauté s’appuie sur `obs`.
+
+## Exécution modulaire
+
+### Contraintes générales
+
+- Chaque module contient son implémentation et ses tests. L’intégration du point d’entrée, des routes, du panneau et des dépendances relève du responsable de l’ensemble.
+- Les modules de calcul reçoivent leurs interfaces d’entrée-sortie en paramètres. Ils peuvent ainsi être utilisés sans réseau, sans accès direct à `process.env` et sans écriture sur l’hôte.
+- Une transition renvoie un nouvel objet. Les projections sont destinées à la lecture et sont figées.
+- Distinguer un travail en cours, une information inconnue et une collection dont on sait qu’elle est vide. Un nombre inconnu vaut `null`.
+- Le ticket décrit le cycle d’exécution. Le champ `obs` du suivi v2 continue de décrire la livraison et le traitement de l’élément externe.
+
+### Objets partagés
+
+#### Ticket
+
+```jsonc
+{
+  "id": "ticket:github:o/r#1",
+  "threadKey": "github:o/r#1",
+  "status": "open | assigned | waiting | ended",
+  "ownerSessionId": null,
+  "workdir": null,
+  "assignmentId": null,
+  "resumeCount": 0,
+  "createdAt": "ISO",
+  "updatedAt": "ISO",
+  "endedAt": null,
+  "endReason": null,
+  "history": [{ "at": "ISO", "type": "created|assigned|waiting|ended|resumed", "detail": "" }]
+}
+```
+
+La reprise demande un événement humain explicite. L’attribution d’un commentaire à un fil et la reprise de son exécution résultent de deux décisions distinctes.
+
+#### ThreadSubscription
+
+```jsonc
+{ "threadKey": "github:o/r#1", "ticketId": "ticket:github:o/r#1", "sessionId": "session-a", "active": true, "createdAt": "ISO" }
+```
+
+`routeThreadEvent` désigne la cible et renvoie `deliver`, `resume`, `eval` ou `ignore`. La couche d’intégration applique la décision. L’abonnement conserve `ticketStatus` et `endReason`, synchronisés par `syncTicketState`. Un commentaire humain peut rouvrir le travail sur un ticket terminé. Un arrêt explicite `human-stop` est respecté.
+
+#### Assignment
+
+```jsonc
+{ "id": "assign:<ticket>:1", "ticketId": "ticket:github:o/r#1", "sessionId": "worker-session", "workdir": "absolute path", "status": "assigned|waiting|ended", "attempts": 1 }
+```
+
+L’hôte fournit les opérations de l’exécuteur, `start`, `prompt`, `status` et `stop`. C’est lui qui gère les agents d’exécution.
+
+#### OutboxMessage
+
+```jsonc
+{ "id": "deterministic-id", "ticketId": "ticket:github:o/r#1", "channel": {}, "body": "", "status": "pending|sending|sent|failed|gone", "attempts": 0, "nextAt": "ISO", "createdAt": "ISO", "updatedAt": "ISO" }
+```
+
+Le port `commit(nextState, expectedState)` utilise en production la transaction à un seul rédacteur. Un identifiant de message stable prévient les doubles envois. L’opération de prise en charge inscrit l’identifiant de l’hôte et l’échéance `leaseUntil`. Un autre processus peut reprendre le travail après expiration du bail. Les commentaires GitHub et Gitee portent un marqueur invisible. Le message envoyé à une session d’exécution réutilise le même `messageId`.
+
+#### Admission
+
+Les contrôles déterministes s’exécutent en premier. Leur accord autorise une évaluation complémentaire par le modèle. Un refus déterministe s’impose au résultat final. La réponse communique `stage`, `disposition` et `reason`.
+
+### Fichiers et responsabilités
+
+| Module | Implémentation | Tests | Dépendances autorisées entre modules |
+|---|---|---|---|
+| Cycle du ticket | `lib/rooms/ticket-state.js` | `test/ticket-state.test.mjs` | Aucune |
+| Abonnements aux fils | `lib/rooms/thread-subscription.js` | `test/thread-subscription.test.mjs` | Aucune |
+| Affectation individuelle | `lib/rooms/execution-assignment.js` | `test/execution-assignment.test.mjs` | `ticket-state` |
+| Adaptation à l’exécuteur DSH | `lib/rooms/executor-host.js` | `test/executor-host.test.mjs` | Services de l’hôte et masquage commun |
+| Boîte d’envoi persistante | `lib/rooms/outbox.js` | `test/outbox.test.mjs` | Aucune |
+| Évaluation en deux temps | `lib/rooms/admission-eval.js` | `test/admission-eval.test.mjs` | Aucune |
+| Sources et instructions | `lib/rooms/source-registry.js`, `lib/rooms/skill-pack.js` | `test/source-registry.test.mjs`, `test/skill-pack.test.mjs` | `data-provider` |
+| Projections et brouillons | `lib/rooms/ticket-projection.js`, `lib/rooms/draft.js` | Tests du même nom | Aucune |
+| Instructions et langues | `lib/rooms/prompt-config.js`, `lib/rooms/i18n.js` | Tests du même nom | Aucune |
+| Coordination de l’exécution | `lib/rooms/modular-runtime.js` | `test/modular-runtime.test.mjs` | Tickets, abonnements, affectations, admission, projections et instructions |
+| Adaptation de la boîte d’envoi à l’hôte | `lib/rooms/modular-outbox-host.js` | `test/modular-outbox-host.test.mjs` | `outbox` |
+
+### Recette
+
+1. Vérifier les cas courants, les erreurs, l’idempotence et, lorsque pertinent, les redémarrages et accès concurrents de chaque module.
+2. Contrôler les frontières avec `scripts/check-rooms.mjs`. Un module utilise l’interface publique de ses voisins.
+3. Intégrer les modules avant d’adapter `lib/index.js`, `client.js`, les exports, les routes et la documentation.
+4. Dans ce processus expérimental, effectuer les tests complets, vérifier un profil isolé et une instance distincte, puis faire relire avant l’envoi au dépôt expérimental.
+5. Pour l’interface, présenter localement les captures comparées à DSH et les interactions à valider. L’envoi attend la confirmation de la personne responsable.
+6. Prévoir deux examens indépendants, l’un en boîte noire et l’autre face à l’interface officielle. Chaque groupe établit ses constats avant de recevoir ceux de l’autre.
+
+## Navigation et séparation des sessions
+
+La page du plugin à gauche donne une vue globale. Le volet droit suit le projet de la session active et affiche les tickets, l’exécution, la santé, la boîte d’envoi et les brouillons. La session du projet porte la responsabilité du ticket. Le mode `worker` associe une session d’exécution au ticket, tandis que le mode `inline` exécute dans la session courante.
+
+Le serveur filtre la vue par `sessionId` et contrôle le périmètre des écritures. Une écriture intersession interdite reçoit HTTP 403. La destination de réveil et le propriétaire du suivi répondent à deux responsabilités distinctes. [Routage par le Hub](hub.fr.md)
+
+Pour une modification du moteur, vérifiez l’assemblage, l’idempotence de la livraison, la reprise après rechargement et l’isolement des écritures avant d’étendre un module. [Vérifications dans DSH](verification-dsh.fr.md)

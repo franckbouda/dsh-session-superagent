@@ -1,39 +1,17 @@
-# 建议要给数字，不要给方向
+# Chiffrer les recommandations
 
-## 出处
-- NN/g 的错误信息指南里有一条常被忽略：要给**建设性解决方案** ——
-  "把 X 调大"只是方向；"调到 24"才是可执行的动作。
-  <https://www.nngroup.com/articles/error-message-guidelines/>
-- 数字从哪来也要能说清：我们的依据是离线模拟（3 仓库 × 每小时 10 条 / 上限 12 → 只能处理 12 条、剩 18 条）。
+## Source
 
-## 之前的说法
-面板到上限时写：
-> 已到上限：新条目会攒到下一小时，可以把「这条会话每小时最多被唤醒」调大
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/actionable-suggestion.md)
 
-**调大到多少？** 客户不知道，我也不想让他去猜。
+## Fonctionnement
 
-## 现在的规则
-`suggestSessionCap({ used, cap, capped })`：
+Au plafond de réveils, une suggestion vague laissait l’opérateur choisir un nombre sans repère.
 
-| 情况 | 建议值 |
-|---|---|
-| 还没用满 | `null`（不打扰） |
-| 用满、没有守被挡 | `cap × 1.5`（12 → 18，温和上调） |
-| 用满、且 N 条守被挡 | `cap × 2`（12 → 24，翻倍清积压） |
-| 超过 60 | 封顶 60 |
+## Application à SuperAgent
 
-面板文案变成：
-> 已到上限：新条目会攒到下一小时；**建议把「这条会话每小时最多被唤醒」调到 24**
+Proposer une valeur seulement lorsque le plafond est atteint. La règle historique proposait ×1,5, ou ×2 si des veilles étaient effectivement bloquées, avec un plafond de 60.
 
-## 为什么"翻倍"是合理的而不是拍脑袋
-模拟里 3 个活跃仓库每小时产生约 30 条变化，上限 12 只能处理 40% ——
-要让它们全部处理完，需要约 30 次/小时；翻倍到 24 已覆盖八成，再高就该考虑减少仓库数量了。
-（这也说明"上限调大"不是无止境的解。）
+## État de mise en œuvre
 
-## 是否已落地
-✅ 0.9.33。用例：没用满不给建议 / 用满无挡 → 18 / 用满有挡 → 24 / 封顶 60 / 坏数据不崩；
-面板用例断言必须出现**具体数字**"调到 24"，而不是只说"调大"。
-
-## 还没做的
-- 没有把"上限调到 60 仍然积压"这种情况的建议（那时应该说"考虑拆分会话"）；
-- 没有基于历史（过去 7 天）推算，只看当前这一小时。
+✅ 0.9.33 dans l’amont. Les tests de `suggestSessionCap` distinguent la saturation, le blocage et le plafond.

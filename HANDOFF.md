@@ -34,7 +34,7 @@ profile 已 `--repair` 到四段全零（只声明磁盘一致）。**没有遗�
 - npm 实测：主包 **`0.10.12`**、gate **`0.1.5`**（`dist-tags.latest` 两者都是新版本）
 - tag：`v0.10.12` / `gate-v0.1.5`（annotated，解引用都是 `ec36ddec`）
 - GitHub Release：`v0.10.12`（Latest，标题只写版本号）+ `gate-v0.1.5`
-- v6 任务书：`docs/任务书-dsh-gate-v6.md`，提交 `c3753a1`
+- v6 任务书：[`docs/任务书-dsh-gate-v6.md`](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E4%BB%BB%E5%8A%A1%E4%B9%A6-dsh-gate-v6.md)，提交 `c3753a1`
 - **主仓 + 5 个工作树（2026-11-09 整理后）**：
   - 主仓：`D:\DeepSeek Harness\大肥鱼工作区\dsh-session-superagent`（main；HEAD 以 `origin/main` 为准）
   - 当前集成树：`D:\DeepSeek Harness\大肥鱼工作区\dsh-gate-v6-integration`，分支 `task/gate-v6-handoff-refresh-2`（已合并）
@@ -67,13 +67,13 @@ d8359e5  Merge pull request #32  ← docs 回填
 
 | 步骤 | 结论 | 报告 / 证据 |
 |---|---|---|
-| V1 独立验收 | 通过；交接项已由 I1 清掉 | `docs/报告-gate-v6验收.md` |
-| Q1 核心 / 脚本审查 | **PASS**（blocker 0 / high 0 / medium 0 / low 4 / info 3） | `docs/报告-gate-v6核心审查.md` |
-| Q2 浏览器 / 面板审查 | **NEEDS_REVISION**（medium 2）→ 已修 → Q2R 复审 | `docs/报告-gate-v6面板审查.md` |
-| 面板修复（t3） | Q2-1 / Q2-2 / Q2-4 已修，Q2-3 定性为「第二道闸门不可达」 | `docs/报告-gate-v6面板修复.md` |
-| Q2R 独立复审 | Q2-1 / Q2-2 / Q2-4 resolved；Q2-3 仍 low；R1/R2 新出 | `docs/报告-gate-v6面板复审.md` |
-| 收尾修复（t5） | R1/R2 已修（存在性护栏 + 八态去注释状态机），两向变异验证 | `docs/报告-gate-v6收尾修复.md` |
-| I1-prep（t6） | 版本 bump + 文档计数 + `check-maintenance` 范围 + 本地提交 `33b107c` | `docs/报告-gate-v6I1-prep.md` |
+| V1 独立验收 | 通过；交接项已由 I1 清掉 | [`docs/报告-gate-v6验收.md`](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E6%8A%A5%E5%91%8A-gate-v6%E9%AA%8C%E6%94%B6.md) |
+| Q1 核心 / 脚本审查 | **PASS**（blocker 0 / high 0 / medium 0 / low 4 / info 3） | [`docs/报告-gate-v6核心审查.md`](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E6%8A%A5%E5%91%8A-gate-v6%E6%A0%B8%E5%BF%83%E5%AE%A1%E6%9F%A5.md) |
+| Q2 浏览器 / 面板审查 | **NEEDS_REVISION**（medium 2）→ 已修 → Q2R 复审 | [`docs/报告-gate-v6面板审查.md`](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E6%8A%A5%E5%91%8A-gate-v6%E9%9D%A2%E6%9D%BF%E5%AE%A1%E6%9F%A5.md) |
+| 面板修复（t3） | Q2-1 / Q2-2 / Q2-4 已修，Q2-3 定性为「第二道闸门不可达」 | [`docs/报告-gate-v6面板修复.md`](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E6%8A%A5%E5%91%8A-gate-v6%E9%9D%A2%E6%9D%BF%E4%BF%AE%E5%A4%8D.md) |
+| Q2R 独立复审 | Q2-1 / Q2-2 / Q2-4 resolved；Q2-3 仍 low；R1/R2 新出 | [`docs/报告-gate-v6面板复审.md`](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E6%8A%A5%E5%91%8A-gate-v6%E9%9D%A2%E6%9D%BF%E5%A4%8D%E5%AE%A1.md) |
+| 收尾修复（t5） | R1/R2 已修（存在性护栏 + 八态去注释状态机），两向变异验证 | [`docs/报告-gate-v6收尾修复.md`](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E6%8A%A5%E5%91%8A-gate-v6%E6%94%B6%E5%B0%BE%E4%BF%AE%E5%A4%8D.md) |
+| I1-prep（t6） | 版本 bump + 文档计数 + `check-maintenance` 范围 + 本地提交 `33b107c` | [`docs/报告-gate-v6I1-prep.md`](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/%E6%8A%A5%E5%91%8A-gate-v6I1-prep.md) |
 | 发布（t7） | PR #31 → merge `ec36ddec`；tag / Release / npm / main CI / profile 全绿 | 见 §5 |
 | 回填（t8） | PR #32 → merge `d8359e5`（仅 4 份文档）；回填后 main CI `42553248097` success | PR #32 |
 | 交接刷新 | PR #33 → merge `2ba7ada`（仅 HANDOFF / MAINTENANCE；main 表述改为「以 origin/main 为准」）；PR CI `42554849882` 双 Node pass | PR #33 |

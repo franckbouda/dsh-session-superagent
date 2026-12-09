@@ -1,110 +1,111 @@
-# 更新与发布
+# Mettre à jour et publier SuperAgent
 
-## 铁律
+## Règles de publication
 
-1. 默认分支只接受通过门禁的 PR；`main` 永远可安装。
-2. **发版三步缺一不可**：`npm publish` + `git tag` + `GitHub Release`。
-   只发 npm 不发 Release，客户打开仓库「发布」看到的是旧版本 —— 等于假装没在更新（0.9.168 之前就是这样，页面停在 v0.8.11）。
-3. **Release 标题只写版本号**（`v0.9.168`），说明放正文。标题带中文描述会让列表不可扫读。
+1. La branche `main` doit rester installable. Faites passer les contrôles à la pull request avant sa fusion.
+2. Une publication complète associe le paquet npm `dabou-dsh-superagent`, le tag Git `v<version>` et une release dans `franckbouda/dsh-session-superagent`. Avant la version amont 0.9.168, des publications npm avaient laissé la page des releases à v0.8.11.
+3. Donnez à la release le titre exact du tag, par exemple `v0.9.168`. Placez les changements et les consignes de mise à jour dans sa description.
 
-## 发一个版本（标准流程）
+## Publier une version
 
-```bash
-# 1) 改代码 + 补测试
+Depuis la racine du fork, placez les notes de cette version extraites de `CHANGELOG.md` dans un fichier et affectez son chemin à la variable `RELEASE_NOTES_FILE`. Ce texte servira de description à la release. Les commandes de publication supposent que le compte dispose des droits sur le dépôt GitHub et sur le paquet npm du fork.
+
+```sh
+# 1. Modifier le code, ajouter les tests concernés et les exécuter.
 npm test
 
-# 2) bump 版本 + 写 CHANGELOG
-#    语义化：修 bug → patch；加能力 → minor；改默认行为 / 改 patch 行 id → major
-#    五处必须一起改：package.json / lib/index.js / client.js / README 徽章 / CHANGELOG
-node scripts/check-maintenance.mjs      # 会告诉你哪处没对齐
+# 2. Incrémenter la version et placer sa rubrique en tête de CHANGELOG.md.
+#    Incrémenter le correctif pour un bug, la mineure pour une capacité, la majeure pour un changement de comportement par défaut ou d’identifiant de ligne Cordis.
+#    Aligner package.json, SERVER_VERSION dans lib/index.js, CLIENT_VERSION dans client.js, le badge du README et le changelog.
+node scripts/check-maintenance.mjs
 
-# 3) 全量门禁（不是 --fast）
-node scripts/preflight.mjs
+# 3. Exécuter tous les contrôles sur le candidat. Une PR utilise --no-maintenance jusqu’à la création du tag local.
+node scripts/preflight.mjs --no-maintenance
 
-# 4) 提交，**commit 与 tag 一起推**
-#    先推 commit 再补 tag，CI 会在「维护一致性」那一步红（tag 还不存在）—— 实测过一次。
-git add -A && git commit -m "fix: ..."
-git tag v<版本> && git push origin main v<版本>
+# 4. Faire valider et fusionner la PR. Se placer sur le commit approuvé de main avant de le taguer.
+#    Vérifier la destination et le commit, puis publier uniquement le nouveau tag. Un tag local permet de faire le contrôle complet avant son envoi.
+git remote get-url origin
+git fetch origin main --tags
+version=$(node -p "require('./package.json').version")
+tag="v$version"
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || exit 1
+git tag "$tag" || exit 1
+node scripts/preflight.mjs || exit 1
+git push origin "$tag" || exit 1
 
-# 5) 建 Release（标题自动是纯版本号；tag 已在，只补 Release）
-node scripts/release-gh.mjs --latest
+# 5. Créer la release du fork. Le titre v<version> correspond au tag distant vérifié.
+gh release create "$tag" --repo franckbouda/dsh-session-superagent --verify-tag --title "$tag" --notes-file "$RELEASE_NOTES_FILE" --latest
 
-# 6) 发 npm
+# 6. Publier le paquet de la racine sur npm.
 npm publish
 
-# 7) 同步到本机安装副本（用户重启后生效）
-node scripts/sync-profile.mjs
+# 7. Pour une installation locale de développement associée au dépôt, synchroniser la copie choisie.
+node scripts/sync-profile.mjs --dir "$PLUGIN_INSTALL_DIR"
 
-# 7b) 对齐 profile 的版本声明 —— sync-profile 直接重建硬链接，**绕过 pnpm 的版本声明**，
-#     文件是新的、声明还停在旧值；不补这一步，下次 pnpm install 会静默降级回旧版。
+# 7 bis. Contrôler la déclaration de version du profil après la mise à jour de la copie.
+#    Si la version déclarée diverge, --fix la réaligne. Une ancienne déclaration pourrait réinstaller une ancienne version au prochain pnpm install.
+node scripts/check-profile-version.mjs
 node scripts/check-profile-version.mjs --fix
 
-# 8) 看 CI 有没有绿（PR 会跳过维护一致性，main 上必须绿）
-gh run list --workflow ci --limit 3
+# 8. Vérifier la CI du commit publié sur main.
+gh run list --repo franckbouda/dsh-session-superagent --workflow ci --branch main --commit "$(git rev-parse HEAD)" --limit 3
 ```
 
-历史遗留版本要补 Release 时用 `node scripts/release-gh.mjs`（不带 `--latest`），
-它会按 CHANGELOG 顺序回填；`--dry-run` 可以先看要做多少事。
+Avant l’étape 4, un tag manquant dans le contrôle de maintenance local est attendu. Si le tag existe déjà, vérifiez le commit qu’il désigne avant de reprendre une publication interrompue. Pour l’étape 7, définissez `PLUGIN_INSTALL_DIR` sur le répertoire du paquet dans le profil que vous administrez. La synchronisation simple ajoute les fichiers manquants. L’option `--check` diagnostique les liens périmés et `--repair` les reconstruit. Le contrôle `check-profile-version.mjs` examine les profils déclarés sous `DSH_HOME` et son option `--fix` applique les corrections qu’il prend en charge.
 
-## 发布后必须核对
+Le script historique `scripts/release-gh.mjs` a été conçu pour compléter les releases à partir de `CHANGELOG.md`. Sans option il parcourt l’historique, avec `--latest` il se limite à la dernière rubrique et avec `--dry-run` il simule les écritures. Dans cette révision son dépôt cible est `MYCF711/dsh-session-superagent`. Pour compléter une release du fork, sélectionnez son tag dans `git tag`, préparez ses notes et reprenez la commande `gh release create` ci-dessus en utilisant `--latest=false` pour une ancienne version.
 
-```bash
-node scripts/check-maintenance.mjs                 # 六项：CHANGELOG / tag / 四处版本一致
-gh release view v<版本> --repo franckbouda/dsh-session-superagent --json name,isLatest
-node -e "console.log(require('<安装副本>/package.json').version)"
+## Vérifier la publication
+
+Vérifiez que le tag, la release marquée la plus récente, le paquet npm et la copie installée correspondent à la version attendue. Pour le tag `v<version>`, comparez son commit avec celui de la PR fusionnée.
+
+```sh
+node scripts/check-maintenance.mjs
+gh release view "$tag" --repo franckbouda/dsh-session-superagent --json name,tagName,url
+gh api repos/franckbouda/dsh-session-superagent/releases/latest --jq .tag_name
+npm view "dabou-dsh-superagent@$version" version
+npm view dabou-dsh-superagent dist-tags.latest
+node -p "require('<installation>/package.json').version"
 ```
 
-## 用户怎么升级
+## Mettre à jour le plugin dans son profil
 
-优先在面板里操作：**设置 → 版本与更新 → 安装更新**。确认版本后会安装到当前 profile，并显示安装副本、运行版本和是否需要重载；不会自动重启。复制命令仍保留作手动回退。
+Dans le panneau, ouvrez **Réglages → Version et mises à jour → Installer la mise à jour**. Confirmez la version proposée. Le panneau affiche la copie installée, la version en cours d’exécution et la nécessité d’un rechargement. L’opérateur choisit le moment de recharger l’hôte. L’interface permet également de copier la commande.
 
-也可以在终端运行：
+Dans un terminal, remplacez l’argument de profil par le nom souhaité.
 
-```bash
+```sh
 dsh plugin --profile <p> update dabou-dsh-superagent
 ```
 
-升级走的是**装的时候那条来源**：从 npm 装的就重新解析 npm 的 latest；从 `file:` 或 github 规格装的按那条重解析。
+DSH reprend la source de l’installation. Pour npm, il résout le tag `latest`. Pour une installation `file:` ou depuis GitHub, il résout de nouveau la référence enregistrée. Pour sélectionner explicitement le paquet npm du fork, réinstallez-le dans le profil concerné.
 
-分不清当时怎么装的就直接重新 add 一次覆盖：
-
-```bash
+```sh
 dsh plugin --profile <p> add dabou-dsh-superagent@latest
 ```
 
-> 宿主正在安装/更新其它插件时，CLI 安装可能卡在 `package.json.lock`，报 `atomic-write: timed out waiting for the writer lock`。等当前安装结束后重试，或指定精确版本号即可；不要同时开多个安装。
+Si une installation du profil est déjà en cours, la commande peut afficher `atomic-write: timed out waiting for the writer lock` sur `package.json.lock`. Laissez l’opération en cours se terminer, puis réessayez. Vous pouvez aussi sélectionner une version précise.
 
-**服务端改动（`lib/`）要重启宿主才生效；`client.js` 改动刷新即可。**
-面板报「代码已更新到 X，但宿主还在跑 Y」时，就是这一条没做。
+**Les modifications de `lib/` prennent effet après le redémarrage de l’hôte. Un rafraîchissement suffit pour `client.js`.** Un écart affiché entre la copie installée et le processus en cours indique qu’un rechargement reste à faire. [Guide d’installation](SETUP.md)
 
-## 兼容性
+## Compatibilité
 
-插件依赖宿主内部 API（`ctx.tools`、`ctx.agents`）。升级到新的 DSH 内部 API 视为 **major**，
-因为旧宿主可能不再提供同样的服务。
+Le plugin utilise les services internes de DSH, notamment `ctx.tools` et `ctx.agents`. Le projet classe en version majeure toute migration vers une nouvelle API interne qui change les services attendus d’un ancien hôte.
 
-## MAINTENANCE.md 的版本行有 4 个数字，替换时必须全换
+## Mettre à jour les quatre occurrences de version dans MAINTENANCE.md
 
-`MAINTENANCE.md` 第 13 行「当前版本」长这样：
+La documentation amont utilisait cette ligne pour la version 2.0.101. L’exemple décrit une publication historique de l’amont.
 
-```
-| 当前版本 | `2.0.101`（已发布：tag `v2.0.101` / GitHub Release `v2.0.101` / npm `latest=2.0.101`，main CI 双 Node 通过） |
+```text
+| Version courante | `2.0.101` (tag `v2.0.101` / GitHub Release `v2.0.101` / npm `latest=2.0.101`, CI de main réussie sur les deux versions de Node) |
 ```
 
-**同一行里 `x.y.z` 出现 4 次。** 用「替换第一个匹配」的方式 bump（例如 JS 的
-`str.replace(old, new)` 只换第一处）会留下：
+Utiliser `str.replace(old, new)` en JavaScript peut laisser trois références sur l’ancienne version. Par exemple, après un remplacement partiel de 2.0.100 par 2.0.101, le tableau peut annoncer `2.0.101` tout en citant le tag `v2.0.100` et `latest=2.0.100`. Cette erreur a bloqué les publications amont 2.0.100 et 2.0.101 pendant `prepublishOnly`.
 
-```
-| 当前版本 | `2.0.101`（已发布：tag `v2.0.100` / ... / npm `latest=2.0.100`，...） |
-```
-
-而 `check-maintenance.mjs` 的「文档版本行」一项会因此 **FAIL**，`pnpm publish` 的
-`prepublishOnly` 直接拦住发布（2.0.100 / 2.0.101 各踩了一次）。
-
-**做法**：对 `MAINTENANCE.md` 用**全局替换**（`replaceAll`，或 sed 的 `s/old/new/g`），
-或者干脆只改版本号那三处引用来源。bump 完跑一次：
+Sur la ligne concernée, utilisez `replaceAll` ou un remplacement global `s/old/new/g`. Vérifiez séparément les quatre références et conservez les versions citées dans l’historique. Contrôlez ensuite le résultat.
 
 ```sh
-node scripts/check-maintenance.mjs   # 必须看到 PASS 文档版本行
+node scripts/check-maintenance.mjs
 ```
 
-这条门禁是新加的（2.0.100），它拦的正是 B 组 M9 报告的那类「同一行两个版本并存」。
+Le contrôle de la cohérence de cette ligne a été introduit en amont en 2.0.100 à la suite du signalement M9.

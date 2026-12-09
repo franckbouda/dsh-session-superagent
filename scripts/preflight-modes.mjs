@@ -5,12 +5,14 @@
 export const FAST_SKIPS = [
   {
     name: '门禁自检',
-    why: '要 21 次注入（每次改文件再跑检查），约 4 秒',
-    risk: '跳过后不会发现"某条检查已经装死"',
+    label: 'Autocontrôle',
+    why: 'Exécute plusieurs injections de défauts et relance les contrôles.',
+    risk: 'Un contrôle peut rester vert malgré le défaut qu’il est censé détecter.',
   },
   {
     name: '冒烟 smoke:observe',
-    why: '需要真机宿主（DSH_SMOKE_HOST=1）',
-    risk: '跳过后不会发现真机上的观察模式失效',
+    label: 'Essai `smoke:observe`',
+    why: 'Demande un hôte DSH avec `DSH_SMOKE_HOST=1`.',
+    risk: 'Une défaillance du mode observation dans DSH peut passer inaperçue.',
   },
 ]

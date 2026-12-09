@@ -44,7 +44,6 @@ function walkDocs(dir, out = []) {
 
 const files = [
   join(root, 'README.md'),
-  join(root, 'README.zh.md'),
   join(root, 'MAINTENANCE.md'),
   join(root, 'HANDOFF.md'),
   ...walkDocs(join(root, 'docs')),
@@ -152,8 +151,7 @@ for (const [label, list] of [
 // 范围限定很重要：`docs/报告-*` 与 `official-decomp/` 是**历史快照**，
 // 里面的「8 个工具」说的是当时的情况，不是对当前状态的声明 —— 拿它跟今天比是误报。
 const CURRENT_STATE_DOCS = [
-  'README.md', 'README.zh.md', 'MAINTENANCE.md', 'AGENTS.md', 'docs/01-架构.md',
-  'docs/设计-Hub三栏UI.md', 'docs/json-契约.md',
+  'README.md', 'MAINTENANCE.md', 'AGENTS.md', 'docs/architecture.fr.md', 'docs/contrat-json.fr.md',
 ]
 const wantToolCount = tools.size
 const wantRouteCount = routes.size

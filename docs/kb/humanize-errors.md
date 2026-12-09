@@ -1,44 +1,45 @@
-# 错误提示要回答"我该做什么"，不是复述异常
+# Expliquer une erreur et indiquer comment agir
 
-## 出处
-- NN/g《Error-Message Guidelines》：错误信息要**用平实语言说明问题并给出建设性解决方案**，
-  不要只显示系统错误码；同时不要责怪用户。
-  <https://www.nngroup.com/articles/error-message-guidelines/>
+## Source
 
-## 我们怎么做的（分两层）
-### 第一层：GitHub 相关的错误（服务端 `classifyGhError`）
-已有归类 + 一句 hint。但本轮拿**真机上真见过的 12 条错误串**去测，只有 **8 条**命中：
+Nielsen Norman Group recommande d’expliquer le problème dans des termes compréhensibles, de proposer une action concrète et de s’adresser à l’utilisateur sans lui attribuer la faute. <https://www.nngroup.com/articles/error-message-guidelines/>
 
+## Deux niveaux de traitement
+
+### Erreurs GitHub classées par le serveur
+
+La fonction `classifyGhError` associait déjà une catégorie et un conseil à chaque erreur connue. Lors d’un essai sur douze messages réellement observés, huit seulement étaient correctement classés. Ces quatre exemples restaient dans la catégorie `other`, sans conseil.
+
+```text
+error: unable to get local issuer certificate
+HTTP 502 Bad Gateway
+repository "o/r" not found
+context deadline exceeded
 ```
-other   | （无提示）| error: unable to get local issuer certificate
-other   | （无提示）| HTTP 502 Bad Gateway
-other   | （无提示）| repository "o/r" not found
-other   | （无提示）| context deadline exceeded
-```
 
-补齐后 **12/12** 命中，并新增 `gateway` 一类（GitHub 或本地代理短暂故障 ——
-这类最容易被当成"我的仓库有问题"）。
+Après correction, les douze cas ont obtenu une catégorie. La nouvelle catégorie `gateway` couvre notamment une panne temporaire de GitHub ou du proxy local. Elle évite d’orienter l’utilisateur vers sa configuration de dépôt pour ce type d’incident.
 
-### 第二层：面板自己的错误（客户端 `humanizeError`）
-面板拉自己接口失败时**不经过**上面那套，以前界面上是一行 `Failed to fetch`。
-现在映射成人话 + 动作：
+### Erreurs du panneau traitées par le client
 
-| 原始 | 面板显示 |
+Quand le panneau interroge sa propre API, l’échec arrive directement au client et ne passe pas par `classifyGhError`. Auparavant, le panneau pouvait afficher simplement `Failed to fetch`. La fonction `humanizeError` associe désormais le symptôme à une action.
+
+| Erreur observée | Indication donnée à l’utilisateur |
 |---|---|
-| `Failed to fetch` | 连不上宿主：DSH 可能正在重启…稍等几秒会自动重试；一直这样就去「设置 → 诊断」 |
-| `HTTP 5xx` | 宿主内部报错：先复制诊断信息，再重启宿主 |
-| `HTTP 404` | 接口不存在：多半还在跑旧版本代码，重启宿主 |
-| 超时 | 宿主可能正忙（比如同时在建隔离 worktree），稍后自动重试 |
+| `Failed to fetch` | L’hôte DSH est momentanément inaccessible et peut être en cours de redémarrage. Attendre la nouvelle tentative automatique. Si l’échec persiste, copier le diagnostic depuis les réglages. |
+| `HTTP 5xx` | L’hôte a rencontré une erreur interne. Copier le diagnostic avant de redémarrer l’hôte. |
+| `HTTP 404` | L’interface demandée est absente. Une ancienne version du serveur peut encore être chargée. Recharger l’hôte. |
+| Délai dépassé | L’hôte peut être occupé, par exemple par la création d’une copie de travail. Attendre la nouvelle tentative automatique. |
 
-## 判断标准（可复用）
-1. **说人话**：不出现 `EOF` / `fetch` / `ECONNRESET` 这类词给客户看；
-2. **给动作**：每条都回答"我现在该做什么"，或者明确说"不用管，会自动重试"；
-3. **不甩锅**：不说"你的配置有问题"，说"检查 owner/name"。
+## Critères de rédaction
 
-## 是否已落地
-✅ 0.8.97。用例：12 条真实错误串必须命中且都带 hint；`command not found` 不许被误判成仓库不存在；
-面板遇 `Failed to fetch` 必须显示"连不上宿主"且提到「诊断」。
+1. Décrire le problème avec des mots courants. Garder les détails tels que `EOF`, `fetch` ou `ECONNRESET` pour le diagnostic.
+2. Donner une action immédiate ou indiquer quand la prochaine tentative sera automatique.
+3. Orienter la vérification vers un élément précis, par exemple « Vérifiez la valeur owner/name ».
 
-## 还没做的
-- 没做错误码与文案的多语言；
-- 没把 hint 做成可点击的动作（例如直接打开诊断）。
+## Mise en œuvre
+
+Version 0.8.97. Les douze messages devaient être classés et accompagnés d’un conseil. Le test négatif vérifiait que `command not found` ne soit pas classé comme un dépôt introuvable. Pour `Failed to fetch`, le test du panneau exigeait une mention de l’hôte inaccessible et du diagnostic.
+
+## Limites de cette version
+
+La traduction des codes et messages d’erreur dans plusieurs langues restait à faire à l’époque. Les conseils étaient du texte. Ils n’ouvraient pas directement la page de diagnostic.

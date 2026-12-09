@@ -9,7 +9,7 @@
   Lorsqu’un élément demande une intervention, la session se réveille avec le contexte du dépôt.
 </p>
 
-Pour activer le français, ajoutez `locale: fr` à la configuration de l’extension `session-superagent`. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.fr.md) · [中文说明](README.zh.md)
+Pour activer le français, ajoutez `locale: fr` à la configuration de l’extension `session-superagent`. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.md) · [中文说明](https://github.com/MYCF711/dsh-session-superagent)
 
 <p align="center">
   <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.4-green.svg" alt="Version du fork"></a>
@@ -79,7 +79,7 @@ dsh plugin --profile desktop add dabou-dsh-superagent
 dsh plugin --profile desktop add dabou-dsh-superagent@<version>
 ```
 
-En développement, vous pouvez installer le paquet avec `file:`. Après l’ajout de fichiers, `pnpm run sync:profile` synchronise la copie de développement dans le profil. [Instructions d’installation](SETUP.fr.md)
+En développement, vous pouvez installer le paquet avec `file:`. Après l’ajout de fichiers, `pnpm run sync:profile` synchronise la copie de développement dans le profil. [Instructions d’installation](SETUP.md)
 
 Pour un profil Web lié à une adresse avec `--host <ipv4>`, ouvrez le panneau avec le protocole, l’adresse et le port réellement utilisés par l’hôte. Les écritures du panneau exigent la même origine. Un proxy inverse qui termine TLS ou réécrit l’origine sort du périmètre validé. L’hôte reste responsable de l’authentification.
 
@@ -191,11 +191,11 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 ## Documentation
 
-- [Installation](SETUP.fr.md) · [Mise à niveau et retour à une version précédente](UPDATING.fr.md)
-- [Guide d’utilisation](docs/guide.fr.md) · [Historique du fork et jalons amont](docs/historique.fr.md)
-- [Index de la documentation](docs/README.fr.md) · [Architecture du plugin](docs/01-架构.fr.md) · [Système de conception](docs/design-system.fr.md)
-- [Consignes de contribution et de développement](AGENTS.fr.md) · [Architecture modulaire](docs/设计-模块化房间.fr.md)
-- [Contrat JSON des outils](docs/json-契约.fr.md) · [Vérification dans DSH](docs/verification-dsh.fr.md)
+- [Installation](SETUP.md) · [Mise à niveau et retour à une version précédente](UPDATING.md)
+- [Guide d’utilisation](docs/guide.fr.md) · [Historique du fork et jalons amont](docs/HISTORIQUE.md)
+- [Index de la documentation](docs/README.fr.md) · [Architecture du plugin](docs/architecture.fr.md) · [Système de conception](docs/design-system.fr.md)
+- [Consignes de contribution et de développement](AGENTS.md) · [Architecture modulaire](docs/architecture.fr.md#exécution-modulaire)
+- [Contrat JSON des outils](docs/contrat-json.fr.md) · [Vérification dans DSH](docs/verification-dsh.fr.md)
 
 <a name="验证"></a>
 

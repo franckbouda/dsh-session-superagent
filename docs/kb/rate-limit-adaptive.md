@@ -1,31 +1,34 @@
-# 按剩余额度自适应降频
+# Ralentir les interrogations quand le quota GitHub diminue
 
-## 出处
-- GitHub REST 限流文档：<https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api>
-- **更硬的证据**（本次直接抓的真实响应头，2026-11-02）：
-  ```
-  gh api --include "repos/MYCF711/dsh-session-superagent/issues?state=all&per_page=1"
-  X-Ratelimit-Limit: 5000
-  X-Ratelimit-Remaining: 4771
-  X-Ratelimit-Reset: 1793608466      ← unix 秒，重置时刻
-  X-Ratelimit-Resource: core
-  ```
+## Source
 
-## 它怎么做的
-GitHub 每个响应都带这三个头。`Remaining` 是**当前窗口剩余次数**，`Reset` 是窗口重置的绝对时间。
+La documentation GitHub décrit les ressources soumises à quota et les en-têtes REST correspondants. <https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api>
 
-## 我们能怎么用
-主理鱼最坏情况：客户挂 10 条守、间隔 60s → 每小时 600 次请求，一天 14,400 次，
-而 core 额度是 **5000/小时**。也就是说「间隔 60s + 多条守」是会真的把额度打光的，
-之前的行为是继续按间隔撞墙，然后每条守都开始报 403。
+Le 2 novembre 2026, les mainteneurs ont relevé cet exemple sur le dépôt amont. L’heure de remise à zéro est exprimée en secondes Unix.
 
-改法：每轮读 `Remaining`，低于 **500** 时把下一轮直接推到 `Reset`（+1 秒缓冲，最多等 1 小时），
-并在 `lastDeferred` 写明「额度紧张（剩余 N），已推迟到 HH:MM」——客户在面板上看得见，不是静默变慢。
+```text
+gh api --include "repos/MYCF711/dsh-session-superagent/issues?state=all&per_page=1"
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 4771
+X-Ratelimit-Reset: 1793608466
+X-Ratelimit-Resource: core
+```
 
-## 是否已落地
-✅ 0.8.53（`lib/watch.js:parseGhInclude` 读三个头 + `throttleDelayMs`；`lib/index.js` 轮询路径接入）。
-用例：真实头格式解析、充足不推迟、紧张推到重置、超 1 小时封顶、重置已过不推迟。
+## Fonctionnement
 
-## 还没做的
-- 没有区分 `resource`（core / search / graphql）：将来若改用 search API，需要按 resource 分别记额度；
-- 没读 `Retry-After`（主要在 secondary rate limit 时出现），遇到它会走普通退避。
+`X-RateLimit-Limit` indique le plafond de la fenêtre, `X-RateLimit-Remaining` son solde et `X-RateLimit-Reset` l’instant absolu de la remise à zéro. `X-RateLimit-Resource` identifie le quota concerné.
+
+## Application à SuperAgent
+
+Dix veilles qui font chacune un appel par minute produisent 600 appels par heure, soit 14 400 par jour. Pour comparer à l’exemple de 5 000 appels par heure, il faut compter le trafic facturé au même quota sur **une heure**. Les dix veilles seules restent en dessous de ce plafond, mais plusieurs appels par cycle ou d’autres clients du compte peuvent consommer le solde. Sans adaptation, les veilles continuaient à la même cadence jusqu’aux réponses `403`.
+
+À chaque réponse, la veille vérifie le solde. Sous 500 appels restants, elle décale le prochain passage jusqu’à `Reset`, avec une seconde de marge et un délai plafonné à une heure. `lastDeferred` indique le nombre d’appels restants et l’heure de reprise dans le panneau.
+
+## Mise en œuvre
+
+La version 0.8.53 a intégré la lecture des en-têtes et `throttleDelayMs` à la boucle de `lib/index.js`. Ces fonctions, référencées initialement dans `lib/watch.js`, sont définies dans `lib/gh-format.js`. Les tests couvrent le format réel des en-têtes, un solde suffisant, le report jusqu’à la remise à zéro, le plafond d’une heure et une remise à zéro déjà passée.
+
+## Limites de cette version
+
+- La version étudiée ne conservait pas encore de compteurs séparés pour `core`, `search` et `graphql`. Une intégration utilisant plusieurs ressources doit tenir compte de leurs quotas distincts.
+- À cette étape, les limitations secondaires suivaient le délai de reprise ordinaire. La prise en compte de leur en-tête est décrite dans la [fiche sur Retry-After](rate-limit-secondary.md).

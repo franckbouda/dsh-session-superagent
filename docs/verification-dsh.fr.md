@@ -20,4 +20,16 @@ Ce parcours distingue ce que vous voyez dans la session, ce que le serveur décl
 
 ## En cas d’écart
 
-Si le panneau et la ligne de commande indiquent des versions différentes, identifiez le profil et l’instance qui servent réellement la page. Pour un réveil manquant, relevez la décision dans `watch_trace`, les heures actives, les limites, l’état de la session et la date du dernier sondage. Lors d’un signalement, donnez la langue, les versions et les étapes reproduites. [Guide d’installation](../SETUP.fr.md)
+Si le panneau et la ligne de commande indiquent des versions différentes, identifiez le profil et l’instance qui servent réellement la page. Pour un réveil manquant, relevez la décision dans `watch_trace`, les heures actives, les limites, l’état de la session et la date du dernier sondage. Lors d’un signalement, donnez la langue, les versions et les étapes reproduites. [Guide d’installation](../SETUP.md)
+
+## Vérifications complémentaires
+
+| Action | Résultat attendu |
+|---|---|
+| Ouvrir les réglages du diagnostic et copier le rapport. | Le presse-papiers contient la date, la version du plugin et le résultat du chargement des routes. |
+| Ouvrir les réglages des sources et consulter les droits GitHub. | Les autorisations détectées apparaissent après la vérification. |
+| Ouvrir les paramètres d’une veille isolée dans la vue d’ensemble. | La durée de conservation des worktrees est modifiable et la valeur enregistrée persiste après actualisation. |
+
+Si la requête conditionnelle retourne 200, vérifiez l’ETag envoyé dans la réponse précédente et l’en-tête `If-None-Match`. Contrôlez aussi le port, la route et les transformations du proxy. Si un montage de développement échoue, exécutez `pnpm run sync:profile:check`.
+
+Pour tester Gitee dans l’hôte, utilisez une veille et un dépôt de test `gitee:organisation/projet`. Contrôlez séparément la lecture publique ou privée, la remontée d’un commentaire externe et l’acquittement. Pour un identifiant alphanumérique, passez-le comme chaîne dans `numbers`. Vérifiez que l’étiquette existe, puis relisez le résultat sur Gitee.

@@ -1,50 +1,17 @@
-# 面板上的行业词，客户不认识
+# Expliquer les termes techniques du panneau
 
-## 出处
-- 这是"curse of knowledge"的典型：写的人知道 `worktree`、`ack`、`回音` 指什么，客户不知道。
-  NN/g 关于"说用户的语言"的老结论：
-  <https://www.nngroup.com/articles/plain-language-experts/>
+## Source
 
-## 做法
-从面板文案快照（`docs/面板文案.md`，129 行 / 104 条）里按词统计，看哪些"内部词"出现在了客户会读到的句子里：
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/jargon-audit.md)
 
-```
-ack × 1      acme/widgets 连续 2 次被叫醒后没有回音（没看到 watch_ack）
-worktree × 1  隔离执行（每次唤醒开一次性 worktree；在副本里改，用完会自动回收）
-回音 × 2      同上
-上限 × 3      1 条守正因上限暂停
-```
+## Fonctionnement
 
-## 三处改动
-| 原 | 现 | 为什么 |
-|---|---|---|
-| 隔离执行（…一次性 worktree…） | 隔离执行（…**一个临时副本**…） | `worktree` 是 git 术语，客户不需要知道实现 |
-| 被叫醒后**没有回音** | 被叫醒后**没有动作**（没看到 `watch_ack` 标签） | "回音"是比喻；"没有动作"说的是可观察的事实 |
-| 术语表缺「上限」 | 新增：两种上限（单守 6 / 会话 12）+ **和 GitHub 限流不是一回事** | "上限"在面板里指两种完全不同的东西，最容易误解 |
+Un terme interne peut apparaître dans un libellé, une infobulle ou une erreur sans explication.
 
-术语表同时补了「没有动作」「临时副本」两条，用例锁死这 5 个词必须在里面。
+## Application à SuperAgent
 
-## 判据
-1. 实现术语（worktree / cursor / deferReason）不进客户可见文案；
-2. 比喻要在括号里给出**可观察的事实**（"没看到 watch_ack 标签"）；
-3. 有歧义的词（上限）必须在术语表里一次说清两种含义。
+Réutiliser le glossaire et adapter l’explication au contexte où l’opérateur choisit une action.
 
-## 是否已落地
-✅ 0.9.61。面板文案快照已刷新（129 行 / 最长 77 字符 / 超 80 字符 0 条）；新增 1 例。
+## État de mise en œuvre
 
-## 还没做的
-- 只处理了命中最多的几个词；`轮询`、`会话` 仍是内部词，但已成通用说法；
-- 术语表本身没有"随文案自动补"的机制（靠人工发现）。
-
-## 0.9.75 追加：双向对照 + 接进门禁
-只做"术语表 → 面板"单向是不够的，两个方向都要看：
-
-```
-术语表里的词在面板里有没有出现   （没出现 = 死词，说明客户不会遇到这个说法）
-面板里的技术词在术语表里有没有解释 （没解释 = 客户卡住）
-```
-
-首跑抓到：`轮询`、`盯办` 没解释；`副本` 是子串误报（`临时副本` 已覆盖）→ 匹配改成**双向包含**。
-补 2 条术语后两侧 PASS，并接进 `preflight`（对应检查）。
-
-**判据：术语表的价值不在于"写了几条"，而在于"面板上每个技术词都能在表里找到"。**
+✅ 0.9.61 dans l’amont. Le contrôle du vocabulaire et les instantanés de texte signalent les écarts.

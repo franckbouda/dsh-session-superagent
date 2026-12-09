@@ -12,7 +12,6 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const files = [
   ['README.md', /(\d+)\s*tests? unitaires?\b/g],
-  ['README.zh.md', /(\d+)\s*项单测/g],
 ]
 let actual = process.argv[2]
 if (!actual) {
@@ -43,5 +42,5 @@ if (errors.length) {
   console.log('FAIL README 单测数  ' + errors.join(' | '))
   process.exitCode = 1
 } else {
-  console.log('PASS README 单测数  README.md / README.zh.md : ' + actual)
+  console.log('PASS README 单测数  README.md : ' + actual)
 }

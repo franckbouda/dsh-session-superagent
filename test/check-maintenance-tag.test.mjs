@@ -29,7 +29,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPT_REL = join('scripts', 'check-maintenance.mjs')
 
 /** 脚本读到的每个文件都得在克隆里存在，否则它自己先崩。 */
-const NEEDED = ['package.json', 'CHANGELOG.md', 'README.md', 'README.zh.md', join('lib', 'index.js'), 'client.js', SCRIPT_REL]
+const NEEDED = ['package.json', 'CHANGELOG.md', 'README.md', join('lib', 'index.js'), 'client.js', SCRIPT_REL]
 
 /**
  * 造一个最小 git 仓库：真 git、真 tag、真脚本。

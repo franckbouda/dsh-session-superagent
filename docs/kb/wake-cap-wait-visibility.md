@@ -1,40 +1,37 @@
-# 被"每小时上限"挡住时，要告诉人还要等多久
+# Indiquer quand un nouveau réveil sera possible
 
-## 出处（这次是先模拟，再决定）
-没有外部文献直接讲这个细节 —— 但思路来自一条通用原则：
-**限流要可预测**（Renovate 的 `prHourlyLimit` 文档里也强调"超过上限会被延后"，用户需要知道延后多久）。
-<https://docs.renovatebot.com/configuration-options/#prhourlylimit>
+## Source et démarche
 
-## 先模拟，看最坏情况
-用真实的 `pruneWakeTimes` 逻辑跑 6 小时模拟（cap=6/小时）：
+La documentation de `prHourlyLimit` dans Renovate décrit le report des pull requests au-delà d’un plafond horaire. Pour décider quoi afficher dans le cas des réveils, le projet a simulé sa propre fenêtre glissante. <https://docs.renovatebot.com/configuration-options/#prhourlylimit>
 
-```
-间隔  30s -> 两次唤醒最大间隔 3480s（58 分钟）
-间隔  60s -> 3360s（56 分钟）
-间隔 120s -> 3120s（52 分钟）
-间隔 300s -> 2400s（40 分钟）
-```
+## Simulation du délai maximal
 
-结论：滑动窗口下，如果 6 次唤醒集中在开头几分钟，**下一次要等近 1 小时**。
-这不是 bug（限额就是限额），但客户看到「已攒 N 条待处理」时**不知道要等多久**，
-很容易以为卡死。
+L’équipe a simulé six heures à l’aide de la fonction réelle `pruneWakeTimes`, avec une limite de six réveils par heure.
 
-## 改法（不改限额，只让等待可见）
-`nextWaketimeAt(wakeTimes, cap, now)` 算出"下一个名额空出来的时刻"：
+| Intervalle de la veille | Plus grand intervalle observé entre deux réveils |
+|---|---|
+| 30 secondes | 3 480 secondes, soit 58 minutes |
+| 60 secondes | 3 360 secondes, soit 56 minutes |
+| 120 secondes | 3 120 secondes, soit 52 minutes |
+| 300 secondes | 2 400 secondes, soit 40 minutes |
 
-- 名额没满 → 现在就可以；
-- 满 6 次、最早那次在 30 分钟前 → 还要等 30 分钟；
-- 超过 1 小时的自动剔除；
-- cap 非法按 6 兜底。
+Six réveils concentrés en début de période peuvent faire attendre presque une heure le réveil suivant. Avec seulement le nombre d’éléments en attente affiché, l’utilisateur ne pouvait pas distinguer ce délai normal d’une veille bloquée.
 
-提示语变成：
+## Calcul et affichage
 
-> 每小时最多唤醒 6 次，已攒 3 条待处理（**约 43 分钟后可再唤醒**）
+`nextWaketimeAt(wakeTimes, cap, now)` renvoie le premier instant auquel une place sera disponible.
 
-## 是否已落地
-✅ 0.8.99（`watch.js:nextWaketimeAt` + `index.js` 的 `lastDeferred` 文案）。
-用例 1 例 4 种情况；测试合计 **142 例**。
+- Sous le plafond, une place est disponible immédiatement.
+- Si les six places sont occupées et que le plus ancien réveil date de trente minutes, il reste trente minutes à attendre.
+- Les réveils sortis de la fenêtre d’une heure sont écartés.
+- Un plafond nul, absent ou non numérique utilise la valeur de repli de six.
 
-## 还没做的
-- 没做"名额快满时提前提示"（例如已用 5/6 时在面板显示预警）；
-- 没做"允许小幅溢出"（例如允许 1.1 倍）—— 那会让限流变得不可解释，不做。
+Le message donne désormais les deux informations. Exemple pour trois éléments en attente et un plafond de six réveils par heure : « Trois éléments en attente. Prochain réveil possible dans environ 43 minutes. »
+
+## Mise en œuvre
+
+Version 0.8.99. `lib/watch.js` calcule l’échéance et `lib/index.js` renseigne `lastDeferred`. Un test couvrait quatre cas et la suite de l’époque comptait 142 tests.
+
+## Choix reportés à cette date
+
+Le projet n’avait pas ajouté de préalerte au seuil de cinq réveils sur six. Il avait également écarté une tolérance de dépassement, par exemple 10 %, afin de conserver un plafond prévisible.

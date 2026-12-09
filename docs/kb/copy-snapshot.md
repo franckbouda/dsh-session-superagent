@@ -1,38 +1,17 @@
-# 客户读到的文字要有快照，改动必须是有意的
+# Prendre un instantané des textes lus par les utilisateurs
 
-## 出处
-- 快照测试（snapshot testing）的原始思路（Jest）：把"输出长什么样"固化成文件，
-  变化时**显式确认**而不是默默漂移。
-  <https://jestjs.io/docs/snapshot-testing>
-- 用在文案上比用在结构上更合适：结构改动该被断言拦住，文案改动该被人**看一眼**。
+## Source
 
-## 做了什么
-`scripts/first-run.mjs` 两个模式：
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/copy-snapshot.md)
 
-| 模式 | 作用 |
-|---|---|
-| `--write` | 把当前输出写成 `docs/示例-唤醒消息.md`（0.9.26 时 44 行；2026-11 是 **59 行** —— 行数会涨，别拿它当固定值） |
-| `--check` | 与快照比对，不同则退出码 1，并提示怎么更新 |
+## Fonctionnement
 
-实测（临时把 `【为什么是这几条】` 改掉）：
-```
-提示 客户会读到的文字有变化：约 1 行不同
-      确认没问题后跑 node scripts/first-run.mjs --write 更新示例
-exit=1
-```
+Un changement de concaténation ou de catalogue peut altérer un texte sans casser la logique métier.
 
-## 为什么值得做成门禁
-- 文案是**客户唯一能读到的产品**，但它最容易被"顺手改一下"；
-- 现有 168 个单测只断言"包含某个关键词"，改坏成"包含关键词但语义变了"完全测不出来；
-- 快照把"整体读起来是什么样"固化下来 —— 它天然覆盖了排版、顺序、重复、缺失。
+## Application à SuperAgent
 
-## 与"硬断言"的分界
-- **硬断言**（单测）：必须是那样，不一样就是 bug；
-- **快照**（本项）：这次确实变了，请确认 —— 人确认后才更新。
+Produire les instantanés en passant par les rendus réels des messages et du panneau. Examiner leur différence à chaque modification voulue.
 
-## 是否已落地
-✅ 0.9.26。`preflight --fast` 对应检查：`PASS 文案快照　示例与当前实现一致（N 行）`（当时 N=44，现在 N=59）。
+## État de mise en œuvre
 
-## 还没做的
-- 只对"唤醒消息"做了快照，面板文案还没（面板渲染需要测试桩，成本更高）；
-- 快照只比对全文，没做逐行 diff 展示（现在只报"约 N 行不同"）。
+✅ 0.9.26 dans l’amont. Les générateurs vérifient les deux langues prises en charge. La mutation d’un libellé visible doit échouer.

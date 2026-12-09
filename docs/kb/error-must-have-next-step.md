@@ -1,66 +1,17 @@
-# 错误信息的最后一道防线：兜底也要有下一步
+# Proposer une action même pour une erreur imprévue
 
-## 出处
-- NN/g 错误信息指南里最常被漏掉的一条：**每条错误都要给出可执行的下一步**
-  （<https://www.nngroup.com/articles/error-message-guidelines/>）。
-- 我们之前只对"认识的错误"给了建议 —— 这等于**对未知错误不管**。
+## Source
 
-## 现状盘点（6 类）
-| kind | hint |
-|---|---|
-| auth | 跑 `gh auth login` 或填 token |
-| ratelimit | 等几分钟，或换带 token 的凭证 |
-| gateway | 已自动重试；持续出现检查代理 |
-| nogh | 确认 gh 已安装且在 PATH |
-| notfound | 检查 owner/name |
-| **other** | **（空）** ← 问题 |
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/error-must-have-next-step.md)
 
-另外两条**根本不走分类器**的内部错误更糟：
-- 解析失败 → `bad json`
-- 结构不对 → `unexpected payload`
+## Fonctionnement
 
-这两个词对客户毫无意义，也没说该怎么办。
+Le texte des erreurs inconnues et des réponses illisibles doit donner un point de départ au diagnostic.
 
-## 改法
-兜底 hint：
-> （没归类的错误：已按退避自动重试；持续出现就跑 watch_doctor 看检查清单，或把这行贴给对方）
+## Application à SuperAgent
 
-两条内部错误改成：
-> 返回内容不是合法 JSON（可能是代理干扰）—— 已按退避自动重试；持续出现请跑 watch_doctor
+Séparer le constat de l’action. Préserver le conseil si le constat est tronqué. Pour une erreur inconnue persistante, orienter vers `watch_doctor`.
 
-## 判据
-**兜底不必聪明，但必须有下一步。** 宁可说"跑 watch_doctor 或把日志贴给对方"，
-也不要给一条让客户无从下手的原文。
+## État de mise en œuvre
 
-## 是否已落地
-✅ 0.9.62。用例：7 个样本（含兜底）都必须有非空 hint；兜底要匹配 `watch_doctor|重试`。
-
-## 还没做的
-- 面板上仍然直接 `slice(0, 160)` 截断（超长错误会被切掉后半段的建议）；
-- 没有统计"实际生产中最常出现哪一类错误"（需要真机数据）。
-
-## 0.9.63 追加：建议可能被截断切掉
-0.9.62 补了"下一步"，但面板是整串 `slice(0, 160)` —— **错误一长，先丢的就是末尾的建议**。
-
-改法：`splitErrorText()` 把 `short +（hint）` 拆成 `{ main, hint }`（建议恒在末尾括号里），
-三处渲染统一为"现象截 120 + 建议完整保留"。
-
-用例：构造 200 字符的现象 + 建议，断言**建议必须完整出现**、现象被截断。
-
-## 0.9.64 追加：把判据做成脚本
-`scripts/audit-error-hints.mjs` 对 7 类各跑一个样本：
-
-| kind | 字符数 | 动作 |
-|---|---|---|
-| auth | 35 | 跑 |
-| ratelimit | 31 | 等 |
-| gateway | 43 | 检查 |
-| nogh | 22 | 确认 |
-| notfound | 23 | 检查 |
-| network | 35 | 不需要手动处理 |
-| other | 50 | 跑 |
-
-判据：**≤ 60 字符** + 必须含可执行动作（跑/填/等/检查/确认/换/贴给）+ 分类要对。
-验证过它会红：把 nogh 临时改成 68 字符 → `FAIL nogh 68 字符`，exit 1。
-
-已接进 `preflight`（对应检查）。**这样"建议会不会又变空/变长"不再靠人发现。**
+✅ 0.9.62 dans l’amont. L’audit des conseils vérifie leur présence et leur caractère exploitable par famille d’erreur.
