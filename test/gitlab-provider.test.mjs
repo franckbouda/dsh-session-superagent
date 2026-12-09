@@ -615,6 +615,52 @@ test('watch_ack livre les consignes françaises à la boîte d’envoi sans modi
   }
 })
 
+// ---------------------------------------------------------------------------
+// #26 : l’ack labelise via PUT /issues/:iid + add_labels — la route
+// POST .../issues/:iid/labels n’existe pas côté GitLab (404). Test au niveau
+// provider (acknowledge avec transport factice), comme demandé par le tri.
+// ---------------------------------------------------------------------------
+
+test('#26 : createGitlabProvider.acknowledge labelise via PUT /issues/:iid + add_labels, sans clé labels ni POST /labels', async () => {
+  const { createGitlabProvider } = await import('../lib/rooms/data-provider.js')
+  const requests = []
+  const fetchImpl = async (url, init) => {
+    const { pathname } = new URL(String(url))
+    const method = (init && init.method) || 'GET'
+    requests.push({ url: String(url), method, body: init && init.body ? JSON.parse(init.body) : undefined })
+    if (pathname.endsWith('/labels')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([{ name: '主理鱼:已处理', color: '#ededed' }]) }
+    if (method === 'PUT' && /\/issues\/7$/.test(pathname)) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify(gitlabIssue(7)) }
+    if (method === 'POST' && pathname.endsWith('/notes')) return { ok: true, status: 201, headers: {}, text: async () => JSON.stringify({ id: 1, body: 'done' }) }
+    if (/\/issues\/7$/.test(pathname)) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify(gitlabIssue(7)) }
+    return { ok: false, status: 404, headers: {}, text: async () => '{}' }
+  }
+  const provider = createGitlabProvider({ token: GITLAB_TOKEN, fetchImpl })
+  const res = await provider.acknowledge({ repo: 'acme/demo', number: 7, label: '主理鱼:已处理', note: 'done', kind: 'issue' })
+  assert.equal(res.ok, true, JSON.stringify(res))
+  const put = requests.find((r) => r.method === 'PUT')
+  assert.ok(put, 'l’étiquette doit passer par PUT')
+  assert.ok(put.url.endsWith('/projects/acme%2Fdemo/issues/7'), 'chemin PUT sans /labels : ' + put.url)
+  assert.deepEqual(put.body, { add_labels: '主理鱼:已处理' }, 'add_labels chaîne, pas de clé labels (remplacement total interdit)')
+  assert.equal('labels' in put.body, false)
+  assert.equal(requests.some((r) => r.method === 'POST' && r.url.includes('/labels')), false, 'POST .../labels n’existe pas côté GitLab (#26 : 404)')
+})
+
+test('#26 : acknowledge — 403 sur le PUT → {ok:false, stage:label} structuré, pas de throw', async () => {
+  const { createGitlabProvider } = await import('../lib/rooms/data-provider.js')
+  const fetchImpl = async (url, init) => {
+    const { pathname } = new URL(String(url))
+    const method = (init && init.method) || 'GET'
+    if (pathname.endsWith('/labels')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([{ name: 'x' }]) }
+    if (method === 'PUT') return { ok: false, status: 403, headers: {}, text: async () => '403 Forbidden' }
+    return { ok: false, status: 404, headers: {}, text: async () => '{}' }
+  }
+  const provider = createGitlabProvider({ token: GITLAB_TOKEN, fetchImpl })
+  const res = await provider.acknowledge({ repo: 'acme/demo', number: 7, label: 'x', kind: 'issue' })
+  assert.equal(res.ok, false)
+  assert.equal(res.stage, 'label')
+  assert.match(String(res.error), /403/)
+})
+
 test('La pré-vérification signale en français un dépôt GitLab archivé', async () => {
   const restore = useTempState('gitlab-archived-fr-', '0')
   const originalFetch = globalThis.fetch

@@ -222,12 +222,24 @@ test('写评论：POST /issues/:iid/notes，body 参数；token 进 private-toke
   assert.equal(captured2.headers['private-token'], undefined, '缺 token 时不发认证头')
 })
 
-test('打标签：POST /issues/:iid/labels，body {labels: [name]}（POST = 追加，不是 PUT 全量替换）', async () => {
+test('打标签：PUT /issues/:iid，body { add_labels: name }（增量追加；绝不发 labels 键——那是全量替换）（#26）', async () => {
   let captured = null
   const res = await addGitlabLabel({ repo: 'o/r', token: 't', number: 7, label: '  主理鱼:已处理  ', fetchImpl: async (url, init) => { captured = { url, init }; return created201() } })
   assert.equal(res.ok, true)
-  assert.ok(captured.url.endsWith('/projects/o%2Fr/issues/7/labels'), captured.url)
-  assert.deepEqual(JSON.parse(captured.init.body), { labels: ['主理鱼:已处理'] }, '标签名 trim、数组形状')
+  // #26：GitLab 没有 POST .../issues/:iid/labels 路由（404）——文档化的增量路由是
+  // PUT /projects/:id/issues/:issue_iid + add_labels。路径不带 /labels 后缀。
+  assert.ok(captured.url.endsWith('/projects/o%2Fr/issues/7'), 'PUT 路径到 issue 为止（无 /labels）：' + captured.url)
+  assert.equal(captured.init.method, 'PUT')
+  const body = JSON.parse(captured.init.body)
+  assert.deepEqual(body, { add_labels: '主理鱼:已处理' }, 'add_labels = 字符串，标签名 trim')
+  assert.equal('labels' in body, false, 'labels 键是 PUT 全量替换：会清掉现有标签，禁用')
+  // API 错误（403/404）→ 结构化 {ok:false}，不抛
+  const forbidden = await addGitlabLabel({ repo: 'o/r', number: 7, label: 'x', fetchImpl: async () => errRes(403, '403 Forbidden') })
+  assert.equal(forbidden.ok, false)
+  assert.equal(forbidden.status, 403)
+  const notFound = await addGitlabLabel({ repo: 'o/r', number: 7, label: 'x', fetchImpl: async () => errRes(404) })
+  assert.equal(notFound.ok, false)
+  assert.equal(notFound.status, 404)
   const empty = await addGitlabLabel({ repo: 'o/r', number: 7, label: '   ', fetchImpl: async () => created201() })
   assert.equal(empty.ok, false, '空标签名 → 报错，不发请求')
 })
