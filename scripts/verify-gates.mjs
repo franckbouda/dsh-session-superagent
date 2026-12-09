@@ -279,28 +279,25 @@ const record = (name, detected, detail) => {
 }
 
 // ⑬ profile 一致性：往 lib/index.js 加一条指向不存在文件的 import，--check 必须红
-{
+withDisposableProfile(root, (home) => {
+  // Construire le profil sur les sources saines. --repair refuse les imports
+  // rompus avant toute écriture, ce qui empêcherait le scénario d'atteindre --check.
+  makeDisposableProfile({ root, home })
   const path = join(root, 'lib', 'index.js')
   const original = readFileSync(path, 'utf8')
+  const missingModule = './zz-not-here.js'
   try {
-    const broken = original + String.fromCharCode(10) + "import './zz-not-here.js'" + String.fromCharCode(10)
+    const broken = original + "\nimport '" + missingModule + "'\n"
     writeFileSync(path, broken)
     recover.markInjected(GATE_SNAPSHOT, 'lib/index.js', broken)
-    // #61 : profil JETABLE (DSH_HOME temporaire) — l'autocontrôle ne dépend plus d'un
-    // profil installé, et le verdict distingue « import cassé » d'erreur de configuration.
-    let verdict = 'config-error'
-    let detail = 'profil jetable non construit'
-    withDisposableProfile(root, (home) => {
-      makeDisposableProfile({ root, home })
-      const res = runProfileCheck({ root, home })
-      verdict = classifyProfileCheck(res.code, res.out)
-      detail = 'verdict=' + verdict + ' code=' + res.code
-    })
-    record('profile 一致性（注入断链 import）', verdict === 'broken-import', detail)
+    const { code, out } = runProfileCheck({ root, home })
+    const verdict = classifyProfileCheck(code, out)
+    const detected = code === 2 && verdict === 'broken-import' && out.includes('index.js -> ' + missingModule)
+    record('profile 一致性（注入断链 import）', detected, 'verdict=' + verdict + ' code=' + code)
   } finally {
     writeFileSync(path, original)
   }
-}
+})
 
 // ⑮ 单行长度：把消息里一句改成超长，audit-line-length 必须红
 {
