@@ -2273,7 +2273,7 @@ test('追溯结果进入判定页内联时间线，不再只发一条 Toast（�
   await button.props.onClick()
   assert.ok(stateCalls().some((call) => call.next && Array.isArray(call.next.traces)), '点击后必须把结构化 payload 写入状态')
 
-  queue[queue.length - 3] = payload
+  queue[queue.length - 4] = payload
   const traced = walk(render(desk, queue))
   const text = traced.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   assert.equal(traced.filter((n) => n.type === 'li' && n.props.className === 'dt-event').length, 5, '1 个标题 + 4 个事件，每个都必须是独立 li.dt-event')
@@ -2544,7 +2544,7 @@ function loadStatefulPanel({ fetch, queue }) {
   }).apply(ctx)
   const desk = registrations.find((item) => item.opts.name === 'sidebar.right.pane.tab' && item.opts.key === 'dsh-session-superagent/session')
   assert.ok(desk, '找不到主面板注册')
-  const traceIndex = deskQueue({ loading: true, error: null, body: null }).length - 3
+  const traceIndex = deskQueue({ loading: true, error: null, body: null }).length - 4
   const render = () => {
     stateCursor = 0
     refCursor = 0
@@ -2784,6 +2784,64 @@ test('N1：保存回读被刷新的新请求顶掉时等最新快照，不得假
     assert.ok(text.includes(scenario.success), scenario.label + '：必须 Toast 成功：' + text.slice(0, 300))
     assert.ok(!text.includes('回读失败'), scenario.label + '：不得出现红色回读失败提示：' + text.slice(0, 300))
   }
+})
+
+test('#29 : le champ GitLab des identifiants existe et sa ligne d\'état suit credentials.gitlabToken', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snap = {
+    loading: false, error: null,
+    body: { sessionGoal: null, sessionTitle: '会话', credentials: { token: 'none', sshKeyPath: 'none', gitlabToken: 'configured' }, watchers: [] },
+  }
+  const queue = deskQueue(snap, null, {}, 'settings')
+  queue[14] = 'creds'
+  const nodes = walk(render(desk, queue))
+  const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
+  assert.ok(text.includes('GitLab 令牌'), 'la ligne d\'état GitLab doit exister : ' + text.slice(0, 300))
+  assert.ok(text.includes('已配置'), 'jeton configuré → « 已配置 »')
+  const gitlabInput = nodes.find((n) => n.type === 'input' && String(n.props.placeholder || '').includes('glpat'))
+  assert.ok(gitlabInput, 'un champ de saisie GitLab (placeholder glpat-…) doit exister')
+})
+
+test('#29 : la sauvegarde envoie gitlabToken ; un champ vide n\'efface rien (T24 M3)', async () => {
+  // Cas 1 : champ GitLab rempli seul → POST avec gitlabToken, sans token/ghConfigDir.
+  const posts = []
+  const queue = deskQueue(raceSnapshot(), null, {}, 'settings')
+  queue[14] = 'creds'
+  const panel = loadStatefulPanel({
+    queue,
+    fetch: async (url, init) => {
+      if (init && init.method === 'POST') posts.push(JSON.parse(init.body))
+      return raceResponse({ ok: true })
+    },
+  })
+  const gitlabInput = panel.nodes().find((n) => n.type === 'input' && String(n.props.placeholder || '').includes('glpat'))
+  assert.ok(gitlabInput, 'champ GitLab présent')
+  gitlabInput.props.onChange({ target: { value: 'glpat-testtesttesttest1234' } })
+  await panel.button('保存凭证').props.onClick()
+  assert.equal(posts.length, 1, 'un POST /credentials')
+  assert.equal(posts[0].gitlabToken, 'glpat-testtesttesttest1234', 'gitlabToken porte la valeur saisie')
+  assert.equal(posts[0].token, undefined, 'les autres champs vides ne partent pas')
+  assert.equal(posts[0].ghConfigDir, undefined, 'ghConfigDir vide ne part pas (T24 M3)')
+
+  // Cas 2 : champ GitLab vide, token GitHub rempli → pas de gitlabToken dans le payload.
+  const posts2 = []
+  const queue2 = deskQueue(raceSnapshot(), null, {}, 'settings')
+  queue2[14] = 'creds'
+  const panel2 = loadStatefulPanel({
+    queue: queue2,
+    fetch: async (url, init) => {
+      if (init && init.method === 'POST') posts2.push(JSON.parse(init.body))
+      return raceResponse({ ok: true })
+    },
+  })
+  const tokenInput = panel2.nodes().find((n) => n.type === 'input' && String(n.props.placeholder || '').includes('ghp_'))
+  assert.ok(tokenInput, 'champ token GitHub présent')
+  tokenInput.props.onChange({ target: { value: 'ghp_testtesttesttest1234' } })
+  await panel2.button('保存凭证').props.onClick()
+  assert.equal(posts2.length, 1, 'un POST /credentials')
+  assert.equal(posts2[0].token, 'ghp_testtesttesttest1234')
+  assert.equal(posts2[0].gitlabToken, undefined, 'champ GitLab vide → pas de gitlabToken (pas d\'effacement accidentel)')
 })
 
 test('N3：条件请求的 ETag 按作用域分开，圆环的 /state 不得串给会话面板，两个会话互不复用', async () => {
@@ -4066,10 +4124,11 @@ const gateQueue = (over = {}) => {
     'pending' in over ? over.pending : null]
 }
 
-/** GateSettings 的状态槽下标（主面板 24 槽之后）。切作用域/仓库的确认是第 12 槽。 */
+/** GateSettings 的状态槽下标（主面板 deskQueue().length 槽之后；#29 追加 gitlabToken 在末尾 → 25 槽）。
+ *  切作用域/仓库的确认是第 12 槽。位置化契约：deskQueue 末尾追加槽时，这里必须同步 +1。 */
 const GATE_SLOT = {
-  data: 24, loadError: 25, scope: 26, draft: 27, advanced: 28, sample: 29,
-  trigger: 30, preview: 31, models: 32, busy: 33, status: 34, pendingSwitch: 35,
+  data: 25, loadError: 26, scope: 27, draft: 28, advanced: 29, sample: 30,
+  trigger: 31, preview: 32, models: 33, busy: 34, status: 35, pendingSwitch: 36,
 }
 
 // a11yText 吃的是「树」，喂已经 walk 过的节点数组只会得到空串 —— 这里按节点取文案。
@@ -4994,13 +5053,13 @@ test('门禁 dirty 切仓库：不静默丢草稿；写盘仍落到面板数据�
   assert.equal(bothText.includes('仓库已切换到'), false, '已经选择保留草稿，就不该再挂一条仓库确认')
 })
 
-test('门禁：状态只留在 GateSettings（主面板 24 + 门禁 12 = 36 槽，多一个都要抛）（U1-F）', () => {
+test('门禁：状态只留在 GateSettings（主面板 25 + 门禁 12 = 37 槽，多一个都要抛）（U1-F）', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
-  assert.equal(deskQueue(gateSnapshot()).length, 24, '主面板仍然只有 24 个状态槽')
-  assert.equal(gateQueue().length, 36, '门禁页 fixture = 主面板 24 + GateSettings 12')
+  assert.equal(deskQueue(gateSnapshot()).length, 25, '主面板仍然只有 25 个状态槽（#29 追加 gitlabToken 在末尾）')
+  assert.equal(gateQueue().length, 37, '门禁页 fixture = 主面板 25 + GateSettings 12')
   // 多传一个槽必须被抓出来：这条同时把「组件准确用了 36 个 hook」变成断言
-  assert.throws(() => walk(render(desk, [...gateQueue({ scope: 'user' }), null])), /组件用了 36 个/,
+  assert.throws(() => walk(render(desk, [...gateQueue({ scope: 'user' }), null])), /组件用了 37 个/,
     '多一个槽也要抛：位置化队列必须严格对齐（主面板不许悄悄加槽）')
   const nodes = walk(render(desk, gateQueue({ scope: 'user' })))
   assert.ok(gateText(nodes).includes('禁止凭证与密钥'), '槽位对齐下门禁页要完整渲染')
@@ -6091,7 +6150,7 @@ test('设置→来源改页签名称：保存后页签立刻更新，并写进�
   assert.ok(input, '设置→来源要有「页签名称」输入框')
   assert.equal(input.props.value, '主理鱼', '输入框要带当前名称（不是空的）')
   input.props.onChange({ target: { value: '夜猫' } })
-  queue[queue.length - 1] = '夜猫'
+  queue[queue.length - 2] = '夜猫'
   const save = buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称')
   assert.ok(save, '要有保存按钮')
   save.props.onClick()
@@ -6106,7 +6165,7 @@ test('页签名称留空保存 = 恢复默认：清掉本地覆盖（回到 bran
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
   input.props.onChange({ target: { value: '   ' } })
-  queue[queue.length - 1] = '   '
+  queue[queue.length - 2] = '   '
   buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
   assert.equal(liveSidebar(client).opts.label(), '主理鱼', '空值（含全空格）要恢复默认')
   assert.deepEqual(storage.calls.remove, [TAB_NAME_KEY], '要真的删掉这条覆盖，不能写空串')
@@ -6126,7 +6185,7 @@ test('localStorage 写不进去时：本次会话内照样生效，但要如实�
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
   input.props.onChange({ target: { value: '夜猫' } })
-  queue[queue.length - 1] = '夜猫'
+  queue[queue.length - 2] = '夜猫'
   buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
   assert.equal(liveSidebar(client).opts.label(), '夜猫', '写盘失败也要在本次会话内生效')
   const toast = client.stateCalls().map((call) => call.next)
@@ -6144,7 +6203,7 @@ test('页签名称按码点截断，不会劈开代理对（表情不会被截�
   const clamped = client.stateCalls().map((call) => call.next).filter((next) => typeof next === 'string').pop()
   assert.equal([...clamped].length, TAB_NAME_MAX_POINTS, '输入时就要按码点截断：' + JSON.stringify(clamped))
   assert.ok([...clamped].every((ch) => ch === '😀'), '截断后每个码点都必须是完整表情')
-  queue[queue.length - 1] = '😀'.repeat(30)
+  queue[queue.length - 2] = '😀'.repeat(30)
   buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
   const label = liveSidebar(client).opts.label()
   assert.equal([...label].length, TAB_NAME_MAX_POINTS, '保存也要按码点截断')
@@ -6167,7 +6226,7 @@ test('改名只重注册一条左栏：同 id / 同 order / 同 component，不�
   const first = liveSidebar(client)
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
   tabNameInput(walk(client.render(globalPanel(client), queue))).props.onChange({ target: { value: '夜猫' } })
-  queue[queue.length - 1] = '夜猫'
+  queue[queue.length - 2] = '夜猫'
   buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
   const second = liveSidebar(client)
   assert.equal(second.opts.id, 'session-superagent')
@@ -6187,7 +6246,7 @@ test('恢复默认删不掉覆盖时：页签立刻回默认，但不伪称已�
   const queue = deskQueue(brandSnapshot('夜莺'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
   input.props.onChange({ target: { value: '' } })
-  queue[queue.length - 1] = ''
+  queue[queue.length - 2] = ''
   buttonByText(walk(client.render(globalPanel(client), queue)), '恢复默认').props.onClick()
   assert.equal(liveSidebar(client).opts.label(), '主理鱼', '删不掉也要在本次会话内立刻回默认')
   assert.deepEqual(storage.calls.remove, [TAB_NAME_KEY], '必须真的尝试删除，不能只改内存')
@@ -6235,7 +6294,7 @@ test('其它页面改了页签名：storage 事件跟随新名，删除则回默
 // `tabNameDraft` 是位置化队列的最后一槽；测试桩的 setter 会把函数式更新按**当前草稿**求值并记账，
 // 于是可以直接断言「这次同步把草稿算成了什么」。
 
-const draftSlot = () => deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings').length - 1
+const draftSlot = () => deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings').length - 2
 const lastDraftValue = (client) => {
   const calls = client.stateCalls().filter((call) => call.index === draftSlot())
   assert.ok(calls.length > 0, '外部改名后草稿槽必须收到一次同步')

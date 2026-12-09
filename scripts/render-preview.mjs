@@ -389,8 +389,9 @@ const editingHooks = (dirty = false, snap = snapshot) => {
   return hooks
 }
 const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = sample('主理鱼', 'SuperAgent') } = {}) => [
-  snap, tab, notice, blankForm, '', '', false, [], null, {}, '', glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // 末尾：ghDir / giteeToken / traceResult / updateResult / tabName
+  snap, tab, notice, blankForm, '', '', false, [], null, {}, '', glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // 末尾：ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
   tabName,
+  '',
 ]
 
 const ONLY_NAME = (process.argv.find((a) => a.startsWith('--only=')) || '').slice('--only='.length)

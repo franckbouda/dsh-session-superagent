@@ -302,7 +302,8 @@ export const deskQueue = (snapshot, editing = null, draft = {}, tab = 'overview'
   // 0.9.263 追加 traceResult（判定页内联追溯）—— 仍然只能在末尾追加
   // 0.9.271 追加 updateResult（界面内安装回执）—— 仍然只能在末尾追加
   // 0.10.13 追加 tabName（设置→来源的页签名称草稿）—— 只能追加在最后
-  [snapshot, tab, null, deskForm, '', '', false, [], editing, draft, search, glossary, update, false, 'source', null, null, false, null, '', '', null, null, tabName]
+  // 0.0.7 追加 gitlabToken（#29 凭证面板的 GitLab 令牌）—— 同样只能追加在最后
+  [snapshot, tab, null, deskForm, '', '', false, [], editing, draft, search, glossary, update, false, 'source', null, null, false, null, '', '', null, null, tabName, '']
 
 export const watcher = (repo, extra = {}) => ({
   repo,

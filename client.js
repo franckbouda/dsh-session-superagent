@@ -4069,6 +4069,10 @@ window.__ModuleLoader__.load({
       // 设置→来源里的页签名称草稿。只能在 hook 队列**末尾**追加：前面的下标是测试桩的
       // 位置化契约（deskQueue / 预览 deskHooks 必须同步追加一位）。
       const [tabNameDraft, setTabNameDraft] = useState(() => tabNameLabel())
+      // #29 : jeton GitLab personnel (stocké à part des jetons Gitee/GitHub ; vide =
+      // lecture des dépôts publics possible).只能在 hook 队列**末尾**追加：前面的下标是
+      // 测试桩的位置化契约（deskQueue / 预览 deskHooks 必须同步追加一位）。
+      const [gitlabToken, setGitlabToken] = useState('')
       // 别处改了名字（另一个页面 / 晚到的 brandName）时同步草稿：**干净草稿**跟着新生效的名字走，
       // 用户正在编辑的**脏草稿**不动 —— 否则外部刚设的名字会被下一次「保存」用旧草稿覆盖回去（终审 M1）。
       // 只按「变化前的 label」判断脏净，不新增状态槽，也不碰 hook 队列位置。
@@ -4490,7 +4494,7 @@ window.__ModuleLoader__.load({
         return warnings
       }, null, { rethrow: true })
 
-      const credentialsDirty = Boolean(token.trim() || giteeToken.trim() || ghDir.trim())
+      const credentialsDirty = Boolean(token.trim() || giteeToken.trim() || gitlabToken.trim() || ghDir.trim())
       const saveCredentials = () => {
         // 空草稿没有可保存的改动；即使绕过 disabled 直接调用，也不能发 {} 后假报成功。
         if (!credentialsDirty) return Promise.resolve(false)
@@ -4501,6 +4505,7 @@ window.__ModuleLoader__.load({
           const payload = {}
           if (token.trim()) payload.token = token.trim()
           if (giteeToken.trim()) payload.giteeToken = giteeToken.trim()
+          if (gitlabToken.trim()) payload.gitlabToken = gitlabToken.trim()
           // 审核 T24 M3：这里以前无条件带 "ghConfigDir" —— ghDir 初值恒为空串且从不回填服务端值，
           // 于是「只改 token」也会发 ghConfigDir:""，服务端把它当「显式清空」，
           // 已绑定的 gh 账号目录被静默解绑（评论改回宿主账号）。
@@ -4515,6 +4520,7 @@ window.__ModuleLoader__.load({
             setToken('')
             setGhDir('')
             setGiteeToken('')
+            setGitlabToken('')
           },
         })
       }
@@ -5450,9 +5456,13 @@ window.__ModuleLoader__.load({
         h(Section, { key: 'creds', title: uiText('凭证', 'Identifiants') },
           h(KeyValues, { rows: [['GitHub token', credentials.token === 'none' ? uiText('未配置（回退到已登录的 gh CLI）', 'Non configuré (le plugin utilise le compte déjà connecté via gh CLI)') : uiText('已配置', 'En place')], [uiText('SSH 私钥', 'Clé privée SSH'), credentials.sshKeyPath === 'none' ? uiText('未配置（当前版本不使用）', 'Non configurée (cette version ne l’utilise pas)') : uiText('已配置', 'En place')],
             [uiText('gh 账号', 'Compte gh'), credentials.ghConfigDir === 'configured' ? uiText('已绑定独立配置目录（评论挂智能体账号）', 'Dossier de configuration dédié associé (commentaires publiés au nom de l’agent)') : uiText('宿主当前登录的账号', 'Compte actuellement connecté sur l’hôte')],
-            [uiText('Gitee 令牌', 'Jeton Gitee'), credentials.giteeToken === 'configured' ? uiText('已配置', 'En place') : uiText('未配置（公开仓库也能读，私有仓库需要）', 'Non configuré (facultatif pour lire les dépôts publics, nécessaire pour les dépôts privés)')]] }),
+            [uiText('Gitee 令牌', 'Jeton Gitee'), credentials.giteeToken === 'configured' ? uiText('已配置', 'En place') : uiText('未配置（公开仓库也能读，私有仓库需要）', 'Non configuré (facultatif pour lire les dépôts publics, nécessaire pour les dépôts privés)')],
+            [uiText('GitLab 令牌', 'Jeton GitLab'), credentials.gitlabToken === 'configured' ? uiText('已配置', 'En place') : uiText('未配置（公开仓库也能读，私有仓库需要）', 'Non configuré (facultatif pour lire les dépôts publics, nécessaire pour les dépôts privés)')]] }),
           field('Token', h(Input, { type: 'password', value: token, placeholder: uiText('ghp_… / github_pat_…（留空不改）', 'ghp_… / github_pat_… (laisser vide pour ne rien modifier)'), onChange: (e) => { credentialsDraftVersionRef.current += 1; setToken(e.target.value) } })),
           field(uiText('Gitee 令牌', 'Jeton Gitee'), h(Input, { type: 'password', value: giteeToken, placeholder: uiText('私人令牌（留空不改）；只盯 GitHub 可以不管', 'Jeton personnel (laisser vide pour ne rien modifier). Inutile si vous suivez uniquement GitHub.') , onChange: (e) => { credentialsDraftVersionRef.current += 1; setGiteeToken(e.target.value) } })),
+          // #29 : le serveur sait déjà recevoir gitlabToken (/credentials) — le champ
+          // manquait côté panneau : watch_doctor demandait le PAT GitLab sans donner moyen de le saisir.
+          field(uiText('GitLab 令牌', 'Jeton GitLab'), h(Input, { type: 'password', value: gitlabToken, placeholder: uiText('私人令牌 glpat-…（留空不改）', 'Jeton personnel glpat-… (laisser vide pour ne rien modifier)') , onChange: (e) => { credentialsDraftVersionRef.current += 1; setGitlabToken(e.target.value) } })),
           field(uiText('gh 账号目录', 'Dossier du compte gh'), h(Input, { value: ghDir, placeholder: uiText('绝对路径（留空 = 用宿主账号）', 'Chemin absolu (laisser vide pour conserver le compte actuel ; par défaut, celui de l’hôte)'), onChange: (e) => { credentialsDraftVersionRef.current += 1; setGhDir(e.target.value) } })),
           // 解绑要**显式**：以前只改 token 时会顺带把已绑定的目录清掉，客户不知道评论为什么换回了宿主账号。
           credentials.ghConfigDir === 'configured'
