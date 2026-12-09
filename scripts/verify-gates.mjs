@@ -6,6 +6,8 @@
 // 用法：node scripts/verify-gates.mjs
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+// Issue #62 : mécanique de sauvegarde/restauration extraite dans un module testable.
+import { makeRecoverer } from './lib-gate-recover.mjs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -33,6 +35,7 @@ const run = (args) => {
 // 判据是 fail-closed：只有「当前内容 = 当时注入的」才还原，对不上就报错让人看一眼。
 const RECOVER_DIR = join(root, '.gate-recover-verify')
 const RECOVER_MANIFEST = join(RECOVER_DIR, 'manifest.json')
+const recover = makeRecoverer({ root, recoverDir: RECOVER_DIR })
 const WATCHED = [
   "README.md",
   "README.zh.md",
@@ -52,69 +55,29 @@ const WATCHED = [
   "test/zz-injected-tmp.test.mjs"
 ]
 
-/** 启动时拍快照（原始内容 + 注入后的内容由各用例负责更新）。 */
-function snapshot() {
-  const files = {}
-  for (const rel of WATCHED) {
-    const abs = join(root, rel)
-    try {
-      files[rel] = { original: readFileSync(abs, "utf8"), injected: null, existed: true }
-    } catch {
-      files[rel] = { original: null, injected: null, existed: false }
-    }
-  }
-  return files
-}
+// Issue #62 : snapshot/persist/restoreAll vivent dans scripts/lib-gate-recover.mjs
+// (mkdirSync importé, échecs signalés, empreintes `injected` tracées, conflits explicites).
 
-function persist(files) {
-  try {
-    mkdirSync(RECOVER_DIR, { recursive: true })
-    writeFileSync(RECOVER_MANIFEST, JSON.stringify({ at: new Date().toISOString(), files }, null, 2))
-  } catch { /* 落盘失败不该阻断门禁 */ }
-}
-
-/** 还原所有「被改过」的文件：内容对得上快照才写回，对不上就报错。 */
-function restoreAll(files, { force = false } = {}) {
-  const conflicted = []
-  let restored = 0
-  for (const [rel, entry] of Object.entries(files || {})) {
-    const abs = join(root, rel)
-    if (!entry.existed) {
-      // 本来是临时文件：删掉
-      try { if (existsSync(abs)) { rmSync(abs); restored += 1 } } catch { /* 尽力而为 */ }
-      continue
-    }
-    let current = null
-    try { current = readFileSync(abs, "utf8") } catch { current = null }
-    if (current === entry.original) continue
-    // 内容变了：是「我们注入的」还是「别人改的」？分不清就不覆盖（除非 force）
-    if (!force && entry.injected !== null && current !== entry.injected) { conflicted.push(rel); continue }
-    try { writeFileSync(abs, entry.original); restored += 1 } catch { /* 尽力而为 */ }
-  }
-  try { rmSync(RECOVER_DIR, { recursive: true, force: true }) } catch { /* 下次再清 */ }
-  if (conflicted.length > 0) {
-    console.error("FAIL 上一次门禁被强杀，但这些文件在那之后**又被改过**（不敢覆盖）：")
-    for (const rel of conflicted) console.error("  " + rel)
-    console.error("  确认要还原请设 SUPERAGENT_GATE_FORCE_RECOVER=1 重跑")
-    process.exit(1)
-  }
-  return restored
-}
-
-// 上次被强杀的残留先还原
+// 上次被强杀的残留先还原（#62 : conflit explicite, jamais d'écrasement silencieux）
 if (existsSync(RECOVER_MANIFEST)) {
   try {
     const prev = JSON.parse(readFileSync(RECOVER_MANIFEST, "utf8"))
-    const n = restoreAll(prev.files, { force: process.env.SUPERAGENT_GATE_FORCE_RECOVER === "1" })
-    if (n > 0) console.log("（上一次门禁被强杀，已还原 " + n + " 个文件）")
+    const res = recover.restoreAll(prev.files, { force: process.env.SUPERAGENT_GATE_FORCE_RECOVER === "1" })
+    if (res.conflicted.length > 0) {
+      console.error("FAIL 上一次门禁被强杀，但这些文件在那之后**又被改过**（不敢覆盖）：")
+      for (const rel of res.conflicted) console.error("  " + rel)
+      console.error("  确认要还原请设 SUPERAGENT_GATE_FORCE_RECOVER=1 重跑")
+      process.exit(1)
+    }
+    if (res.restored > 0) console.log("（上一次门禁被强杀，已还原 " + res.restored + " 个文件）")
   } catch (error) {
-    if (error && error.code === "ENOENT") { /* 没有残留 */ } else if (String(error && error.message).includes("不敢覆盖")) { throw error }
+    if (error && error.code === "ENOENT") { /* 没有残留 */ } else { throw error }
   }
 }
 
-const GATE_SNAPSHOT = snapshot()
-persist(GATE_SNAPSHOT)
-process.on("exit", () => { try { restoreAll(GATE_SNAPSHOT, { force: true }) } catch { /* 尽力而为 */ } })
+const GATE_SNAPSHOT = recover.snapshot(WATCHED)
+recover.persist(GATE_SNAPSHOT)
+process.on("exit", () => { try { recover.restoreAll(GATE_SNAPSHOT, { force: true }) } catch { /* 尽力而为 */ } })
 
 const results = []
 const record = (name, detected, detail) => {
@@ -131,7 +94,9 @@ const record = (name, detected, detail) => {
     try {
       const expected = original.match(pattern)?.[0]
       if (!expected) return false
-      writeFileSync(path, original.replace(pattern, '9999'))
+      const broken = original.replace(pattern, '9999')
+      writeFileSync(path, broken)
+      recover.markInjected(GATE_SNAPSHOT, name, broken)
       const res = run(['scripts/audit-readme-tests.mjs', expected])
       return res.code !== 0 && res.out.includes('FAIL README 单测数  ' + name + ' : 9999')
     } finally {
@@ -317,7 +282,9 @@ const record = (name, detected, detail) => {
   const path = join(root, 'lib', 'index.js')
   const original = readFileSync(path, 'utf8')
   try {
-    writeFileSync(path, original + String.fromCharCode(10) + "import './zz-not-here.js'" + String.fromCharCode(10))
+    const broken = original + String.fromCharCode(10) + "import './zz-not-here.js'" + String.fromCharCode(10)
+    writeFileSync(path, broken)
+    recover.markInjected(GATE_SNAPSHOT, 'lib/index.js', broken)
     const res = run(['scripts/sync-profile.mjs', '--check'])
     record('profile 一致性（注入断链 import）', res.code !== 0 && /断链/.test(res.out))
   } finally {
@@ -331,7 +298,9 @@ const record = (name, detected, detail) => {
   const original = readFileSync(path, 'utf8')
   try {
     const filler = '这是一句被故意拉长的注入文本'.repeat(20)
-    writeFileSync(path, original.replace('【完成标准】', '【完成标准】' + filler))
+    const broken = original.replace('【完成标准】', '【完成标准】' + filler)
+    writeFileSync(path, broken)
+    recover.markInjected(GATE_SNAPSHOT, 'lib/watch.js', broken)
     const res = run(['scripts/audit-line-length.mjs'])
     record('单行长度（注入超长行）', res.code !== 0)
   } finally {
@@ -344,7 +313,9 @@ const record = (name, detected, detail) => {
   const path = join(root, 'client.js')
   const original = readFileSync(path, 'utf8')
   try {
-    writeFileSync(path, original.replace("badgeOn: { color: 'var(--dsw-alias-state-success-primary)' }", "badgeOn: { color: '#1a7f37' }"))
+    const broken = original.replace("badgeOn: { color: 'var(--dsw-alias-state-success-primary)' }", "badgeOn: { color: '#1a7f37' }")
+    writeFileSync(path, broken)
+    recover.markInjected(GATE_SNAPSHOT, 'client.js', broken)
     const res = run(['scripts/ui-audit.mjs'])
     record('UI 体检（注入写死颜色）', res.code !== 0)
   } finally {
