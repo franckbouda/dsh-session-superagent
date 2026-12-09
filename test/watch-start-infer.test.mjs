@@ -1,0 +1,129 @@
+// Régression #39 — watch_start sans repo infère la forge depuis le remote git.
+//
+// Bug d'origine : sans `repo`, watch_start lançait `gh repo view --json nameWithOwner`
+// — qui interroge github.com. Sur un checkout GitLab/Gitee, l'inférence échouait
+// (« cannot infer repo ») avant même que le connecteur de la forge ne soit sélectionné.
+//
+// Correction : d'abord `git remote -v` + parseGitRemoteUrl (lib/watch.js, pur) ;
+// gh repo view ne reste que le repli (aucun remote, ou hôte inconnu) ; des remotes
+// en désaccord produisent une erreur explicite au lieu de deviner.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+
+import { tempDir, assertTempStateDir } from './fixtures/tmpdir.mjs'
+import { parseGitRemoteUrl } from '../lib/watch.js'
+
+const STATE_DIR = tempDir('zhuli-infer-')
+process.env.DSH_SUPERAGENT_STATE = STATE_DIR
+process.env.DSH_SUPERAGENT_NO_POLL = '1'
+process.env.DSH_SUPERAGENT_OFFLINE = '1'
+assertTempStateDir('watch-start-infer.test.mjs')
+
+const tools = []
+const ctx = {
+  tools: { register: (tool) => tools.push(tool) },
+  webServer: { register: () => () => {} },
+  agents: { get: () => null, currentInitiator: () => ({ id: 'session-infer' }) },
+  get: () => null,
+  on() {},
+  effect: (fn) => fn(),
+}
+
+const mod = await import('../lib/index.js?infer=' + Date.now())
+mod.apply(ctx)
+const start = tools.find((tool) => tool.name === 'watch_start')
+
+// ── Parseur pur ──
+
+test('#39 parseur : HTTPS des trois forges, suffixe .git, sous-groupes GitLab', () => {
+  assert.deepEqual(parseGitRemoteUrl('https://github.com/o/r.git'), { provider: 'github', repo: 'o/r' })
+  assert.deepEqual(parseGitRemoteUrl('https://github.com/o/r'), { provider: 'github', repo: 'o/r' })
+  assert.deepEqual(parseGitRemoteUrl('https://gitee.com/o/r.git'), { provider: 'gitee', repo: 'o/r' })
+  assert.deepEqual(parseGitRemoteUrl('https://gitlab.com/groupe/sous-groupe/projet.git'), { provider: 'gitlab', repo: 'groupe/sous-groupe/projet' })
+})
+
+test('#39 parseur : SSH (scp-style et ssh://), sous-domaines', () => {
+  assert.deepEqual(parseGitRemoteUrl('git@github.com:o/r.git'), { provider: 'github', repo: 'o/r' })
+  assert.deepEqual(parseGitRemoteUrl('git@gitlab.com:groupe/sous-groupe/projet.git'), { provider: 'gitlab', repo: 'groupe/sous-groupe/projet' })
+  assert.deepEqual(parseGitRemoteUrl('ssh://git@gitee.com/o/r.git'), { provider: 'gitee', repo: 'o/r' })
+  assert.deepEqual(parseGitRemoteUrl('https://page.gitee.com/o/r.git'), { provider: 'gitee', repo: 'o/r' })
+})
+
+test('#39 parseur : hôte inconnu, valeurs invalides → null (repli gh conservé)', () => {
+  assert.equal(parseGitRemoteUrl('https://gitlab.mycompany.com/g/p.git'), null, 'hôte inconnu : null (pas de devinette)')
+  assert.equal(parseGitRemoteUrl('git@bitbucket.org:o/r.git'), null)
+  assert.equal(parseGitRemoteUrl(''), null)
+  assert.equal(parseGitRemoteUrl('pas une url'), null)
+  assert.equal(parseGitRemoteUrl('https://github.com/lonely'), null, 'moins de deux segments')
+})
+
+// ── Intégration watch_start (vrais dépôts git temporaires) ──
+
+const ORIGINAL_CWD = process.cwd()
+const gitRepos = []
+
+function gitRepo(remotes) {
+  const dir = mkdtempSync(join(tmpdir(), 'zhuli-infer-repo-'))
+  gitRepos.push(dir)
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  remotes.forEach(([name, url], i) => {
+    execFileSync('git', ['remote', 'add', name + (i === 0 ? '' : '-' + i), url], { cwd: dir })
+  })
+  return dir
+}
+
+test.after(() => {
+  process.chdir(ORIGINAL_CWD)
+  for (const dir of gitRepos) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* déjà nettoyé */ } }
+})
+
+test('#39 intégration : checkout GitLab → watcher gitlab sans appeler gh', async () => {
+  const dir = gitRepo([['origin', 'git@gitlab.com:groupe/sous-groupe/projet.git']])
+  process.chdir(dir)
+  rmSync(join(STATE_DIR, 'watchers.json'), { force: true })
+  const out = String(await start.execute({ format: 'json' }))
+  const body = JSON.parse(out)
+  assert.equal(body.ok, true, out)
+  assert.equal(body.repo, 'groupe/sous-groupe/projet')
+  const state = mod.__test.readState()
+  const watcher = state.watchers['gitlab:groupe/sous-groupe/projet#session-infer']
+  assert.ok(watcher, 'le watcher doit porter le préfixe gitlab:')
+  assert.equal(watcher.provider, 'gitlab')
+})
+
+test('#39 intégration : checkout GitHub → watcher github (comportement actuel)', async () => {
+  const dir = gitRepo([['origin', 'https://github.com/o/r.git']])
+  process.chdir(dir)
+  rmSync(join(STATE_DIR, 'watchers.json'), { force: true })
+  const out = String(await start.execute({ format: 'json' }))
+  const body = JSON.parse(out)
+  assert.equal(body.ok, true, out)
+  assert.equal(body.repo, 'o/r')
+  assert.ok(mod.__test.readState().watchers['o/r#session-infer'], 'id github sans préfixe')
+})
+
+test('#39 intégration : checkout Gitee → watcher gitee', async () => {
+  const dir = gitRepo([['origin', 'https://gitee.com/o/r.git']])
+  process.chdir(dir)
+  rmSync(join(STATE_DIR, 'watchers.json'), { force: true })
+  const out = String(await start.execute({ format: 'json' }))
+  const body = JSON.parse(out)
+  assert.equal(body.ok, true, out)
+  assert.ok(mod.__test.readState().watchers['gitee:o/r#session-infer'], 'id avec préfixe gitee:')
+})
+
+test('#39 intégration : remotes en désaccord → erreur explicite, aucune devinette', async () => {
+  const dir = gitRepo([
+    ['origin', 'https://github.com/acme/homonym.git'],
+    ['mirror', 'https://gitlab.com/acme/homonym.git'],
+  ])
+  process.chdir(dir)
+  rmSync(join(STATE_DIR, 'watchers.json'), { force: true })
+  const out = String(await start.execute({}))
+  assert.match(out, /\[error:/, 'un désaccord de remotes doit produire une erreur : ' + out.slice(0, 120))
+  assert.equal(Object.keys(mod.__test.readState().watchers || {}).length, 0, 'aucun watcher créé')
+})
