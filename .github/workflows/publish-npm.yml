@@ -1,0 +1,131 @@
+name: Publication npm
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/publish-npm.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version stable exacte à publier (sans v). Vide = simulation.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    if: >-
+      github.repository == 'franckbouda/dsh-session-superagent' &&
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Vérifier la version demandée
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo 'Indiquez une version stable X.Y.Z, sans préfixe v.' >&2
+            exit 1
+          }
+          test "$(node -p 'require("./package.json").version')" = "$VERSION" || {
+            echo 'La version demandée ne correspond pas au paquet.' >&2
+            exit 1
+          }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exécuter le preflight complet
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/preflight.mjs
+      - name: Vérifier le contenu du paquet
+        if: github.event_name == 'pull_request'
+        run: node scripts/audit-pack.mjs
+      - name: Préparer le tarball sans publier
+        id: pack
+        run: |
+          dir="$RUNNER_TEMP/npm-package"
+          mkdir -p "$dir"
+          npm pack --ignore-scripts --json --pack-destination "$dir" > "$dir/pack.json"
+          filename=$(jq -er '.[0] | select(.name == "dabou-dsh-superagent") | .filename' "$dir/pack.json")
+          mv -- "$dir/$filename" "$dir/package.tgz"
+          sum=$(sha256sum "$dir/package.tgz")
+          printf 'sha256=%s\n' "${sum%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package/package.tgz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: package
+    if: >-
+      github.repository == 'franckbouda/dsh-session-superagent' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && inputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-release
+    concurrency:
+      group: npm-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package
+      - name: Vérifier le commit, le tag et la release GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag="v$VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/heads/main" --jq .sha)" = "$GITHUB_SHA" || {
+            echo 'main a avancé depuis la préparation du paquet.' >&2
+            exit 1
+          }
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)" = "$GITHUB_SHA" || {
+            echo 'Le tag doit pointer sur le commit préparé.' >&2
+            exit 1
+          }
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" |
+            jq -e --arg tag "$tag" '.tag_name == $tag and .name == $tag and (.draft | not) and (.prerelease | not)' > /dev/null || {
+            echo 'La dernière release stable doit porter le même nom et le même tag.' >&2
+            exit 1
+          }
+      - name: Publier le tarball vérifié via OIDC
+        env:
+          SHA256: ${{ needs.package.outputs.sha256 }}
+        run: |
+          cd "$RUNNER_TEMP/npm-package"
+          sum=$(sha256sum package.tgz)
+          test "${sum%% *}" = "$SHA256" || {
+            echo 'L’empreinte du tarball a changé.' >&2
+            exit 1
+          }
+          npm publish ./package.tgz --ignore-scripts --access public --tag latest --registry https://registry.npmjs.org/
