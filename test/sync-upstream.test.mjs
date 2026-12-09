@@ -100,3 +100,86 @@ test('renderReport : behind>0 → commits + chaînes + marqueur [fork]', () => {
 test('DEFAULT_UPSTREAM_URL pointe vers le vrai amont', () => {
   assert.equal(DEFAULT_UPSTREAM_URL, 'https://github.com/MYCF711/dsh-session-superagent.git')
 })
+
+// ── #56 : runReport sur de vrais dépôts — chemins Unicode/espaces ────────────
+// Bug d'origine : `git diff --name-status` sans `-z` subit core.quotepath —
+// les chemins non-ASCII sortent échappés en octal (« \344\270\255… »), le
+// `git show HEAD:<chemin échappé>` échoue et le catch avale l'erreur
+// (strings: [] silencieusement). Les renommages vers un nom Unicode
+// perdaient en plus la comparaison fork (ancien chemin jamais essayé).
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { runReport } from '../scripts/sync-upstream.mjs'
+
+test('#56 : chemins Unicode/espaces — lecture réelle, renommage comparé sur les deux chemins', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'syncup-'))
+  const fork = join(root, 'fork')
+  const upstream = join(root, 'upstream')
+  const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+  const initRepo = (cwd) => {
+    mkdirSync(cwd, { recursive: true })
+    git(['init', '-q', '-b', 'main'], cwd)
+    git(['config', 'user.email', 't@example.invalid'], cwd)
+    git(['config', 'user.name', 'test'], cwd)
+  }
+  try {
+    initRepo(fork)
+    writeFileSync(join(fork, '中文文件.js'), "const a = '你好世界 fork'\n")
+    writeFileSync(join(fork, 'with space.js'), "const b = '文案 espace fork'\n")
+    writeFileSync(join(fork, 'plain.js'), "const c = 'ASCII only'\n")
+    git(['add', '-A'], fork)
+    git(['commit', '-qm', 'fork init'], fork)
+
+    git(['clone', '-q', fork, upstream])
+    writeFileSync(join(upstream, '中文文件.js'), "const a = '你好世界上游'\n")
+    git(['add', '-A'], upstream)
+    git(['commit', '-qm', 'upstream modifie unicode'], upstream)
+    writeFileSync(join(upstream, '新增文件.js'), "const d = '文案 nouveau amont'\n")
+    git(['add', '-A'], upstream)
+    git(['commit', '-qm', 'upstream ajoute unicode'], upstream)
+    git(['mv', 'with space.js', 'espace 中文.js'], upstream)
+    git(['commit', '-qm', 'upstream renomme'], upstream)
+    git(['rm', '-q', 'plain.js'], upstream)
+    git(['commit', '-qm', 'upstream supprime'], upstream)
+
+    git(['remote', 'add', 'upstream', upstream], fork)
+    const report = await runReport({ cwd: fork, argv: ['--upstream', upstream, '--branch', 'main'] })
+
+    const byName = new Map(report.files.map((f) => [f.filename, f]))
+    // 1. Les chemins sortent bruts (pas échappés en octal, pas de guillemets).
+    assert.ok(byName.has('中文文件.js'), 'le chemin Unicode doit être brut : ' + report.files.map((f) => f.filename).join(','))
+    assert.ok(byName.has('新增文件.js'), 'le chemin Unicode ajouté doit être brut')
+    assert.ok(byName.has('espace 中文.js'), 'le chemin renommé (espace + Unicode) doit être brut')
+    assert.ok(report.files.every((f) => !f.filename.includes('\\3') && !f.filename.startsWith('"')), 'aucun chemin échappé/quotté')
+
+    // 2. M : chaînes amont lues, inFork false (le fork a l'ancienne version).
+    const modified = byName.get('中文文件.js')
+    assert.equal(modified.status, 'M')
+    assert.deepEqual(modified.strings.map((s) => s.text), ['你好世界上游'])
+    assert.equal(modified.strings[0].inFork, false)
+
+    // 3. A : nouveau fichier Unicode lu.
+    const added = byName.get('新增文件.js')
+    assert.deepEqual(added.strings.map((s) => s.text), ['文案 nouveau amont'])
+    assert.equal(added.strings[0].inFork, false)
+
+    // 4. R : le fork garde l'ANCIEN chemin — la comparaison doit l'essayer
+    //    (contenu identique → inFork true). Pré-fix : HEAD:<nouveau> absent → false.
+    const renamed = byName.get('espace 中文.js')
+    assert.match(renamed.status, /^R/)
+    assert.deepEqual(renamed.strings.map((s) => s.text), ['文案 espace fork'])
+    assert.equal(renamed.strings[0].inFork, true, 'le fork a le même contenu sous l\'ancien chemin')
+
+    // 5. D : suppression amont — rien à lire, strings vides.
+    const deleted = byName.get('plain.js')
+    assert.equal(deleted.status, 'D')
+    assert.deepEqual(deleted.strings, [])
+
+    // 6. Total cohérent : 1 (M) + 1 (A) + 1 (R) + 0 (D).
+    assert.equal(report.summary.hardcodedStrings, 3)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

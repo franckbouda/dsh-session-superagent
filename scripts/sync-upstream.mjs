@@ -197,17 +197,41 @@ export async function runReport({ cwd = process.cwd(), argv = [] } = {}) {
       })
     : []
 
-  const nameStatus = behind > 0 ? git(['diff', '--name-status', 'HEAD...' + ref], cwd) : ''
+  // #56 : `-z` désactive le quoting core.quotepath — les chemins non-ASCII
+  // sortent bruts, NUL-terminés, au lieu d'être échappés en octal (ce qui
+  // cassait `git show HEAD:<chemin échappé>` → « path does not exist » avalé
+  // en silence, strings: [] trompeusement « propre »).
+  const nameStatus = behind > 0 ? git(['diff', '--name-status', '-z', 'HEAD...' + ref], cwd) : ''
   const fileReports = []
-  for (const row of nameStatus.split('\n').filter(Boolean)) {
-    const cols = row.split('\t')
-    const status = cols[0] || 'modified'
-    const filename = cols[cols.length - 1] || ''
+  // Format -z : champs NUL-terminés ; une entrée R/C occupe deux chemins
+  // (ancien, nouveau), les autres un seul.
+  const fields = nameStatus.split('\0').filter((f) => f !== '')
+  for (let i = 0; i < fields.length; ) {
+    const status = fields[i]
+    i += 1
+    const isRename = status.startsWith('R') || status.startsWith('C')
+    const firstPath = isRename ? fields[i] : fields[i]
+    const filename = isRename ? fields[i + 1] : fields[i]
+    const oldName = isRename ? firstPath : null
+    i += isRename ? 2 : 1
     if (!filename) continue
+    if (status.startsWith('D')) {
+      // Suppression amont : le blob n'existe plus côté amont — rien à lire.
+      fileReports.push({ filename, status, strings: [] })
+      continue
+    }
     let forkSource = ''
     let upstreamSource = ''
     try { forkSource = git(['show', 'HEAD:' + filename], cwd) } catch { forkSource = '' }
-    try { upstreamSource = git(['show', ref + ':' + filename], cwd) } catch { upstreamSource = '' }
+    // #56 : renommage — le fork peut n'avoir que l'ANCIEN chemin ; la
+    // comparaison inFork doit l'essayer aussi (sinon tout passe en false).
+    if (oldName && forkSource === '') {
+      try { forkSource = git(['show', 'HEAD:' + oldName], cwd) } catch { forkSource = '' }
+    }
+    try { upstreamSource = git(['show', ref + ':' + filename], cwd) } catch (error) {
+      // #56 : un échec de lecture amont n'est plus masqué — A/M/R existent amont.
+      console.error('sync-upstream: lecture amont impossible pour ' + filename + ' : ' + String((error && error.message) || error).split('\n')[0])
+    }
     fileReports.push({ filename, status, strings: markInFork(extractHardcodedStrings(upstreamSource), forkSource) })
   }
 
