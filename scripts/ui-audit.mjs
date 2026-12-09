@@ -144,12 +144,9 @@ add('写死颜色（含 inline/JS 常量）', hexAnywhere, 0,
 //   1. 设计系统文档里点名过的 token；
 //   2. 宿主 true 值：`--dsw-alias-*` / `--dsw-specific-*` / `--dsw-elevation-*` 等前缀，
 //      但只要**形状**合法的前缀名，具体键仍必须能在 PORTED 或文档里找到出处。
-// 判据收紧为：出现在 PORTED、或出现在 docs/design-system.md、或被前缀白名单明确接纳。
+// 判据收紧为：出现在 PORTED、或出现在 docs/design-system.fr.md、或被前缀白名单明确接纳。
 const OFFICIAL_PREFIX = /^--dsw-(alias|specific|elevation)-[a-z0-9-]+$/
-let designDoc = ''
-try {
-  designDoc = readFileSync(join(ROOT, 'docs/design-system.md'), 'utf8')
-} catch { designDoc = '' }
+const designDoc = readFileSync(join(ROOT, 'docs/design-system.fr.md'), 'utf8')
 const documentedTokens = [...designDoc.matchAll(/--dsw-[a-z0-9-]+/g)].map((m) => m[0])
 const officialTokens = new Set([
   ...[...PORTED.matchAll(/--dsw-[a-z0-9-]+/g)].map((m) => m[0]),

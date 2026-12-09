@@ -1,25 +1,17 @@
-# 草稿 PR ≠ 有人在推进
+# Interpréter une pull request en brouillon
 
-## 出处
-- GraphQL `PullRequest` 有 `isDraft` 字段（本机实测：`cli/cli` 前 3 个 open PR 全是 `isDraft: true`）。
-  <https://docs.github.com/en/graphql/reference/objects#pullrequest>
+## Source
 
-## 它怎么做
-草稿（draft）PR 不触发通知、不能合并，作者明确表示"还没准备好"。
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/draft-pr-signal.md)
 
-## 我们能怎么用
-上一轮我们加了「已有 PR 在做」。但如果是**草稿** PR，那多半是作者自己半成品、
-或者只是开个分支占位 —— 会话如果据此判断"有人在推进，我不用管"，就会漏活。
+## Fonctionnement
 
-改法：关联 PR 的展示区分状态
-- `已有 PR #20（进行中）`
-- `已有 PR #20（进行中·草稿）` ← 明确"还没准备好"
-- `已有 PR #21（已合并）`（合并不可能是草稿，不加后缀）
+Une PR ouverte peut être en brouillon. Son existence seule ne suffit pas pour conclure qu’elle est prête.
 
-## 是否已落地
-✅ 0.8.81（查询加 `isDraft`；`pickLinkedPullRequests` 带 `draft`；`linkedPrNote` 文案区分）。
-用例：open 草稿带后缀、merged 即使 isDraft=true 也不加后缀（防御性）。
+## Application à SuperAgent
 
-## 还没做的
-- 没有按"草稿 PR 存在"降低优先级（会隐藏信息，先只提示）；
-- 没有取 PR 的 `reviewDecision` / CI 状态（那是"能不能合"的问题，成本更高）。
+Afficher `isDraft` pour les PR ouvertes liées à un ticket. Laisser ce signal visible dans la décision de traitement.
+
+## État de mise en œuvre
+
+✅ 0.8.81 dans l’amont. Le rendu couvre le brouillon ouvert et ignore le drapeau pour une PR fusionnée.

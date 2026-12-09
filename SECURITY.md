@@ -1,40 +1,27 @@
-# 安全策略
+# Politique de sécurité
 
-## 支持范围
+## Versions prises en charge
 
-只维护**最新发布版本**（见 [Releases](https://github.com/MYCF711/dsh-session-superagent/releases)）。
-旧版本的问题请先升级再确认。
+Le suivi porte sur la dernière version publiée du fork. Vérifiez la version du paquet et celle chargée par DSH lorsque vous signalez un problème. [Versions publiées](https://github.com/franckbouda/dsh-session-superagent/releases)
 
-## 怎么报告漏洞
+## Signaler une vulnérabilité
 
-**不要开公开 issue。** 用下面任一私密渠道：
+Utilisez un canal privé. Sur la page GitHub du fork, ouvrez **Security** puis **Report a vulnerability** si l’option est disponible. À défaut, utilisez un moyen de contact privé publié par le mainteneur. Le champ `author` du paquet indique l’auteur historique.
 
-1. GitHub 私密漏洞报告：仓库页 **Security → Report a vulnerability**（推荐，自动带上上下文）；
-2. 或发邮件到仓库维护者邮箱（见 `package.json` 的 `author` 字段）。
+Précisez la version de DSH, celle du plugin, les conditions où le problème apparaît et l’impact constaté. Retirez les secrets des pièces jointes. Le projet amont indiquait un objectif de premier accusé de réception sous 48 heures.
 
-请在报告里写清：
+## Fonctionnement du plugin
 
-- 影响的版本与宿主版本；
-- 复现步骤（能贴最小脚本最好）；
-- 你判断的严重程度（凭证泄漏 / 提权 / 拒绝服务 / 仅信息暴露）。
-
-**48 小时内**会给第一次回复（只是确认收到，不代表已修复）。
-
-## 本插件的安全模型（知道这些能少走弯路）
-
-| 面 | 我们的做法 |
+| Domaine | Comportement |
 |---|---|
-| 凭证 | 面板 token / SSH key 存在本机 profile，**不进模型上下文**；所有返回过 `redact()` |
-| 路径 | 面板与唤醒消息**不回显本机路径**（Windows 反斜杠曾让掩码漏出，已修） |
-| 出站 | 只访问 GitHub API（`gh` CLI 或配置的 token）；不向第三方转发任何数据 |
-| 写入 | 不写用户仓库文件；隔离执行用一次性 worktree，用完回收 |
-| 唤醒 | 只在会话**空闲**时注入，避免污染正在输入的草稿 |
+| Identifiants | Le plugin utilise les identifiants locaux du service concerné. Les sorties qui remontent à l’utilisateur passent par le mécanisme de masquage. |
+| Chemins | Le panneau et les réveils évitent de révéler des chemins privés. |
+| Communications | Le plugin appelle les forges configurées pour consulter ou traiter les éléments suivis. |
+| Écritures | Les opérations d’écriture disposent de confirmations selon leur outil. L’exécution isolée peut utiliser un worktree temporaire. |
+| Réveils | L’envoi attend que la session soit disponible. |
 
-**已知的边界**：本插件依赖宿主的内部 API（`ctx.tools` / `ctx.agents`），
-宿主版本不匹配时可能失效 —— 那是兼容性问题，按普通 issue 报即可。
+Le plugin utilise des interfaces de DSH comme `ctx.tools` et `ctx.agents`. Un écart de version de l’hôte peut affecter le chargement. Les problèmes de compatibilité peuvent être signalés dans le suivi ordinaire du fork.
 
-## 不构成漏洞的情况
+## Périmètre des signalements
 
-- 需要本机管理员权限才能触发的行为；
-- 用户自己在面板里填了别人的 token；
-- 宿主自身的漏洞（请报给 DSH 上游）。
+Pour un problème du logiciel hôte, contactez également le projet DSH. Précisez dans votre signalement les privilèges déjà nécessaires sur le poste, ainsi que l’identité et les autorisations du compte utilisé. Cela permet de distinguer le comportement du plugin d’un accès administrateur ou de l’utilisation volontaire d’un identifiant appartenant à un autre compte.

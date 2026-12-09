@@ -10,7 +10,7 @@ Installez la version publiée dans le profil que vous utilisez.
 dsh plugin --profile desktop add dabou-dsh-superagent
 ```
 
-Dans la déclaration du plugin `session-superagent`, ajoutez `locale: fr` à la configuration existante, puis rechargez l’hôte. Un profil de développement peut utiliser une installation locale du paquet pour essayer cette traduction avant publication. Le guide d’installation détaille le premier réveil et sa vérification. [Installer le plugin](../SETUP.fr.md)
+Dans la déclaration du plugin `session-superagent`, ajoutez `locale: fr` à la configuration existante, puis rechargez l’hôte. Un profil de développement peut utiliser une installation locale du paquet pour essayer cette traduction avant publication. Le guide d’installation détaille le premier réveil et sa vérification. [Installer le plugin](../SETUP.md)
 
 ```yaml
 config:
@@ -78,19 +78,55 @@ Le nom affiché peut être réglé avec `brandName`, ou localement dans les rég
 node bin/check.mjs --locale fr --port 65466
 ```
 
-`watch_status({format:"json"})` fournit des données structurées. La langue modifie les explications destinées à être lues. Les noms d’outils, les clés JSON, les valeurs techniques et les étiquettes configurées restent utilisables par les intégrations. [Contrat des outils](json-契约.fr.md)
+`watch_status({format:"json"})` fournit des données structurées. La langue modifie les explications destinées à être lues. Les noms d’outils, les clés JSON, les valeurs techniques et les étiquettes configurées restent utilisables par les intégrations. [Contrat des outils](contrat-json.fr.md)
 
 La route GitHub accepte les opérations d’écriture avec `confirm:true`. Les identifiants sont gérés par le plugin. Lors d’une intervention au nom d’un utilisateur, convenez avec lui des actions à publier sur le dépôt et du texte du commentaire.
 
+## Recevoir un premier réveil
+
+### Vérifier le chargement du plugin
+
+Dans les réglages de la page du plugin, consultez la source GitHub et ses droits. Pour un compte utilisé par l’intermédiaire de `gh`, vérifiez la disponibilité du binaire et la connexion de ce compte. Si la détection reste en attente, actualisez la vue puis consultez le diagnostic.
+
+### Ajouter une veille
+
+Dans la page des déclencheurs, saisissez `owner/name`, choisissez un intervalle de 300 secondes pour cet essai et activez le mode observation. Ajoutez la veille à la session souhaitée. Un avertissement sur les droits d’écriture permet encore de tester la lecture. Vérifiez le nom du dépôt et ses fonctionnalités s’il est archivé ou si ses issues sont désactivées.
+
+### Observer la première vérification
+
+Dans la vue d’ensemble, repérez le titre de la session, l’intervalle et la date du dernier sondage. Les indications de lecture seule et de fork précisent le contexte du dépôt. Après l’intervalle suivant, la date du dernier sondage doit progresser. Si elle reste bloquée, consultez le diagnostic.
+
+### Produire une nouvelle activité
+
+Utilisez un dépôt de test. Faites ajouter un commentaire à une issue ou ouvrez une issue depuis un compte accepté par les filtres. En mode observation, le plugin enregistre la décision et laisse la conversation au repos.
+
+### Lire la décision
+
+Dans l’onglet des décisions, retrouvez le dépôt, le numéro du ticket, son titre, la session et le résultat d’observation. Les compteurs de motifs indiquent, par exemple, une étiquette absente, un robot exclu, une demande en brouillon ou un élément fermé. Cliquez sur un motif pour filtrer les résultats, puis cliquez à nouveau pour revenir à la liste. Une vue encore vide peut simplement signifier que le prochain sondage est à venir.
+
+### Autoriser un réveil
+
+Ouvrez les paramètres de la veille, désactivez le mode observation et enregistrez. Provoquez un nouvel événement correspondant aux filtres puis laissez la session devenir disponible. Le message indique le dépôt, l’élément concerné, la raison de sa sélection et le résultat attendu. Le commentaire le plus récent, une demande de fusion liée ou un avertissement de lecture seule peuvent aider à décider de la suite.
+
+### Confirmer le traitement
+
+Quand le travail est terminé, marquez l’élément traité.
+
+```text
+watch_ack({ repo: "owner/name", number: 123 })
+```
+
+Vérifiez l’étiquette dans la forge. Le repère enregistré correspond à la version traitée. Une nouvelle intervention sur cet élément peut réveiller la session ultérieurement.
+
 ## Documentation
 
-- [Installation guidée et premier réveil](../SETUP.fr.md)
-- [Recevoir un premier réveil](首次唤醒走查.fr.md) et [lire le message produit par le plugin](示例-唤醒消息.fr.md)
+- [Installation guidée et premier réveil](../SETUP.md)
+- [Exemple de message de réveil](exemple-reveil.fr.md)
 - [Contrôles à effectuer dans DSH](verification-dsh.fr.md)
-- [Contrat JSON et stabilité des champs](json-契约.fr.md)
+- [Contrat JSON et stabilité des champs](contrat-json.fr.md)
 - [Instructions de l’agent GitHub](../skills/dsh-session-superagent-github/SKILL.md)
-- [Base de connaissances par sujet](kb/README.fr.md)
-- [Historique des versions du fork](historique.fr.md)
+- [Base de connaissances par sujet](kb/README.md)
+- [Historique des versions du fork](HISTORIQUE.md)
 - [Dépôt du fork](https://github.com/franckbouda/dsh-session-superagent) et [projet d’origine](https://github.com/MYCF711/dsh-session-superagent)
 
 Le projet est distribué sous [licence MIT](../LICENSE).

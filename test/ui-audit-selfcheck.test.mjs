@@ -22,9 +22,9 @@ function runAuditWith(mutateClient) {
   // 用仓库统一的 tempDir：preflight 会检查「测试不许自己建临时目录」
   const dir = tempDir('zhuli-uiaudit-')
   try {
-    // 只需要 client.js 与 scripts/ui-audit.mjs —— 其余依赖在 audit 里都是可选读取
-    // ui-audit.mjs 用 import.meta.url 往上一级找 client.js，所以临时目录要复刻仓库结构：
-    // <tmp>/client.js + <tmp>/scripts/ui-audit.mjs
+    const docsDir = join(dir, 'docs')
+    mkdirSync(docsDir, { recursive: true })
+    copyFileSync(join(ROOT, 'docs', 'design-system.fr.md'), join(docsDir, 'design-system.fr.md'))
     const scriptsDir = join(dir, 'scripts')
     mkdirSync(scriptsDir, { recursive: true })
     const clientSrc = readFileSync(join(ROOT, 'client.js'), 'utf8')

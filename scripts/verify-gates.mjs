@@ -40,7 +40,6 @@ const RECOVER_MANIFEST = join(RECOVER_DIR, 'manifest.json')
 const recover = makeRecoverer({ root, recoverDir: RECOVER_DIR })
 const WATCHED = [
   "README.md",
-  "README.zh.md",
   "client.js",
   "package.json",
   "lib/gh-format.js",
@@ -89,7 +88,7 @@ const record = (name, detected, detail) => {
 
 // ① README 单测数：把数字改错，preflight 的对应项必须红
 {
-  const cases = [['README.md', /\d+(?=\s+tests unitaires)/], ['README.zh.md', /\d+(?=\s*项单测)/]]
+  const cases = [['README.md', /\d+(?=\s+tests unitaires)/]]
   const caught = cases.map(([name, pattern]) => {
     const path = join(root, name)
     const original = readFileSync(path, 'utf8')
@@ -105,14 +104,14 @@ const record = (name, detected, detail) => {
       writeFileSync(path, original)
     }
   })
-  record('README 单测数（注入错数字）', caught.every(Boolean), 'README.md / README.zh.md')
+  record('README 单测数（注入错数字）', caught.every(Boolean), 'README.md')
 }
 
 // ② 知识库有据：临时写一条 ✅ 到不存在的版本，检查必须红
 {
   const path = join(root, 'docs', 'kb', 'zz-injected-claim.md')
   try {
-    writeFileSync(path, '# 注入测试\n\n## 是否已落地\n✅ 9.9.9\n')
+    writeFileSync(path, '# Fiche de test\n\n## État de mise en œuvre\n✅ 9.9.9\n')
     const res = run(['scripts/audit-kb-claims.mjs'])
     record('知识库有据（注入假版本）', res.code !== 0 && /9\.9\.9/.test(res.out))
   } finally {
@@ -141,15 +140,15 @@ const record = (name, detected, detail) => {
     // 以前锚在第一个 '全部暂停' 上，恰好命中 aria-label，于是「改坏了也不红」（假绿）。
     const originalLabel = "}, uiText('全部暂停', 'Tout suspendre')) : null"
     const mutations = [
-      ['面板文案.md', "}, uiText('全部暂停（注入）', 'Tout suspendre')) : null"],
-      ['面板文案.fr.md', "}, uiText('全部暂停', 'Tout suspendre (mutation)')) : null"],
+      ['test/fixtures/panel-copy.zh.txt', "}, uiText('全部暂停（注入）', 'Tout suspendre')) : null"],
+      ['docs/textes-interface.fr.md', "}, uiText('全部暂停', 'Tout suspendre (mutation)')) : null"],
     ]
     const caught = mutations.map(([name, label]) => {
       const mutated = original.replace(originalLabel, label)
       if (mutated === original) return false
       writeFileSync(path, mutated)
       const res = run(['scripts/render-panel-copy.mjs', '--check'])
-      return res.code !== 0 && res.out.includes('FAIL docs/' + name + ' differs')
+      return res.code !== 0 && res.out.includes('FAIL ' + name + ' differs')
     })
     record('面板文案快照（注入改字）', caught.every(Boolean))
   } finally {
@@ -280,28 +279,25 @@ const record = (name, detected, detail) => {
 }
 
 // ⑬ profile 一致性：往 lib/index.js 加一条指向不存在文件的 import，--check 必须红
-{
+withDisposableProfile(root, (home) => {
+  // Construire le profil sur les sources saines. --repair refuse les imports
+  // rompus avant toute écriture, ce qui empêcherait le scénario d'atteindre --check.
+  makeDisposableProfile({ root, home })
   const path = join(root, 'lib', 'index.js')
   const original = readFileSync(path, 'utf8')
+  const missingModule = './zz-not-here.js'
   try {
-    const broken = original + String.fromCharCode(10) + "import './zz-not-here.js'" + String.fromCharCode(10)
+    const broken = original + "\nimport '" + missingModule + "'\n"
     writeFileSync(path, broken)
     recover.markInjected(GATE_SNAPSHOT, 'lib/index.js', broken)
-    // #61 : profil JETABLE (DSH_HOME temporaire) — l'autocontrôle ne dépend plus d'un
-    // profil installé, et le verdict distingue « import cassé » d'erreur de configuration.
-    let verdict = 'config-error'
-    let detail = 'profil jetable non construit'
-    withDisposableProfile(root, (home) => {
-      makeDisposableProfile({ root, home })
-      const res = runProfileCheck({ root, home })
-      verdict = classifyProfileCheck(res.code, res.out)
-      detail = 'verdict=' + verdict + ' code=' + res.code
-    })
-    record('profile 一致性（注入断链 import）', verdict === 'broken-import', detail)
+    const { code, out } = runProfileCheck({ root, home })
+    const verdict = classifyProfileCheck(code, out)
+    const detected = code === 2 && verdict === 'broken-import' && out.includes('index.js -> ' + missingModule)
+    record('profile 一致性（注入断链 import）', detected, 'verdict=' + verdict + ' code=' + code)
   } finally {
     writeFileSync(path, original)
   }
-}
+})
 
 // ⑮ 单行长度：把消息里一句改成超长，audit-line-length 必须红
 {

@@ -1,41 +1,43 @@
-# 时段判断要放在拉数据之前，不是之后
+# Vérifier les heures actives avant d’interroger GitHub
 
-## 出处
-- 同类的思路在 Renovate 的 `schedule` 配置里：**不在时间窗内就不去查更新**，
-  而不是"查完再决定要不要发 PR"。
-  <https://docs.renovatebot.com/configuration-options/#schedule>
-- 通用原则：**把"不做"的判断尽量前移**，越靠前省的越多。
+## Source
 
-## 我们的问题（实测出来的）
-`pollOnce` 里 `activeHours` 的判断原本在**拉完 API 之后**：
+La configuration `schedule` de Renovate permet de réserver certaines opérations à des plages horaires. SuperAgent applique un principe comparable en vérifiant, dès le début du cycle, si l’interrogation doit avoir lieu. <https://docs.renovatebot.com/configuration-options/#schedule>
+
+## Problème observé
+
+Dans l’ancien `pollOnce`, le test de `activeHours` intervenait après l’appel à GitHub. Voici l’ordre des opérations sous forme simplifiée.
 
 ```js
-const res = await run('gh', [ ... ])   // ← 先打一次 GitHub
-...
-if (entry.activeHours && !inActiveHours(entry.activeHours)) return   // ← 才决定不叫醒
+const res = await run('gh', args)
+// Traitement de la réponse…
+if (entry.activeHours && !inActiveHours(entry.activeHours)) return
 ```
 
-后果：客户设了 `09:00-18:00`，**夜里 14 小时照样每 N 秒打一次 GitHub**。
-按 60 秒间隔算，一夜 ≈ **840 次请求**（多数是 304，不计额度，但每次都要起一个 `gh` 进程 + 一次网络往返）。
-而且开门后要等下一个周期才处理攒着的条目。
+Même en dehors de la plage de travail, la veille lançait donc un processus `gh` et effectuait un aller-retour sur le réseau. Sur quatorze heures à raison d’un passage par minute, cela représente 840 appels. Pour la plage précise `09:00-18:00`, la fermeture jusqu’au lendemain dure quinze heures, soit 900 appels à cette cadence. La plupart pouvaient recevoir un `304`. À la réouverture, il fallait encore attendre le cycle suivant.
 
-## 改法
-1. 把时段判断**移到函数最前面**（拉数据之前）；
-2. 不在时段内时，用 `msUntilActiveWindow()` 算出"还有多久开门"，把 `nextAt` 直接设到那一刻。
+## Modification
 
-夜里实测语义（用例锁死）：
-- 23:30 且时段 `09:00-18:00` → **9.5 小时**后开门；
-- 07:00 → 2 小时；
-- 跨夜 `22:00-06:00` 在 15:00 → 7 小时；
-- 多段 `09:00-12:00,14:00-23:00` 在 12:30 → 90 分钟；各段都取下一次开门，选最小正向等待；
-- 混合跨夜 `22:00-02:00;09:00-10:00` 在 02:30 → 390 分钟；
-- 空/非法 → 0（当作一直活跃）；
-- 最小 1 秒，避免 0 延迟死循环。
+1. Vérifier la plage horaire avant la lecture des données dans `pollOnce`.
+2. Hors plage, calculer le délai jusqu’à l’ouverture avec `msUntilActiveWindow()` et programmer `nextAt` à cet instant.
 
-## 是否已落地
-✅ 0.8.98（`watch.js:msUntilActiveWindow` + `pollOnce` 前置判断）。
-用例 1 例 8 种情况；测试合计 **141 例**。
+Les cas de la fiche illustrent le calcul à l’heure locale.
 
-## 还没做的
-- 没有统计"一夜到底省了多少次调用"（需要真机跑满 24 小时，属于宿主验证）；
-- 时段内如果正好卡在 `nextAt`（退避中），开门那一刻仍会等退避结束 —— 这是刻意的（别让故障期间的守疯狂重试）。
+| Plage | Heure de départ | Attente jusqu’à la prochaine ouverture |
+|---|---|---|
+| `09:00-18:00` | 23 h 30 | 9 h 30 |
+| `09:00-18:00` | 7 h | 2 h |
+| `22:00-06:00` | 15 h | 7 h |
+| `09:00-12:00,14:00-23:00` | 12 h 30 | 90 minutes |
+| `22:00-02:00;09:00-10:00` | 2 h 30 | 390 minutes |
+
+Pour plusieurs plages, la fonction retient le plus court délai positif. Une plage vide ou illisible donne zéro, ce que le calcul interprète comme une activité possible immédiatement. Quand il faut réellement attendre, le délai minimal d’une seconde empêche une boucle sans pause.
+
+## Mise en œuvre
+
+Version 0.8.98, dans `lib/watch.js` et `pollOnce`. À l’époque, un test couvrait huit situations et la suite du projet comptait 141 tests.
+
+## Points restés ouverts à cette date
+
+- Le nombre exact d’appels économisés dans un hôte en fonctionnement sur une journée complète restait à mesurer.
+- Si une veille subit déjà un délai de reprise après erreur, l’ouverture de sa plage horaire respecte l’échéance `nextAt` existante. Cela évite de relancer immédiatement un service encore en difficulté.

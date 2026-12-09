@@ -1,6 +1,6 @@
 # Guide français de SuperAgent
 
-Le guide français complet se trouve désormais sur la page principale. [Lire le guide](README.md) · [中文说明](README.zh.md)
+Le guide français complet se trouve désormais sur la page principale. [Lire le guide](README.md) · [中文说明](https://github.com/MYCF711/dsh-session-superagent)
 
 Accès direct aux rubriques de l’ancienne adresse.
 

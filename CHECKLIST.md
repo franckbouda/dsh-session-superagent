@@ -1,26 +1,26 @@
-# CHECKLIST —— 两张表，两个交付门
+# Vérifications avant livraison
 
-## A 表 · 代码交付前
+## A. Avant de proposer le code
 
-- [ ] `npm test` 全绿，且新增行为有测试
-- [ ] 所有返回字符串都过 `redact()`（新增输出路径重点查）
-- [ ] 写操作仍要求 `confirm: true`
-- [ ] 唤醒仍受 `agent.status === 'idle'` 约束
-- [ ] 唤醒失败时不推进水位（`entry.seen` 不动）
-- [ ] `package.json` 的 `files` 覆盖所有要发布的文件（`lib` + 文档 + patch）
-- [ ] 没有把本地路径、个人 token、机器名写进仓库
+- [ ] Exécuter `npm test` et couvrir le nouveau comportement.
+- [ ] Vérifier le masquage par `redact()` sur les nouvelles sorties texte.
+- [ ] Conserver les confirmations exigées pour les écritures.
+- [ ] Vérifier qu’une session reçoit un réveil uniquement lorsque `agent.status === 'idle'`.
+- [ ] Après un échec d’envoi, vérifier que le repère `entry.seen` permet un nouvel essai.
+- [ ] Vérifier le paquet construit, notamment les modules de `lib`, les guides et `cordis.patch.yml`.
+- [ ] Relire les fichiers distribués pour repérer les chemins privés, les jetons et les noms de machines.
 
-## B 表 · 发版前
+## B. Avant de publier la version
 
-- [ ] 从最新 `main` 起功能分支
-- [ ] `CHANGELOG.md` 增加条目，`package.json` bump 版本
-- [ ] 本地 `npm test` 通过
-- [ ] PR 合并到 `main`
-- [ ] 打 annotated tag `vX.Y.Z` 并推送
-- [ ] 创建 GitHub Release，说明取自 CHANGELOG
-- [ ] 安装验证：`dsh plugin --profile <p> add github:MYCF711/dsh-session-superagent`
+- [ ] Partir de la branche principale à jour.
+- [ ] Ajouter l’entrée du journal et reporter le numéro de version dans le paquet, le serveur, le client et le badge de documentation.
+- [ ] Valider la suite locale et les contrôles du projet.
+- [ ] Intégrer la pull request dans `main`.
+- [ ] Créer et pousser le tag annoté `vX.Y.Z`.
+- [ ] Publier la GitHub Release, reprendre les notes du journal et vérifier le paquet sur npm selon la procédure du projet.
+- [ ] Vérifier l’installation du fork dans un profil de test avec `dsh plugin --profile <p> add dabou-dsh-superagent`.
 
-## 发完之后
+## Après publication
 
-- [ ] 在测试仓库 `watch_start` 跑一轮，确认唤醒可达
-- [ ] 记录一次真实运行的观察结果到本仓库 issue
+- [ ] Sur un dépôt de test, démarrer une veille avec `watch_start` et constater le réveil dans la bonne session.
+- [ ] Consigner le résultat effectivement observé dans le suivi du fork.

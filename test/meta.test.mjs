@@ -15,11 +15,9 @@ test('CHANGELOG 顶部版本 = package.json 版本', () => {
 })
 
 test('README 徽章版本 = package.json 版本', () => {
-  for (const file of ['README.md', 'README.zh.md']) {
-    const badge = read('../' + file).match(/badge\/version-(\d+\.\d+\.\d+)-green/)
-    assert.ok(badge, file + ' : badge absent')
-    assert.equal(badge[1], pkg.version, file)
-  }
+  const badge = read('../README.md').match(/badge\/version-(\d+\.\d+\.\d+)-green/)
+  assert.ok(badge, 'README.md')
+  assert.equal(badge[1], pkg.version)
 })
 
 test('CLIENT_VERSION = package.json 版本', () => {
@@ -241,11 +239,11 @@ test('README 里引用的图片与文档必须打进包（T35 W1：npm 上也渲
 
 // ── 契约文档不能说「所有工具」都没例外（双盲 B 组 2026-12-04 Medium）──
 // repo_here 与 github 压根没有 format 参数，而且输出末尾会追加 [exit code: N]，
-// 拿它 JSON.parse 必然失败。而 docs/json-契约.md 开头原来写「所有工具都支持 format: json」，
+// 拿它 JSON.parse 必然失败。而 docs/contrat-json.fr.md 开头原来写「所有工具都支持 format: json」，
 // 这份文档是 AGENTS.md 指向的字段稳定性依据 —— 按它写适配层的人会踩。
 test('json 契约文档必须点名不支持 format 的工具', async () => {
   const { readFileSync } = await import('node:fs')
-  const doc = readFileSync(new URL('../docs/json-契约.md', import.meta.url), 'utf8')
+  const doc = readFileSync(new URL('../docs/contrat-json.fr.md', import.meta.url), 'utf8')
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   // 找出所有注册的工具名
   const names = [...src.matchAll(/name: '((?:watch|hub|sat)_[a-z_]+|github|repo_here)'/g)].map((m) => m[1])

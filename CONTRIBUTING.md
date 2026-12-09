@@ -1,22 +1,22 @@
-# 共创说明
+# Contribuer à SuperAgent
 
-## 定位
+## Rôle du plugin
 
-给 **单个会话** 加上“盯一个仓库并在变化时唤醒自己”的能力。不做多仓库编排、不做独立实例；面板是「主理鱼」标签页（`conversation.view`）。
+SuperAgent donne à une session DSH la capacité de suivre un dépôt et de se réveiller lorsqu’une activité correspond à ses filtres. La page du plugin centralise les veilles et le panneau de session affiche le projet courant.
 
-## 三条纪律
+## Principes de contribution
 
-1. **证据纪律**：没真跑过的写“未验证”。
-2. **安全纪律**：任何新输出路径都要过 `redact()`，并补测试。
-3. **最小改动**：一次 PR 只做一件事，附带对应测试。
+1. Distinguez les résultats observés des points qui restent à vérifier.
+2. Faites passer chaque nouvelle sortie contenant des données externes par `redact()` et couvrez-la avec un test.
+3. Limitez chaque pull request à un changement cohérent, accompagné de ses tests.
 
-## 提交前四道门
+## Avant de proposer un changement
 
-1. `npm test` 全绿；
-2. 新增行为有测试覆盖（纯逻辑放 `lib/watch.js` / `lib/redact.js`，便于测）；
-3. `CHANGELOG.md` 已更新；
-4. 没有凭证、本机路径、个人信息的泄漏。
+1. Exécutez `npm test` pour lancer les tests avec les variables de fonctionnement hors ligne.
+2. Couvrez le nouveau comportement. Les fonctions de décision et de masquage se trouvent notamment dans `lib/watch.js` et `lib/redact.js`.
+3. Décrivez le changement dans `CHANGELOG.md` lorsque vous préparez une livraison.
+4. Relisez le diff pour retirer les identifiants privés, les chemins locaux et les données personnelles.
 
-## 许可
+## Licence
 
-贡献即同意以 MIT 许可发布。
+Les contributions sont distribuées sous licence MIT.

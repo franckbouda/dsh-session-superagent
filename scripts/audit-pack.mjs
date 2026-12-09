@@ -45,7 +45,7 @@ const required = [
   'lib/index.js', 'lib/watch.js', 'lib/gh-format.js', 'lib/gitee.js', 'lib/redact.js', 'lib/body.js',
   'client.js', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE',
   'CHANGELOG.md', 'bin/check.mjs', 'assets/icon-180.png', 'UPDATING.md', 'CHECKLIST.md',
-  'MAINTENANCE.md', 'docs/whats-new-0.9.md', 'docs/json-契约.md',
+  'MAINTENANCE.md', 'docs/README.fr.md', 'docs/contrat-json.fr.md',
 ]
 
 // The dependency runs inside the installed plugin. Its 11 distributable files

@@ -47,17 +47,22 @@ const publishedTranslations = new Map([
   ['README.zh.md', 'README.md'],
   ['skills/dsh-session-superagent-github/SKILL.en.md', 'skills/dsh-session-superagent-github/SKILL.md'],
 ])
-const frenchEntryPoints = new Set(publishedTranslations.values())
+const frenchEntryPoints = new Set([
+  ...publishedTranslations.values(),
+  'AGENTS.md', 'CHECKLIST.md', 'CONTRIBUTING.md', 'MAINTENANCE.md',
+  'SECURITY.md', 'SETUP.md', 'UPDATING.md',
+])
 
+// docs/ est la documentation canonique en français. La parité vise les paires encore publiées.
 function isSource(path) {
-  return !path.endsWith('.fr.md') && !frenchEntryPoints.has(path)
+  return !path.startsWith('docs/') && !path.endsWith('.fr.md') && !frenchEntryPoints.has(path)
 }
 
 function listSources(root) {
   try {
     const paths = execFileSync('git', ['ls-files', '-z', '*.md'], { cwd: root, encoding: 'utf8' })
       .split(String.fromCharCode(0)).filter(Boolean)
-    if (paths.length) return paths.filter(isSource).sort()
+    if (paths.length) return paths.filter((path) => isSource(path) && existsSync(join(root, path))).sort()
   } catch { /* outside a Git checkout, use the Markdown files on disk */ }
   return walkMd(root).filter(isSource).sort()
 }

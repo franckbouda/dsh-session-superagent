@@ -4427,15 +4427,13 @@ test('sat_presets：缺显示名时必须显式标注，不能只留空字符串
   assert.ok(text.includes('没写显示名'), '文本也要说明，实际：' + text.slice(0, 100))
 })
 
-test('预设说明书不能教模型读不存在的字段', async () => {
+test('Le guide du Hub décrit les champs du reçu de décision', async () => {
   const { readFileSync } = await import('node:fs')
   const yml = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  const doc = readFileSync(new URL('../docs/Hub中控会话-一键配置.md', import.meta.url), 'utf8')
-  // hub_route 回执没有 via / queued；说明书里把它们当「要看返回的字段」就是错的
-  for (const [label, text] of [['cordis.patch.yml', yml], ['Hub配置文档', doc]]) {
-    assert.equal(text.includes('看返回的 `via`'), false, label + ' 不能教模型读 via（hub_route 回执里没有这个字段）')
-    assert.equal(text.includes('`queued:true` 表示'), false, label + ' 不能教模型读 queued（hub_route 不投递，没有这个字段）')
-  }
+  const doc = readFileSync(new URL('../docs/hub.fr.md', import.meta.url), 'utf8')
+  assert.doesNotMatch(yml, /看返回的 `via`|`queued:true` 表示/)
+  assert.match(doc, /`droppedByCap`/)
+  assert.doesNotMatch(doc, /`(?:via|queued(?::\s*true)?)`/)
 })
 
 // ── 落选规则也要留痕（取经 A4，2026-12-04）─────────────────────────────

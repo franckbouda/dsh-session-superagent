@@ -2,29 +2,23 @@
 //
 // 这份清单同时被：
 //   scripts/regression-cases.mjs    —— 真跑一遍（preflight 第 35 项）
-//   scripts/render-regression-doc.mjs —— 生成 docs/回归清单.md
+//   scripts/render-regression-doc.mjs —— 生成 docs/regressions.fr.md
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const CASES = [
   {
     name: 'README 数字漂移',
-    files: ['README.zh.md'],
+    label: 'Décompte des tests',
+    files: ['README.md'],
     kb: 'readme-numbers-come-from-code.md',
-    what: 'README 写死的单测数/冷却期等与代码不一致',
+    what: 'Fausser le nombre de tests dans le README.',
     fault: (root) => {
-      const path = join(root, 'README.zh.md')
+      const path = join(root, 'README.md')
       const original = readFileSync(path, 'utf8')
-      // 用 README 里现有的数字当"真实值"（它和实际用例数是否一致，由 preflight 另一条检查守）
-      // Restructuration owner 2026-12-08 : README.md = fr ; le motif zh peut être absent —
-      // collecter les DEUX motifs sinon «claimed» tombe à undefined et le cas reste rouge
-      // même après restauration (faux positif de dérive).
-      const zhMatch = original.match(/(\d+)\s*项单测/)
-      const frMatch = original.match(/Actuellement\s+(\d+)\s+tests unitaires/)
-      const claimed = (zhMatch || frMatch || [])[1]
-      const broken = zhMatch
-        ? original.replace(/(\d+)\s*项单测/, '9999 项单测')
-        : original.replace(/Actuellement\s+(\d+)\s+tests unitaires/, 'Actuellement 9999 tests unitaires')
+      const testCount = /(\d+)(?=\s+tests? unitaires?\b)/
+      const claimed = original.match(testCount)?.[1]
+      const broken = original.replace(testCount, '9999')
       writeFileSync(path, broken)
       return {
         restore: () => writeFileSync(path, original),
@@ -34,9 +28,10 @@ export const CASES = [
   },
   {
     name: '整句文案重复',
+    label: 'Textes dupliqués',
     files: ['client.js'],
     kb: 'recurring-theme-means-missing-check.md',
-    what: '同一句中文在源码里出现两次（改一处忘另一处）',
+    what: 'Ajouter deux chaînes chinoises identiques au client.',
     fault: (root) => {
       const path = join(root, 'client.js')
       const original = readFileSync(path, 'utf8')
@@ -52,9 +47,10 @@ export const CASES = [
   },
   {
     name: '打包缺必需文件',
+    label: 'Contenu du paquet',
     files: ['package.json'],
     kb: 'pack-check-both-directions.md',
-    what: '运行必需的文件没进 npm 包（装上但不工作）',
+    what: 'Retirer un fichier requis de la liste de publication.',
     fault: (root) => {
       const path = join(root, 'package.json')
       const original = readFileSync(path, 'utf8')
@@ -69,9 +65,10 @@ export const CASES = [
   },
   {
     name: '模式差异文档漂移',
+    label: 'Modes du preflight',
     files: ['docs/preflight-modes.md'],
     kb: 'cheap-mode-needs-a-contract.md',
-    what: '改了「--fast 跳过什么」的清单但没重新生成文档',
+    what: 'Introduire un écart dans le document des modes.',
     fault: (root) => {
       const path = join(root, 'docs', 'preflight-modes.md')
       const original = readFileSync(path, 'utf8')
@@ -82,9 +79,10 @@ export const CASES = [
   },
   {
     name: '计数加不上总数',
+    label: 'Compteurs d’état',
     files: ['scripts/lib-counts.mjs'],
     kb: 'counters-must-partition.md',
-    what: '面板顶部「主理中/已暂停/异常/时段外」加起来不等于总数',
+    what: 'Forcer le nombre de veilles hors plage à zéro.',
     fault: (root) => {
       const path = join(root, 'client.js')
       const original = readFileSync(path, 'utf8')

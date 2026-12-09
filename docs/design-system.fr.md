@@ -2,15 +2,9 @@
 
 Le panneau SuperAgent réutilise la feuille de style officielle intégrée à `client.js` dans `PORTED_CSS`. L’inventaire d’origine décrivait environ 40 ko et 208 classes. Sur la révision examinée du fork, l’extraction hors commentaires donne 244 noms de classe `dt-*` distincts et 35 variables d’hôte référencées par `var(--dsw-…)`. Pour modifier un écran, partez des composants et des styles déjà présents.
 
-## 0. Consulter les références officielles avant un changement d’interface
+## Références officielles
 
-- Pour la structure et les ressources visuelles, ouvrir `$DSH_HOME/DSH-UI-official.md`, puis `$DSH_HOME/dsh-ui-official/`. La variable `DSH_HOME` désigne ici le répertoire de ressources de l’installation DSH de référence.
-- Pour les composants SuperAgent et leurs styles, consulter les inventaires du panneau et des ressources. [Arbre du panneau officiel (chinois)](https://github.com/franckbouda/dsh-session-superagent/blob/main/docs/official-decomp/04-panel-tree.md) · [Ressources SuperAgent (chinois)](https://github.com/franckbouda/dsh-session-superagent/blob/main/docs/ui-decomp/02-superagent-assets.md)
-- Pour les différences déjà identifiées page par page, consulter la carte des écarts. [Carte des écarts (chinois)](https://github.com/franckbouda/dsh-session-superagent/blob/main/docs/ui-decomp/03-gap-map.md)
-
-Examinez d’abord l’arbre et les ressources officielles, puis modifiez `client.js`, complétez les tests et consignez l’adaptation. Réutilisez directement le SVG, le modèle ou la structure fournis. Si le référentiel n’a pas d’équivalent, documentez la source du composant dérivé. L’inventaire officiel permet de retrouver la hiérarchie sans la déduire d’une capture ni réextraire l’archive asar.
-
-Les nombres de référence proviennent de la feuille elle-même. Pour refaire le comptage avec Node, extrayez la chaîne `PORTED_CSS` de `client.js`, décodez ses échappements, puis relevez les noms distincts correspondant à `.dt-*`, `var(--dsw-*)` et `@keyframes`.
+Ouvrez d’abord `$DSH_HOME/DSH-UI-official.md` et les ressources `$DSH_HOME/dsh-ui-official/`. Cherchez le composant officiel, puis vérifiez les adaptateurs existants. Pour chaque adaptation, consignez la source, la version ou l’empreinte, la raison et la vérification restante.
 
 ## 1. Couleurs et variables du thème
 
@@ -78,3 +72,22 @@ La fiche initiale décrivait deux animations propres à l’anneau orbital, `sa-
 - Dans Chromium, les mainteneurs ont relevé les styles calculés. La modale était centrée, large de 380 px, avec `position:fixed` et `inset:0` pour son conteneur. La notification mesurait 299 × 46 px, avec un fond sombre, du texte blanc et les valeurs `position:fixed`, `top:40px` et `z-index:1100`. Les états de succès et d’avertissement étaient respectivement vert et ambre.
 - Six familles de scénarios ont été parcourues : vue d’ensemble, décisions, déclencheurs, réglages, notifications de deux types et glossaire. Le relevé n’avait constaté aucun débordement horizontal ni élément hors limites dans ces scénarios.
 - La table de revue d’interface de la passation et `scripts/render-preview.mjs` situent les essais d’origine. Pour qualifier une autre version, reprendre la recette des deux thèmes dans l’hôte correspondant. [Passation d’origine (chinois)](https://github.com/franckbouda/dsh-session-superagent/blob/main/HANDOFF.md) · [Vérifications dans DSH](verification-dsh.fr.md)
+
+## Composants fournis par DSH et écarts de référence
+
+Dans la révision hôte étudiée (DSH 0.2.1-rc.5), les primitives sont exportées au fournisseur de modules Web en tant que `@deepseek-ai/dsh-client-ui-primitives`. Les adaptateurs se trouvent dans [ui-host-primitives.js](../ui-host-primitives.js) et [ui-orbit-popover.js](../ui-orbit-popover.js). Relevez la version de DSH et l’empreinte du manifeste local lorsque vous vérifiez une adaptation.
+
+| Surface | Réemploi et contrôle |
+|---|---|
+| Boutons, saisie et états | `Button`, `Input`, `Switch`, `Tag`, `Pill` et `StateDot`. Vérifier le nom accessible, le focus et les attributs utiles au rendu dans chaque thème. |
+| Onglets et sections | `SegmentedTabs` pour les onglets, `DisclosureRow` pour les sections dépliables. Vérifier les touches fléchées et l’association entre commande et contenu. |
+| Confirmation et modale | `Modal` et `RiskConfirmation`. Vérifier la superposition, le montage dans le portail, la fermeture avec Échap et le retour du focus. |
+| Information et retour immédiat | `Tooltip` pour une explication, `Toast` pour un résultat. Une liste interactive utilise un popover avec gestion du clic extérieur et du focus. |
+| Vue d’ensemble, trace et réglages | Réemployer les structures `dt-*` de SuperAgent pour les lignes, les sections, la chronologie et les états de chargement. Vérifier les actions et les états vide, chargé et en erreur. |
+| Surfaces propres au plugin | L’anneau de la barre d’état et le formulaire de veille s’appuient sur les primitives de l’hôte. Vérifier leur géométrie, l’entrée clavier, la validation et la préservation des brouillons. |
+
+Le prototype SuperAgent de référence était à la révision `8c32a9d`. Les relevés d’origine donnent les symboles exportés, l’arbre DOM et les écarts observés. [Arbre de l’hôte](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/01-dsh-ui-tree.md) · [Inventaire des composants](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/02-superagent-assets.md) · [Carte historique des écarts](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/03-gap-map.md)
+
+### Captures de référence
+
+Ces captures viennent du banc Chromium. La recette dans la WebView DSH vérifie le comportement dans l’hôte. [Fenêtre de confirmation](../docs/assets/ui-primitives-chromium-modal.png) · [Infobulle](../docs/assets/ui-primitives-chromium-tooltip.png) · [Anneau en largeur réduite](../docs/assets/ui-toast-responsive-narrow-orbit.png) · [Notification en thème clair](../docs/assets/ui-toast-responsive-light-toast.png) · [Notification en thème sombre](../docs/assets/ui-toast-responsive-dark-toast.png)

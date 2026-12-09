@@ -1,35 +1,17 @@
-# 快速模式要有"契约文档"，否则快绿会被当成可提交
+# Documenter les contrôles exécutés en mode rapide
 
-## 出处
-- 与 [README 里的数字必须从代码里读出来](readme-numbers-come-from-code.md) 同源，但对象是**跳过清单**：
-  任何"跳过某些检查"的开关，都必须写清"跳了什么、为什么、风险是什么"，
-  否则使用者会把"没报错"当成"没问题"。
+## Source
 
-## 现场
-`preflight --fast` 约 12 秒，全量约 30 秒。但"快在哪"没人说得清：
-- 跳过 `门禁自检`（21 次注入）→ **不再验证其它检查还活着**；
-- 跳过 `冒烟 smoke:observe`（需要真机宿主）→ 真机上的观察模式没人验。
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/cheap-mode-needs-a-contract.md)
 
-这两条都是合理取舍，但**必须写在纸上**。
+## Fonctionnement
 
-## 做法
-- `scripts/preflight-modes.mjs`：**单一事实来源**（跳过哪两项、为什么、风险）；
-- `scripts/render-preflight-modes.mjs`：从清单生成 `docs/preflight-modes.md`（`--write` / `--check`）；
-- `preflight` 对应检查：文档与清单不一致就红（0.1 秒）。
+Un mode rapide peut masquer une régression dans un contrôle qu’il saute.
 
-文档里明确写着：
-> **`--fast` 全绿不代表可以提交。**
+## Application à SuperAgent
 
-## 验证
-改清单里的风险描述但不重新生成 → `FAIL 模式差异文档与清单不一致`；
-重新生成后 PASS。
+Partager la liste des omissions entre l’exécution et la documentation. Donner la raison et le risque pour chaque omission.
 
-## 判据
-**"跳过"也是一种行为，也要有契约。** 没有契约的跳过会悄悄变成默认路径。
+## État de mise en œuvre
 
-## 是否已落地
-✅ 0.9.108。
-
-## 还没做的
-- 文档只对比对与合并，没写"哪些改动会进入哪一类检查"的映射；
-- 没有 `preflight --only=<name>` 这类定点运行能力（现在只能全量或 fast）。
+✅ 0.9.108 dans l’amont. Le générateur du guide des modes compare son résultat au texte enregistré.

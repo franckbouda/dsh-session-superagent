@@ -1,46 +1,17 @@
-# 检查发现了问题，却不返回失败
+# Retourner un code d’échec après avoir détecté une anomalie
 
-## 出处
-- 与 [门禁也会装死](gate-mutation-check.md) 同源，但这是**第三种**形态：
-  检查逻辑是对的、输出也对，**只有退出码是 0**。
-  任何只看退出码的调用方（CI、脚本串联、注入验证）都会被骗。
+## Source
 
-## 现场
-`audit-duplicate-copy.mjs` 发现重复文案时输出：
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/found-problem-but-exit-zero.md)
 
-```
-扫描 4 个文件，整句（≥16 汉字）重复 1 处
-  x2  client.js  这是一个足够长的重复文案…
-```
+## Fonctionnement
 
-然后 **exit 0**（当时把它写成"INFO，仅供提示"）。
-`preflight` 之所以还能红，是因为它碰巧用**文字匹配** `重复 0 处` 来判断 ——
-一旦输出格式变了，这条检查也会跟着失效。
+Un script peut afficher `FAIL` et renvoyer un code de succès à la CI.
 
-更有说服力的是：这轮做"反向用例"时，第 2 项怎么都红不了 ——
-**用例自己把假通过抓了出来**。
+## Application à SuperAgent
 
-## 改法
-```js
-console.log('FAIL 同一句文案出现两次 —— 抽成常量，或确认后改一处')
-process.exitCode = 1
-```
-`preflight` 同步改成用 `res.status === 0` 判断，不再依赖文案。
+Associer un statut de sortie non nul à chaque échec réel et vérifier le statut depuis le processus appelant.
 
-## 三类"装死"汇总（现在是三条独立知识）
-| 形态 | 例子 |
-|---|---|
-| 检查逻辑写错 | needle 写成固定字符串，永远匹配不到 |
-| 判断条件没参与 | `leaky` 只放进提示文字，没进 `if` |
-| **发现问题但 exit 0** | 本条 |
+## État de mise en œuvre
 
-## 判据
-**每条检查的唯一权威是退出码。** 文案是给人看的，退出码是给机器看的；
-两者必须一致，否则迟早有人只信错的那个。
-
-## 是否已落地
-✅ 0.9.109。反向用例 5/5 通过；`preflight` 对应检查。
-
-## 还没做的
-- 仓库里可能还有别的脚本是"输出 FAIL 但 exit 0"（只查了被反向用例覆盖的五个）；
-- 没有全库扫描"输出里出现 FAIL 但退出码为 0"的元检查。
+✅ 0.9.109 dans l’amont. Le contrôle dédié couvre les scripts du dépôt. Les messages d’information restent distincts des échecs.

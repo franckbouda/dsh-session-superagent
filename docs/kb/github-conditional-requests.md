@@ -1,27 +1,21 @@
-# 条件请求：没变化就别算钱
+# Éviter de retélécharger les issues inchangées
 
-## 出处
-- GitHub REST 最佳实践：<https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api>
-  原文要点：*"Make authenticated conditional requests, so that unchanged data does not count against your primary rate limit."*
-  同页还提到：优先用 webhook 而不是轮询；必须轮询就固定节奏、遵守 `x-poll-interval`。
-- 本次抓取时间：2026-11-02。
+## Source
 
-## 它怎么做的
-第一次请求返回 `200` 并带 `ETag`；之后把这个值放进
-`If-None-Match` 请求头，没变化时服务端直接回 `304 Not Modified`（无正文），
-且该响应**不计入**主速率限制。
+GitHub recommande les webhooks lorsque l’intégration le permet. Pour une interrogation périodique, GitHub conseille une cadence régulière, des requêtes conditionnelles authentifiées et le respect de l’intervalle minimal annoncé dans `x-poll-interval`, si cet en-tête est fourni. Référence consultée par les mainteneurs le 2 novembre 2026. <https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api>
 
-## 我们能怎么用
-主理鱼是「每 N 秒轮询一个仓库」的工具 —— 大多数轮次其实什么也没变，
-全量拉 20 条 issue 纯属浪费额度（也慢）。所以：
+## Fonctionnement
 
-- 每条 watcher 记住 `etag`；
-- 下一轮带上 `-H 'If-None-Match: <etag>'`；
-- 收到 `304` 就当作「本轮无变化」：不解析、不记失败、不动退避。
+La première réponse `200` contient les données et un `ETag`. Le client transmet cet identifiant dans l’en-tête `If-None-Match` de la requête suivante. Si les données sont identiques, le serveur répond `304 Not Modified`, sans corps. Chez GitHub, une requête conditionnelle correctement authentifiée qui reçoit ce statut préserve le quota principal.
 
-## 是否已落地
-✅ 0.8.51（`lib/watch.js` 的 `parseGhInclude` + `lib/index.js` 的轮询路径）。
-`gh api --include` 会输出「状态行 + 头 + 空行 + 正文」，所以加了一个纯函数解析它，
-并写了用例覆盖 200 / 304 / 纯正文三种形态。
+## Application à SuperAgent
 
-**已落地**：`x-poll-interval` 头已读（`lib/gh-format.js` 的 parseGhInclude 一带 + `lib/index.js` 的轮询路径），最小间隔会按它生效。
+Une veille interroge un dépôt toutes les N secondes. Dans la version étudiée, elle pouvait retélécharger vingt issues à chaque passage, même quand aucune n’avait changé.
+
+- Enregistrer l’`etag` de chaque veille.
+- Ajouter `-H 'If-None-Match: <etag>'` à la requête du cycle suivant.
+- Traiter `304` comme un passage sans changement. Aucune analyse JSON ni erreur à enregistrer, et le délai de reprise reste inchangé.
+
+## Mise en œuvre
+
+La version 0.8.51 a introduit `parseGhInclude` pour séparer la ligne de statut, les en-têtes et le corps renvoyés par `gh api --include`. Le parseur, alors associé à `lib/watch.js`, se trouve dans `lib/gh-format.js`. Les tests couvrent une réponse `200`, une réponse `304` et une sortie contenant seulement le corps. La boucle de `lib/index.js` utilise également `x-poll-interval` pour espacer les requêtes.

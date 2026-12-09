@@ -1,29 +1,26 @@
-# 状态文件被写坏时，别当"空状态"
+# Récupérer les veilles si le fichier d’état est endommagé
 
-## 出处
-- SQLite《Write-Ahead Logging》：<https://www.sqlite.org/wal.html>
-  核心思路：**改动先落到一份已提交的日志/副本上**，主文件损坏时可以用它恢复；
-  而不是"就地覆盖，坏了就从头开始"。
+## Source
 
-## 它怎么做的
-WAL 把变更写进独立的日志文件并 fsync，主库文件坏掉时仍能从日志重放；
-对比 `journal_mode=DELETE` 的原地修改，抗断电能力差很多。
+Le journal d’écriture anticipée de SQLite (WAL) garde les changements validés dans un fichier distinct jusqu’à leur transfert vers la base principale. Cette fiche reprend l’idée de conserver une seconde représentation utilisable pour la reprise. <https://www.sqlite.org/wal.html>
 
-## 我们能怎么用
-我们的状态是 `<state>/watchers.json`：原子写（tmp → rename）+ 合并写 + 墓碑，已经很稳，
-但**只有一份**。一旦主文件被写坏（断电、磁盘满、用户手改、杀软截断），
-`readState()` 的 `catch` 会直接返回 `{ watchers: {} }` —— 客户看到的是「所有守一夜消失」。
+## Fonctionnement
 
-改法（不需要数据库，一个文件就够）：
-1. 每次覆盖前，若**当前主文件能正常解析**，先把它存成 `watchers.json.bak`；
-2. 读取时主文件解析失败 → 退回 `.bak`，并把它写回主文件；
-3. 备份也坏 → 把坏文件改名成 `watchers.json.corrupt-<时间戳>` 留证，再从空状态开始；
-4. `/state` 暴露 `stateSource`（ok / backup / corrupt / new），面板能显示"已从备份恢复"。
+En mode WAL, les transactions ajoutent des modifications au journal. Un point de contrôle les recopie ensuite dans le fichier principal. Le mode classique `journal_mode=DELETE` utilise quant à lui un journal de restauration. Les deux modes ont leurs propres garanties transactionnelles. Dans le plugin, la copie de secours protège uniquement le fichier d’état JSON.
 
-## 是否已落地
-✅ 0.8.61。用例 `test/state-merge.test.mjs`：写两次造出 `.bak` → 主文件写成非法 JSON →
-`readState()` 必须从备份恢复出条目，且主文件被修好。
+## Application à SuperAgent
 
-## 附带修的测试问题
-`/update` 那条用例会真的访问 npm registry，机器慢时会跑到 5010ms 才超时失败（本轮真出现过）。
-已给它单独 60 秒超时 —— 要验的是「离线也必须给出 current」，不是网速。
+Les veilles se trouvent dans `<state>/watchers.json`. Le projet combinait déjà une écriture dans un fichier temporaire suivie d’un renommage, la fusion des écritures et le suivi des suppressions. Mais une coupure, un disque plein, une édition manuelle ou un fichier tronqué pouvait rendre l’unique copie illisible. Le bloc `catch` de `readState()` renvoyait alors `{ watchers: {} }`. Toutes les veilles semblaient avoir disparu.
+
+1. Avant de remplacer un fichier principal dont le JSON est valide, conserver son contenu dans `watchers.json.bak`.
+2. Si le principal devient illisible, relire la sauvegarde et rétablir son contenu dans le fichier principal.
+3. Si aucune copie lisible ne subsiste, conserver l’état endommagé sous le nom `watchers.json.corrupt-<horodatage>` avant de repartir d’un état vide.
+4. Fournir `stateSource` dans `/state` pour permettre au panneau de signaler la situation. Les valeurs sont `ok`, `backup`, `corrupt` et `new`.
+
+## Mise en œuvre
+
+Version 0.8.61. Dans `test/state-merge.test.mjs`, deux écritures produisent la sauvegarde. Le test rend ensuite le JSON principal illisible et vérifie que `readState()` retrouve la veille et répare le principal.
+
+## Correction d’un test dans la même version
+
+Le test de `/update` consultait réellement le registre npm. Sur une machine lente, un échec avait été observé après 5 010 ms. Son délai maximal a alors été porté à 60 secondes. Le comportement attendu était la présence de `current` dans la réponse, y compris si le registre était inaccessible.

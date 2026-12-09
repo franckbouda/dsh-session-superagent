@@ -290,13 +290,13 @@ if (!FAST) {
 // ④ 版本五处一致
 {
   const client = readFileSync(join(ROOT, 'client.js'), 'utf8')
-  const readmes = ['README.md', 'README.zh.md'].map((name) => readFileSync(join(ROOT, name), 'utf8'))
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
   const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8')
   const clientVersion = (client.match(/const CLIENT_VERSION = '([^']+)'/) || [])[1]
-  const badges = readmes.map((readme) => readme.match(/badge\/version-([0-9.]+)-green/)?.[1])
+  const badge = readme.match(/badge\/version-([0-9.]+)-green/)?.[1]
   const top = (changelog.match(/## \[([0-9.]+)\]/) || [])[1]
-  const same = clientVersion === pkg.version && badges.every((value) => value === pkg.version) && top === pkg.version
-  record('版本一致（4 处）', same, `${pkg.version} / client ${clientVersion} / badges ${badges.join('/')} / changelog ${top}`)
+  const same = clientVersion === pkg.version && badge === pkg.version && top === pkg.version
+  record('版本一致（4 处）', same, `${pkg.version} / client ${clientVersion} / badge ${badge} / changelog ${top}`)
 }
 
 // ⑤ 路由面（独立脚本，注入验证也能单独跑）
@@ -529,7 +529,7 @@ if (!FAST) {
   const res = tryRun('node', ['scripts/verify-readme-claims.mjs'], { timeout: 60000 })
   const out = String(res.stdout || '')
   const bad = out.split(String.fromCharCode(10)).filter((line) => line.startsWith('FAIL ') && line.includes('：'))
-  record('README 与代码一致', res.status === 0, bad.length > 0 ? bad[0].replace(/^FAIL /, '') : 'README.md / README.zh.md')
+  record('README 与代码一致', res.status === 0, bad.length > 0 ? bad[0].replace(/^FAIL /, '') : 'README.md')
 }
 
 // ⑥.4 面板请求体积（/state @ 20 条守，现实上限 ≤ 50 KB）
@@ -683,7 +683,7 @@ if (SKIP_MAINTENANCE) {
   // 跑全量时 here=43，而那行写「全量 42 项」就判不出来（合法值算出 42/43/44）。
   // 换 mode 就红的门禁是噪音，不是信号。
   const modes = new Set([here - 1, here, here + 1])
-  const docs = ['docs/真机验证清单.md', 'AGENTS.md', 'README.zh.md']
+  const docs = ['docs/verification-dsh.fr.md', 'AGENTS.md', 'README.md']
   const bad = []
   for (const rel of docs) {
     let text = ''

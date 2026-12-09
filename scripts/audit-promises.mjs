@@ -4,7 +4,7 @@
 // 与客户读的文档是两套文本，最容易一边改了另一边没改。
 //
 // 判据：描述里出现承诺类措辞（幂等 / 只读 / 永不 / 默认值 / 自动），
-// `docs/规则对照表.md` 里就必须出现对应关键词。
+// `docs/regles-des-outils.fr.md` 里就必须出现对应关键词。
 //
 // 用法：node scripts/audit-promises.mjs
 import { readFileSync } from 'node:fs'
@@ -13,15 +13,15 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const src = readFileSync(join(ROOT, 'lib', 'index.js'), 'utf8')
-const matrix = readFileSync(join(ROOT, 'docs', '规则对照表.md'), 'utf8')
+const matrix = readFileSync(join(ROOT, 'docs', 'regles-des-outils.fr.md'), 'utf8')
 
 // 描述里出现的承诺 → 对账表里必须出现的关键词
 const PROMISES = [
-  { test: /Idempotent/i, key: '幂等', why: '重复调用是更新而不是新建' },
-  { test: /Read-only/i, key: '只读', why: '不改任何状态' },
-  { test: /never wake|will never/i, key: '不再叫醒', why: 'ack 过的同一版本不再叫醒（之后的新动态仍会叫醒）' },
-  { test: /never returned/i, key: '不回显', why: '凭证永不回显' },
-  { test: /Default interval/i, key: '默认间隔', why: '默认间隔 60 秒' },
+  { test: /Idempotent/i, key: 'Idempotence', why: '重复调用是更新而不是新建' },
+  { test: /Read-only/i, key: 'Lecture seule', why: '不改任何状态' },
+  { test: /never wake|will never/i, key: 'Une version acquittée ne réveille plus la session', why: 'ack 过的同一版本不再叫醒（之后的新动态仍会叫醒）' },
+  { test: /never returned/i, key: 'Identifiants jamais affichés', why: '凭证永不回显' },
+  { test: /Default interval/i, key: 'Intervalle par défaut', why: '默认间隔 60 秒' },
 ]
 
 // 收集描述文本（每段 name/description 配对）
@@ -59,5 +59,5 @@ if (notInMatrix.length > 0) {
   console.log('FAIL 表里承诺了但描述里找不到：' + missing.map((m) => m.key).join(', '))
   process.exitCode = 1
 } else {
-  console.log('PASS 每条承诺都在 docs/规则对照表.md 里有对应行')
+  console.log('PASS 每条承诺都在 docs/regles-des-outils.fr.md 里有对应行')
 }

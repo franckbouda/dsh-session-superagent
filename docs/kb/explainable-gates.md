@@ -1,51 +1,17 @@
-# 不可解释的门禁等于没有门禁
+# Expliquer les contrôles bloquants
 
-## 出处
-- SRE 的告警原则同样适用于门禁：**每条规则都要能说清"它防的是什么"**，
-  否则红了没人知道该不该急（<https://sre.google/sre-book/monitoring-distributed-systems/>）。
-- 我们这里的形态更简单：preflight 的每一项配一行"防止什么 + 证据"。
+## Source
 
-## 做法
-`scripts/render-acceptance.mjs` 生成 `docs/验收清单.md`：
+[Étude d’origine](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/kb/explainable-gates.md)
 
-```
-| # | 检查 | 防止什么 | 证据 |
-| 1 | 单测 node --test | 功能回归：纯函数、路由、面板渲染 | KB fake-pass.md |
-| 2 | README 单测数 | 文档里的数字过期（曾写 136，实际 181） | KB prose-numbers-drift.md |
-…
-```
+## Fonctionnement
 
-**每个 `record(...)` 都必须在 `WHY` 表里有解释**，否则脚本 `FAIL 这些检查没有解释：…`。
-它自己也统计在内（第 23 项就是"验收清单"本身）。
+Un nom de contrôle seul aide peu à comprendre le défaut signalé.
 
-## 一次有趣的自我指涉
-刚把这条检查接进 preflight，它立刻红：`FAIL 这些检查没有解释：验收清单` ——
-**新加的检查自己没写解释**。给它也补一行后变成 23 项全绿。
-这正是判据在起作用：**任何门禁都不能例外，包括守门禁的那条**。
+## Application à SuperAgent
 
-## 为什么值得
-- 客户/未来的我能一眼看出"这项红了要不要慌"；
-- 新增检查时被迫回答"它防的是什么"，避免堆一堆没人懂的门禁；
-- 文档由代码生成，不会和实际检查项脱节（`--check` 守着）。
+Associer chaque enregistrement du preflight à un risque et à une preuve dans la liste de recette générée.
 
-## 是否已落地
-✅ 0.9.50。`preflight --fast` 20 → 21 项（新增「验收清单」）；`docs/验收清单.md` 23 行检查。
+## État de mise en œuvre
 
-## 0.9.51 追加：证据本身也被校验
-`WHY` 表里的证据必须指向**真实存在的东西**：
-- `KB \`xxx.md\`` → 必须在 `docs/kb/` 里；
-- `CHANGELOG x.y.z` → 必须真有这个版本号。
-
-第一次跑就抓到 4 条不存在的引用（我凭记忆写的文件名）：
-`profile-link.md` / `version-skew.md` / `route-resilience.md` / `design-tokens`。
-全部替换成真实条目后 PASS。
-
-验证方式：故意把一条证据改成 `nonexistent.md` → 立刻 `FAIL 文案快照 → 知识库没有 …（那个不存在的文件名）`。
-
-## 第三次被自己的审计器咬到
-写这一段时我又把那个**不存在的路径**原样写进了知识库，`知识库有据` 立刻红。
-现在改成描述性说法。**教训：描述错误时不要复制错误本身。**
-
-## 还没做的
-- 证据的可信度仍靠人（"指向存在的文件"不等于"文件里真说了这件事"）；
-- 没有把"最近一次红过哪些项"记下来（那需要历史数据）。
+✅ 0.9.50 dans l’amont. Le générateur échoue si un nouveau contrôle ne reçoit pas d’explication.

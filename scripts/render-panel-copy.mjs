@@ -1,11 +1,11 @@
 // 面板文案快照：把四个 tab 上「客户会读到的字」导出成一份文档。
 //
-// 为什么：唤醒消息已经有文案快照（docs/示例-唤醒消息.md），但**面板上那几十条提示**
+// 为什么：唤醒消息已经有文案快照（docs/exemple-reveil.fr.md），但**面板上那几十条提示**
 // 一直是"改了也没人看见"。这里用与测试相同的渲染桩，把可见文字抽出来。
 //
 // 用法：
 //   node scripts/render-panel-copy.mjs           # 打印
-//   node scripts/render-panel-copy.mjs --write   # 写入 docs/面板文案.md
+//   node scripts/render-panel-copy.mjs --write   # 写入 docs/textes-interface.fr.md
 //   node scripts/render-panel-copy.mjs --check   # 与文件比对
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -105,12 +105,12 @@ const maxLong = limitFlag > 0 ? Number(process.argv[limitFlag + 1]) : 3
 const locales = mode ? ['zh', 'fr'] : [selected || 'zh']
 for (const locale of locales) {
   if (locale !== 'zh' && locale !== 'fr') throw new Error('Unsupported snapshot locale: ' + locale)
-  const name = locale === 'fr' ? '面板文案.fr.md' : '面板文案.md'
-  const target = join(root, 'docs', name)
+  const name = locale === 'fr' ? 'docs/textes-interface.fr.md' : 'test/fixtures/panel-copy.zh.txt'
+  const target = join(root, name)
   const body = renderSnapshot(locale)
   if (mode === '--write') {
     writeFileSync(target, body)
-    console.log('Wrote docs/' + name)
+    console.log('Wrote ' + name)
   } else if (mode === '--check') {
     const items = body.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2))
     const longOnes = items.filter((item) => [...item].length > 80)
@@ -119,10 +119,10 @@ for (const locale of locales) {
       process.exitCode = 1
     }
     if (!existsSync(target) || readFileSync(target, 'utf8') !== body) {
-      console.error('FAIL docs/' + name + ' differs. Run node scripts/render-panel-copy.mjs --write and review the diff.')
+      console.error('FAIL ' + name + ' differs. Run node scripts/render-panel-copy.mjs --write and review the diff.')
       process.exitCode = 1
     } else {
-      console.log('PASS docs/' + name + ' (' + items.length + ' visible strings)')
+      console.log('PASS ' + name + ' (' + items.length + ' visible strings)')
     }
   } else {
     console.log(body)
