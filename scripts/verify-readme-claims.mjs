@@ -4,13 +4,18 @@
 // 这里只查"能从代码里读出来"的那几条，查不了的（体验类描述）不硬凑。
 //
 // 用法：node scripts/verify-readme-claims.mjs
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+// Restructuration owner 2026-12-08 : README.md = principal fr ; README.zh.md = référence zh.
+// Les claims sont collectés depuis les DEUX README principaux (un chiffre documenté dans
+// l'un ou l'autre compte) — sinon la restructuration casse ce gate sans qu'aucun chiffre
+// n'ait réellement disparu.
+const zhPath = join(ROOT, 'README.zh.md')
+const readme = readFileSync(join(ROOT, 'README.md'), 'utf8') + String.fromCharCode(10) + (existsSync(zhPath) ? readFileSync(zhPath, 'utf8') : '')
 const indexSource = readFileSync(join(ROOT, 'lib', 'index.js'), 'utf8')
 const watchSource = readFileSync(join(ROOT, 'lib', 'watch.js'), 'utf8')
 

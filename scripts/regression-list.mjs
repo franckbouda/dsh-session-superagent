@@ -16,8 +16,16 @@ export const CASES = [
       const path = join(root, 'README.md')
       const original = readFileSync(path, 'utf8')
       // 用 README 里现有的数字当"真实值"（它和实际用例数是否一致，由 preflight 另一条检查守）
-      const claimed = (original.match(/(\d+)\s*项单测/) || [])[1]
-      writeFileSync(path, original.replace(/(\d+)\s*项单测/, '9999 项单测'))
+      // Restructuration owner 2026-12-08 : README.md = fr ; le motif zh peut être absent —
+      // collecter les DEUX motifs sinon «claimed» tombe à undefined et le cas reste rouge
+      // même après restauration (faux positif de dérive).
+      const zhMatch = original.match(/(\d+)\s*项单测/)
+      const frMatch = original.match(/Actuellement\s+(\d+)\s+tests unitaires/)
+      const claimed = (zhMatch || frMatch || [])[1]
+      const broken = zhMatch
+        ? original.replace(/(\d+)\s*项单测/, '9999 项单测')
+        : original.replace(/Actuellement\s+(\d+)\s+tests unitaires/, 'Actuellement 9999 tests unitaires')
+      writeFileSync(path, broken)
       return {
         restore: () => writeFileSync(path, original),
         check: ['scripts/audit-readme-tests.mjs', claimed || '0'],
