@@ -8,6 +8,8 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 // Issue #62 : mécanique de sauvegarde/restauration extraite dans un module testable.
 import { makeRecoverer } from './lib-gate-recover.mjs'
+// Issue #61 : profil jetable pour l'injection d'import rompu (indépendance du profil installé).
+import { withDisposableProfile, makeDisposableProfile, runProfileCheck, classifyProfileCheck } from './lib-profile-inject-check.mjs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -285,8 +287,17 @@ const record = (name, detected, detail) => {
     const broken = original + String.fromCharCode(10) + "import './zz-not-here.js'" + String.fromCharCode(10)
     writeFileSync(path, broken)
     recover.markInjected(GATE_SNAPSHOT, 'lib/index.js', broken)
-    const res = run(['scripts/sync-profile.mjs', '--check'])
-    record('profile 一致性（注入断链 import）', res.code !== 0 && /断链/.test(res.out))
+    // #61 : profil JETABLE (DSH_HOME temporaire) — l'autocontrôle ne dépend plus d'un
+    // profil installé, et le verdict distingue « import cassé » d'erreur de configuration.
+    let verdict = 'config-error'
+    let detail = 'profil jetable non construit'
+    withDisposableProfile(root, (home) => {
+      makeDisposableProfile({ root, home })
+      const res = runProfileCheck({ root, home })
+      verdict = classifyProfileCheck(res.code, res.out)
+      detail = 'verdict=' + verdict + ' code=' + res.code
+    })
+    record('profile 一致性（注入断链 import）', verdict === 'broken-import', detail)
   } finally {
     writeFileSync(path, original)
   }
