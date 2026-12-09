@@ -47,6 +47,18 @@ const quiet = (cmd, argv) => {
   try { return run(cmd, argv) } catch (error) { return String(error.stdout || '') }
 }
 
+/** #23 : la release existe-t-elle maintenant ? Revérification après un refus de
+ *  création — une course (un autre process/l'opérateur vient de la créer, ou refus
+ *  422 « already exists ») doit rester idempotente (skipped), pas un échec. */
+const releaseExists = (tag) => {
+  try {
+    const json = run('gh', ['release', 'view', tag, '--repo', REPO, '--json', 'tagName'])
+    return Boolean(JSON.parse(json))
+  } catch {
+    return false
+  }
+}
+
 /** CHANGELOG → [{ version, subtitle, body }]，最新在前。 */
 function readChangelog() {
   const lines = readFileSync('CHANGELOG.md', 'utf8').split(/\r?\n/)
@@ -101,6 +113,9 @@ const todo = LATEST_ONLY ? entries.slice(0, 1) : (LIMIT > 0 ? entries.slice(0, L
 const createdTags = []
 // 审核 T28 M3：推送失败的 tag 单独记账 —— 它们既不算「已存在」也不算「已创建」。
 const failedTags = []
+// #23 : les releases dont la création a réellement échoué (après revérification) —
+// elles sortent en exit ≠ 0 au lieu d'un exit 0 trompeur.
+const failedReleases = []
 const createdReleases = []
 const skipped = []
 const noCommit = []
@@ -141,7 +156,15 @@ for (const entry of todo) {
     run('gh', ['release', 'create', tag, '--repo', REPO, '--title', tag, '--notes-file', file])
     createdReleases.push(tag)
   } catch (error) {
-    console.error('创建失败', tag, String(error.stderr || error.message).slice(0, 160))
+    // #23 : plus seulement journaliser — revérifier d'abord si la release existe
+    // (course / 422 « already exists » → skipped, idempotence). Sinon : échec réel,
+    //记账 dans failedReleases → exit ≠ 0 en fin de script.
+    if (releaseExists(tag)) {
+      skipped.push(tag)
+    } else {
+      console.error('创建失败', tag, String(error.stderr || error.message).slice(0, 160))
+      failedReleases.push(tag)
+    }
   } finally {
     try { rmSync(dir, { recursive: true, force: true }) } catch {}
   }
@@ -154,6 +177,7 @@ console.log(JSON.stringify({
   failedTags: failedTags.length ? failedTags : undefined,
   releases: createdReleases.length,
   skipped: skipped.length,
+  failedReleases: failedReleases.length ? failedReleases : undefined,
   noCommit: noCommit.length ? noCommit : undefined,
 }, null, 2))
 if (createdReleases.length) {
@@ -161,7 +185,12 @@ if (createdReleases.length) {
 }
 
 // 审核 T28 M3：有 tag 推送失败就非零退出 —— 以前吞掉失败后 exit 0，自动化会以为发版成功。
+// #23 : idem pour les releases dont la création a échoué (après revérification).
 if (failedTags.length > 0) {
   console.error('有 ' + failedTags.length + ' 个 tag 推送失败：' + failedTags.join(' '))
+  process.exitCode = 1
+}
+if (failedReleases.length > 0) {
+  console.error('création de ' + failedReleases.length + ' release(s) échouée(s)：' + failedReleases.join(' '))
   process.exitCode = 1
 }

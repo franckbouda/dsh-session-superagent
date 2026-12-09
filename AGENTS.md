@@ -122,7 +122,7 @@ Suivez la [procédure de publication du fork](UPDATING.md) et exigez un prefligh
 
 1. Synchroniser les cinq emplacements de version et la rubrique en tête de `CHANGELOG.md`.
 2. Créer et pousser le tag `v<version>` correspondant au commit validé.
-3. Créer la release GitHub dans `franckbouda/dsh-session-superagent`, avec le tag pour seul titre. Le script historique `scripts/release-gh.mjs --latest` cible le dépôt amont dans cette révision. Le guide de publication donne la commande `gh` du fork.
+3. Créer la release GitHub dans `franckbouda/dsh-session-superagent`, avec le tag pour seul titre. Le script historique `scripts/release-gh.mjs --latest` cible le fork (depuis #70 ; override `SUPERAGENT_RELEASE_REPO` possible pour les clones hors fork). Le guide de publication donne la commande `gh` du fork.
 4. Publier `dabou-dsh-superagent` sur npm et vérifier le paquet que `dsh plugin add dabou-dsh-superagent` installera.
 
 Pour l’authentification, utilisez les identifiants npm fournis par l’opérateur ou la CI. Le fork utilise notamment une clé `npm_token` dans un fichier privé `secrets.json`. Gardez son chemin dans une variable de l’environnement local et limitez l’accès au fichier de configuration npm temporaire. Cet exemple suppose que `NPM_CONFIG_USERCONFIG` désigne cette configuration temporaire.
