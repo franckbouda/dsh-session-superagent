@@ -469,7 +469,7 @@ test('fetchLastComments：GitLab 分支逐条取 notes，跳过 system note，se
       '应请求 issue #7 的 notes（activity_filter=only_comments）')
     const notesUrl = requested.find((u) => u.includes('/notes'))
     assert.match(notesUrl, /activity_filter=only_comments/, '应带 only_comments 过滤')
-    assert.match(notesUrl, /sort=asc/, '应显式 asc（GitLab 默认 desc）')
+    assert.match(notesUrl, /sort=desc/, '应显式 desc（最新评论在 page 1，#32）')
     assert.ok(requested.some((u) => u.includes('/api/v4/user')), '应取 GitLab 登录名做 self 判定')
     assert.ok(item.lastComment, 'lastComment 应落地')
     assert.equal(item.lastComment.login, 'alice', 'system note 应被跳过，取到最后一条人工评论')

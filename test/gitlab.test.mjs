@@ -159,24 +159,26 @@ test('拉列表：10 页上限 → truncated（翻到上限仍有下一页）', 
   assert.equal(out.truncated, true, '到上限仍有下一页 → 报 truncated，不许静默截断')
 })
 
-test('最后评论：跳过 system notes 取最后一条人工评论；self 判定；URL 带 activity_filter 与显式 asc', async () => {
+test('最后评论：sort=desc 取第一条人工评论（跳过 system notes）；self 判定；URL 带 activity_filter 与显式 desc（#32）', async () => {
+  // #32：请求 sort=desc（最新在前），直接取第一条非系统注记。
+  // 夹具按 desc 时服务器返回的顺序排列：最新的（id 4）在最前。
   const notes = [
-    gitlabNote({ id: 1, system: true, body: 'assigned to @x', created_at: '2026-12-01T00:00:00Z' }),
-    gitlabNote({ id: 2, system: false, body: 'first', author: { username: 'alice' }, created_at: '2026-12-02T00:00:00Z' }),
-    gitlabNote({ id: 3, system: true, body: 'closed', created_at: '2026-12-03T00:00:00Z' }),
     gitlabNote({ id: 4, system: false, body: 'last', author: { username: 'bob' }, created_at: '2026-12-04T00:00:00Z' }),
+    gitlabNote({ id: 3, system: true, body: 'closed', created_at: '2026-12-03T00:00:00Z' }),
+    gitlabNote({ id: 2, system: false, body: 'first', author: { username: 'alice' }, created_at: '2026-12-02T00:00:00Z' }),
+    gitlabNote({ id: 1, system: true, body: 'assigned to @x', created_at: '2026-12-01T00:00:00Z' }),
   ]
   const seen = []
   const fetchImpl = async (url) => { seen.push(url); return okRes(notes) }
   const last = await fetchGitlabLastComment({ repo: 'o/r', item: { number: '35366' }, selfLogin: 'bob', fetchImpl })
-  assert.equal(last.login, 'bob', 'system notes 不算评论')
+  assert.equal(last.login, 'bob', 'system notes 不算评论；desc 下第一条人工注记就是最新的一条')
   assert.equal(last.at, '2026-12-04T00:00:00Z')
   assert.equal(last.self, true)
   const other = await fetchGitlabLastComment({ repo: 'o/r', item: { number: '35366' }, selfLogin: 'alice', fetchImpl })
   assert.equal(other.self, false, '最后一条是 bob 留的，alice 不是 self')
   assert.ok(seen[0].includes('/projects/o%2Fr/issues/35366/notes?'), seen[0])
   assert.ok(seen[0].includes('activity_filter=only_comments'), '只请求人工评论')
-  assert.ok(seen[0].includes('sort=asc&order_by=created_at'), 'GitLab notes 默认 desc，不显式 asc 会拿到反的')
+  assert.ok(seen[0].includes('sort=desc&order_by=created_at'), '最新评论就在 desc 的第 1 页（#32）')
 })
 
 test('最后评论：withStatus 区分「请求失败」与「没有评论」（水位安全）', async () => {
@@ -194,6 +196,113 @@ test('最后评论：withStatus 区分「请求失败」与「没有评论」（
 
   const noNumber = await fetchGitlabLastComment({ repo: 'o/r', item: {}, withStatus: true, fetchImpl: async () => okRes([]) })
   assert.equal(noNumber.ok, false, '缺编号 → 报错')
+})
+
+// ---------------------------------------------------------------------------
+// #32 : fils longs — sort=desc en page 1 d'abord, descente bornée uniquement
+// si la page est intégralement système. Cas sonde du tri : 501 notes.
+// ---------------------------------------------------------------------------
+
+const systemNote = (id) => gitlabNote({ id, system: true, body: 'system ' + id, author: { username: 'bot' }, created_at: '2026-12-01T00:00:00Z' })
+const humanNote = (id) => gitlabNote({ id, system: false, body: 'note ' + id, author: { username: 'user' + id }, created_at: '2026-12-02T00:00:00Z' })
+
+test('#32 régression : 501 notes — la note 501 (latest) revient dans les DEUX modes avec truncated:false et UNE requête', async () => {
+  // desc : la plus récente d'abord. La page 1 (100 entrées) contient déjà la note 501.
+  const notes = []
+  for (let id = 501; id >= 1; id -= 1) notes.push(humanNote(id))
+  let requests = 0
+  const fetchImpl = async (url) => {
+    requests += 1
+    const page = Number(new URL(url).searchParams.get('page'))
+    return okRes(notes.slice((page - 1) * 100, page * 100))
+  }
+  const plain = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, fetchImpl })
+  assert.equal(requests, 1, 'desc : une requête suffit (l’ancien parcours asc coûtait 5-6)')
+  assert.equal(plain.login, 'user501', 'la note 501 (latest) doit revenir')
+  assert.equal(plain.self, false)
+
+  requests = 0
+  const strict = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl })
+  assert.equal(requests, 1, 'withStatus : toujours une seule requête')
+  assert.equal(strict.ok, true)
+  assert.equal(strict.comment.login, 'user501', 'note 501 aussi en mode strict (bug précédent : truncated:true → écartée)')
+  assert.equal(strict.truncated, false, 'latest trouvée → pas de troncature')
+})
+
+test('#32 régression : exactement 1000 notes — la plus récente humaine → toujours UNE requête, truncated:false', async () => {
+  const notes = []
+  for (let id = 1000; id >= 1; id -= 1) notes.push(humanNote(id))
+  let requests = 0
+  const fetchImpl = async (url) => {
+    requests += 1
+    const page = Number(new URL(url).searchParams.get('page'))
+    return okRes(notes.slice((page - 1) * 100, page * 100))
+  }
+  const strict = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl })
+  assert.equal(strict.ok, true)
+  assert.equal(strict.comment.login, 'user1000')
+  assert.equal(strict.truncated, false)
+  assert.equal(requests, 1)
+})
+
+test('#32 régression : notes système seules → comment:null ; plafond atteint → truncated:true honnête', async () => {
+  // ① Quelques notes système (page épuisée) → personne n'a commenté, pas de troncature.
+  const few = [systemNote(1), systemNote(2), systemNote(3)]
+  const fewRes = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl: async () => okRes(few) })
+  assert.equal(fewRes.ok, true)
+  assert.equal(fewRes.comment, null, 'notes système seules → comment:null')
+  assert.equal(fewRes.truncated, false)
+
+  // ② Pages système pleines avec x-next-page jusqu'au plafond borné → truncated:true
+  //    (signalement honnête : l'appelant ne doit pas avancer le curseur).
+  let requests = 0
+  const fetchImpl = async (url) => {
+    requests += 1
+    const page = Number(new URL(url).searchParams.get('page'))
+    return okRes(Array.from({ length: 100 }, (_, i) => systemNote((page - 1) * 100 + i + 1)), { 'x-next-page': String(page + 1) })
+  }
+  const many = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl })
+  assert.equal(many.ok, true)
+  assert.equal(many.comment, null)
+  assert.equal(many.truncated, true, 'plafond atteint sans commentaire humain → truncated signalé honnêtement')
+  assert.equal(requests, 5, 'plafond borné : 5 pages au maximum')
+})
+
+test('#32 : page intégralement système → on descend et le commentaire humain profond est trouvé (borné)', async () => {
+  let requests = 0
+  const fetchImpl = async (url) => {
+    requests += 1
+    const page = Number(new URL(url).searchParams.get('page'))
+    if (page < 3) return okRes(Array.from({ length: 100 }, (_, i) => systemNote((page - 1) * 100 + i + 1)), { 'x-next-page': String(page + 1) })
+    // Page 3 : 99 système puis une humaine (id 201) — plus de page suivante.
+    const notes = Array.from({ length: 99 }, (_, i) => systemNote(200 + i))
+    notes.push(humanNote(201))
+    return okRes(notes, { 'x-next-page': '' })
+  }
+  const res = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl })
+  assert.equal(res.ok, true)
+  assert.equal(res.comment.login, 'user201', 'commentaire humain page 3 : trouvé en descendant')
+  assert.equal(res.truncated, false, 'trouvé → pas de troncature')
+  assert.equal(requests, 3, 'ne descend que les pages intégralement système')
+})
+
+test('#32 régression : erreur réseau → withStatus {ok:false} / mode simple null (pas de throw)', async () => {
+  const failed = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl: async () => errRes(500, 'boom') })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.status, 500, 'échec ≠ « pas de commentaire » (sémantique withStatus conservée)')
+  const plain = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, fetchImpl: async () => errRes(500, 'boom') })
+  assert.equal(plain, null, 'mode simple : erreur → null (calibre inchangé)')
+})
+
+test('#32 garde : fetchGitlabMrComments (collecte tout) >1000 notes → truncated honnête', async () => {
+  const fetchImpl = async (url) => {
+    const page = Number(new URL(url).searchParams.get('page'))
+    return okRes(Array.from({ length: 100 }, (_, i) => ({ id: (page - 1) * 100 + i + 1, body: 'n', author: { username: 'u' }, created_at: '2026-12-01T00:00:00Z', system: false })))
+  }
+  const res = await fetchGitlabMrComments({ repo: 'o/r', number: 7, fetchImpl })
+  assert.equal(res.ok, true)
+  assert.equal(res.comments.length, 1000, 'plafond 10 pages × 100 conservé pour la collecte complète')
+  assert.equal(res.truncated, true, '>1000 notes : plafond atteint → truncated honnête')
 })
 
 test('评论列表：内部形状 {id, body, user.login, created_at}，system 被过滤', async () => {
