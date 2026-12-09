@@ -159,6 +159,7 @@ const snapshot = {
     isolation: { roots: [{ root: 'E:/temp/iso', count: 2, bytes: 262144 }], totalBytes: 262144 },
     error: null,
     gh: { ok: true, version: 'gh version 2.101.0' },
+    gitlab: { ok: true, login: 'franck' },
     credentials: { token: 'configured', sshKeyPath: 'none' },
     watchers: [
       // 三栏要演练「多会话 / 多来源 / 跨会话分派」三种形态，所以预览给三条：
@@ -295,6 +296,7 @@ const baseBody = (over = {}) => ({
   tokenScopes: { ok: true, scopes: ['repo', 'read:org'] },
   isolation: { roots: [], totalBytes: 0 },
   gh: { ok: true, version: 'gh version 2.101.0' },
+  gitlab: { ok: null, skipped: sample('没有 GitLab 守', 'Aucune veille GitLab suivie.') },
   credentials: { token: 'none', sshKeyPath: 'none' },
   watchers: [],
   ...over,

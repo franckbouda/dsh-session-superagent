@@ -5401,6 +5401,16 @@ window.__ModuleLoader__.load({
                 : body.gh.ok
                   ? uiText('可用 · ', 'Disponible · ') + (body.gh.version || '')
                   : uiText('不可用 —— 先跑 gh auth login（或装 gh CLI）；也可以去「凭证」填 token · ', 'Indisponible. Exécutez gh auth login (ou installez gh CLI). Vous pouvez aussi saisir un jeton dans « Identifiants ». ') + String(body.gh.error || '').slice(0, 80)],
+            // #36 : ligne GitLab — même tri-état que gh CLI (sonde GET /user, cache 5 min).
+            // Les deux forges ont leur propre sonde ; une session sans watcher GitLab
+            // n'est pas promptée à configurer un jeton GitLab.
+            ['GitLab', !body.gitlab
+              ? uiText('检测中…', 'Vérification en cours…')
+              : body.gitlab.ok === null || body.gitlab.ok === undefined
+                ? uiText('不需要（没有 GitLab 主理鱼）', 'Inutile ici : aucune veille GitLab suivie') + (body.gitlab.skipped ? ' · ' + String(body.gitlab.skipped) : '')
+                : body.gitlab.ok
+                  ? uiText('可用 · ', 'Disponible · ') + (body.gitlab.login ? '@' + String(body.gitlab.login) : '')
+                  : uiText('不可用 —— 去「凭证」填 GitLab 令牌（glpat-…）· ', 'Indisponible. Saisissez un jeton GitLab (glpat-…) dans « Identifiants ». ') + String(body.gitlab.error || '').slice(0, 80)],
             // 标签要能和左栏「凭证」分区区分开；值要写出「面板 token / gh 登录态」二选一。
             [uiText('GitHub 凭证', 'Identifiants GitHub'), credentials.token === 'none' ? uiText('回退到已登录的 gh CLI', 'À défaut de jeton, le plugin utilise le compte déjà connecté via gh CLI') : uiText('用面板 token（不再需要 gh login）', 'Jeton du panneau (gh login n’est plus nécessaire)')],
             [uiText('权限范围', 'Autorisations du jeton'), (() => {

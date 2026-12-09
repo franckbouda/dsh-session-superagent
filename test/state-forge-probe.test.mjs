@@ -1,0 +1,154 @@
+// Régression #36 — sonde et état par forge dans /state.
+//
+// Bug d'origine : `needsGh = visibleWatchers.some((w) => w && w.provider !== 'gitee')`
+// ne excluait que Gitee — une session à watchers GitLab seuls déclenchait quand même
+// tokenScopes() + ghHealth() (spawn `gh --version`), et aucune sonde GitLab n'existait :
+// impossible de voir si le jeton GitLab est valide depuis le panneau.
+//
+// Correction : needsGh ne couvre plus que GitHub (provider 'github' ou absent) ;
+// une sonde GitLab (GET /user via le jeton stocké, cache 5 min comme ghHealth) ne
+// tourne que s'il existe des watchers GitLab ; /state expose `gitlab` à côté de `gh` ;
+// /credentials invalide le cache GitLab (jeton ajouté/modifié/supprimé).
+import assert from 'node:assert/strict'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+
+import { tempDir, assertTempStateDir } from './fixtures/tmpdir.mjs'
+
+const STATE_DIR = tempDir('zhuli-forge-probe-')
+process.env.DSH_SUPERAGENT_STATE = STATE_DIR
+process.env.DSH_SUPERAGENT_NO_POLL = '1'
+process.env.DSH_SUPERAGENT_OFFLINE = '1'
+assertTempStateDir('state-forge-probe.test.mjs')
+
+const tools = []
+const routes = new Map()
+const ctx = {
+  tools: { register: (tool) => tools.push(tool) },
+  webServer: {
+    register: (route) => { routes.set(route.path, route); return () => {} },
+  },
+  agents: { get: () => null, currentInitiator: () => ({ id: 'session-probe' }) },
+  get: () => null,
+  on() {},
+  effect: (fn) => fn(),
+  inject: () => {},
+}
+
+const mod = await import('../lib/index.js?forge-probe=' + Date.now())
+mod.apply(ctx)
+
+function makeReq(method, url, body) {
+  const handlers = {}
+  const req = {
+    method, url, headers: {},
+    on(event, cb) { (handlers[event] ||= []).push(cb); return req },
+    destroy() {},
+  }
+  queueMicrotask(() => {
+    if (body !== undefined) for (const cb of handlers.data || []) cb(Buffer.from(JSON.stringify(body)))
+    for (const cb of handlers.end || []) cb()
+  })
+  return req
+}
+
+function makeRes() {
+  return {
+    statusCode: 200, headers: {}, chunks: [],
+    setHeader(k, v) { this.headers[k] = v },
+    end(chunk) { if (chunk !== undefined) this.chunks.push(chunk) },
+    json() { return JSON.parse(this.chunks.join('')) },
+  }
+}
+
+async function getState() {
+  const res = makeRes()
+  await routes.get('/session-superagent/state').handler(makeReq('GET', '/session-superagent/state'), res)
+  assert.equal(res.statusCode, 200)
+  return res.json()
+}
+
+async function setGitlabToken(token) {
+  const res = makeRes()
+  await routes.get('/session-superagent/credentials').handler
+    ? undefined : undefined
+  const route = [...routes.values()].find((r) => r.path === '/session-superagent/credentials')
+  await route.handler(makeReq('POST', '/session-superagent/credentials', token === null ? { gitlabToken: '' } : { gitlabToken: token }), res)
+  return res
+}
+
+const TOKEN = 'glpat-testtesttesttest1234'
+
+function cleanState() {
+  rmSync(join(STATE_DIR, 'watchers.json'), { force: true })
+  rmSync(join(STATE_DIR, 'watchers.json.bak'), { force: true })
+  rmSync(join(STATE_DIR, 'secrets.json'), { force: true })
+}
+
+function watcher(id, repo, provider, over = {}) {
+  return { id, repo, provider, sessionId: 'session-probe', intervalSec: 60, enabled: true, ...over }
+}
+
+const originalFetch = globalThis.fetch
+test.after(() => { globalThis.fetch = originalFetch })
+
+test('#36 : session GitLab seule — sonde GitLab présente, aucun spawn gh', async () => {
+  cleanState()
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ username: 'testuser' }), text: async () => JSON.stringify({ username: 'testuser' }) })
+  const credRes = await setGitlabToken(TOKEN)
+  assert.equal(credRes.statusCode, 200, JSON.stringify(credRes.json?.() ?? credRes.chunks.join('')))
+  mod.__test.writeState({ watchers: { 'gitlab:acme/gl#session-probe': watcher('gitlab:acme/gl#session-probe', 'acme/gl', 'gitlab') } })
+
+  const body = await getState()
+  assert.equal(body.gitlab && body.gitlab.ok, true, 'la sonde GitLab doit tourner et réussir')
+  assert.equal(body.gitlab.login, 'testuser', 'le login résolu doit remonter')
+  assert.equal(body.gh.ok, null, 'aucune sonde gh en session GitLab seule (branche skip)')
+  assert.ok(body.gh.skipped, 'la branche skip doit dire pourquoi')
+})
+
+test('#36 : jeton GitLab supprimé — sonde en « non configuré », cache invalidé', async () => {
+  cleanState()
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ username: 'testuser' }), text: async () => JSON.stringify({ username: 'testuser' }) })
+  await setGitlabToken(TOKEN)
+  mod.__test.writeState({ watchers: { 'gitlab:acme/gl2#session-probe': watcher('gitlab:acme/gl2#session-probe', 'acme/gl2', 'gitlab') } })
+  const first = await getState()
+  assert.equal(first.gitlab.ok, true, 'jeton posé : sonde OK')
+
+  const cleared = await setGitlabToken(null)
+  assert.equal(cleared.statusCode, 200)
+  const after = await getState()
+  assert.equal(after.gitlab.ok, null, 'jeton supprimé : sonde non configurable (cache invalidé par /credentials)')
+  assert.ok(after.gitlab.skipped, 'la raison doit être exposée')
+})
+
+test('#36 : session mixte GitHub + GitLab — les deux sondes utiles, indépendantes', async () => {
+  cleanState()
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ username: 'testuser' }), text: async () => JSON.stringify({ username: 'testuser' }) })
+  await setGitlabToken(TOKEN)
+  mod.__test.writeState({
+    watchers: {
+      'acme/mix#session-probe': watcher('acme/mix#session-probe', 'acme/mix', 'github'),
+      'gitlab:acme/mix#session-probe': watcher('gitlab:acme/mix#session-probe', 'acme/mix', 'gitlab'),
+    },
+  })
+  const body = await getState()
+  assert.notEqual(body.gh.ok, null, 'la sonde gh doit tourner en session mixte')
+  assert.equal(body.gitlab.ok, true, 'la sonde GitLab doit tourner en session mixte')
+})
+
+test('#36 : session Gitee seule — comportement actuel préservé (gh ignoré)', async () => {
+  cleanState()
+  mod.__test.writeState({ watchers: { 'gitee:acme/gt#session-probe': watcher('gitee:acme/gt#session-probe', 'acme/gt', 'gitee') } })
+  const body = await getState()
+  assert.equal(body.gh.ok, null, 'Gitee seul : pas de sonde gh (comportement préservé)')
+  assert.equal(body.gitlab.ok, null, 'pas de watchers GitLab : sonde GitLab ignorée')
+})
+
+test('#36 : session GitHub seule — sonde GitLab ignorée', async () => {
+  cleanState()
+  mod.__test.writeState({ watchers: { 'acme/gh#session-probe': watcher('acme/gh#session-probe', 'acme/gh', 'github') } })
+  const body = await getState()
+  assert.notEqual(body.gh.ok, null, 'GitHub : la sonde gh tourne')
+  assert.equal(body.gitlab.ok, null, 'pas de watchers GitLab : sonde GitLab ignorée')
+})
