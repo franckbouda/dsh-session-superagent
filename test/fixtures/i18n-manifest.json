@@ -1,33 +1,37 @@
 {
-  "generatedAt": "2026-12-08T23:07:15.675Z",
+  "generatedAt": "2026-12-08T23:54:55.880Z",
   "sources": 387,
-  "targets": 1,
-  "coverage": 0.3,
+  "targets": 34,
+  "coverage": 8.8,
   "entries": {
     ".github/PULL_REQUEST_TEMPLATE.md": {
       "fp": "fc401b4ea32cb705",
-      "target": null,
-      "targetFp": null
+      "target": ".github/PULL_REQUEST_TEMPLATE.fr.md",
+      "targetFp": "632b98cb50c43dbd",
+      "parity": "ok"
     },
     "AGENTS.md": {
-      "fp": "c82e566389bf20be",
-      "target": null,
-      "targetFp": null
+      "fp": "70dff022b2240792",
+      "target": "AGENTS.fr.md",
+      "targetFp": "23c03d24849b3915",
+      "parity": "ok"
     },
     "CHANGELOG.md": {
-      "fp": "422a2cc2e3cf1bce",
+      "fp": "5ae08963a0db8b81",
       "target": null,
       "targetFp": null
     },
     "CHECKLIST.md": {
       "fp": "1673f9d038b67b97",
-      "target": null,
-      "targetFp": null
+      "target": "CHECKLIST.fr.md",
+      "targetFp": "4c180d7615b1084b",
+      "parity": "ok"
     },
     "CONTRIBUTING.md": {
       "fp": "208275d948be8598",
-      "target": null,
-      "targetFp": null
+      "target": "CONTRIBUTING.fr.md",
+      "targetFp": "19e3e44c7b075186",
+      "parity": "ok"
     },
     "HANDOFF.md": {
       "fp": "33a645fb7b7f506c",
@@ -36,34 +40,39 @@
     },
     "MAINTENANCE.md": {
       "fp": "70a846335e27065f",
-      "target": null,
-      "targetFp": null
+      "target": "MAINTENANCE.fr.md",
+      "targetFp": "055bc2ca150f14dd",
+      "parity": "ok"
     },
-    "README.md": {
-      "fp": "1f0b0e3cf7752b61",
-      "target": "README.fr.md",
-      "targetFp": "d5cfc7c233842646",
+    "README.zh.md": {
+      "fp": "e06f6091b6b911f1",
+      "target": "README.md",
+      "targetFp": "7bb09c7d5880a61e",
       "parity": "ok"
     },
     "SECURITY.md": {
       "fp": "dee1efd30f4b970d",
-      "target": null,
-      "targetFp": null
+      "target": "SECURITY.fr.md",
+      "targetFp": "460c47387a259102",
+      "parity": "ok"
     },
     "SETUP.md": {
       "fp": "9e5726c534d0158d",
-      "target": null,
-      "targetFp": null
+      "target": "SETUP.fr.md",
+      "targetFp": "3eb065f9b8e32c6b",
+      "parity": "ok"
     },
     "UPDATING.md": {
       "fp": "0af70d17cfbf31bb",
-      "target": null,
-      "targetFp": null
+      "target": "UPDATING.fr.md",
+      "targetFp": "9e5d5b6b138297f6",
+      "parity": "ok"
     },
     "docs/01-架构.md": {
       "fp": "9096c77cfd9450dc",
-      "target": null,
-      "targetFp": null
+      "target": "docs/01-架构.fr.md",
+      "targetFp": "a173848095af5559",
+      "parity": "ok"
     },
     "docs/CI-本地等价验证.md": {
       "fp": "178a71b43d443b0b",
@@ -97,8 +106,9 @@
     },
     "docs/README.md": {
       "fp": "61efcba56148ddda",
-      "target": null,
-      "targetFp": null
+      "target": "docs/README.fr.md",
+      "targetFp": "2f5286044c271e1a",
+      "parity": "ok"
     },
     "docs/awesome-submission.md": {
       "fp": "a550a60738567aaf",
@@ -117,13 +127,15 @@
     },
     "docs/design-system.md": {
       "fp": "9b75bcfc4c9fb89b",
-      "target": null,
-      "targetFp": null
+      "target": "docs/design-system.fr.md",
+      "targetFp": "0b55594de694cc76",
+      "parity": "ok"
     },
     "docs/json-契约.md": {
       "fp": "06354d937f07a5eb",
-      "target": null,
-      "targetFp": null
+      "target": "docs/json-契约.fr.md",
+      "targetFp": "ecd4d4cb271f7289",
+      "parity": "ok"
     },
     "docs/kb/403-means-two-things.md": {
       "fp": "3ab8a7bc37908f11",
@@ -136,9 +148,10 @@
       "targetFp": null
     },
     "docs/kb/README.md": {
-      "fp": "2a097a0b4aef7a42",
-      "target": null,
-      "targetFp": null
+      "fp": "6d2af6fb52462f8d",
+      "target": "docs/kb/README.fr.md",
+      "targetFp": "20b8d8eb71f5b765",
+      "parity": "ok"
     },
     "docs/kb/acceptance-criteria.md": {
       "fp": "785b3d36d395125b",
@@ -162,8 +175,9 @@
     },
     "docs/kb/active-hours-before-fetch.md": {
       "fp": "7c2b23febdf9eb31",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/active-hours-before-fetch.fr.md",
+      "targetFp": "fb69933b31c86c0a",
+      "parity": "ok"
     },
     "docs/kb/add-time-precheck.md": {
       "fp": "a44e0eee5bf45cf0",
@@ -402,8 +416,9 @@
     },
     "docs/kb/etag-on-our-own-api.md": {
       "fp": "2c61d7da24b81c24",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/etag-on-our-own-api.fr.md",
+      "targetFp": "31fb3d9caa0022f0",
+      "parity": "ok"
     },
     "docs/kb/event-duration.md": {
       "fp": "aeb0515d134bcac3",
@@ -522,8 +537,9 @@
     },
     "docs/kb/github-conditional-requests.md": {
       "fp": "5a2acc9fc057e7f6",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/github-conditional-requests.fr.md",
+      "targetFp": "58c2b3762c5fe642",
+      "parity": "ok"
     },
     "docs/kb/graphql-batch.md": {
       "fp": "49e90c7cf59a9562",
@@ -537,8 +553,9 @@
     },
     "docs/kb/humanize-errors.md": {
       "fp": "5860b3050c06223b",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/humanize-errors.fr.md",
+      "targetFp": "8436c3e4dee7bba3",
+      "parity": "ok"
     },
     "docs/kb/idempotence-markers-need-both-halves.md": {
       "fp": "c574ae283304a7f1",
@@ -697,8 +714,9 @@
     },
     "docs/kb/polling-jitter.md": {
       "fp": "4a74b8a3880b7572",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/polling-jitter.fr.md",
+      "targetFp": "8972353f8fe982df",
+      "parity": "ok"
     },
     "docs/kb/popover-is-a-summary-screen.md": {
       "fp": "a468f00e817280e3",
@@ -732,8 +750,9 @@
     },
     "docs/kb/rate-limit-adaptive.md": {
       "fp": "ae5618ce97fba255",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/rate-limit-adaptive.fr.md",
+      "targetFp": "279ba102b5594917",
+      "parity": "ok"
     },
     "docs/kb/rate-limit-pools.md": {
       "fp": "7b29d6b46a20d89d",
@@ -742,8 +761,9 @@
     },
     "docs/kb/rate-limit-secondary.md": {
       "fp": "4b142f77bc28410c",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/rate-limit-secondary.fr.md",
+      "targetFp": "3826044c9c50cf04",
+      "parity": "ok"
     },
     "docs/kb/read-truncate-write.md": {
       "fp": "375cf3b31480cba0",
@@ -872,8 +892,9 @@
     },
     "docs/kb/state-crash-safety.md": {
       "fp": "9ffc2149acb5e2dc",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/state-crash-safety.fr.md",
+      "targetFp": "3fc7c58c74e5bd71",
+      "parity": "ok"
     },
     "docs/kb/state-reason.md": {
       "fp": "2acad84b9ecdaa0d",
@@ -1027,8 +1048,9 @@
     },
     "docs/kb/wake-cap-wait-visibility.md": {
       "fp": "24b4892c83dd37ac",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/wake-cap-wait-visibility.fr.md",
+      "targetFp": "db0ca43fd4a2563e",
+      "parity": "ok"
     },
     "docs/kb/wake-without-ack.md": {
       "fp": "f138d1b89a694ffc",
@@ -1047,13 +1069,15 @@
     },
     "docs/kb/windows-secrets-perms.md": {
       "fp": "4148eb4f41a3ebe5",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/windows-secrets-perms.fr.md",
+      "targetFp": "153fab0c5d9e3ac7",
+      "parity": "ok"
     },
     "docs/kb/worktree-count-cap.md": {
       "fp": "aede8cb2a158dccf",
-      "target": null,
-      "targetFp": null
+      "target": "docs/kb/worktree-count-cap.fr.md",
+      "targetFp": "8fa0c79d52ac8b55",
+      "parity": "ok"
     },
     "docs/kb/worktree-prune.md": {
       "fp": "bb17a10bdc177046",
@@ -1162,8 +1186,9 @@
     },
     "docs/whats-new-0.9.md": {
       "fp": "c6231faa7a1d0bb0",
-      "target": null,
-      "targetFp": null
+      "target": "docs/whats-new-0.9.fr.md",
+      "targetFp": "054f21981c3fdfcc",
+      "parity": "ok"
     },
     "docs/为什么做这个产品.md": {
       "fp": "6ad66be0a2823209",
@@ -1861,14 +1886,16 @@
       "targetFp": null
     },
     "docs/真机验证清单.md": {
-      "fp": "447fa2d727d79e1e",
-      "target": null,
-      "targetFp": null
+      "fp": "236906c73dbe0c1f",
+      "target": "docs/真机验证清单.fr.md",
+      "targetFp": "7a40cf0d8b02e9f7",
+      "parity": "ok"
     },
     "docs/示例-唤醒消息.md": {
       "fp": "87db532a5b5fac53",
-      "target": null,
-      "targetFp": null
+      "target": "docs/示例-唤醒消息.fr.md",
+      "targetFp": "56d7eeec9c5530b7",
+      "parity": "ok"
     },
     "docs/维护标准.md": {
       "fp": "fa5fa6ce66500149",
@@ -1902,13 +1929,15 @@
     },
     "docs/设计-会话级导航与运行时.md": {
       "fp": "c8e5d956a764dbc6",
-      "target": null,
-      "targetFp": null
+      "target": "docs/设计-会话级导航与运行时.fr.md",
+      "targetFp": "7a975a84b4c0ec1b",
+      "parity": "ok"
     },
     "docs/设计-模块化房间.md": {
       "fp": "217fb69038c8d182",
-      "target": null,
-      "targetFp": null
+      "target": "docs/设计-模块化房间.fr.md",
+      "targetFp": "5cfff7e422d2b035",
+      "parity": "ok"
     },
     "docs/设计-水位v2与房间划分.md": {
       "fp": "d3bc9ebc6301077a",
@@ -1917,13 +1946,15 @@
     },
     "docs/面板文案.md": {
       "fp": "7bbfef33f1044ddf",
-      "target": null,
-      "targetFp": null
+      "target": "docs/面板文案.fr.md",
+      "targetFp": "cab8e38fc8c4bbe1",
+      "parity": "ok"
     },
     "docs/首次唤醒走查.md": {
       "fp": "769131f2a9690703",
-      "target": null,
-      "targetFp": null
+      "target": "docs/首次唤醒走查.fr.md",
+      "targetFp": "a13bc794073fcc02",
+      "parity": "ok"
     },
     "docs/验收清单.md": {
       "fp": "c6c4bac2befd450f",
@@ -1931,14 +1962,16 @@
       "targetFp": null
     },
     "packages/dsh-gate/README.md": {
-      "fp": "b7f87f92628aa4b7",
-      "target": null,
-      "targetFp": null
+      "fp": "a0724d043490ec69",
+      "target": "packages/dsh-gate/README.fr.md",
+      "targetFp": "9d97f4fb9c69da29",
+      "parity": "ok"
     },
-    "skills/dsh-session-superagent-github/SKILL.md": {
+    "skills/dsh-session-superagent-github/SKILL.en.md": {
       "fp": "f21cc8335ceb0ae6",
-      "target": null,
-      "targetFp": null
+      "target": "skills/dsh-session-superagent-github/SKILL.md",
+      "targetFp": "c49248842897fe7f",
+      "parity": "ok"
     }
   }
 }

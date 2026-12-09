@@ -5,25 +5,25 @@
 
 ## [0.0.3] - 2026-12-08
 
-Correctifs client.js des issues #20 / #50 / #51 / #52 :
+Correctifs de l’interface pour les tickets #20, #50, #51 et #52.
 
 - **#20 Superagent introuvable** : la moitié navigateur s'enregistre désormais sous `dabou-dsh-superagent` (nom du paquet publié) — le manifeste hôte demande le module par nom de paquet ; l'ancien nom de paquet laissait le panneau non monté ;
-- **#50** : `routeCandidates` (helper pur) keeps the canonical route always probed and dedupes candidates — an old `/rN` prefix can no longer hide the canonical route after a prefix change ;
-- **#51** : `isIdempotentMethod` (helper pur) — automatic replay on transport error is reserved to idempotent actions ; a mutation with uncertain outcome throws a `resultUnknown` error instead of being resent (double billing) ;
-- **#52** : French becomes a first-class locale (`fr`, `fr-FR`, `fr_CA`…) in `modularCopy` with a complete `fr` catalog (key parity with zh asserted) ;
-- tests : `test/client-issues.test.mjs` (6 cases) ; five versions + CHANGELOG + MAINTENANCE aligned on 0.0.3.
+- **#50** : `routeCandidates` (helper pur) conserve la route canonique parmi les candidats et élimine les doublons lors d’un changement de préfixe `/rN` ;
+- **#51** : `isIdempotentMethod` (helper pur) — réserve la répétition automatique après erreur de transport aux actions idempotentes. Une écriture au résultat incertain renvoie une erreur `resultUnknown` ;
+- **#52** : ajoute la prise en charge du français (`fr`, `fr-FR`, `fr_CA`…) dans `modularCopy`, avec un test de parité des clés du catalogue chinois ;
+- tests : `test/client-issues.test.mjs` (6 cas) ; références de version, journal et registre de maintenance alignés sur 0.0.3.
 
 ## [0.0.2] - 2026-12-08
 
 Fix de câblage du bundle après le renommage npm (issue #14) :
 
-- `cordis.patch.yml` : le `name` de la ligne bundle (`session-superagent`) suit le nouveau nom de paquet (`dabou-dsh-superagent`) — sans ça, un install neuf du 0.0.1 cherche `node_modules/dsh-session-superagent` (suprimé) → composant « Ne fonctionne pas », panneau/orbite absents ;
+- `cordis.patch.yml` : le `name` de la ligne bundle (`session-superagent`) suit le nouveau nom de paquet (`dabou-dsh-superagent`) — sans ça, un install neuf du 0.0.1 cherche `node_modules/dsh-session-superagent` (supprimé) → composant « Ne fonctionne pas », panneau/orbite absents ;
 - tests `hub-preset` réalignés sur le nouveau nom de ligne ;
 - cinq versions + CHANGELOG + MAINTENANCE alignés sur 0.0.2.
 
 ## [0.0.1] - 2026-12-08
 
-Fork première release indépendante : sur instruction du owner (issue #14, 2026-12-08), le versionnaging repart de zéro à 0.0.1 et le nom du paquet npm devient `dabou-dsh-superagent`.
+Première version indépendante du fork. À la demande du mainteneur (#14, 8 décembre 2026), la numérotation reprend à 0.0.1 et le paquet npm devient `dabou-dsh-superagent`.
 
 - La commande d'installation suit le nouveau nom : `dsh plugin --profile <profile> add dabou-dsh-superagent` ; l'identité du plugin DSH (`dsh-session-superagent`) et le nom de la ligne profile restent inchangés (changer l'id d'une ligne est un major selon §5 — non fait dans ce batch)；
 - Embarque tout le travail fork depuis le baseline 2.0.118 : suivi GitLab (#7-#9), action de sync amont (#6), correction d'injection sessionController (#16)；

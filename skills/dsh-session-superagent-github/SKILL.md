@@ -1,14 +1,26 @@
 ---
 name: dsh-session-superagent-github
-description: Read and handle GitHub issues, pull requests, reviews, and watcher state with the session superagent tools.
+description: Consulter et traiter les issues, les pull requests, les revues GitHub et l’état de leurs surveillances avec les outils SuperAgent.
 ---
 
-Use `repo_here` to identify the repository of the current checkout when it is not already explicit. Use `watch_status` to inspect existing watchers before creating or changing one. When a user asks why an item did not wake the session, use `watch_trace` with the repository and issue or pull-request number instead of guessing from its current labels.
+[English version](./SKILL.en.md)
 
-Use `github` for GitHub REST reads. Start from the original issue or pull request, then read its timeline as needed: `repos/OWNER/REPO/issues/NUMBER` for the body, `repos/OWNER/REPO/issues/NUMBER/comments` for issue and pull-request conversation comments, `repos/OWNER/REPO/pulls/NUMBER/comments` for review comments, `repos/OWNER/REPO/pulls/NUMBER/reviews` for reviews, and `repos/OWNER/REPO/commits/SHA/check-runs` for CI. Follow pagination until the relevant context is complete; do not treat a truncated first page as the whole discussion. Preserve comment IDs, review-thread root IDs, paths, lines, and URLs when reporting evidence. Reads do not acknowledge an item or advance a watermark.
+Identifie le dépôt courant avec `repo_here` si sa référence manque. Consulte les surveillances avec `watch_status` avant d’en créer ou d’en modifier une. Pour expliquer l’absence de notification, appelle `watch_trace` avec le dépôt et le numéro de l’issue ou de la pull request.
 
-For a review comment URL ending in `#discussion_rID`, identify the root comment of that review thread before answering. Reply through `github` with method `POST`, path `repos/OWNER/REPO/pulls/NUMBER/comments/ROOT_ID/replies`, a JSON `body` containing the reply text, and `confirm: true`. Do not use the issue-comment endpoint for a review-thread reply. Resolve a thread only after its concern is actually addressed, using the GitHub GraphQL `resolveReviewThread` mutation through `github`; a resolution is not a substitute for an explanatory reply.
+Utilise `github` pour lire l’API REST GitHub. Consulte d’abord le signalement d’origine, puis les ressources pertinentes.
 
-Use `watch_ack` only after an issue or pull request is handled. It applies the acknowledgement label and advances the local issue-watch watermark; its `number` is written without `#`. A `note` records the disposition, while `comment: true` also posts that note and therefore requires non-empty note text. For pull-request comment watches, `watch_pr_ack` advances only the local comment watermark; it neither posts a reply nor resolves a review thread. Never use either acknowledgement tool as a substitute for the requested implementation, verification, or source-thread response.
+| Ressource | Chemin |
+| --- | --- |
+| Description de l’issue ou de la pull request | `repos/OWNER/REPO/issues/NUMBER` |
+| Discussion générale | `repos/OWNER/REPO/issues/NUMBER/comments` |
+| Commentaires de revue sur le code | `repos/OWNER/REPO/pulls/NUMBER/comments` |
+| Revues | `repos/OWNER/REPO/pulls/NUMBER/reviews` |
+| Vérifications CI | `repos/OWNER/REPO/commits/SHA/check-runs` |
 
-All writes through `github` require `confirm: true`. Before writing, report the intended target and content, then read the result back when the operation matters. Keep credentials inside the plugin and do not place tokens in paths, bodies, notes, comments, or output.
+Parcours les pages nécessaires pour retrouver le contexte. Dans le compte rendu, conserve les identifiants des commentaires et des racines de discussion, les chemins, les lignes et les URL. Une lecture conserve le point de suivi actuel.
+
+Pour répondre à une URL terminée par `#discussion_rID`, retrouve le commentaire racine. Utilise `github` avec la méthode `POST`, le chemin `repos/OWNER/REPO/pulls/NUMBER/comments/ROOT_ID/replies`, le texte de la réponse dans le champ JSON `body` et `confirm: true`. La réponse reste ainsi dans le fil de revue. Lorsque le point a été traité et expliqué dans ce fil, sa résolution peut être enregistrée avec la mutation GraphQL `resolveReviewThread` via `github`.
+
+Après traitement d’une issue ou d’une pull request, `watch_ack` applique l’étiquette de traitement et avance le point de suivi local de la surveillance d’issues. Indique `number` sans dièse. Le champ `note` consigne le résultat. Avec `comment: true`, cette note doit être renseignée car elle sera également publiée. Pour la surveillance des commentaires de pull request, `watch_pr_ack` avance uniquement le point de suivi local. Réponds dans le fil d’origine et réalise les modifications et vérifications demandées avant d’accuser réception.
+
+Toute écriture par `github` exige `confirm: true`. Précise la cible et le contenu prévus avant l’envoi, puis relis le résultat pour vérifier une opération importante. Les identifiants restent gérés par le plugin. Garde les jetons hors des chemins, des corps de requête, des notes, des commentaires et des sorties.

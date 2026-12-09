@@ -1,76 +1,93 @@
-// 术语表 ↔ 面板用词双向对照：
-//   ① 术语表里哪些词在面板文案里根本没出现（可能是死词，或面板已经不用这个说法）；
-//   ② 面板里出现了哪些"看起来是术语"的词，但术语表没解释（客户会卡住）。
-//
-// 判据（审核 T25 FN-1：以前这个脚本**没有退出码**，连 audit-exit-codes 都看不见它）：
-//   ① 术语表必须存在且非空（整块被删 = 客户再也查不到术语 → 红）；
-//   ② 「面板在用但术语表没解释」必须为 0（这是客户真会卡住的地方 → 红）；
-//   ③ 「术语表里但面板没出现」（死词）只报告，不红 —— 双向对齐是判断活。
-//
-// 用法：node scripts/audit-glossary.mjs
+// Audit both glossaries against the visible copy from the same panel and locale.
+// A missing definition fails the gate. An entry unused in the sampled views is advisory.
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { deskQueue, loadClient, walk } from '../test/fixtures/panel-harness.mjs'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const clientSource = readFileSync(join(ROOT, 'client.js'), 'utf8')
+const root = fileURLToPath(new URL('../', import.meta.url))
 
-// ① 抽术语表。
-// 2.0.59 起术语数据抽成 `glossaryRows()` 函数（弹层与设置页共用一份，避免两处漂移），
-// 所以优先认函数体；老写法（直接内联在 Modal 里）仍然兜底 —— 别让脚本只认一种形状，
-// 否则重构一次术语表就会「审计说全都没解释」。
-const fnAt = clientSource.indexOf('const glossaryRows = () => [')
-const glossaryBlock = fnAt >= 0
-  ? clientSource.slice(fnAt, (() => {
-      const end = clientSource.indexOf('\n      ]', fnAt)
-      return end < 0 ? clientSource.length : end
-    })())
-  : (() => {
-      const glossaryTitle = /title:\s*[^\n]*?术语表'/.exec(clientSource)
-      const glossaryStart = glossaryTitle ? glossaryTitle.index : -1
-      return glossaryStart < 0 ? '' : clientSource.slice(
-        glossaryStart,
-        clientSource.indexOf(']) })))', glossaryStart),
-      )
-    })()
-// 值可能由品牌/配置拼接（如 `['唤醒', '...【' + BRAND + '】...']`），只取稳定的词条名。
-const terms = [...glossaryBlock.matchAll(/\[\s*'([^']+)'\s*,/g)].map((m) => ({ term: m[1], meaning: '' }))
-
-// ② 面板文案（直接跑快照脚本拿当前文本，避免读旧文件）
-let copy = ''
-try {
-  copy = execFileSync('node', ['scripts/render-panel-copy.mjs'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-} catch {
-  copy = readFileSync(join(ROOT, 'docs', '面板文案.md'), 'utf8')
+// Each row names the glossary entry and the forms used elsewhere in the panel.
+// Keep low-level terms in the list even when the panel does not currently mention them.
+const technical = {
+  zh: [
+    ['上限'], ['限流'], ['轮询'], ['唤醒'], ['隔离'], ['临时副本', '副本'], ['过滤'],
+    ['时段'], ['凭证'], ['ack'], ['goal'], ['盯办'], ['冷却'], ['水位'], ['去重'], ['幂等'], ['游标'],
+  ],
+  fr: [
+    ['Limites', 'limite', 'plafond', 'plafonds'], ['Limitation', 'limitations'],
+    ['Vérification périodique', 'vérifications périodiques', 'interrogation', 'interrogations', 'polling'],
+    ['Réveil', 'réveils'], ['Exécution isolée', 'exécutions isolées', 'isolation'],
+    ['Copie temporaire', 'copies temporaires', 'copie de travail temporaire', 'copies de travail temporaires'],
+    ['Filtres', 'filtre'], ['Plages actives', 'plage active', 'plage horaire', 'plages horaires'],
+    ['Identifiants', 'identifiant'], ['ack', 'acquittement'], ['goal', 'objectif', 'objectifs'],
+    ['Suivi', 'suivis'], ['Délai de refroidissement', 'cooldown'], ['Niveau de suivi', 'watermark'],
+    ['Déduplication'], ['Idempotence'], ['Curseur', 'curseurs'],
+  ],
 }
-const copyText = copy.split(String.fromCharCode(10)).filter((line) => line.startsWith('- ')).join(String.fromCharCode(10))
 
-// ③ 面板里可能"需要解释"的词（固定词表，避免主观）
-const TECHNICAL = ['上限', '限流', '轮询', '唤醒', '隔离', '副本', '过滤', '时段', '凭证', 'ack', 'goal', '盯办', '冷却', '水位', '去重', '幂等', '游标']
-
-const deadTerms = terms.filter((t) => !copyText.includes(t.term))
-const explained = new Set(terms.map((t) => t.term))
-// "副本" 被 "临时副本" 覆盖、"上限" 被条目名覆盖，都算已解释（双向包含即算命中）
-const isExplained = (word) => [...explained].some((term) => term.includes(word) || word.includes(term))
-const unexplained = TECHNICAL.filter((word) => copyText.includes(word) && !isExplained(word))
-
-console.log('术语表 ' + terms.length + ' 条 / 面板文案 ' + copyText.split(String.fromCharCode(10)).length + ' 行')
-console.log('---')
-if (deadTerms.length > 0) {
-  console.log('术语表里但面板没出现（可能是死词，或面板换了说法）：')
-  for (const t of deadTerms) console.log('  ' + t.term + ' —— ' + t.meaning.slice(0, 40))
-} else {
-  console.log('· 术语表里每个词都在面板里出现过（0 条死词）')
+function nodeText(node) {
+  return walk(node).filter((part) => part.type === '#text').map((part) => part.text).join('').trim()
 }
-console.log('---')
-if (terms.length === 0) {
-  console.log('FAIL 术语表是空的：解析不到任何词条（Modal 被改名或被删了？）')
-  process.exitCode = 1
-} else if (unexplained.length > 0) {
-  console.log('FAIL 面板在用但术语表没解释（客户可能卡住）：')
-  for (const word of unexplained) console.log('  ' + word)
-  process.exitCode = 1
-} else {
-  console.log('PASS 面板里的技术词都有解释（术语表 ' + terms.length + ' 条）')
+
+function glossary(locale) {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(({ opts }) => opts.name === 'main' && opts.key === 'session-superagent')
+  const body = { locale, watchers: [] }
+  const queue = deskQueue({ loading: false, error: null, body }, null, {}, 'settings')
+  queue[14] = 'glossary'
+  const lists = walk(render(desk, queue)).filter((node) =>
+    node.type === 'dl' && node.props.className?.split(/\s+/).includes('dt-kv'))
+  if (lists.length !== 1) throw new Error('Une liste de définitions attendue, ' + lists.length + ' trouvée(s).')
+  return lists[0].props.children.map((row) => {
+    const term = row.props.children.find((node) => node.type === 'dt')
+    const description = row.props.children.find((node) => node.type === 'dd')
+    return { term: nodeText(term), description: nodeText(description) }
+  })
+}
+
+function panelLabels(locale) {
+  const rendered = execFileSync(process.execPath, ['scripts/render-panel-copy.mjs', '--locale=' + locale],
+    { cwd: root, encoding: 'utf8' })
+  return rendered.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2))
+}
+
+function normalize(text, locale) {
+  const lower = text.normalize('NFC').toLocaleLowerCase(locale)
+  // Space delimiters match whole French words, including watch_ack and l’objectif.
+  return locale === 'fr' ? ' ' + lower.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ' : lower
+}
+
+function audit(locale) {
+  const entries = glossary(locale)
+  const labels = panelLabels(locale)
+  if (!entries.length || !labels.length) throw new Error('Le glossaire ou la liste des textes du panneau est vide.')
+
+  const copy = labels.map((label) => normalize(label, locale)).join('\n')
+  const terms = new Set(entries.map(({ term }) => normalize(term, locale)))
+  const appears = (word) => copy.includes(normalize(word, locale))
+  const missing = technical[locale].filter(([term, ...forms]) =>
+    [term, ...forms].some(appears) && !terms.has(normalize(term, locale)))
+  const incomplete = entries.filter(({ term, description }) => !term || !description)
+  const unused = entries.filter(({ term }) => {
+    const forms = technical[locale].find(([title]) => title === term) || [term]
+    return !forms.some(appears)
+  })
+
+  // The Chinese count and indented advisory rows are consumed by preflight.
+  console.log(locale === 'zh' ? '术语表 ' + entries.length + ' 条' : 'Glossaire français : ' + entries.length + ' entrées')
+  console.log('[' + locale + '] ' + labels.length + ' libellés, ' + unused.length + ' entrées absentes des vues échantillonnées.')
+  for (const { term } of unused) console.log('  [' + locale + '] ' + term)
+  for (const [term] of missing) console.error('FAIL [' + locale + '] Terme employé sans entrée de glossaire : ' + term)
+  for (const { term } of incomplete) console.error('FAIL [' + locale + '] Entrée incomplète : ' + (term || '(terme vide)'))
+  if (missing.length || incomplete.length) process.exitCode = 1
+  else console.log('PASS [' + locale + '] Tous les termes techniques employés ont une définition.')
+}
+
+for (const locale of ['zh', 'fr']) {
+  try {
+    audit(locale)
+  } catch (error) {
+    console.error('FAIL [' + locale + '] ' + error.message)
+    process.exitCode = 1
+  }
 }

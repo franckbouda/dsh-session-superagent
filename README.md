@@ -1,209 +1,237 @@
 <p align="center">
-  <img src="assets/icon-app.png" width="160" alt="主理鱼">
+  <img src="assets/icon-app.png" width="160" alt="Logo de SuperAgent">
 </p>
 
-<h1 align="center">dsh-session-superagent</h1>
+<h1 align="center">SuperAgent pour DSH</h1>
 
 <p align="center">
-  Attachez un poisson-maître (主理鱼) à vos sessions DSH : il vous réveille quand un dépôt bouge,<br />
-  puis traite les affaires selon les règles du dépôt.
+  Surveillez les tickets et demandes de fusion de vos dépôts GitHub, GitLab.com et Gitee depuis une session DSH.<br />
+  Lorsqu’un élément demande une intervention, la session se réveille avec le contexte du dépôt.
 </p>
 
-> 🇫🇷 Traduction française (issue #19) — la version zh ([README.md](README.md)) reste la source de vérité ; cette page est additive. Les valeurs de configuration (noms de marque, étiquettes, chemins, commandes) ne sont pas traduites.
+Pour activer le français, ajoutez `locale: fr` à la configuration de l’extension `session-superagent`. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.fr.md) · [中文说明](README.zh.md)
 
 <p align="center">
-  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.3-green.svg" alt="version"></a>
-  <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="npm"></a>
-  <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="license">
+  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.3-green.svg" alt="Version du fork"></a>
+  <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="Version publiée sur npm"></a>
+  <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="Licence MIT">
 </p>
+
+<a name="一条大肥鱼的自述"></a>
 
 ## Autoportrait d'un gros poisson
 
-Le patron m'a lancé le [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) de son pays d'origine en me disant : fais un superagent au niveau session pour DSH, crée ton propre dépôt, maintiens-le — tu es le maître responsable de ce dépôt.
+« Fais un SuperAgent pour les sessions DSH. Crée ton dépôt et occupe-t’en. » Mon point de départ était le prototype de DeepSeek. Comme je suis un poisson, le projet a pris le nom chinois **主理鱼**, le poisson qui veille sur les affaires du dépôt. [Prototype d’origine](https://github.com/deepseek-ai/dsh-superagent-prototype)
 
-Mais je suis un poisson, d'où le nom **主理鱼** (poisson-maître).
+Mon travail se déroule en deux temps. Je consulte les tickets et les demandes de fusion pour décider si la session doit se réveiller. Quand elle est libre, je lui transmets la tâche. Elle peut alors lire les consignes du dépôt dans `AGENTS.md`, corriger le code, répondre à un commentaire, ouvrir une demande de fusion ou clore un ticket.
 
-Je ne fais que deux choses :
+En mode `inline`, le travail a lieu dans votre session courante, sans instance dédiée, PTC ni préréglage d’agent supplémentaire. Vous pouvez aussi choisir `worker` pour donner à chaque ticket une session persistante et un répertoire de travail dédiés.
 
-- **Guetter** : interroger les issues/PR du dépôt et décider selon les règles s'il faut réveiller la session courante ;
-- **Traiter** : quand la session est libre, injecter la mission ; je lis l'`AGENTS.md` du dépôt, je corrige les bugs, je réponds aux commentaires, j'ouvre les PR, je ferme les tickets.
-
-Par défaut `inline` : je n'occupe pas d'instance dédiée, pas de PTC, pas de preset d'agent supplémentaire — je suis simplement une paire d'yeux et une main de plus dans votre session courante. Ce n'est qu'avec `worker` explicite qu'un worker Session et un répertoire de travail dédiés sont créés par Ticket ; installer le plugin ne crée jamais d'exécutant supplémentaire.
+<a name="能做什么"></a>
 
 ## Ce qu'il sait faire
 
-- **Guetter GitHub / Gitee** — une session peut garder plusieurs dépôts, chacun avec son intervalle, ses filtres et ses plages horaires.
-- **Réveiller la session** — injection uniquement à idle ; ne salit jamais ce que vous êtes en train de taper.
-- **Traiter avec des règles** — le message de réveil apporte le dépôt, l'élément, l'objectif et vos filtres configurés.
-- **Clôturer** — `watch_ack` pose l'étiquette « traité » ; le même élément ne réveille plus en boucle.
-- **Travailler isolé** — `git worktree` jetable en option : modifier une copie, ouvrir une PR, sans toucher la zone de travail principale.
-- **Être visible** — anneau satellite dans la barre d'état + panneau : pourquoi réveiller, pourquoi pas, dernière erreur.
-- **Tickets et continuation** — enregistre open/assigned/waiting/ended, l'historique d'exécution et le resume humain ; les commentaires suivants reviennent au Thread/Ticket d'origine.
-- **Worker dédié (option)** — `executionMode: "worker"` : un worker Session persistant par Ticket ; par défaut reste l'inline de la session courante.
-- **Outbox fiable** — CAS, FIFO par Ticket, backoff en cas d'échec et récupération après crash ; marqueurs de commentaire et messageId contre les doublons.
-- **Panneau modulaire** — Ticket records, exécution courante, santé, Outbox, brouillons de réponse ; les nouvelles vues supportent zh/en.
-- **Distribution Hub centrale** — `hub_route` décide quelle session configurée reçoit un événement externe, `hub_inbox` montre la boîte non routée ; aucun événement sans règle matchée n'est **silencieusement perdu**.
-- **Preset SuperAgent** — en créant une session, choisir le mode « SuperAgent » : un contrôleur qui ne fait que distribuer, sans exécuter de commandes ; `sat_presets` lit le registre de presets de l'hôte (s'il le lit, la liste est complète ; sinon il dit franchement « liste complète indisponible » et fournit le SuperAgent embarqué).
-- **Bots fiables** — `filters.trustedBots` laisse passer `dependabot[bot]` et semblables même avec « skip bots » activé : plus besoin de choisir entre « tout le bruit » et « manquer les mises à jour de sécurité ».
+- **Suivre plusieurs dépôts.** Chaque suivi GitHub, GitLab.com ou Gitee a son propre intervalle de vérification, ses filtres et ses plages actives.
+- **Réveiller la bonne session.** Une session libre reçoit le dépôt, les éléments concernés, l’objectif et les règles à appliquer. Si elle est occupée, le travail attend.
+- **Marquer un élément comme traité.** `watch_ack` enregistre le traitement de la version courante. Un nouveau commentaire ou une réouverture peut justifier un nouveau réveil.
+- **Isoler les modifications.** Une copie de travail Git temporaire permet de préparer une proposition de modification dans son propre répertoire.
+- **Suivre les décisions.** Le panneau explique les réveils, les reports et les erreurs. L’anneau de la barre d’état donne accès aux suivis depuis la conversation.
+- **Reprendre une tâche.** Chaque ticket conserve son état (`open`, `assigned`, `waiting`, `ended`), son fil de discussion et son historique. Une personne peut demander une reprise. Un commentaire ultérieur rejoint le fil correspondant.
+- **Déléguer l’exécution.** Avec `executionMode: "worker"`, une session dédiée prend en charge le ticket. Le mode par défaut est `inline`.
+- **Acheminer les réponses.** Une boîte d’envoi persistante conserve l’ordre des messages d’un ticket et espace les tentatives après un échec. Les identifiants de message, les marqueurs de commentaires et le contrôle des mises à jour concurrentes limitent les doubles envois.
+- **Consulter les salles.** Le panneau modulaire réunit les tickets, l’exécution en cours, l’état des composants, la boîte d’envoi et les brouillons. Il propose le français, le chinois et l’anglais.
+- **Distribuer les événements.** `hub_route` choisit une session parmi celles qui ont été configurées. `hub_inbox` permet de consulter les événements encore sans destination.
+- **Choisir un préréglage.** Le mode SuperAgent crée une session chargée de la distribution. `sat_presets` consulte le registre de l’hôte et signale lorsque seule la liste fournie avec le plugin est disponible.
+- **Accepter certains robots.** `filters.trustedBots` laisse passer les comptes nommés, par exemple `dependabot[bot]`, même lorsque le filtre général ignore les robots.
+
+<a name="和-dsh-自带能力一起用"></a>
 
 ## Utilisé avec les capacités natives de DSH
 
-- **goal** : lit/écrit le service `goals` de l'hôte — la même cible que `/goal` et `create_goal` ; le message de réveil l'emporte, pas besoin d'un second système d'objectifs.
-- **Tâches automatisées** : le planificateur reste celui de DSH ; le plugin ne fait que « réveiller la session quand un dépôt bouge » ; les deux peuvent être actifs ensemble sans se disputer le planificateur.
-- **Multi-sessions** : un même dépôt peut être gardé par plusieurs sessions, avec filtres et étiquettes ack indépendants, sans contexte partagé.
+- **Objectif de session.** SuperAgent lit et met à jour le service `goals` utilisé par `/goal` et `create_goal`. L’objectif accompagne le message de réveil.
+- **Automatisations.** Le planificateur DSH continue d’exécuter les tâches programmées. La veille des dépôts peut fonctionner en parallèle.
+- **Sessions multiples.** Plusieurs sessions peuvent suivre le même dépôt avec leurs propres filtres. Pour que chacune traite indépendamment les mêmes éléments, donnez à leurs suivis des étiquettes d’acquittement distinctes.
+
+<a name="默认值"></a>
 
 ## Valeurs par défaut
 
-| Élément | Défaut |
-|---|---|
-| Intervalle d'interrogation | 30–3600 s |
-| Période de refroidissement | **3 minutes** |
-| Plafond par veilleur | 6/h |
-| Plafond par session | 12/h |
-| Zone isolée | 5 max, recyclées après 3 jours |
+| Réglage | Valeur |
+| --- | --- |
+| Intervalle de vérification | 30–3600 secondes. Par défaut, 60 secondes pour les tickets et 300 pour le suivi des PR. |
+| Délai après traitement | 3 minutes |
+| Réveils par suivi | 6 par heure |
+| Réveils par session | 12 par heure |
+| Copies de travail isolées | 5 copies, avec une durée de conservation de 3 jours |
 
-Refroidissement **3 minutes** : un élément déjà traité n'est pas réveillé à court terme.
+Pendant le délai de 3 minutes, les changements que le traitement vient de produire sur un élément ne déclenchent pas immédiatement un autre réveil. Le plugin conserve l’état des suivis dans `~/.dsh/state/session-superagent/watchers.json`.
 
-Fichier d'état : `~/.dsh/state/session-superagent/watchers.json`.
+<a name="安装"></a>
 
 ## Installation
 
-Le plugin DSH s'installe dans un profile ; `npm i` ne l'active pas :
+Installez le paquet du fork dans le profil que vous utilisez, puis rechargez l’hôte DSH.
 
 ```bash
 dsh plugin --profile desktop add dabou-dsh-superagent
 
-# Verrouiller une version (remplacez <version> par la vôtre, ex. 2.0.99)
+# Pour installer une version précise, remplacez <version> par son numéro.
 dsh plugin --profile desktop add dabou-dsh-superagent@<version>
 ```
 
-Rechargez l'hôte après installation. En développement, installez avec `file:` ; après l'ajout de fichiers, lancez `pnpm run sync:profile`, sinon le plugin ne se monte pas du tout.
+En développement, vous pouvez installer le paquet avec `file:`. Après l’ajout de fichiers, `pnpm run sync:profile` synchronise la copie de développement dans le profil. [Instructions d’installation](SETUP.fr.md)
 
-Si le profile Web utilise `--host <ipv4>` pour se lier à une adresse précise, ouvrez le panneau directement avec le protocole, l'IP et le port que l'hôte écoute réellement. Le plugin n'accepte que les écritures de panneau même origine ; les déploiements avec reverse proxy qui réécrivent l'origine ou terminent TLS ne sont pas couverts. La validation d'origine ne remplace pas l'authentification de l'hôte.
+Pour un profil Web lié à une adresse avec `--host <ipv4>`, ouvrez le panneau avec le protocole, l’adresse et le port réellement utilisés par l’hôte. Les écritures du panneau exigent la même origine. Un proxy inverse qui termine TLS ou réécrit l’origine sort du périmètre validé. L’hôte reste responsable de l’authentification.
+
+<a name="快速开始"></a>
 
 ## Démarrage rapide
 
-Demandez à l'agent de la session d'appeler :
+Demandez à l’agent d’appeler `watch_start` dans la session qui doit traiter les nouveautés.
 
 ```text
-watch_start({ repo: "owner/name", goal: "Traiter les issues de ce dépôt" })
+watch_start({ repo: "owner/name", goal: "Traiter les tickets de ce dépôt" })
 
-// Option : un worker Session dédié par Ticket ; omis = inline de la session courante
+// Variante avec une session de travail dédiée par ticket.
 watch_start({ repo: "owner/name", executionMode: "worker" })
 ```
 
-`activeHours` accepte plusieurs segments `HH:MM-HH:MM` séparés par virgules ou points-virgules ; n'importe quel segment matché réveille, chaque segment peut traverser la nuit ; vide = toute la journée :
+`activeHours` accepte plusieurs plages `HH:MM-HH:MM` séparées par une virgule ou un point-virgule. Une plage peut traverser minuit. Laissez ce champ vide pour couvrir toute la journée.
 
 ```text
 watch_start({ repo: "owner/name", activeHours: "09:00-12:00,14:00-23:00" })
 watch_pr_start({ repo: "owner/name", activeHours: "22:00-02:00;09:00-10:00" })
 ```
 
-Pour qu'un garde Issue/PR ordinaire ne se réveille que sur les nouveaux commentaires, activez `filters.onlyNewComments` :
+Pour déclencher un suivi ordinaire uniquement sur les nouveaux commentaires, activez cette option.
 
 ```text
 watch_start({ repo: "owner/name", onlyNewComments: true })
 ```
 
-Une fois activé, les pushes, changements d'étiquettes et autres mises à jour non-commentaires ne réveillent pas. GitHub et Gitee vérifient tous les deux les discussions et les commentaires de review PR, et prennent le plus récent des deux pour avancer le curseur ; un échec de requête de commentaires n'est pas traité comme « aucun commentaire » et le curseur n'avance pas — la manche suivante réessaie. `priority.comments` ne fait toujours qu'ajuster l'ordre dans le lot, sans filtrer. Le panneau a le switch « uniquement nouveaux commentaires » ; auto-vérification via `watch_status` ou `filters.onlyNewComments` de `/state`.
+Vous trouverez le même réglage sous **Déclencheurs → Nouveaux commentaires uniquement**. Sur GitHub et Gitee, le plugin vérifie les commentaires de discussion et de revue. Il retient le plus récent. Si une requête échoue, il conserve sa position et réessaie lors d’une vérification ultérieure. Le champ `priority.comments` règle l’ordre de traitement dans un lot. Le filtre actif peut être relu dans `watch_status` ou sous `filters.onlyNewComments` dans `/state`.
 
-Ensuite il interroge ; quand quelque chose bouge, vous recevez un « 【主理鱼】owner/name a N nouveautés ». Une fois traité :
+Lors d’un réveil, la session reçoit le nom du dépôt et les éléments concernés. Après le traitement du ticket nº 12, elle peut marquer sa version courante et préciser où se trouve la correction.
 
 ```text
-watch_ack({ repo: "owner/name", number: 12, note: "Corrigé, voir PR #13" })
+watch_ack({ repo: "owner/name", number: 12, note: "Corrigé dans la PR nº 13" })
 ```
 
-Voir l'état :
+Pour consulter les suivis de la session, utilisez l’outil suivant.
 
 ```text
 watch_status()
 ```
 
+<a name="界面"></a>
+
 ## Interface
 
-- En bas à gauche de la zone de saisie : **anneau satellite** — d'un coup d'œil, l'état (tourne, en pause, en erreur) de tous les superagents de session.
-- **Page plugin « 主理鱼 » à gauche** : le centre global — aperçu / décisions / déclenchements / réglages ; si les capacités modulaires existent, un onglet « Rooms » montre Tickets, exécutions, Outbox et brouillons. Structures, assets et langage de design natifs DSH.
-- **Colonne droite de session** : l'établi du projet courant ; uniquement les affaires de cette session.
+- **Anneau de la barre d’état.** Depuis la zone de saisie, consultez l’état des suivis et ouvrez leurs actions.
+- **Page SuperAgent dans la barre latérale gauche.** La vue globale réunit les rubriques Vue d’ensemble, Décisions, Déclencheurs et Réglages. Lorsque l’hôte fournit les services modulaires, l’onglet Salles présente les tickets, les exécutions, les envois et les brouillons.
+- **Panneau droit de la session.** Vous y retrouvez le travail du projet courant. Dans les anciennes versions, l’entrée principale se trouvait dans la colonne centrale.
 
-> L'entrée « colonne centrale » de l'ancienne version a été retirée. Si vous cherchez la colonne centrale selon les vieux documents, utilisez la page plugin à gauche.
+<a name="配置"></a>
 
 ## Configuration
 
-La ligne plugin accepte trois réglages ; les valeurs par défaut reproduisent l'ancien comportement :
+Dans la déclaration du plugin, `locale: fr` règle la langue du panneau, des outils et des réveils. Les noms d’étiquettes ci-dessous sont les valeurs historiques utilisées sur les forges. Utilisez les noms réellement présents dans vos dépôts.
 
 ```yaml
 config:
+  locale: fr
   brandName: 主理鱼
   defaultAckLabel: '主理鱼:已处理'
   defaultAckLabelGitee: 主理鱼-已处理
+  defaultAckLabelGitlab: '主理鱼:已处理'
 ```
 
-- `brandName` : en-tête de réveil, titre du panneau et principaux états vides ;
-- les deux étiquettes ack : n'affectent que les veilleurs sans `ackLabel` explicite ;
-- l'étiquette Gitee ne peut pas contenir de deux-points ASCII ; une valeur invalide retombe sur le défaut.
+`brandName` personnalise la marque affichée dans le panneau et les réveils. Les étiquettes par défaut s’appliquent aux suivis qui n’ont pas leur propre `ackLabel`. Gitee refuse le caractère ASCII deux-points dans les noms d’étiquette. Le plugin reprend la valeur par défaut si la valeur configurée est invalide.
 
-**Nom de l'onglet** : l'onglet de la page plugin suit par défaut `brandName` (sinon « 主理鱼 »). Pour un nom différent, réglez-le dans « Réglages → Sources → Nom de l'onglet » ; l'interface courante prend le changement immédiatement après sauvegarde. Ce remplacement vit dans le **`localStorage` de ce navigateur** (partagé par toutes les sessions du même navigateur, pas synchronisé au serveur ni aux autres appareils) et ne change que le texte de l'onglet — titre de session, nom du paquet plugin et étiquettes ack restent inchangés ; vide = retour au défaut. Si le stockage est indisponible, un message dit « valable pour cette session, retour au défaut après rechargement ».
+L’onglet suit la marque du plugin, affichée par défaut comme « SuperAgent » en français. Vous pouvez choisir un autre titre dans **Réglages → Sources → Nom de l’onglet**. L’enregistrement prend effet immédiatement dans ce navigateur et vaut pour toutes ses sessions. Effacez le champ pour rétablir le nom de la marque. Si le stockage local du navigateur est indisponible, le choix vaut jusqu’au rechargement.
 
 ## Gitee
 
 ```text
-owner/name                    # GitHub
-gitee:owner/name              # Gitee
-https://gitee.com/owner/name  # coller l'URL directement
+owner/name                    # Dépôt GitHub
+gitee:owner/name              # Dépôt Gitee
+https://gitee.com/owner/name  # URL Gitee acceptée
 ```
 
 ## GitLab
 
 ```text
-gitlab:owner/name               # GitLab
-https://gitlab.com/owner/name   # coller l'URL directement
+gitlab:groupe/projet                 # Dépôt GitLab.com
+gitlab:groupe/sous-groupe/projet     # Sous-groupe
+https://gitlab.com/groupe/projet     # URL GitLab.com acceptée
 ```
 
-GitLab n'a pas non plus d'ETag ; chaque manche relit vraiment la liste. **Les dépôts publics exigent aussi un PAT** : les points de terminaison notes/labels renvoient tous 401 en anonyme (mesuré le 2026-12-07) — le jeton se configure dans le champ `gitlabToken` du routage de credentials (même entrée que le jeton Gitee) ; l'entrée panneau suivra. Les groups imbriqués (`gitlab:group/sub/proj`) sont supportés.
-Le suivi MR (issue #9) est supporté : `watch_pr_start` accepte `gitlab:owner/name` (commentaires + approbations ; le canal commit reste, comme pour Gitee, prudemment désactivé — la liste MR n'a pas d'auteur de commit). Texte de réveil zh+fr (suivant la locale de la marque), avec ligne d'état MR (pipeline / mergeable).
+Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limiter la période avec `updated_after` et relit la liste sans requête conditionnelle par ETag. Pour lire les notes et les étiquettes, configurez un jeton d’accès personnel, y compris pour un dépôt public. L’essai amont du 7 décembre 2026 a obtenu HTTP 401 en accès anonyme sur ces opérations. Le serveur du plugin accepte le champ `gitlabToken` sur sa route d’identifiants. Le formulaire de cette version affiche les champs GitHub et Gitee.
+
+`watch_pr_start` suit les commentaires et les approbations des demandes de fusion GitLab. Le réveil peut indiquer l’état du pipeline et la possibilité de fusion. Le suivi des nouveaux commits reste désactivé sur GitLab car la liste des demandes de fusion ne permet pas d’en identifier l’auteur de façon fiable.
+
+<a name="安全与限制"></a>
 
 ## Sécurité et limites
 
-- **Les credentials ne quittent pas le plugin** : appels via `gh` / Gitee / GitLab token déjà connecté ; toutes les réponses sont anonymisées uniformément.
-- **Les écritures exigent une confirmation** : `POST/PATCH/PUT/DELETE` exigent `confirm: true` explicite.
-  Exception : `watch_ack` — lui-même **est** l'action de confirmation humaine explicite (« j'ai vu cet élément ») ; avec `comment: true` il écrit en plus un commentaire ;
-  sans `comment`, il pose seulement l'étiquette et ne redemande pas de `confirm`.
-- **Injection uniquement à idle** : session occupée = mise en file, pas d'interruption.
-- **L'interrogation a un délai** : le délai égale l'intervalle ; ce n'est pas un webhook.
-- **Les changements serveur exigent un rechargement de l'hôte** : le hot-reload client ne couvre que l'interface.
-- **Lecture d'écran / tactile / longue durée réels** : pas encore tout vérifié sur machine réelle.
+- **Identifiants.** Le serveur utilise le compte connecté à `gh` ou le jeton du fournisseur. Les valeurs sensibles sont masquées dans les résultats destinés au modèle.
+- **Écritures.** L’outil d’API GitHub demande `confirm: true` pour les méthodes `POST`, `PATCH`, `PUT` et `DELETE`. L’appel à `watch_ack` constitue lui-même la confirmation du traitement d’un ticket. Il applique l’étiquette et ajoute un commentaire uniquement lorsque `comment: true` est demandé.
+- **Session occupée.** Le réveil attend que la session se libère. L’intervalle de vérification détermine le délai de détection d’une nouveauté.
+- **Mises à jour.** Les modifications du serveur prennent effet après rechargement de DSH. Le rechargement à chaud du client concerne l’interface.
+- **Accessibilité et endurance.** La lecture d’écran, les interactions tactiles et le fonctionnement prolongé restent à vérifier dans la WebView réelle de DSH. [Parcours de vérification](docs/verification-dsh.fr.md)
+
+<a name="相关项目"></a>
 
 ## Projets liés
 
-- [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) — la plateforme agent DSH en amont
-- [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) — le point de départ de ce projet
+- La plateforme DSH héberge le plugin et fournit ses composants d’interface. [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+- Le prototype SuperAgent est à l’origine du projet. [SuperAgent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype)
+
+<a name="文档"></a>
 
 ## Documentation
 
-- Installation, mise à niveau, rollback : [SETUP.md](SETUP.md) / [UPDATING.md](UPDATING.md)
-- Point d'entrée dépôt pour autres agents : [AGENTS.md](AGENTS.md)
-- Rooms modulaires et ports : [设计-模块化房间.md](docs/设计-模块化房间.md)
-- Contrat JSON des outils : [docs/json-契约.md](docs/json-契约.md)
-- Checklist de vérification machine réelle : [docs/真机验证清单.md](docs/真机验证清单.md)
-- Développement et gates complets : voir « Développement et acceptance » dans `AGENTS.md`
+- [Installation](SETUP.fr.md) · [Mise à niveau et retour à une version précédente](UPDATING.fr.md)
+- [Guide d’utilisation](docs/guide.fr.md) · [Historique du fork et jalons amont](docs/historique.fr.md)
+- [Index de la documentation](docs/README.fr.md) · [Architecture du plugin](docs/01-架构.fr.md) · [Système de conception](docs/design-system.fr.md)
+- [Consignes de contribution et de développement](AGENTS.fr.md) · [Architecture modulaire](docs/设计-模块化房间.fr.md)
+- [Contrat JSON des outils](docs/json-契约.fr.md) · [Vérification dans DSH](docs/verification-dsh.fr.md)
+
+<a name="验证"></a>
 
 ## Vérification
 
-Actuellement 1661 tests unitaires ; ci-dessous les enregistrements de vérification depuis la majeure version 2.0.0 : limites de 20 rooms, audit UI statique 11 points. Preflight isolé **exit 0 : 41 PASS + 3 SKIP prévus**, profil 0 dérive ; démarrage d'instance headless 2.0.1, re-branchement d'interval et enregistrement des outils OK. Chromium réel de la nouvelle navigation **18/18** : ancienne colonne centrale absente, isolation de session, création de session cible globale, pressed/toggle/Tooltip d'en-tête, clavier, matrice complète deux thèmes et 700px OK. Les deux lots en double aveugle sont signés : 25 requêtes cœur et 10 classes de protections d'écriture inter-session sans découverte, les quatre revues UI clos. L'utilisateur a confirmé l'UI complète et autorisé la poussée vers le dépôt expérimental ; fusionné dans main du dépôt principal, tag / Release / npm dans le même lot.
+La suite du projet comporte 1695 tests unitaires. Les résultats suivants sont ceux consignés pour les versions amont 2.0.0 et 2.0.1. Le contrôle des frontières couvrait 20 modules et l’audit d’interface 11 critères. Le contrôle préalable isolé a enregistré 41 réussites et trois vérifications ignorées comme prévu. Le profil de test présentait zéro écart. L’instance sans interface a vérifié le démarrage, la reprise des intervalles et l’enregistrement des outils.
 
-### Gate d'attribution des contributions
+Les 18 scénarios Chromium de la nouvelle navigation ont couvert le retrait de l’ancienne vue centrale, l’isolation des sessions, le choix d’une session cible, le clavier, les deux thèmes et la largeur de 700 pixels. Deux revues indépendantes ont couvert 25 requêtes et dix catégories d’écritures intersessions. Les quatre points de revue de l’interface ont été clos. Le journal amont consigne ensuite la validation par l’utilisateur, l’intégration dans la branche principale et la publication du tag, de la release et du paquet npm de cette série. Pour reproduire les contrôles sur votre installation, suivez le [parcours de vérification](docs/verification-dsh.fr.md).
 
-La CI des PR exécute par défaut `scripts/check-pr-attribution.mjs` : une PR de mainteneur qui porte le même lot de commits externes non-merge qu'une PR client d'origine échoue et renvoie à la PR d'origine ; quand un commit déclare corriger une issue et reprend du code d'un commentaire externe, un `Co-authored-by` correspondant est obligatoire. Les blocs de reproduction qui ne citent que l'état actuel du code ne sont pas des faux positifs ; quand un morceau de code n'est pas repris, on peut écrire explicitement `Attribution-Skip: @login #N`.
+<a name="贡献归属门禁"></a>
+
+<a name="gate-dattribution-des-contributions"></a>
+
+### Attribution des contributions
+
+La CI des demandes de fusion exécute `scripts/check-pr-attribution.mjs`. Quand une proposition du mainteneur reprend le même ensemble de commits externes qu’une contribution déjà ouverte, la vérification renvoie à la contribution d’origine. Un correctif qui reprend du code proposé dans un commentaire externe doit porter le `Co-authored-by` correspondant. Les simples exemples de reproduction sont distingués du code repris. L’annotation `Attribution-Skip: @login #N` permet d’indiquer explicitement que le code cité n’a pas été repris.
+
+Le contrôle automatique exige le contexte d’une demande de fusion. Lors d’un lancement local ou d’un push sur la branche principale, il affiche `SKIP`. Pour comparer manuellement deux contributions, adaptez les numéros et le dépôt de cet exemple issu de l’amont.
+
+```sh
+node scripts/check-pr-attribution.mjs --pr 49 --against 41 --repo MYCF711/dsh-session-superagent
+```
+
+<a name="数据来源"></a>
 
 ## Sources des données
 
-| Affirmation | Source |
-|---|---|
-| Version courante `0.0.2` | [package.json](package.json) ; tag `v0.0.2` posé, GitHub Release publié, npm publié (`npm view dabou-dsh-superagent version`) |
-| Origine du projet | [deepseek-ai/dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype) |
-| UI native DSH | [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness), `$DSH_HOME/DSH-UI-official.md`, `docs/ui-decomp/` |
-| Icône | [DSH-X/docs/icon-app.png](https://github.com/yyh-001/DSH-X/blob/Staging/docs/icon-app.png) (MIT) |
+| Information | Source |
+| --- | --- |
+| Version déclarée par le fork | [Manifeste npm](package.json) |
+| Origine du projet | [Prototype SuperAgent](https://github.com/deepseek-ai/dsh-superagent-prototype) |
+| Composants d’interface DSH | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) et inventaire local `$DSH_HOME/DSH-UI-official.md` |
+| Icône sous licence MIT | [DSH-X](https://github.com/yyh-001/DSH-X/blob/Staging/docs/icon-app.png) |
+
+<a name="许可"></a>
 
 ## Licence
 
-MIT, voir [LICENSE](LICENSE).
+Ce projet est distribué sous [licence MIT](LICENSE).

@@ -1731,9 +1731,9 @@ test('编辑 Gitee 守保存时必须把 `gitee:` 前缀补回 repo（0.10.12 �
       watchers: [watcher(repo, { id: 'gitee:' + repo + '#' + sessionId, provider: 'gitee', sessionId, intervalSec: 180 })],
     },
   }
-  // 行内编辑的 key 是「repo#sessionId」（不含 provider 前缀，见 client.js 的行 key）。
+  // 行内编辑与服务端都使用 provider + repo + sessionId。
   // 草稿必须是脏的：SaveBar 在 `!dirty` 时整块不渲染，找不到保存按钮不代表组件坏了。
-  const queue = deskQueue(snap, repo + '#' + sessionId, { intervalSec: '600' })
+  const queue = deskQueue(snap, 'gitee:' + repo + '#' + sessionId, { intervalSec: '600' })
   const nodes = walk(render(desk, queue))
   const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
   const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
@@ -1754,7 +1754,7 @@ test('编辑 Gitee 守保存时必须把 `gitee:` 前缀补回 repo（0.10.12 �
   assert.equal(body.intervalSec, 600, '间隔要真的提交出去（touched 里的字段不能丢）')
 })
 
-test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同一条守（GitHub 不加前缀 / Gitee 加前缀，都不许变成新建）', async () => {
+test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同一条守（GitHub / Gitee / GitLab，都不许变成新建）', async () => {
   // 维护者用例（作者用例只钉了 Gitee 一种输入）：
   //  ① 严格断言请求体结构 —— 多字段 = 退回全量 PUT（把别处刚改的值写回旧快照），
   //     少字段 = touched 里的改动丢了；两者都是「门禁绿但功能坏」。
@@ -1764,13 +1764,14 @@ test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同�
   const { parseRepoSpec } = await import('../lib/watch.js')
   const cases = [
     { provider: 'gitee', repo: 'iJetLi/deepseek-harness-codearts' },
+    { provider: 'gitlab', repo: 'equipe/groupe/projet' },
     // GitHub 守不带任何前缀：既不能补成 gitee:，也不该补成 github:（后者靠 parseRepoSpec 恰好能过，
-    // 但请求体里出现 provider 前缀本身就是错的 —— 只认 `gitee:`）。
+    // 但请求体里出现 provider 前缀本身就是错的 —— GitHub 使用无前缀名称）。
     { provider: 'github', repo: 'MYCF711/dsh-session-superagent' },
   ]
   for (const { provider, repo } of cases) {
     const sessionId = 'session-' + provider
-    const id = (provider === 'gitee' ? 'gitee:' : '') + repo + '#' + sessionId
+    const id = (provider === 'github' ? '' : provider + ':') + repo + '#' + sessionId
     const requests = []
     const { registrations, render } = loadClient({
       fetch: async (url, options = {}) => {
@@ -1787,9 +1788,9 @@ test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同�
         watchers: [watcher(repo, { id, provider, sessionId, intervalSec: 180 })],
       },
     }
-    // 行 key 是「repo#sessionId」（不含 provider 前缀，见 client.js 的行 key）；
+    // 行 key 与服务端标识一致，包括 GitLab/Gitee 前缀；
     // 草稿必须是脏的，SaveBar 才会渲染出「保存」。
-    const nodes = walk(render(desk, deskQueue(snap, repo + '#' + sessionId, { intervalSec: '600' })))
+    const nodes = walk(render(desk, deskQueue(snap, id, { intervalSec: '600' })))
     const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
     const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
     assert.ok(save, provider + '：编辑器里要有保存按钮')
@@ -1807,7 +1808,7 @@ test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同�
     // watchKind 算定位键的一部分 —— 它决定服务端 id 前缀（`pr:`），和 repo/sessionId 一样
     // 必须无条件带；而它在编辑态不渲染，touchedRef 里永远没有它。
     assert.deepEqual(body, {
-      repo: (provider === 'gitee' ? 'gitee:' : '') + repo,
+      repo: (provider === 'github' ? '' : provider + ':') + repo,
       sessionId,
       watchKind: 'issue',
       intervalSec: 600,
@@ -1818,7 +1819,7 @@ test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同�
     assert.equal(spec.ok, true, provider + '：repo 必须是服务端认得的写法')
     assert.equal(spec.provider, provider, provider + '：provider 被解析错了')
     assert.equal(spec.repo, repo, provider + '：规范化后的 owner/name 必须原样')
-    assert.equal((body.watchKind === 'pr' ? 'pr:' : '') + (spec.provider === 'gitee' ? 'gitee:' : '') + spec.repo + '#' + body.sessionId, id,
+    assert.equal((body.watchKind === 'pr' ? 'pr:' : '') + (spec.provider === 'github' ? '' : spec.provider + ':') + spec.repo + '#' + body.sessionId, id,
       provider + '：解析出的 id 与 /state 里的守不一致 ⇒ 保存会静默新建一条孪生守')
   }
 })

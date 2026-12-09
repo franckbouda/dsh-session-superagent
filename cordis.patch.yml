@@ -1,6 +1,6 @@
 # dsh-session-superagent bundle layer.
 #
-# Inserts two rows at PROFILE scope:
+# Inserts the plugin and its two language-specific modes at PROFILE scope:
 #
 #   ① `session-superagent` — the plugin itself: GitHub/Gitee reads, watchers,
 #      dispatch and the Hub inbox. Every session in the profile can read GitHub,
@@ -9,6 +9,8 @@
 #      tools (no shell, no filesystem, no search). It can only decide *where* an
 #      event goes (`hub_route`) and hand it to the plugin, which owns delivery.
 #      Selecting it in a new session is all an operator has to do.
+#
+#   ③ `preset-hub-fr` — french translation of the same Hub, selectable as SuperAgent (français).
 #
 # Why the preset lives here and not in a separate installer: an agent preset is
 # an ordinary `@deepseek-ai/dsh-agent-preset` declaration carried by a bundle
@@ -111,6 +113,108 @@
                 - 候选只来自「已经配过守的会话」，插件拿不到宿主全部会话列表。
                 - 你无法确认目标会话真的处理完了。
                 - 你的判断可能错，所以每条分派都要写清：事件 / 目标 / 命中的规则 id / 依据。
+          # `maxBytes` is required by the plugin's own Config, not optional:
+          # omitting it does not fall back to a default — the whole preset row
+          # is reported `broken` and cannot compose a session. Copied value from
+          # the shipped `standard` preset.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          # A dispatcher must be able to ask when the rules cannot decide, and to
+          # keep collecting events on a schedule. Both are read-only-ish; neither
+          # widens the host permission surface.
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            # Copied verbatim from the shipped `standard` preset. Without this the
+            # Hub session sees only project/user skill roots and **not** the skills
+            # that ship with `dsh-agent-preset` (`dsh-doc` among them) — the row
+            # would be present but functionally blind. Verified 2026-12-03 against
+            # `dsh-web-app/presets/standard.patch.yml`.
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          # Hub sessions are long-lived; without compaction they die at the first
+          # context wall. Copied from the shipped `standard` preset verbatim —
+          # the provider and its consumers share one realm.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+    - id: preset-hub-fr
+      name: '@deepseek-ai/dsh-agent-preset'
+      disabled: !!js "!ctx.get('profileContext')?.startedBundles.includes('@deepseek-ai/dsh-web-app')"
+      config:
+        id: superagent-fr
+        name: SuperAgent (français)
+        description: Répartit les événements entre les sessions configurées avec hub_route et confie la livraison au plugin.
+        # Répertoire racine du worktree en mode isolé.
+        workdir: ""
+        # sat_presets lit les déclarations config des entrées preset-* dans les fichiers patch.
+        # Les préréglages du bundle intégré dans l’archive asar peuvent en être absents.
+        # Le champ sources indique l’origine des résultats et si la liste est complète.
+        delegatePreset: ""
+        order: 6
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: Tu es le répartiteur du Hub dans un espace de travail DSH.
+              suffix: |
+                Tu répartis les événements entre les sessions de projet déjà configurées. Le plugin assure leur livraison.
+                Tes outils servent au routage. La lecture du code, les modifications et les commandes relèvent de la session destinataire.
+
+                ## Réglages du préréglage
+                - Avec `isolated: true`, transmets le chemin du dépôt dans `watch_start({ workdir })`. Un chemin vide utilise le répertoire courant de l’hôte.
+                  En mode ordinaire, la session destinataire conserve son propre répertoire de travail.
+                - `delegatePreset` est sans effet dans `watch_start`. Consulte les préréglages avec `sat_presets` et laisse l’opérateur choisir sa configuration.
+                  Un résultat `partial:true` indique que seuls les manifestes accessibles ont été lus. Le sélecteur de modes de l’interface donne la liste complète.
+
+                ## Routage
+                1. Rassemble les événements à traiter. Compose chaque sujet avec les informations disponibles au format
+                   `channel:<canal> repo:<owner/name> cause:<issue|pr|repo> [labels:<a,b>]`.
+                   Recopie les étiquettes de `source.labels` à l’identique. En leur absence, omets le segment.
+                   Une règle telle que `{kind:"pattern", match:"labels:p1\\b", sessionId:"..."}` utilise ce segment.
+                2. Appelle `hub_route` pour chaque événement. Passe les règles dans l’ordre de priorité, la première correspondance l’emporte.
+                   - `{kind:'explicit', sessionId}` désigne la session indiquée par l’opérateur.
+                   - `{kind:'pattern', match:'<expression>', sessionId}` compare le sujet à une expression régulière.
+                   - `{kind:'llm'}` permet de choisir dans `candidates` si les règles précédentes ne correspondent pas.
+                     Crée alors la surveillance avec `watch_start` et `targetSessionId`. Si le choix reste incertain, demande l’enregistrement avec `record: true`.
+                     Avec `reason:'llm'`, la boîte de réception conserve une trace seulement si cet enregistrement est demandé.
+                3. Utilise le `targetSessionId` retourné. Si la réponse indique `reason:'unrouted'`, laisse l’événement dans la boîte de réception
+                   et indique le nombre d’événements sans destinataire. Une attribution approximative peut faire traiter le mauvais dépôt et perdre la demande d’origine.
+                4. `watch_start` avec `targetSessionId` crée une surveillance durable. Évite de la créer deux fois.
+
+                ## Compte rendu
+                La réponse de `hub_route` contient `schemaVersion`, `targetSessionId`, `ruleId`, `reason`, `candidates`, `skipped` et `recorded`.
+                Elle peut aussi contenir `rejectedTarget`, `why`, `whyText` et `pool`. Les champs `via` et `queued` sont absents.
+                `recorded: true` confirme l’enregistrement en boîte de réception. La valeur false indique une absence de trace, par exemple avec `record: false`. L’état d’achèvement doit être vérifié auprès de la session destinataire.
+                Les candidats proviennent des sessions ayant déjà une surveillance configurée. Pour chaque décision, indique l’événement, la session choisie,
+                l’identifiant de la règle et le motif. Signale les événements en attente.
           # `maxBytes` is required by the plugin's own Config, not optional:
           # omitting it does not fall back to a default — the whole preset row
           # is reported `broken` and cannot compose a session. Copied value from

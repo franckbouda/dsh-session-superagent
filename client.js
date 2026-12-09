@@ -37,7 +37,35 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState } = React
 
     // 服务端只传状态名；人话统一在客户端翻译，弹层与主面板共用。
-    const POLL_STALE_TEXT = { 'boot-miss': '重启后没跑起来', stalled: '轮询停了' }
+    // The host sends the selected language on /state. Only plugin-owned literals
+    // are translated here. Repository names, labels, drafts and comments pass through.
+    let panelLocale = 'zh'
+    if (typeof navigator !== 'undefined') selectPanelLocale(navigator.language)
+    function selectPanelLocale(value) {
+      if (typeof value !== 'string') return
+      panelLocale = /^fr(?:[-_]|$)/i.test(value.trim()) ? 'fr' : 'zh'
+    }
+    function displayedError(value) {
+      return value && ((panelLocale === 'fr' && value.displayError) || value.error)
+    }
+    const EVENT_LABEL_FR = Object.freeze({
+      acked: 'Traité', admission: 'Admission', 'cap-session': 'Limite de session', 'cap-watcher': 'Limite de suivi',
+      defer: 'Report', error: 'Erreur', observe: 'Observation', other: 'Autre', partial: 'Résultat partiel',
+      ratelimit: 'Limite de requêtes', timeout: 'Délai dépassé', unchanged: 'Aucun changement',
+      wake: 'Réveil', 'wake-deferred': 'Réveil reporté', 'wake-failed': 'Échec du réveil',
+    })
+    function uiText(chinese, french) {
+      return panelLocale === 'fr' ? french : chinese
+    }
+    function localizedDefinition(build) {
+      const byLocale = new Map()
+      return () => {
+        if (!byLocale.has(panelLocale)) byLocale.set(panelLocale, build())
+        return byLocale.get(panelLocale)
+      }
+    }
+
+    const POLL_STALE_TEXT = localizedDefinition(() => ({ 'boot-miss': uiText('重启后没跑起来', 'Le suivi n’a pas repris après le redémarrage'), stalled: uiText('轮询停了', 'Les vérifications périodiques se sont arrêtées') }))
 
     // Issue #35：本地回退 Modal 的 portal 通道。composer dock 的祖先可能带 transform / contain，
     // 那会让 position:fixed 以该祖先为包含块并被 overflow 裁掉 —— 确认层 footer 既看不见也点不到。
@@ -56,23 +84,23 @@ window.__ModuleLoader__.load({
       return current && current.id === id ? null : current
     }
 
-    function createHostUi({ React: HostReact, primitives } = {}) {
+    function createHostUi({ React: HostReact, primitives, localize = (source) => source } = {}) {
       if (!HostReact || typeof HostReact.createElement !== 'function' || typeof HostReact.isValidElement !== 'function') {
-        throw new TypeError('createHostUi 需要宿主 React.createElement 与 React.isValidElement')
+        throw new TypeError(localize('createHostUi 需要宿主 React.createElement 与 React.isValidElement', 'createHostUi requiert React.createElement et React.isValidElement'))
       }
       if (!primitives || (typeof primitives !== 'object' && typeof primitives !== 'function')) {
-        throw new TypeError('createHostUi 需要 DSH primitives')
+        throw new TypeError(localize('createHostUi 需要 DSH primitives', 'createHostUi requiert les composants DSH'))
       }
       const hostH = HostReact.createElement
       const primitive = (name) => {
         const value = primitives[name]
-        if (!value) throw new Error('DSH primitives.' + name + ' 不可用')
+        if (!value) throw new Error('DSH primitives.' + name + localize(' 不可用', ' est indisponible'))
         return value
       }
       const HostModal = ({ open, title, description, footer, onClose, className, children } = {}) => {
         if (!open) return null
         return hostH(primitive('Modal'), {
-          open, title, description, footer, onClose, className, closeLabel: '关闭',
+          open, title, description, footer, onClose, className, closeLabel: localize('关闭', 'Fermer'),
         }, children)
       }
       const HostToast = ({ item, onDone } = {}) => {
@@ -111,7 +139,7 @@ window.__ModuleLoader__.load({
         : null
       const HostTooltip = ({ text, icon = 'question', warn = false } = {}) => {
         const TooltipPrimitive = primitive('Tooltip')
-        if (!TooltipTrigger) throw new Error('DSH Tooltip 需要宿主 React.forwardRef')
+        if (!TooltipTrigger) throw new Error(localize('DSH Tooltip 需要宿主 React.forwardRef', 'L’infobulle DSH requiert React.forwardRef'))
         const [remountKey, setRemountKey] = HostReact.useState(0)
         const [scrollFocusSuppressed, setScrollFocusSuppressed] = HostReact.useState(false)
         const triggerNodeRef = HostReact.useRef(null)
@@ -246,26 +274,26 @@ window.__ModuleLoader__.load({
 
     const useOrbitConfirm = createOrbitConfirm({ React })
 
-    function createOrbitPopover({ React: HostReact, primitives } = {}) {
+    function createOrbitPopover({ React: HostReact, primitives, localize = (source) => source } = {}) {
       if (!HostReact || typeof HostReact.createElement !== 'function') {
-        throw new TypeError('createOrbitPopover 需要宿主 React.createElement')
+        throw new TypeError(localize('createOrbitPopover 需要宿主 React.createElement', 'createOrbitPopover requiert React.createElement'))
       }
       for (const hook of ['useRef', 'useCallback', 'useEffect']) {
         if (typeof HostReact[hook] !== 'function') {
-          throw new TypeError(`createOrbitPopover 需要宿主 React.${hook}`)
+          throw new TypeError(localize(`createOrbitPopover 需要宿主 React.${hook}`, `createOrbitPopover requiert React.${hook}`))
         }
       }
       if (typeof HostReact.createPortal !== 'function') {
-        throw new TypeError('createOrbitPopover 需要宿主 React.createPortal（从 react-dom 注入）')
+        throw new TypeError(localize('createOrbitPopover 需要宿主 React.createPortal（从 react-dom 注入）', 'createOrbitPopover requiert React.createPortal fourni par react-dom'))
       }
       if (!primitives || (typeof primitives !== 'object' && typeof primitives !== 'function')) {
-        throw new TypeError('createOrbitPopover 需要 DSH primitives')
+        throw new TypeError(localize('createOrbitPopover 需要 DSH primitives', 'createOrbitPopover requiert les composants DSH'))
       }
 
       const primitive = (name, kind) => {
         const value = primitives[name]
         if (kind === 'function' ? typeof value !== 'function' : !value) {
-          throw new Error(`DSH primitives.${name} 不可用；OrbitPopover 不会创建替代弹层`)
+          throw new Error(localize(`DSH primitives.${name} 不可用；OrbitPopover 不会创建替代弹层`, `Le composant DSH ${name} requis par le menu Orbit est indisponible`))
         }
         return value
       }
@@ -353,13 +381,13 @@ window.__ModuleLoader__.load({
 
         if (!open) return null
         if (!anchorRef || typeof anchorRef !== 'object') {
-          throw new TypeError('OrbitPopover 需要调用方传入 anchorRef')
+          throw new TypeError(localize('OrbitPopover 需要调用方传入 anchorRef', 'OrbitPopover requiert une référence anchorRef'))
         }
         if (!Number.isFinite(width) || width <= 0) {
-          throw new TypeError('OrbitPopover 需要调用方传入正数 width；适配器不推导业务宽度')
+          throw new TypeError(localize('OrbitPopover 需要调用方传入正数 width；适配器不推导业务宽度', 'OrbitPopover requiert une largeur positive'))
         }
         if (!portalTarget) {
-          throw new Error('OrbitPopover portal target 不可用；不会退化为非 portal surface')
+          throw new Error(localize('OrbitPopover portal target 不可用；不会退化为非 portal surface', 'Le portail du menu Orbit est indisponible'))
         }
         // 与独立适配器一致：先缩到视口内，再交给 DSH 计算坐标。
         const viewportWidth = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : width + 16
@@ -424,7 +452,7 @@ window.__ModuleLoader__.load({
       // 头部入口直接复用官方 Tooltip 包装 Button；InfoTip 适配器只服务它自己的问号 trigger。
       hostTooltipPrimitive = primitives.Tooltip || null
       if (primitives && primitives.Modal && primitives.Toast && primitives.IconWarningOutlineMedium) {
-        hostUi = createHostUi({ React, primitives })
+        hostUi = createHostUi({ React, primitives, localize: uiText })
         // Tooltip 独立探测：缺少它只回退 InfoTip，不把已接入的 Modal/Toast 一起降级。
         if (primitives.Tooltip && typeof React.forwardRef === 'function') hostTooltip = hostUi.Tooltip
       }
@@ -453,7 +481,7 @@ window.__ModuleLoader__.load({
         && typeof primitives.useDismissOnOutsidePointer === 'function') {
         const reactDom = require('react-dom')
         if (reactDom && typeof reactDom.createPortal === 'function') {
-          hostOrbit = createOrbitPopover({ React: { ...React, createPortal: reactDom.createPortal }, primitives })
+          hostOrbit = createOrbitPopover({ React: { ...React, createPortal: reactDom.createPortal }, primitives, localize: uiText })
           hostOrbitRow = primitives.DisclosureRow
         }
       }
@@ -470,9 +498,9 @@ window.__ModuleLoader__.load({
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
     const RIGHT_TAB_KIND = 'sessionSuperagent'
-    const RIGHT_TAB_UNAVAILABLE = '宿主 sidebarRight.openTab 服务不存在'
-    const RIGHT_TAB_DEFINITION_UNAVAILABLE = '宿主 sidebarRightTabs.register 服务不存在'
-    const RIGHT_TAB_DEFINITION_PENDING = '宿主 sidebarRightTabs 尚未注册本页签'
+    const RIGHT_TAB_UNAVAILABLE = localizedDefinition(() => (uiText('宿主 sidebarRight.openTab 服务不存在', 'Impossible d’ouvrir l’onglet : le service sidebarRight.openTab n’est pas disponible')))
+    const RIGHT_TAB_DEFINITION_UNAVAILABLE = localizedDefinition(() => (uiText('宿主 sidebarRightTabs.register 服务不存在', 'Impossible d’ajouter l’onglet : le service sidebarRightTabs.register n’est pas disponible')))
+    const RIGHT_TAB_DEFINITION_PENDING = localizedDefinition(() => (uiText('宿主 sidebarRightTabs 尚未注册本页签', 'L’hôte n’a pas encore enregistré cet onglet dans sidebarRightTabs')))
     let rightRegistrationError = null
     const HEADER_UTILITY_ID = 'session-superagent-current'
     let hostLayout = null
@@ -502,7 +530,7 @@ window.__ModuleLoader__.load({
 
     function openSessionSuperagentTab() {
       if (!hostSidebarRight || typeof hostSidebarRight.openTab !== 'function') {
-        throw new Error(RIGHT_TAB_UNAVAILABLE)
+        throw new Error(RIGHT_TAB_UNAVAILABLE())
       }
       // 右栏 session slot 自带当前 sessionId；调用方只传 kind，不拼 sidebar:// 地址或伪造 params。
       return hostSidebarRight.openTab(RIGHT_TAB_KIND)
@@ -532,18 +560,18 @@ window.__ModuleLoader__.load({
     // 会话头部与 Dock/Orbit 共用同一个判定：null 表示「现在点下去宿主一定按我们的 kind 打开」。
     // 只看 register 方法是否存在会把「服务在、注册却没跑到」显示成可点 —— 真机上就是那条红字。
     function rightTabIssue() {
-      if (!hostSidebarRight || typeof hostSidebarRight.openTab !== 'function') return RIGHT_TAB_UNAVAILABLE
-      if (!hostSidebarRightTabs || typeof hostSidebarRightTabs.register !== 'function') return RIGHT_TAB_DEFINITION_UNAVAILABLE
+      if (!hostSidebarRight || typeof hostSidebarRight.openTab !== 'function') return RIGHT_TAB_UNAVAILABLE()
+      if (!hostSidebarRightTabs || typeof hostSidebarRightTabs.register !== 'function') return RIGHT_TAB_DEFINITION_UNAVAILABLE()
       if (rightTabOwnedByUs()) return null
       // kind 在、但不是我们的 definition：可能被别的插件 shadow（extension band 更高）。
       try {
         const held = typeof hostSidebarRightTabs.get === 'function'
           ? hostSidebarRightTabs.get(RIGHT_TAB_KIND)
           : null
-        if (held && held.id !== RIGHT_TAB_ID) return '主理鱼右栏页签已被 ' + String(held.id || '其它插件') + ' 占用'
+        if (held && held.id !== RIGHT_TAB_ID) return uiText('主理鱼右栏页签已被 ', 'L’onglet SuperAgent du panneau droit est indisponible : ') + String(held.id || uiText('其它插件', 'un autre plugin')) + uiText(' 占用', ' l’utilise déjà')
       } catch {}
-      if (rightRegistrationError) return '主理鱼右栏注册失败：' + rightRegistrationError
-      return RIGHT_TAB_DEFINITION_PENDING
+      if (rightRegistrationError) return uiText('主理鱼右栏注册失败：', 'Impossible d’ajouter SuperAgent au panneau droit : ') + rightRegistrationError
+      return RIGHT_TAB_DEFINITION_PENDING()
     }
     // SEMVER_COMPARATOR_SOURCE_START
     // This block is duplicated verbatim in client.js because the browser UMD cannot import ESM.
@@ -672,8 +700,12 @@ window.__ModuleLoader__.load({
     const tabNameListeners = new Set()
 
     /** 当前页签名称：覆盖 > 品牌名 > 默认。 */
+    function displayBrand(value) {
+      return !value || value === TAB_NAME_DEFAULT ? uiText(TAB_NAME_DEFAULT, 'SuperAgent') : value
+    }
+
     function tabNameLabel() {
-      return normalizeTabName(tabNameOverride || tabNameBrand || TAB_NAME_DEFAULT)
+      return normalizeTabName(tabNameOverride || displayBrand(tabNameBrand))
     }
 
     /** 页签名变化时重注册（apply 里订阅）。返回清理函数。 */
@@ -730,14 +762,15 @@ window.__ModuleLoader__.load({
      * /state 的品牌名同步到页签（issue #11 的唯一品牌源）。变了才重注册；
      * 有本地覆盖时文案不变，因此不会为品牌名抖动重画。
      */
-    function syncTabNameBrand(value) {
+    function syncTabNameBrand(value, locale) {
       const before = tabNameLabel()
+      selectPanelLocale(locale)
       tabNameBrand = typeof value === 'string' ? value.trim() : ''
       if (tabNameLabel() === before) return before
       return notifyTabName(before)
     }
 
-    const UPDATE_UNKNOWN_HINT = '请求结果未知，请先重新检查 installed/running，再手动确认'
+    const UPDATE_UNKNOWN_HINT = localizedDefinition(() => (uiText('请求结果未知，请先重新检查 installed/running，再手动确认', 'Résultat inconnu. Vérifiez à nouveau la version installée et celle en cours d’exécution (installed/running), puis confirmez manuellement')))
     let BASE = CANONICAL_BASE
     /**
      * 挑「最新的那个服务端实例」。
@@ -839,14 +872,14 @@ window.__ModuleLoader__.load({
       let body = null
       try { body = text ? JSON.parse(text) : null } catch { body = { raw: text } }
       if (!res.ok) {
-        const error = new Error((body && body.error) || ('HTTP ' + res.status))
+        const error = new Error(displayedError(body) || ('HTTP ' + res.status))
         if (updatePost && res.status === 404) throw unknownUpdateError(error)
         throw error
       }
       // 页签名称跟随品牌名（issue #11 的唯一品牌源）：/state 是唯一带 brandName 的路由，
       // 所有读取都经过这里 —— 既不额外发请求，也不在本地另存一份品牌名。
       if (path.startsWith('/state')) {
-        try { syncTabNameBrand(body && body.brandName) } catch {}
+        try { syncTabNameBrand(body && body.brandName, body && body.locale) } catch {}
       }
       return body
     }
@@ -876,7 +909,7 @@ window.__ModuleLoader__.load({
     // ── 移植自官方 dsh-superagent 的设计系统（scripts/port-official-ui.mjs 生成）──
     // 官方 GUI 的 376 条选择器 / 40KB 样式原样搬过来，类名统一 `dt-` 前缀，不污染宿主。
     // 两个表单都有这个开关：文案只写一份，改的时候不会漏掉另一处
-    const ISOLATED_HINT = '隔离执行（每次唤醒开一个临时副本；在副本里改，用完自动回收）'
+    const ISOLATED_HINT = localizedDefinition(() => (uiText('隔离执行（每次唤醒开一个临时副本；在副本里改，用完自动回收）', 'À chaque réveil, les modifications se font dans une copie de travail temporaire. Elle est supprimée automatiquement après utilisation.')))
     const PORTED_CSS = "/* Hub three-column layout: sessions / dispatch / sources. Widths from measurement (1539px available => ~500px per column). Narrow panes degrade via container query, never via JS measurement. 2026-12-03: 加 max-width —— 容器撑到 1539px 时三列各 766px，一行字只占十分之一，视觉像三个空盒子；给整体上限后列宽落在 ~340px 更适合读。 */ .dt-hub3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 1100px; } .dt-hub3-col { min-width: 0; padding: 10px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 12px; background: var(--dsw-alias-bg-layer-2); } .dt-hub3-title { margin: 0 0 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--dsw-alias-label-secondary); } .dt-hub3-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; } .dt-hub3-row { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 18px; } .dt-hub3-name { min-width: 0; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-label-primary); } .dt-hub3-num { flex: none; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; } .dt-hub3-tag { flex: none; font-size: 11px; color: var(--dsw-alias-label-secondary); } .dt-hub3-empty { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); } .dt-hub3-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l3); font-size: 12px; color: var(--dsw-alias-label-secondary); } @container (max-width: 900px) { .dt-hub3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } } @container (max-width: 560px) { .dt-hub3 { grid-template-columns: minmax(0, 1fr); } } /* Panel layout and local UI controls styled with DSH `--dsw-alias-*` design tokens; one rule per line. */\n.dt-page { box-sizing: border-box; height: 100%; overflow: auto; scrollbar-gutter: stable; scroll-padding: 48px 0 72px; container-type: inline-size; padding: 28px clamp(24px, 4vw, 48px) 0; color: var(--dsw-alias-label-primary); }\n/* Deployment page rendered inside DSH Plugin Manager, which owns scrolling and padding. */\n.dt-embedded { container-type: inline-size; color: var(--dsw-alias-label-primary); }\n/* Disable sticky positioning inside DSH Plugin Manager, where the host container owns scrolling and bottom padding. */\n.dt-embedded .dt-savebar { position: static; }\n.dt-page > * + *, .dt-tabpanel > * + * { margin-top: 16px; }\n.dt-page > .dt-column, .dt-tabpanel > .dt-column { max-width: 960px; margin: 0 auto; padding-bottom: 48px; display: flex; flex-direction: column; gap: 24px; }\n.dt-head { position: relative; z-index: 3; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }\n.dt-search { position: relative; width: 240px; max-width: 100%; }\n.dt-search-results { position: absolute; top: calc(100% + 6px); right: 0; width: min(560px, 90cqw); max-height: 60vh; overflow: auto; padding: 8px 16px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 12px; background: var(--dsw-alias-bg-layer-2); box-shadow: var(--dsw-elevation-prominent); z-index: 5; display: flex; flex-direction: column; gap: 8px; }\n.dt-mark { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 25%, transparent); color: inherit; border-radius: 2px; }\n[data-platform='darwin'] .dt-page .dt-head { padding-top: var(--dsh-frame-top-clearance, 0px); }\n.dt-title { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--dsw-alias-label-secondary); }\n.dt-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }\n.dt-page .dt-tabs { overflow-x: auto; display: flex; gap: 20px; max-width: none; padding: 0; border-radius: 0; background: none; border-bottom: 0.5px solid var(--dsw-alias-border-l3); }\n.dt-segmented { width: 100%; max-width: 420px; box-sizing: border-box; display: inline-grid; gap: 2px; padding: 3px; border-radius: 9px; background: var(--dsw-alias-interactive-bg-hover); }\n.dt-ticket-body .dt-form { position: relative; z-index: 1; }\n.dt-form.dt-block { padding: 16px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 16px; gap: 16px; }\n.dt-block-title { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }\n.dt-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }\n.dt-section-title { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--dsw-alias-label-primary); }\n.dt-section-name { white-space: nowrap; }\n.dt-count { font-size: 14px; color: var(--dsw-alias-label-caption); font-variant-numeric: tabular-nums; font-weight: 400; } .dt-section-sub { font-size: 12px; line-height: 18px; font-weight: 400; color: var(--dsw-alias-label-caption); }\n.dt-hint { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }\n.dt-error { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-state-error-primary); }\n.dt-banner { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: 13px; line-height: 20px; background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent); overflow-wrap: anywhere; }\n.dt-banner.dt-danger { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); color: var(--dsw-alias-state-error-primary); }\n.dt-list { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }\n.dt-row { position: relative; min-width: 0; border-radius: 12px; padding: 10px 8px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: flex-start; }\n.dt-row.dt-link:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.dt-row-main { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }\n.dt-disclosure-body .dt-row-main { flex-basis: 0; }\n.dt-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; line-height: 20px; font-weight: 500; }\n.dt-open { max-width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.dt-open::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }\n.dt-open:focus-visible { outline: none; }\n.dt-open-wrap { white-space: normal; }\n.dt-open:focus-visible::after { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }\n.dt-row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-caption); overflow-wrap: anywhere; }\n.dt-row-quote { font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.dt-clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }\n/* Transparent block borders preserve vertical spacing when line clamping clips padding. */\n.dt-banner:is(.dt-clamp, .dt-clamp-8) { padding-block: 0; border-block: 8px solid transparent; }\n.dt-banner-label { font-weight: 500; }\n.dt-banner .dt-md { display: inline; }\n.dt-banner .dt-md > p:first-child { display: inline; }\n.dt-row-buttons { position: relative; z-index: 1; gap: 8px; margin-top: 4px; }\n.dt-row-actions { position: relative; z-index: 1; display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; font-size: 13px; line-height: 20px; }\n.dt-dot { flex: none; margin-top: 5px; }\n.dt-inline-link { position: relative; z-index: 1; color: var(--dsw-alias-link); text-decoration: none; }\n.dt-inline-link:hover { text-decoration: underline; }\n.dt-textlink { padding: 0; border: 0; background: none; font: inherit; color: var(--dsw-alias-link); cursor: pointer; text-align: left; }\n.dt-textlink:hover { text-decoration: underline; }\n.dt-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; line-height: 20px; }\n.dt-kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 13px; line-height: 20px; }\n.dt-kv dt { color: var(--dsw-alias-label-tertiary); }\n.dt-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }\n@container (max-width: 640px) { .dt-kv dt { margin-top: 4px; } .dt-kv dt:first-of-type { margin-top: 0; } }\n.dt-timeline-day { position: sticky; top: 0; z-index: 1; padding: 6px 0 2px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-weight: 500; list-style: none; background: var(--dsw-alias-bg-base); }\n.dt-event-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }\n.dt-event-head .dt-event-time { margin-left: auto; flex: none; font-size: 12px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }\n.dt-event-nums { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }\n.dt-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }\n.dt-event { padding: 12px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); display: flex; flex-direction: column; gap: 6px; min-width: 0; }\n.dt-event:last-child { border-bottom: 0; }\n.dt-event.dt-highlight { background: var(--dsw-alias-interactive-bg-hover); border-radius: 8px; padding-inline: 8px; margin-inline: -8px; }\n.dt-event-text { margin: 0; font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }\n.dt-event-actor { font-weight: 500; color: var(--dsw-alias-label-secondary); }\n.dt-event-quiet .dt-event-text { color: var(--dsw-alias-label-tertiary); }\n.dt-flow { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }\n.dt-clamp-8 { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }\n.dt-more { align-self: flex-start; font-size: 12px; }\n.dt-reveal { opacity: 0; }\n.dt-event:hover .dt-reveal, .dt-reveal:focus-visible { opacity: 1; }\n@media (hover: none) {\n  .dt-reveal { opacity: 1; }\n}\n.dt-event-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }\n.dt-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.dt-filters .dt-search { margin-left: auto; }\n.dt-form { display: flex; flex-direction: column; gap: 24px; }\n.dt-fieldset { display: flex; flex-direction: column; gap: inherit; min-width: 0; margin: 0; padding: 0; border: 0; }\n.dt-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 20px; min-width: 0; }\n.dt-field small { color: var(--dsw-alias-label-caption); font-size: 12px; }\n.dt-textarea { box-sizing: border-box; width: 100%; min-width: 0; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1, transparent); resize: vertical; }\n.dt-select { box-sizing: border-box; width: 100%; min-width: 0; height: 32px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: 8px; padding: 0 28px 0 8px; text-overflow: ellipsis; font: inherit; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1, transparent); }\n.dt-textarea:focus-visible, .dt-select:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }\n.dt-mono { font-family: var(--ds-font-family-code, Menlo, monospace); font-size: 12px; overflow-wrap: anywhere; }\n.dt-detail { margin-top: 2px; color: var(--dsw-alias-label-secondary); }\n.dt-savebar .dt-error { white-space: pre-line; }\n.dt-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; font-size: 13px; }\n.dt-subhead-actions { display: inline-flex; align-items: center; gap: 4px; }\n.dt-btn-busy .dt-btn-icon svg { animation: dt-spin 1s linear infinite; }\n.dt-subhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }\n.dt-rules, .dt-changes { list-style: none; margin: 0; padding: 0; }\n.dt-field-head { display: inline-flex; align-items: center; gap: 4px; color: var(--dsw-alias-label-secondary); }\n.dt-info { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; background: none; color: var(--dsw-alias-label-caption); cursor: help; }\n.dt-info:hover, .dt-info:focus-visible { color: var(--dsw-alias-label-secondary); }\n.dt-info:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; border-radius: 50%; }\n.dt-tooltip { position: fixed; z-index: 1100; width: max-content; max-width: min(320px, calc(100vw - 24px)); padding: 3px 7px; border-radius: 8px; background: var(--dsw-alias-tooltip-bg); color: var(--dsw-static-neutral-bluish-00); font-size: 13px; line-height: 20px; overflow-wrap: break-word; pointer-events: none; animation: dt-tooltip-in 150ms ease-in-out; }\n@keyframes dt-tooltip-in { from { opacity: 0; } }\n.dt-rules { border-top: 0.5px solid var(--dsw-alias-border-l2); }\n.dt-rule { display: flex; align-items: flex-start; gap: 12px; padding: 6px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }\n.dt-rule > :first-child { flex: 1; min-width: 0; }\n.dt-rule-preview { flex: 1; min-width: 0; margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dsw-alias-label-caption); }\n.dt-rule-switch { margin-top: 2px; flex: none; }\n.dt-rule-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-label-caption); }\n.dt-rule-dot[data-enabled] { background: var(--dsw-alias-brand-primary); }\n.dt-rule-body { display: flex; flex-direction: column; gap: 12px; padding: 8px 0 8px 28px; }\n.dt-model { display: flex; flex-direction: column; gap: 6px; }\n.dt-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }\n.dt-changes { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 20px; }\n.dt-changes li::before { content: '· '; color: var(--dsw-alias-label-caption); }\n.dt-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }\n.dt-modal.dt-glossary-modal { width: min(680px, 100%); }\n.dt-nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }\n.dt-nav-item:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.dt-nav-item[aria-current='true'] { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); font-weight: 500; }\n.dt-nav-item:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }\n.dt-changed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-brand-primary); flex: none; }\n.dt-add-skill { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l2); }\n.dt-prompt-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }\n.dt-editor { min-height: 360px; }\n.dt-inline-select { width: auto; }\n.dt-preview-part { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 2px 12px; border-left: 2px solid var(--dsw-alias-border-l3); }\n.dt-preview-head { font-size: 13px; line-height: 20px; display: flex; align-items: baseline; gap: 8px; }\ndiv.dt-preview-head { color: var(--dsw-alias-label-secondary); }\n.dt-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 16px; min-width: 0; }\n.dt-card-head { display: flex; align-items: center; gap: 12px; min-height: 28px; }\n.dt-card-head .dt-row-main { flex: 1 1 0; min-width: 64px; }\n.dt-card-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.dt-row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }\n.dt-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }\n.dt-rows-item { display: grid; grid-template-columns: repeat(var(--dt-columns), minmax(0, 1fr)) auto; gap: 8px; align-items: center; }\n.dt-filter-gap { flex: 1; }\n.dt-page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; width: 100%; }\n.dt-page-head > div:first-child { display: flex; flex-direction: column; gap: 4px; min-width: 0; }\n.dt-page-head .dt-toolbar { flex: 0 1 auto; margin-left: auto; }\n.dt-page-head > .dt-btn { margin-left: -10px; }\n.dt-page-title { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; width: 100%; }\n.dt-page-title h2 { margin: 0; flex: 1 1 auto; min-width: 0; font-size: 20px; line-height: 28px; font-weight: 500; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }\n.dt-status-line { margin-top: -16px; }\n.dt-plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 20px; }\n.dt-plain-list > li { position: relative; padding-left: 12px; }\n.dt-plain-list > li::before { content: ''; position: absolute; left: 0; top: 5px; bottom: 5px; width: 2px; border-radius: 1px; background: currentColor; opacity: 0.45; }\n.dt-details { display: flex; flex-direction: column; gap: 2px; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; }\n.dt-danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); }\n.dt-danger-zone .dt-btn { color: var(--dsw-alias-state-error-primary); }\n.dt-md { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }\n.dt-md p, .dt-md ul, .dt-md ol { margin: 0; }\n.dt-md ul, .dt-md ol { padding-left: 20px; display: flex; flex-direction: column; gap: 2px; }\n.dt-md-heading { font-weight: 500; }\n.dt-code { font-family: var(--ds-font-family-code, Menlo, monospace); font-size: 12px; padding: 0 4px; border-radius: 4px; background: var(--dsw-alias-bg-module-platform); }\n.dt-dot-wrap { display: inline-flex; flex: none; }\n.dt-search-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }\n.dt-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }\n.dt-legend-title { margin: 16px 0 6px; font-size: 13px; color: var(--dsw-alias-label-tertiary); }\n.dt-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }\n.dt-legend li { display: flex; align-items: center; gap: 6px; }\n.dt-legend .dt-dot { margin-top: 0; }\n.dt-savebar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding: 12px 0; background: var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1)); border-top: 0.5px solid var(--dsw-alias-border-l2); }\n.dt-savebar .dt-hint { margin-right: auto; }\n.dt-card > .dt-savebar, .dt-block > .dt-savebar { margin: 0 -16px -16px; padding: 12px 16px; border-radius: 0 0 16px 16px; }\n.dt-glossary { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }\n.dt-glossary th, .dt-glossary td { text-align: left; padding: 6px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); vertical-align: top; }\n.dt-glossary th { color: var(--dsw-alias-label-tertiary); font-weight: 400; }\n.dt-glossary th.dt-glossary-group { color: var(--dsw-alias-label-secondary); font-weight: 600; padding-top: 14px; }\n.dt-glossary th:nth-child(-n+2), .dt-glossary td:nth-child(-n+2) { white-space: nowrap; }\n.dt-values { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 16px 0 0; font-size: 13px; }\n.dt-values dt { color: var(--dsw-alias-label-tertiary); }\n.dt-values dd { margin: 0; }\n.dt-pre { margin: 0; padding: 12px; border-radius: 10px; background: var(--dsw-alias-bg-module-platform); font-family: var(--ds-font-family-code, Menlo, monospace); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 480px; overflow: auto; }\n.dt-pre ins { background: color-mix(in srgb, var(--dsw-alias-state-success-primary, green) 18%, transparent); text-decoration: none; }\n.dt-pre del { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 18%, transparent); text-decoration: none; }\n.dt-prompt { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; }\n.dt-prompt-nav { display: flex; flex-direction: column; gap: 2px; }\n.dt-prompt-nav button { justify-content: flex-start; }\n.dt-disclosure-body { padding: 8px 0 8px 28px; display: flex; flex-direction: column; gap: 8px; }\n@container (max-width: 640px) {\n  .dt-tab { padding: 0 8px; font-size: 13px; }\n  .dt-segment { padding: 0 10px; }\n  .dt-head { align-items: center; }\n  .dt-search-results { right: auto; left: 0; width: 100%; }\n  .dt-page-title h2 { font-size: 17px; line-height: 24px; }\n  .dt-status-line { margin-top: -12px; }\n  .dt-page .dt-tabs { display: flex; flex-wrap: nowrap; scrollbar-width: thin; }\n  .dt-page .dt-tab { flex: none; }\n  .dt-page .dt-tabs[data-more='end'] { mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }\n  .dt-page .dt-tabs[data-more='start'] { mask-image: linear-gradient(to right, transparent, #000 40px); }\n  .dt-page .dt-tabs[data-more='both'] { mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }\n  .dt-kv { grid-template-columns: 1fr; gap: 6px; }\n  .dt-grid3, .dt-prompt { grid-template-columns: 1fr; }\n  .dt-search { width: 100%; }\n  .dt-filters .dt-search { margin-left: 0; }\n}\n/* Local UI primitive styles (see controls.tsx). */\n.dt-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: none; border-radius: 18px; cursor: pointer; font: inherit; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-primary); background: transparent; padding: 0 14px; white-space: nowrap; }\n.dt-btn:disabled { cursor: not-allowed; opacity: 0.4; }\n.dt-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }\n.dt-btn-md { height: 36px; }\n.dt-btn-sm { height: 28px; font-size: 12px; line-height: 18px; padding: 0 10px; border-radius: 14px; }\n/* 主按钮：深色下 label-primary-foreground（深色）压绿底只有 4.09 —— 深色主题里前景该是浅的。 */\n/* 往白色混 70%：浅色下仍是浅字（4.5+），深色下变浅（>4.5），两边都过。 */\n.dt-btn-primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-static-neutral-bluish-00); }\n.dt-btn-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }\n.dt-btn-ghost { background: transparent; border: 0.5px solid var(--dsw-alias-border-l3); color: var(--dsw-alias-label-secondary); }\n.dt-btn-ghost:hover:not(:disabled), .dt-btn-outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n.dt-btn-ghost:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }\n.dt-btn-outline { border: 0.5px solid var(--dsw-alias-border-l3); }\n.dt-btn-icon { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; }\n.dt-tag { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 8px; font-size: 11px; line-height: 17px; font-weight: 500; white-space: nowrap; }\n.dt-tag[data-tone='outline'] { border: 0.5px solid var(--dsw-alias-border-l4); color: var(--dsw-alias-label-tertiary); }\n.dt-tag[data-tone='neutral'] { background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); }\n.dt-tag[data-tone='quiet'] { color: var(--dsw-alias-label-secondary); }\n.dt-tag[data-tone='success'] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent); color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 72%, var(--dsw-alias-label-primary)); }\n.dt-tag[data-tone='info'] { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent); color: var(--dsw-alias-state-business-primary); }\n/* 胶囊是「暂停/退避/判断」唯一的状态色：文字与 12% 同色底叠起来，浅色下警告只有 4.17。 */\n/* 往 label-primary 混 28%：浅色变深、深色变浅，两档都留出余量。 */\n.dt-tag[data-tone='warning'] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent); color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 72%, var(--dsw-alias-label-primary)); }\n.dt-tag[data-tone='danger'] { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 76%, var(--dsw-alias-label-primary)); }\n.dt-pill { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: none; border-radius: 12px; font: inherit; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); cursor: pointer; }\n.dt-pill:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.dt-pill-active, .dt-pill-active:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-button-ghost-active-fill); box-shadow: inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border); }\n.dt-tabs { display: grid; padding: 4px; border-radius: 12px; background: var(--dsw-alias-bg-module-platform); }\n.dt-tab { box-sizing: border-box; height: 34px; padding: 0 12px; border: 0.5px solid transparent; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 14px; line-height: 20px; white-space: nowrap; cursor: pointer; transition: color 180ms ease, background 180ms ease; }\n.dt-tab:hover { color: var(--dsw-alias-label-primary); }\n.dt-tab[aria-selected='true'] { color: var(--dsw-alias-label-primary); font-weight: 600; background: var(--dsw-alias-bg-layer-3); border-color: var(--dsw-alias-border-l3); }\n.dt-tab:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 4px; }\n.dt-segment { height: 28px; padding: 0 16px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color 120ms ease, background 160ms ease; }\n.dt-segment:hover:not(:disabled), .dt-segment[aria-selected='true'] { color: var(--dsw-alias-label-primary); }\n.dt-segment[aria-selected='true'] { background: var(--dsw-alias-bg-layer-1); box-shadow: var(--dsw-elevation-soft); }\n.dt-segment:disabled { cursor: default; opacity: 0.4; }\n.dt-segment:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }\n.dt-input { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 32px; min-width: 0; padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }\n.dt-input:focus-within { border-color: var(--dsw-alias-brand-primary); }\n.dt-input-icon { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; color: var(--dsw-alias-label-tertiary); }\n.dt-input input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font: inherit; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-primary); }\n.dt-input input/* 占位符：label-dimmed 在浅色下只有 2.17（深色 3.81），必须能读出来才叫占位符。 */\n/* 往 label-tertiary 混 60%：浅色变深、深色变浅，两档都过 4.5。 */\n::placeholder { color: color-mix(in srgb, var(--dsw-alias-label-dimmed) 40%, var(--dsw-alias-label-tertiary)); }\n.dt-input input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }\n.dt-field .dt-input, .dt-search .dt-input, .dt-add-skill .dt-input { display: flex; width: 100%; }\n.dt-switch { box-sizing: border-box; flex: 0 0 auto; width: 36px; height: 20px; padding: 2px; border: 0; border-radius: 10px; background: var(--dsw-alias-border-l3); cursor: pointer; }\n.dt-switch[aria-checked='true'] { background: var(--dsw-alias-brand-primary); }\n.dt-switch:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }\n.dt-switch-thumb { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--dsw-alias-label-primary-foreground); transition: transform 120ms ease; }\n.dt-switch[aria-checked='true'] .dt-switch-thumb { transform: translateX(16px); }\n.dt-state-dot { position: relative; display: inline-block; flex: none; width: 10px; height: 10px; color: var(--dsw-alias-state-idle-primary); }\n.dt-state-dot::after { content: ''; position: absolute; inset: 20%; border-radius: 50%; background: currentColor; }\n.dt-state-dot[data-state='done'] { color: var(--dsw-alias-state-success-primary); }\n.dt-state-dot[data-state='warning'] { color: var(--dsw-alias-state-warn-primary); }\n.dt-state-dot[data-state='error'] { color: var(--dsw-alias-state-error-primary); }\n.dt-spinner { flex: none; color: var(--dsw-alias-label-tertiary); }\n.dt-spinner g { transform-origin: center; animation: dt-spin 1.5s linear infinite; }\n.dt-spinner circle { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }\n.dt-spinner circle:first-child { opacity: 0.25; }\n.dt-spinner circle:last-child { stroke-dasharray: 18 150; }\n@keyframes dt-spin { to { transform: rotate(360deg); } }\n.dt-disclosure-row { display: flex; align-items: center; gap: 4px; min-height: 28px; min-width: 0; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }\n.dt-disclosure-row:hover { color: var(--dsw-alias-label-primary); }\n.dt-disclosure-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }\n.dt-disclosure-lead { position: relative; display: inline-flex; flex: none; width: 24px; height: 24px; align-items: center; justify-content: center; }\n.dt-disclosure-icon { display: inline-flex; align-items: center; justify-content: center; }\n.dt-disclosure-chevron { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; }\n.dt-disclosure-row:hover .dt-disclosure-icon, .dt-disclosure[data-open] .dt-disclosure-icon { visibility: hidden; }\n.dt-disclosure-row:hover .dt-disclosure-chevron, .dt-disclosure[data-open] .dt-disclosure-chevron { display: inline-flex; }\n.dt-disclosure-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.dt-modal-root { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: max(24px, var(--dsh-frame-top-clearance, 24px)) 24px; }\n.dt-modal-mask { position: absolute; inset: 0; background: var(--dsw-alias-bg-mask-1); backdrop-filter: var(--dsw-mask-blur); }\n.dt-modal { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 20px; width: min(380px, 100%); max-height: 100%; padding: 0 0 24px; overflow-x: hidden; overflow-y: auto; border-radius: 24px; background: var(--dsw-alias-bg-layer-2); box-shadow: var(--dsw-elevation-prominent); color: var(--dsw-alias-label-primary); outline: none; }\n.dt-modal-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 22px 14px 0 24px; }\n.dt-modal-header h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }\n.dt-modal-close { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: none; border-radius: 8px; background: transparent; cursor: pointer; color: var(--dsw-alias-label-secondary); }\n.dt-modal-close:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.dt-modal-description { margin: -8px 0 0; padding: 0 24px; font-size: 14px; line-height: 22px; }\n.dt-modal-body { min-width: 0; min-height: 0; overflow: auto; padding: 0 24px; }\n.dt-modal-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 24px; }\n.dt-modal-header, .dt-modal-description, .dt-modal-footer { flex-shrink: 0; }\n.dt-toast { position: fixed; top: 40px; left: 50%; z-index: 1100; pointer-events: none; width: max-content; max-width: min(640px, calc(100vw - 48px)); padding: 12px 16px; border-radius: 14px; background: var(--dsw-alias-toast-bg); color: var(--dsw-static-neutral-bluish-00); font-size: 14px; line-height: 22px; box-shadow: var(--dsw-shadow-lv3); transform: translateX(-50%); animation: dt-toast-in 160ms ease-out, dt-toast-fade 1000ms ease var(--dt-toast-hold, 3000ms) forwards; }\n@keyframes dt-toast-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }\n@keyframes dt-toast-fade { to { opacity: 0; visibility: hidden; } }\n@media (prefers-reduced-motion: reduce) {\n  .dt-tab, .dt-segment, .dt-switch-thumb, .dt-spinner g, .dt-btn-busy .dt-btn-icon svg, .dt-tooltip { transition: none; animation: none; }\n  .dt-toast { animation: dt-toast-fade 1000ms ease var(--dt-toast-hold, 3000ms) forwards; }\n}\n.dt-page .dt-tab { height: 34px; padding: 0 2px; border: 0; border-radius: 0; color: var(--dsw-alias-label-tertiary); font-size: 14px; }\n.dt-page .dt-tab[aria-selected='true'] { background: none; color: var(--dsw-alias-label-primary); font-weight: 500; box-shadow: inset 0 -1.5px 0 var(--dsw-alias-label-primary); }\n.dt-status-head { display: flex; align-items: center; gap: 8px; }\n.dt-status-title { margin: 0; flex: 1; display: flex; align-items: center; gap: 4px; font-size: 15px; line-height: 22px; font-weight: 600; }\n.dt-status-text { margin-left: auto; flex: none; font-size: 12px; font-weight: 400; color: var(--dsw-alias-label-secondary); }\n.dt-status-line .dt-status-text { margin-left: 0; }\n.dt-status-text[data-state='warning'] { color: var(--dsw-alias-state-warn-primary); }\n.dt-status-text[data-state='error'] { color: var(--dsw-alias-state-error-primary); }\n.dt-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n.dt-lv { white-space: nowrap; }\n.dt-lv-label { color: var(--dsw-alias-label-caption); }\n.dt-lv-value { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }\n.dt-chip { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 6px; overflow: hidden; font-size: 11px; line-height: 18px; color: var(--dsw-alias-label-secondary); }\n.dt-chip-source { padding: 0 6px; color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-module-platform); }\n.dt-chip-fact { padding: 0 6px; border-left: 0.5px solid var(--dsw-alias-border-l3); white-space: nowrap; }\n.dt-chip-label { margin-right: 4px; color: var(--dsw-alias-label-caption); }\n.dt-chip-link { position: relative; z-index: 1; text-decoration: none; cursor: pointer; transition: border-color 120ms ease; }\n.dt-chip-link:hover { border-color: var(--dsw-alias-brand-primary); }\n.dt-chip-link:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }\n.dt-chip-open { display: inline-flex; align-items: center; padding: 0 5px; border-left: 0.5px solid var(--dsw-alias-border-l3); color: var(--dsw-alias-brand-primary); }\n.dt-chip-problem, .dt-chip-problem .dt-chip-label { color: var(--dsw-alias-state-error-primary); }\n.dt-cards { gap: 8px; }\n.dt-att .dt-inline-link { font-size: 13px; font-weight: 500; }\n.dt-list > .dt-att { margin: 2px 8px; }\n.dt-att { padding: 10px 12px 10px 16px; border: 0; border-radius: 0; border-bottom: 0.5px solid var(--dsw-alias-border-l3); }\n.dt-att::before { content: ''; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 2px; border-radius: 1px; background: var(--dsw-alias-state-warn-primary); opacity: 0.7; }\n.dt-att-error::before { background: var(--dsw-alias-state-error-primary); }\n.dt-att-what { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-state-warn-primary); }\n.dt-att-error .dt-att-what, .dt-att-error .dt-att-what .dt-open { color: var(--dsw-alias-state-error-primary); }\n.dt-stats { display: flex; flex-wrap: wrap; gap: 6px 24px; padding: 10px 14px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 12px; background: var(--dsw-alias-bg-module-platform); }\n.dt-stat { display: inline-flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--dsw-alias-label-caption); }\n/* 可点的统计数字：去掉原生按钮外观，保留文字排版；选中时用浅底提示 */\n.dt-stat-btn { border: 0; background: none; padding: 2px 6px; margin: -2px -6px; border-radius: 8px; font: inherit; color: inherit; cursor: pointer; }\n.dt-stat-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }\n/* 浅色下 interactive-bg-hover 与白底只差 1.03：点了统计数字在按筛选，零视觉反馈。 */\n/* 换成品牌色 12% 底 + 0.5px 品牌色描边（两个主题都分得开）。 */\n.dt-stat-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent); box-shadow: inset 0 0 0 0.5px var(--dsw-alias-brand-primary); }\n.dt-stat-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }\n/* 统计条单位：按钮上的 color:inherit 会把单位染成数字色，所以单位单独一档。 */\n/* 浅色下 caption（#818b98）在白底只有 3.14–3.45，深色下同一档 4.34–5.07。 */\n/* 往 label-primary 混 30%：浅色变深、深色变浅，两个主题的对比度同时变好（不用新 token）。 */\n/* 注意选择器**不带** .dt-stat-btn 前缀 —— 带前缀就只作用于可点的格子，不可点的仍是旧色（真机踩过）。 */\n.dt-stat-unit { color: color-mix(in srgb, var(--dsw-alias-label-caption) 70%, var(--dsw-alias-label-primary)); }\n/* 选中的统计格：品牌色 12% 底会把单位压到 4.20，再往主色多混 10% 拉回来。 */\n.dt-stat-btn[aria-pressed='true'] .dt-stat-unit { color: color-mix(in srgb, var(--dsw-alias-label-caption) 58%, var(--dsw-alias-label-primary)); }\n.dt-stat-value { font-size: 14px; font-weight: 500; color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }\n.dt-more-link { font-size: 12px; font-weight: 400; }\n.dt-settings { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 24px; align-items: start; }\n.dt-settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }\n.dt-settings-link { padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }\n.dt-settings-link:hover { color: var(--dsw-alias-label-primary); }\n.dt-settings-link[aria-current='page'] { background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); font-weight: 500; }\n.dt-settings-link[data-stage] + .dt-settings-link:not([data-stage]) { margin-top: 10px; }\n.dt-settings-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 16px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 16px; background: var(--dsw-alias-bg-layer-1); }\n.dt-settings-title { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }\n.dt-settings-body .dt-section-title { font-size: 15px; line-height: 22px; }\n.dt-subtabs { display: flex; gap: 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l3); }\n.dt-subtab { padding: 0 0 6px; border: 0; background: none; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 13px; cursor: pointer; }\n.dt-subtab[aria-selected='true'] { color: var(--dsw-alias-label-primary); font-weight: 500; box-shadow: inset 0 -1.5px 0 var(--dsw-alias-label-primary); }\n.dt-part { display: flex; flex-direction: column; gap: 12px; }\n.dt-rows-summary { text-align: left; color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }\n.dt-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 18px; }\n.dt-table th { text-align: left; font-weight: 400; color: var(--dsw-alias-label-caption); padding: 2px 8px 2px 0; }\n.dt-table td { padding: 4px 8px 4px 0; border-top: 0.5px solid var(--dsw-alias-border-l3); vertical-align: top; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }\n@container (max-width: 640px) {\n  .dt-settings { grid-template-columns: 1fr; gap: 12px; }\n  .dt-settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }\n  .dt-settings-link[data-stage] + .dt-settings-link:not([data-stage]) { margin-top: 0; }\n  .dt-page .dt-tabs { gap: 14px; }\n}\n.dt-list > .dt-ticket { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 12px; align-items: start; margin: 0; padding: 12px 8px 12px 18px; border-radius: 0; border-bottom: 0.5px solid var(--dsw-alias-border-l3); }\n.dt-list > .dt-ticket[data-state]::before { content: ''; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 2px; border-radius: 1px; background: var(--dsw-alias-state-warn-primary); opacity: 0.7; }\n.dt-list > .dt-ticket[data-state='error']::before { background: var(--dsw-alias-state-error-primary); }\n.dt-ticket-stage { align-self: stretch; padding-top: 1px; border-right: 0.5px solid var(--dsw-alias-border-l3); }\n.dt-ticket-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }\n.dt-ticket-body .dt-row-title .dt-open { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.dt-ticket-meta { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }\n.dt-ticket-meta .dt-chip { flex: none; }\n.dt-ticket-meta .dt-ticket-actions { margin-top: 0; margin-left: auto; min-height: 0; flex-wrap: nowrap; }\n@container (max-width: 640px) { .dt-ticket-meta { flex-wrap: wrap; white-space: normal; } .dt-ticket-meta .dt-ticket-actions { flex-wrap: wrap; } }\n.dt-ticket-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-label-primary); }\n.dt-ticket-note-error { color: var(--dsw-alias-state-error-primary); }\n.dt-ticket-note-pause { font-weight: 500; color: var(--dsw-alias-state-warn-primary); }\n.dt-ticket-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; min-height: 30px; margin-top: 2px; }\n/* Pass pointer events through action containers to the row link, keeping only child controls interactive. */\n.dt-ticket-actions, .dt-row-buttons, .dt-row-actions { pointer-events: none; }\n.dt-ticket-actions > *, .dt-row-buttons > *, .dt-row-actions > * { pointer-events: auto; }\n.dt-line { min-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.dt-row-meta.dt-line { flex-wrap: nowrap; }\n.dt-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); }\n.dt-error-text { color: var(--dsw-alias-state-error-primary); }\n.dt-stage { display: inline-flex; align-items: flex-start; gap: 5px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-secondary); }\n.dt-stage svg { flex: none; margin-top: 2px; }\n.dt-stage[data-state='warning'] { color: var(--dsw-alias-state-warn-primary); }\n.dt-stage[data-state='error'] { color: var(--dsw-alias-state-error-primary); }\n.dt-stage[data-state='ongoing'] { color: var(--dsw-alias-state-business-primary); }\n.dt-icon-link { display: inline-flex; align-items: center; gap: 4px; }\na.dt-btn, a.dt-btn:hover { text-decoration: none; }\n.dt-section-icon { display: inline-flex; align-self: center; color: var(--dsw-alias-label-tertiary); }\n.dt-trigger-link { display: flex; flex-direction: column; gap: 2px; width: 100%; margin: -4px 0 -4px -8px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }\n.dt-trigger-link:hover { background: var(--dsw-alias-interactive-bg-hover); }\n.dt-trigger-link:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }\n.dt-trigger-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }\n.dt-kv-stack { display: flex; flex-direction: column; gap: 2px; min-width: 0; }\n.dt-banner-actions { margin-top: 6px; }\n@container (max-width: 640px) {\n  .dt-list > .dt-ticket { grid-template-columns: 1fr; row-gap: 4px; }\n  .dt-ticket-stage { border-right: 0; }\n}\n.dt-nav-group { margin: 10px 10px 2px; font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary); }\n.dt-nav-group:first-child { margin-top: 0; }\n.dt-prompt-nav .dt-nav-item { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }\n.dt-nav-item > span { display: inline-flex; align-items: center; gap: 6px; }\n.dt-nav-item small { font-size: 12px; line-height: 18px; font-weight: 400; color: var(--dsw-alias-label-caption); }\n.dt-preview-part[data-editable] { border-left-color: var(--dsw-alias-brand-primary); }\n.dt-preview-head b { font-weight: 500; }\n.dt-preview-head > span { font-size: 12px; color: var(--dsw-alias-label-caption); }\n.dt-changed-tag { margin-left: 6px; padding: 0 5px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 4px; font-size: 11px; line-height: 16px; font-weight: 400; color: var(--dsw-alias-label-secondary); }\n.dt-updated-tag { border-color: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary); }\n.dt-default-updated { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 2px 12px; border-left: 2px solid var(--dsw-alias-state-warn-primary); }\n.dt-diff-fold { color: var(--dsw-alias-label-caption); font-style: italic; }\n.dt-compare { margin-left: auto; }\n.dt-admission th { white-space: nowrap; }\n.dt-admission thead tr:first-child th:not(:first-child) { color: var(--dsw-alias-label-secondary); font-weight: 500; }\n.dt-admission td { vertical-align: middle; }\n.dt-admission-scope { color: var(--dsw-alias-label-primary); font-size: 13px; }\n.dt-admission-scope small { display: block; font-size: 11px; color: var(--dsw-alias-label-caption); }\n.dt-admission-na { color: var(--dsw-alias-label-caption); }\n.dt-admission-cell { display: flex; align-items: center; gap: 4px; }\n.dt-admission-cell .dt-select { flex: 1; min-width: 0; }\n.dt-admission-slot { display: inline-flex; flex: none; width: 16px; }\n.dt-info-warn { color: var(--dsw-alias-state-warn-primary); }\n.dt-field-segmented { max-width: 240px; }\n/* 活跃时段：两个原生 time 选择器 + 全天按钮 */\n/* 表单控件不必满宽：短数字撑到 900px 只会显得空 */\n.dt-form > .dt-field > .dt-input { max-width: 480px; }\n.dt-error-card { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, var(--dsw-alias-border-l3)); }\n.dt-error-card .dt-card-title { color: var(--dsw-alias-state-error-primary); }\n/* 空态引导：圆形步骤号 + 标题 + 说明，替代「① + 列表符号」的重复 */\n.dt-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; counter-reset: none; }\n.dt-step { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }\n.dt-step-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; }\n.dt-step-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }\n.dt-step-title { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-primary); }\n.dt-empty { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 12px; }\n.dt-step-detail { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }\n.dt-hours { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.dt-time { box-sizing: border-box; height: 32px; padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }\n.dt-time:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }\n.dt-hours-sep { color: var(--dsw-alias-label-tertiary); }\n.dt-hours-hint { font-size: 12px; color: var(--dsw-alias-label-caption); }\n/* 分诊信号表（设置 → 诊断）：左列「名字 + 两个标签」成组，右列 `+N 分` 定宽贴右、数字等宽。只挂局部类，全局 .dt-row-title 一行没动 —— 别的列表还在用它。 */\n.dt-signal-title { display: grid; grid-template-columns: minmax(0, 1fr) 4.5em; align-items: baseline; column-gap: 12px; }\n.dt-signal-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }\n.dt-signal-meta { display: block; justify-self: stretch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }\n/* 同一个维度（默认开/关）的两档要等权：`默认关` 原本是 49×19 的裸字，`默认开` 是 51×21 的描边胶囊。 */\n.dt-signal-lead .dt-tag[data-tone='quiet'] { border: 0.5px solid var(--dsw-alias-border-l4); }\n/* 会话头部入口：尺寸与配色照官方 Forge HeaderButton.module.css 的 .trigger（28px、label-secondary，按下才给 interactive-bg-active）。 */\n.dt-header-entry { position: relative; flex: none; width: 28px; color: var(--dsw-alias-label-secondary); }\nbutton.dt-header-entry { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }\n.dt-header-entry:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }\n.dt-header-entry[aria-pressed='true'] { color: var(--dsw-alias-label-primary); }\n/* 只有官方 Button 路径填底色：圆角由宿主 Button 自己拥有，这里不写自造半径。 */\n.dt-header-entry-host[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-active); }\n@media (hover: hover) { .dt-header-entry-host[aria-pressed='true']:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-active); } }\n.dt-header-entry:disabled { cursor: not-allowed; opacity: .4; }\n.dt-header-entry:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }\n/* 会话右栏只保留「当前项目」的最小视图：搜索、四页签、统计条都是全局中枢的工具，在 350px 里既挤又重复；完整能力在左侧全局页，这里用标题旁的「完整面板」进入。 */.dt-page[data-scope='session'] .dt-toolbar, .dt-page[data-scope='session'] .dt-tabs, .dt-page[data-scope='session'] .dt-segmented, .dt-page[data-scope='session'] .dt-stats, .dt-page[data-scope='session'] .dt-filters { display: none !important; }.dt-page[data-scope='session'] .dt-page-title h1 { flex: 1 1 auto; min-width: 0; }.dt-page[data-scope='session'] .dt-page-title > .dt-btn { margin-left: auto; }/* 会话右栏 314px：.dt-ticket 的 112px 状态列会把内容挤到 190px，仓库名必截断、按钮换行。右栏改单列，状态列内容并到标题行；次要信息块（副标题、被过滤）不重复展示。 */.dt-page[data-scope='session'] .dt-ticket { grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: 9px 6px; }.dt-page[data-scope='session'] { padding: 18px 12px 0; }.dt-page[data-scope='session'] .dt-list { margin: 0; }.dt-page[data-scope='session'] .dt-row { padding: 8px 4px; }.dt-page[data-scope='session'] .dt-ticket-actions { flex-wrap: wrap; }.dt-page[data-scope='session'] .dt-page-head .dt-hint { display: none !important; }.dt-page[data-scope='session'] .dt-tag { display: none; }.dt-page[data-scope='session'] .dt-ticket-actions { gap: 4px; }/* 窄栏（会话右栏默认宽度）：分段控件不能逐字换行。.dt-segmented 是 inline-grid，窄容器下 grid 列被压到 min-content，中文会被拆成「总/览」。改成横排 + 横向滚动，标签永不断字。 */\n@container (max-width: 520px) { .dt-segmented { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; } .dt-segmented > * { flex: none; } .dt-segmented .dt-segment { padding: 0 10px; } .dt-page-head > div:first-child .dt-hint { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .dt-page-head .dt-toolbar { flex: 1 1 100%; margin-left: 0; justify-content: flex-start; gap: 6px; } .dt-toolbar .dt-search, .dt-toolbar .dt-input { flex: 1 1 100%; width: 100%; } .dt-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; } .dt-stat { min-width: 0; } .dt-section:has(.dt-admission), .dt-section:has(.dt-table), .dt-modal-body:has(.dt-glossary) { overflow-x: auto; overscroll-behavior-x: contain; } .dt-admission th, .dt-glossary th:nth-child(-n+2), .dt-glossary td:nth-child(-n+2) { white-space: nowrap; } }\n";
 
     /** 把移植过来的样式挂到 document 上，只挂一次。 */
@@ -1163,13 +1196,13 @@ window.__ModuleLoader__.load({
       // 空态是「引导」不是「表格」：① 不当列表符号，而是**步骤圆点 + 标题 + 说明**三件套。
       // 出图时看到「① 填一个仓库（owner/name，比如 …）」——列表符号和步骤号重复，说明文字又和标题挤在同一行。
       const steps = [
-        ['填一个仓库', 'owner/name，例如 MYCF711/dsh-session-superagent'],
-        ['填间隔', '新手先填 300 秒（5 分钟）—— 默认 60 秒适合盯得紧的仓库，公开仓库容易撞限流'],
-        ['点「添加到当前会话」', '之后仓库有动静，这个会话就会被叫醒'],
+        [uiText('填一个仓库', 'Indiquez le dépôt à suivre'), uiText('owner/name，例如 MYCF711/dsh-session-superagent', 'GitHub : owner/name. GitLab : gitlab:groupe/projet.')],
+        [uiText('填间隔', 'Choisissez l’intervalle entre les vérifications'), uiText('新手先填 300 秒（5 分钟）—— 默认 60 秒适合盯得紧的仓库，公开仓库容易撞限流', 'Pour commencer, choisissez 300 secondes (5 minutes). L’intervalle par défaut de 60 secondes permet un suivi plus rapproché, mais un dépôt public risque d’atteindre la limite de requêtes.')],
+        [uiText('点「添加到当前会话」', 'Cliquez sur « Ajouter à la session actuelle »'), uiText('之后仓库有动静，这个会话就会被叫醒', 'La session sera réveillée en cas d’activité sur ce dépôt.')],
       ]
       return h('div', { className: 'dt-card sa-onboarding' },
         h('div', { className: 'dt-card-head' },
-          h('span', { className: 'dt-card-title' }, '三步让这个会话开始盯办')),
+          h('span', { className: 'dt-card-title' }, uiText('三步让这个会话开始盯办', 'Suivre un dépôt depuis cette session en trois étapes'))),
         h('ol', { className: 'dt-steps' },
           steps.map(([title, detail], index) => h('li', { key: title, className: 'dt-step' },
             h('span', { className: 'dt-step-num', 'aria-hidden': 'true' }, String(index + 1)),
@@ -1177,12 +1210,12 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dt-step-title' }, title),
               h('span', { className: 'dt-step-detail' }, detail))))),
         h('div', { className: 'dt-actions' },
-          h(Btn, { variant: 'primary', icon: h(Icon, { name: 'plus' }), onClick: onStart }, '去添加第一条')),
+          h(Btn, { variant: 'primary', icon: h(Icon, { name: 'plus' }), onClick: onStart }, uiText('去添加第一条', 'Ajouter mon premier suivi'))),
         sessionScope
           // 会话右栏不渲染分区页签（314px 放不下），「触发」页只在左侧完整面板可达 ——
           // 在这里指路到不存在的页签等于引导失效（test/client.test.mjs 有断言盯着）。
-          ? h(Hint, null, '想先看看效果？勾上「仅观察」，并把「间隔」调大：它只记录本会唤醒哪几条，不会真打扰你。')
-          : h(Hint, null, '想先看看效果？在「触发」页勾上「仅观察」：它只记录本会唤醒哪几条，不会真打扰你。'))
+          ? h(Hint, null, uiText('想先看看效果？勾上「仅观察」，并把「间隔」调大：它只记录本会唤醒哪几条，不会真打扰你。', 'Pour faire un essai, cochez « Observation seule » et augmentez l’intervalle. SuperAgent note les éléments qui auraient déclenché un réveil, sans réveiller la session.'))
+          : h(Hint, null, uiText('想先看看效果？在「触发」页勾上「仅观察」：它只记录本会唤醒哪几条，不会真打扰你。', 'Pour faire un essai, cochez « Observation seule » dans l’onglet « Déclencheurs ». SuperAgent note les éléments qui auraient déclenché un réveil, sans réveiller la session.')))
     }
 
     /** 官方 DisclosureRow 承载过滤清单；缺导出时完整保留本地键盘与焦点行为。 */
@@ -1192,7 +1225,7 @@ window.__ModuleLoader__.load({
       const summaryOf = (item) => item && typeof item === 'object' && 'summary' in item ? item.summary : item
       const contentOf = (item) => item && typeof item === 'object' && 'content' in item ? item.content : item
       const rowProps = {
-        title: title + '（' + items.length + '）',
+        title: title + uiText('（', ' (') + items.length + uiText('）', ')'),
         open, onToggle: () => setOpen((current) => !current),
         icon: h(Icon, { name: 'question', size: 14 }),
         collapsedContent: h('span', { className: 'dt-hint' }, items[0] ? String(summaryOf(items[0])).slice(0, 40) : ''),
@@ -1287,7 +1320,7 @@ window.__ModuleLoader__.load({
           'aria-controls': bodyId,
           'aria-disabled': unavailable,
           'aria-busy': busy ? 'true' : undefined,
-          'aria-label': busy && typeof title === 'string' ? title + '（保存中，暂不可开合）' : undefined,
+          'aria-label': busy && typeof title === 'string' ? title + uiText('（保存中，暂不可开合）', ' (enregistrement en cours : impossible de déplier ou de replier la section)') : undefined,
           onClick: () => { if (!unavailable) onToggle() },
           onKeyDown: (event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return
@@ -1352,8 +1385,8 @@ window.__ModuleLoader__.load({
 
     // ── L84c WatcherForm：新增与行内编辑共用的一份字段 schema 与草稿控件 ──
     // 这里刻意不引入 DSH InlineEditor：watcher 是多字段表单，不是单文本编辑器。
-    const AUTHOR_LIST_PLACEHOLDER = 'GitHub 登录名，逗号分隔，留空 = 谁都算'
-    const PRIORITY_LABEL = '优先级（在「单次最多唤醒条数」内先挑谁）'
+    const AUTHOR_LIST_PLACEHOLDER = localizedDefinition(() => (uiText('GitHub 登录名，逗号分隔，留空 = 谁都算', 'Identifiants GitHub séparés par des virgules. Laissez vide pour accepter tous les auteurs.')))
+    const PRIORITY_LABEL = localizedDefinition(() => (uiText('优先级（在「单次最多唤醒条数」内先挑谁）', 'Éléments à traiter en priorité si la limite par réveil est atteinte')))
     // PR 响应监控：watchKind 决定后面三项显不显示，所以必须进初值 ——
     // 否则新建表单的分段控件没有选中项（两个都不亮），dirty 比较也会漏掉这个键。
     const CREATE_WATCHER_VALUES = {
@@ -1372,9 +1405,12 @@ window.__ModuleLoader__.load({
       return Number.isFinite(parsed) ? parsed : undefined
     }
     // ack 默认值来自 /state.defaultAckLabels（issue #11）；老服务端没有这个字段时仍回落旧字面量。
-    const ACK_LABEL_FALLBACK = { github: '主理鱼:已处理', gitee: '主理鱼-已处理' }
+    const ACK_LABEL_FALLBACK = { github: '主理鱼:已处理', gitlab: '主理鱼:已处理', gitee: '主理鱼-已处理' }
     const ackLabelFallback = (watcher, defaults) => {
-      const provider = watcher && watcher.provider === 'gitee' ? 'gitee' : 'github'
+      const repo = String(watcher?.repo || '').trim()
+      const prefix = repo.match(/^(github|gitlab|gitee)\s*[:：]|^https?:\/\/(?:[a-z0-9.-]+\.)?(github|gitlab|gitee)\.com\//i)
+      const inferred = (prefix?.[1] || prefix?.[2] || 'github').toLowerCase()
+      const provider = Object.hasOwn(ACK_LABEL_FALLBACK, watcher?.provider) ? watcher.provider : inferred
       const fromState = defaults && typeof defaults[provider] === 'string' ? defaults[provider].trim() : ''
       return fromState || ACK_LABEL_FALLBACK[provider]
     }
@@ -1413,43 +1449,45 @@ window.__ModuleLoader__.load({
     const watcherDirty = (value, snapshot) => Object.keys(snapshot || {}).some((key) => !watcherSameValue(value && value[key], snapshot[key]))
 
     // label/hint/note/control 的顺序只在这里声明一次；两个调用点只负责提供值与回调。
-    const WATCHER_FIELD_SCHEMA = [
-      { key: 'repo', label: '仓库', kind: 'text', modes: ['create'], required: true, placeholder: 'owner/name，或 gitee:owner/name' },
+    const WATCHER_FIELD_SCHEMA = localizedDefinition(() => ([
+      { key: 'repo', label: uiText('仓库', 'Dépôt'), kind: 'text', modes: ['create'], required: true, placeholder: uiText('owner/name，或 gitee:owner/name', 'owner/name, gitlab:groupe/projet ou gitee:owner/name') },
       // PR 响应监控（Task 6）：类型本身跟仓库走，所以不 advanced；后三项只在 PR 类型下出现。
-      { key: 'watchKind', label: '监控类型', kind: 'segmented', options: [
+      { key: 'watchKind', label: uiText('监控类型', 'Type de suivi'), kind: 'segmented', options: [
         // 两条路的语义完全不同：左边是「别人提给我们、我们来处理」，右边是「我们提给别人、等别人回」。
         // 只写 Issue / PR 会让人以为右边是「监控仓库里的 PR」，实际正好相反。
-        { value: 'issue', label: '收到的 Issue/PR' },
-        { value: 'pr', label: '对外发出的 PR' },
+        { value: 'issue', label: uiText('收到的 Issue/PR', 'Tickets et pull requests reçus') },
+        { value: 'pr', label: uiText('对外发出的 PR', 'Pull requests envoyées') },
       ] },
-      { key: 'audit', label: '审计', kind: 'switch', when: (value) => value.watchKind === 'pr', hint: '修改后先自审一遍再提交' },
-      { key: 'adversarialAudit', label: '对抗性审计', kind: 'switch', when: (value) => value.watchKind === 'pr', hint: '专门挑刺：假设这段代码一定有 bug' },
-      { key: 'auditMode', label: '执行方式', kind: 'segmented', when: (value) => value.watchKind === 'pr', options: [
-        { value: 'inline', label: '当前会话' },
-        { value: 'subagent', label: '子代理' },
+      { key: 'audit', label: uiText('审计', 'Audit'), kind: 'switch', when: (value) => value.watchKind === 'pr', hint: uiText('修改后先自审一遍再提交', 'Relire les modifications avant de les soumettre.') },
+      { key: 'adversarialAudit', label: uiText('对抗性审计', 'Audit contradictoire'), kind: 'switch', when: (value) => value.watchKind === 'pr', hint: uiText('专门挑刺：假设这段代码一定有 bug', 'Chercher les défauts en partant du principe que le code contient un bug.') },
+      { key: 'auditMode', label: uiText('执行方式', 'Mode d’exécution'), kind: 'segmented', when: (value) => value.watchKind === 'pr', options: [
+        { value: 'inline', label: uiText('当前会话', 'Session actuelle') },
+        { value: 'subagent', label: uiText('子代理', 'Sous-agent') },
       ], disabledWhen: (value) => !value.audit && !value.adversarialAudit },
-      { key: 'intervalSec', label: '间隔（秒）', kind: 'number', min: 30, max: 3600, required: true, hint: '多长时间检查一次这个仓库，最小 30 秒' },
-      { key: 'labels', label: '只处理这些标签', kind: 'text', placeholder: '逗号分隔，留空 = 全部' },
-      { key: 'ignoreLabels', label: '排除这些标签', kind: 'text', placeholder: '逗号分隔，留空 = 不排除', hint: '命中任意一个就跳过，优先级高于上面的白名单' },
-      { key: 'allowAuthors', label: '只理这些人提的', kind: 'text', placeholder: AUTHOR_LIST_PLACEHOLDER, hint: '不在名单里的人提的 issue/PR 不会叫醒你（Gitee 也可以填）' },
-      { key: 'activeHours', label: '活跃时段', kind: 'hours', hint: '可添加多段；只在任一时段内唤醒，窗口外只攒条目，不打扰' },
-      { key: 'goal', label: '目标/规则', kind: 'text', placeholder: '可选，会附在唤醒消息里' },
-      { key: 'ackLabel', label: '已处理标签', kind: 'text', placeholder: '主理鱼:已处理', hint: 'watch_ack 会把同名标签打到 issue/PR 上；改名字等于换一套已处理标记' },
-      { key: 'onlyAssigned', label: '只看已指派', kind: 'switch', hint: '只处理已指派给人的条目' },
-      { key: 'onlyNewComments', label: '只看新评论', kind: 'switch', when: (value) => value.watchKind !== 'pr', hint: '只有 discussion 或 PR review 新评论才唤醒；push、改标签不唤醒。「评论优先」只调整排序，不过滤。' },
-      { key: 'assignee', label: '只看指派给谁', kind: 'text', when: (value) => !!value.onlyAssigned, placeholder: 'GitHub 登录名，留空 = 只要有指派就行' },
-      { key: 'observe', label: '仅观察', kind: 'switch', hint: '仅观察（只记录本会唤醒哪几条，不真唤醒）' },
+      { key: 'intervalSec', label: uiText('间隔（秒）', 'Intervalle (secondes)'), kind: 'number', min: 30, max: 3600, required: true, hint: uiText('多长时间检查一次这个仓库，最小 30 秒', 'Délai entre deux vérifications du dépôt : 30 secondes minimum.') },
+      { key: 'labels', label: uiText('只处理这些标签', 'Étiquettes à inclure'), kind: 'text', placeholder: uiText('逗号分隔，留空 = 全部', 'Séparez les étiquettes par des virgules. Laissez vide pour tout inclure.') },
+      { key: 'ignoreLabels', label: uiText('排除这些标签', 'Étiquettes à exclure'), kind: 'text', placeholder: uiText('逗号分隔，留空 = 不排除', 'Séparez les étiquettes par des virgules. Laissez vide pour ne rien exclure.'), hint: uiText('命中任意一个就跳过，优先级高于上面的白名单', 'Les éléments portant au moins une de ces étiquettes sont ignorés, même s’ils portent aussi une étiquette à inclure.') },
+      { key: 'allowAuthors', label: uiText('只理这些人提的', 'Limiter le suivi à ces auteurs'), kind: 'text', placeholder: AUTHOR_LIST_PLACEHOLDER(), hint: uiText('不在名单里的人提的 issue/PR 不会叫醒你（Gitee 也可以填）', 'Les tickets et les pull requests des autres auteurs ne réveillent pas la session. Vous pouvez aussi indiquer des identifiants Gitee.') },
+      { key: 'activeHours', label: uiText('活跃时段', 'Plages horaires'), kind: 'hours', hint: uiText('可添加多段；只在任一时段内唤醒，窗口外只攒条目，不打扰', 'Vous pouvez ajouter plusieurs plages. En dehors de ces horaires, les éléments sont mis en attente sans réveiller la session.') },
+      { key: 'goal', label: uiText('目标/规则', 'Objectif ou règles'), kind: 'text', placeholder: uiText('可选，会附在唤醒消息里', 'Facultatif. Ce texte sera joint au message de réveil.') },
+      { key: 'ackLabel', label: uiText('已处理标签', 'Étiquette des éléments traités'), kind: 'text',
+        placeholder: (defaults, value) => ackLabelFallback({ repo: value.repo, provider: defaults.provider }, defaults.ackLabels),
+        hint: uiText('watch_ack 会把同名标签打到 issue/PR 上；改名字等于换一套已处理标记', 'watch_ack applique cette étiquette aux issues traitées. Pour le suivi des commentaires d’une PR ou d’une MR, utilisez watch_pr_ack.') },
+      { key: 'onlyAssigned', label: uiText('只看已指派', 'Éléments attribués uniquement'), kind: 'switch', hint: uiText('只处理已指派给人的条目', 'Ne traiter que les éléments déjà attribués à quelqu’un.') },
+      { key: 'onlyNewComments', label: uiText('只看新评论', 'Nouveaux commentaires uniquement'), kind: 'switch', when: (value) => value.watchKind !== 'pr', hint: uiText('只有 discussion 或 PR review 新评论才唤醒；push、改标签不唤醒。「评论优先」只调整排序，不过滤。', 'Seuls les nouveaux commentaires de discussion ou de revue de pull request réveillent la session. Les envois de commits et les changements d’étiquette ne la réveillent pas. L’option « Priorité aux commentaires » change l’ordre sans filtrer les éléments.') },
+      { key: 'assignee', label: uiText('只看指派给谁', 'Limiter aux éléments attribués à'), kind: 'text', when: (value) => !!value.onlyAssigned, placeholder: uiText('GitHub 登录名，留空 = 只要有指派就行', 'Identifiant GitHub. Laissez vide pour inclure tous les éléments attribués.') },
+      { key: 'observe', label: uiText('仅观察', 'Observation seule'), kind: 'switch', hint: uiText('仅观察（只记录本会唤醒哪几条，不真唤醒）', 'Enregistre les éléments qui auraient déclenché un réveil, sans réveiller la session.') },
       // PR 守不做隔离执行：worktree 要建在本地仓库里，而 PR 在别人仓库，建出来的树没用。
       // 所以这四个控件在「对外发出的 PR」类型下整个不渲染（2026-11-13 review B7）。
-      { key: 'isolated', label: '隔离执行', kind: 'switch', when: (value) => value.watchKind !== 'pr', hint: ISOLATED_HINT },
-      { key: 'batchLimit', label: '单次最多唤醒条数', kind: 'number', advanced: true, min: 1, max: 20, placeholder: (defaults) => String(defaults.batchLimit ?? 5) + '（1-20）' },
-      { key: 'maxWakesPerHour', label: '每小时最多唤醒次数', kind: 'number', advanced: true, min: 1, max: 60, placeholder: (defaults) => String(defaults.maxWakesPerHour ?? 6) + '（1-60）' },
-      { key: 'sessionMaxWakes', label: '这条会话每小时最多被唤醒', kind: 'number', advanced: true, min: 1, max: 60, placeholder: (defaults) => String(defaults.sessionMaxWakes ?? 12) + '（1-60）', hint: '跨所有守累计：守 5 个仓库时，光有单守上限挡不住叠加' },
-      { key: 'priority', label: PRIORITY_LABEL, kind: 'priority', advanced: true, hint: '全部关掉时按 GitHub 的「最近更新」顺序处理' },
-      { key: 'workdir', label: '隔离工作目录', kind: 'text', advanced: true, when: (value) => value.watchKind !== 'pr' && !!value.isolated, placeholder: '绝对路径，留空 = 当前工作目录' },
-      { key: 'isolateKeepDays', label: '隔离区保留天数', kind: 'number', advanced: true, when: (value) => value.watchKind !== 'pr' && !!value.isolated, min: 1, max: 30, placeholder: (defaults) => String(defaults.isolateKeepDays ?? 3) + '（1-30）', hint: '每次唤醒前回收这个天数之前的一次性工作区；留空用默认天数' },
-      { key: 'maxIsolated', label: '最多保留几个隔离区', kind: 'number', advanced: true, when: (value) => value.watchKind !== 'pr' && !!value.isolated, min: 1, max: 50, placeholder: '5（1-50）', hint: '天数之外的第二道线：超出就回收最旧的（不影响正在用的那个）' },
-    ]
+      { key: 'isolated', label: uiText('隔离执行', 'Exécution isolée'), kind: 'switch', when: (value) => value.watchKind !== 'pr', hint: ISOLATED_HINT() },
+      { key: 'batchLimit', label: uiText('单次最多唤醒条数', 'Nombre maximal d’éléments par réveil'), kind: 'number', advanced: true, min: 1, max: 20, placeholder: (defaults) => String(defaults.batchLimit ?? 5) + uiText('（1-20）', ' (1–20)') },
+      { key: 'maxWakesPerHour', label: uiText('每小时最多唤醒次数', 'Réveils par heure pour ce suivi (maximum)'), kind: 'number', advanced: true, min: 1, max: 60, placeholder: (defaults) => String(defaults.maxWakesPerHour ?? 6) + uiText('（1-60）', ' (1–60)') },
+      { key: 'sessionMaxWakes', label: uiText('这条会话每小时最多被唤醒', 'Réveils par heure pour cette session (maximum)'), kind: 'number', advanced: true, min: 1, max: 60, placeholder: (defaults) => String(defaults.sessionMaxWakes ?? 12) + uiText('（1-60）', ' (1–60)'), hint: uiText('跨所有守累计：守 5 个仓库时，光有单守上限挡不住叠加', 'Cette limite couvre tous les suivis de la session. Si vous suivez 5 dépôts, les réveils de chaque suivi s’additionnent.') },
+      { key: 'priority', label: PRIORITY_LABEL(), kind: 'priority', advanced: true, hint: uiText('全部关掉时按 GitHub 的「最近更新」顺序处理', 'Si toutes les priorités sont désactivées, les éléments suivent l’ordre de GitHub : les plus récemment mis à jour en premier.') },
+      { key: 'workdir', label: uiText('隔离工作目录', 'Répertoire de travail isolé'), kind: 'text', advanced: true, when: (value) => value.watchKind !== 'pr' && !!value.isolated, placeholder: uiText('绝对路径，留空 = 当前工作目录', 'Chemin absolu. Laissez vide pour utiliser le répertoire de travail actuel.') },
+      { key: 'isolateKeepDays', label: uiText('隔离区保留天数', 'Conservation des espaces isolés (jours)'), kind: 'number', advanced: true, when: (value) => value.watchKind !== 'pr' && !!value.isolated, min: 1, max: 30, placeholder: (defaults) => String(defaults.isolateKeepDays ?? 3) + uiText('（1-30）', ' (1–30)'), hint: uiText('每次唤醒前回收这个天数之前的一次性工作区；留空用默认天数', 'Avant chaque réveil, les espaces de travail temporaires plus anciens que ce délai sont supprimés. Laissez vide pour utiliser le délai par défaut.') },
+      { key: 'maxIsolated', label: uiText('最多保留几个隔离区', 'Nombre maximal d’espaces isolés à conserver'), kind: 'number', advanced: true, when: (value) => value.watchKind !== 'pr' && !!value.isolated, min: 1, max: 50, placeholder: uiText('5（1-50）', '5 (1–50)'), hint: uiText('天数之外的第二道线：超出就回收最旧的（不影响正在用的那个）', 'Cette limite complète le délai de conservation. Si elle est dépassée, les espaces les plus anciens sont supprimés, sauf celui en cours d’utilisation.') },
+    ]))
 
     /** superagent Field 的 DOM：label 与 InfoTip 是兄弟节点，控件拿同一个唯一 id。 */
     let watcherFieldSerial = 0
@@ -1478,12 +1516,12 @@ window.__ModuleLoader__.load({
     }
 
     /** superagent SaveBar 的精简草稿状态：clean 不挂载，dirty/busy/error 才挂载。 */
-    function SaveBar({ dirty, busy, error, disabled, onDiscard, onSave, saveLabel = '保存', discardLabel = '放弃', status, busyLabel = '保存中…' }) {
+    function SaveBar({ dirty, busy, error, disabled, onDiscard, onSave, saveLabel = uiText('保存', 'Enregistrer'), discardLabel = uiText('放弃', 'Abandonner'), status, busyLabel = uiText('保存中…', 'Enregistrement…') }) {
       if (!dirty && !busy && !error) return null
       return h('div', { className: 'dt-savebar' },
         error
           ? h('p', { className: 'dt-error', role: 'alert' }, error)
-          : h('p', { className: 'dt-hint', 'aria-live': 'polite' }, status || (busy ? busyLabel : '未保存')),
+          : h('p', { className: 'dt-hint', 'aria-live': 'polite' }, status || (busy ? busyLabel : uiText('未保存', 'Modifications non enregistrées'))),
         h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': discardLabel, disabled: !dirty || !!busy || !!disabled, onClick: onDiscard }, discardLabel),
         h(Btn, { size: 'sm', variant: 'primary', type: 'submit', 'aria-label': busy ? busyLabel : saveLabel, disabled: !dirty || !!busy || !!disabled, onClick: onSave }, busy ? busyLabel : saveLabel))
     }
@@ -1534,39 +1572,39 @@ window.__ModuleLoader__.load({
       }
       const addButton = h('button', {
         type: 'button', className: 'dt-btn dt-btn-sm dt-btn-ghost', disabled,
-        'aria-label': '添加时段',
+        'aria-label': uiText('添加时段', 'Ajouter une plage horaire'),
         onClick: () => onChange([serialize(rows), '09:00-10:00'].filter(Boolean).join(',')),
-      }, '添加时段')
+      }, uiText('添加时段', 'Ajouter une plage horaire'))
       const renderRow = (row, index) => {
         const startId = index === 0 ? id : id ? id + '-' + (index + 1) + '-start' : undefined
         const endId = index === 0 ? (id ? id + '-end' : undefined) : id ? id + '-' + (index + 1) + '-end' : undefined
-        const label = multiple ? '第 ' + (index + 1) + ' 段' : ''
+        const label = multiple ? uiText('第 ', 'Plage horaire ') + (index + 1) + uiText(' 段', ' — ') : ''
         const overnight = Boolean(row.start && row.end && row.end <= row.start)
         return [
           h('input', {
             id: startId, type: 'time', className: 'dt-time', value: row.start,
-            'aria-label': label + '起始时间', disabled,
+            'aria-label': label + uiText('起始时间', 'Heure de début'), disabled,
             onChange: (event) => write(index, event.target.value, row.end || '23:00'),
           }),
           h('span', { className: 'dt-hours-sep' }, '→'),
           h('input', {
             id: endId, type: 'time', className: 'dt-time', value: row.end,
-            'aria-label': label + '结束时间', disabled,
+            'aria-label': label + uiText('结束时间', 'Heure de fin'), disabled,
             onChange: (event) => write(index, row.start || '09:00', event.target.value),
           }),
           multiple
             ? h('button', {
               type: 'button', className: 'dt-btn dt-btn-sm dt-btn-ghost', disabled,
-              'aria-label': '删除第 ' + (index + 1) + ' 段',
+              'aria-label': uiText('删除第 ', 'Supprimer la plage horaire ') + (index + 1) + uiText(' 段', ' de la liste'),
               onClick: () => onChange(serialize(rows.filter((_, rowIndex) => rowIndex !== index))),
-            }, '删除')
+            }, uiText('删除', 'Supprimer'))
             : value
               ? h('button', {
                 type: 'button', className: 'dt-btn dt-btn-sm dt-btn-ghost', disabled,
                 onClick: () => onChange(''),
-              }, '全天')
-              : h('span', { className: 'dt-hours-hint' }, '留空 = 全天'),
-          overnight ? h('span', { className: 'dt-hours-hint' }, '跨夜窗口') : null,
+              }, uiText('全天', 'Toute la journée'))
+              : h('span', { className: 'dt-hours-hint' }, uiText('留空 = 全天', 'Laissez vide pour couvrir toute la journée.')),
+          overnight ? h('span', { className: 'dt-hours-hint' }, uiText('跨夜窗口', 'Fin le lendemain')) : null,
         ]
       }
       if (!multiple) return h('div', { className: 'dt-hours' }, ...renderRow(rows[0], 0), addButton)
@@ -1585,15 +1623,15 @@ window.__ModuleLoader__.load({
 
     function WatcherPriority({ value, onChange, disabled, idPrefix }) {
       const items = [
-        ['priorityReopened', '重开优先', '被重开的排最前'],
-        ['priorityComments', '评论优先', '只排序：有人在等回应的靠前，不过滤其它更新'],
-        ['priorityLabels', '标签优先', '带标签的靠前'],
-        ['priorityUnassigned', '未认领优先', '没人认领的靠前（默认关：这是我们的判断，不是规则）'],
-        ['priorityStale', '积压优先', '躺了 30 天以上的靠前（默认关，只展示）'],
+        ['priorityReopened', uiText('重开优先', 'Priorité aux éléments rouverts'), uiText('被重开的排最前', 'Placer les éléments rouverts en tête.')],
+        ['priorityComments', uiText('评论优先', 'Priorité aux commentaires'), uiText('只排序：有人在等回应的靠前，不过滤其它更新', 'Faire passer en premier les éléments en attente d’une réponse, sans exclure les autres mises à jour.')],
+        ['priorityLabels', uiText('标签优先', 'Priorité aux éléments étiquetés'), uiText('带标签的靠前', 'Faire passer en premier les éléments qui portent une étiquette.')],
+        ['priorityUnassigned', uiText('未认领优先', 'Priorité aux éléments non attribués'), uiText('没人认领的靠前（默认关：这是我们的判断，不是规则）', 'Faire passer en premier les éléments que personne n’a pris en charge. Ce choix est facultatif et désactivé par défaut.')],
+        ['priorityStale', uiText('积压优先', 'Priorité aux éléments en attente'), uiText('躺了 30 天以上的靠前（默认关，只展示）', 'Faire passer en premier les éléments en attente depuis au moins 30 jours. Option désactivée par défaut, sans effet au-delà de l’affichage.')],
       ]
       return h('div', { className: 'dt-actions' },
-        h('div', { className: 'dt-field-head' }, h('span', null, PRIORITY_LABEL),
-          h(InfoTip, { text: '全部关掉时按 GitHub 的「最近更新」顺序处理' })),
+        h('div', { className: 'dt-field-head' }, h('span', null, PRIORITY_LABEL()),
+          h(InfoTip, { text: uiText('全部关掉时按 GitHub 的「最近更新」顺序处理', 'Si toutes les priorités sont désactivées, les éléments suivent l’ordre de GitHub : les plus récemment mis à jour en premier.') })),
         h('div', { className: 'dt-actions' }, items.map(([key, label, hint]) => h('div', { className: 'dt-switch-row', key },
           h('div', { className: 'dt-field-head' }, h('span', null, hint)),
           h(Toggle, { id: idPrefix + '-' + key, checked: key === 'priorityUnassigned' || key === 'priorityStale' ? value[key] === true : value[key] !== false,
@@ -1601,7 +1639,7 @@ window.__ModuleLoader__.load({
     }
 
     function WatcherForm({ mode = 'edit', idPrefix = 'watcher', value, snapshot, defaults = {}, disabled = false,
-      onChange, onSave, onDiscard, submitLabel = '保存', sessionId, targetControl = null }) {
+      onChange, onSave, onDiscard, submitLabel = uiText('保存', 'Enregistrer'), sessionId, targetControl = null }) {
       const [advancedOpen, setAdvancedOpen] = useState(false)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
@@ -1642,11 +1680,11 @@ window.__ModuleLoader__.load({
         setError(null)
         try {
           const result = await onSave(values)
-          if (result === false) throw new Error('保存失败，请重试')
+          if (result === false) throw new Error(uiText('保存失败，请重试', 'Impossible d’enregistrer les modifications. Réessayez.'))
           restoreSaveBarFocus(focus)
           return result
         } catch (failure) {
-          setError(String((failure && failure.message) || failure || '保存失败，请重试'))
+          setError(String((failure && failure.message) || failure || uiText('保存失败，请重试', 'Impossible d’enregistrer les modifications. Réessayez.')))
           return false
         } finally {
           busyRef.current = false
@@ -1694,28 +1732,28 @@ window.__ModuleLoader__.load({
             value: common.value,
             min: spec.min, max: spec.max, step: spec.kind === 'number' ? 1 : undefined,
             required: !!spec.required,
-            placeholder: typeof spec.placeholder === 'function' ? spec.placeholder(defaults) : spec.placeholder,
+            placeholder: typeof spec.placeholder === 'function' ? spec.placeholder(defaults, values) : spec.placeholder,
             disabled: specDisabled,
             onChange: (event) => change(spec.key, event.target.value),
           })
         return h(Field, { key: spec.key, id, label: spec.label, hint: spec.hint, note: spec.note }, control)
       }
-      const basic = WATCHER_FIELD_SCHEMA.filter((spec) => !spec.advanced).map(renderField)
-      const advanced = WATCHER_FIELD_SCHEMA.filter((spec) => spec.advanced).map(renderField)
+      const basic = WATCHER_FIELD_SCHEMA().filter((spec) => !spec.advanced).map(renderField)
+      const advanced = WATCHER_FIELD_SCHEMA().filter((spec) => spec.advanced).map(renderField)
       const collapsedAdvanced = h('span', { className: 'dt-row-meta' },
         // 标题也要按类型分流：PR 守没有隔离配置，标题再写「隔离保留策略」就是误导
         // （2026-11-13 真实 Chromium 复验 B7 最后一处）。
         h('span', { className: 'dt-hint' },
-          values.watchKind === 'pr' ? '限额与优先级' : '限额、优先级与隔离保留策略'),
+          values.watchKind === 'pr' ? uiText('限额与优先级', 'Limites et priorités') : uiText('限额、优先级与隔离保留策略', 'Limites, priorités et conservation des espaces isolés')),
         // 收起时只展示默认值摘要，不挂载高级 input；默认值仍来自 /state.defaults。
         // `when` 必须和 renderField 走同一套判断：只按 advanced+number 过滤时，
         // 真正的高级 input 已经被隐藏，摘要却仍把「隔离区保留天数 / 最多保留几个隔离区」
         // 显示出来（2026-11-13 真实 Chromium 复验 B7 遗漏）。
-        WATCHER_FIELD_SCHEMA
+        WATCHER_FIELD_SCHEMA()
           .filter((spec) => spec.advanced && spec.kind === 'number')
           .filter((spec) => !spec.when || spec.when(values))
           .map((spec) => {
-            const placeholder = typeof spec.placeholder === 'function' ? spec.placeholder(defaults) : spec.placeholder
+            const placeholder = typeof spec.placeholder === 'function' ? spec.placeholder(defaults, values) : spec.placeholder
             return h('span', { key: spec.key, className: 'dt-hint', placeholder }, spec.label + ' ' + placeholder)
           }))
       const submitFromClick = (event) => submit(event)
@@ -1732,7 +1770,7 @@ window.__ModuleLoader__.load({
         h(Fields, { disabled: busy || disabled },
           basic,
           h(DisclosureRow, {
-            icon: h(Icon, { name: 'settings' }), title: '高级设置', open: advancedOpen,
+            icon: h(Icon, { name: 'settings' }), title: uiText('高级设置', 'Réglages avancés'), open: advancedOpen,
             busy, disabled,
             onToggle: () => { if (!busyRef.current && !busy && !disabled) setAdvancedOpen((current) => !current) },
             collapsedContent: collapsedAdvanced, bodyId: idPrefix + '-advanced-body',
@@ -1837,35 +1875,35 @@ window.__ModuleLoader__.load({
       },
       // Issue #52 : le français devient une locale de première classe (fr, fr-FR, fr_CA…).
       fr: {
-        tab: 'Salles', records: 'Ticket records', execution: 'Exécution en cours', health: 'Déploiement et santé', outbox: 'Outbox', draft: 'Brouillon',
-        unknown: 'Inconnu', none: 'Aucun', yes: 'Oui', no: 'Non', all: 'Tous', filterEmpty: 'Aucun Ticket ne correspond à ce filtre.',
+        tab: 'Salles', records: 'Liste des tickets', execution: 'Exécution en cours', health: 'Déploiement et état des services', outbox: 'Boîte d’envoi', draft: 'Brouillon',
+        unknown: 'Inconnu', none: 'Aucun', yes: 'Oui', no: 'Non', all: 'Tous', filterEmpty: 'Aucun ticket ne correspond à ce filtre.',
         total: 'Total', open: 'À prendre', assigned: 'En cours', waiting: 'En attente', ended: 'Terminé',
-        currentTicket: 'Ticket actuel', assignment: 'Assignment', session: 'Session', running: 'En cours', queued: 'En file',
-        active: 'Tickets actifs', maxWorkers: 'Limite worker', paused: 'En pause', status: 'État', stateDir: 'Répertoire d’état', problem: 'Problème',
+        currentTicket: 'Ticket actuel', assignment: 'Attribution', session: 'Session', running: 'En cours', queued: 'En attente',
+        active: 'Tickets actifs', maxWorkers: 'Nombre maximal d’exécutants', paused: 'En pause', status: 'État', stateDir: 'Répertoire d’état', problem: 'Problème',
         pending: 'À envoyer', sending: 'Envoi', sent: 'Envoyé', failed: 'Échec', gone: 'Perdu',
         attempts: 'Tentatives', history: 'Historique', resumes: 'Reprises', workdir: 'Répertoire de travail',
-        createdAt: 'Créé le', updatedAt: 'Mis à jour le', endedAt: 'Terminé le', endReason: 'Raison de fin',
-        recordsUnknown: 'Ticket records inconnus.', recordsEmpty: 'Aucun Ticket records.',
-        executionUnknown: 'Exécution en cours inconnue.', executionEmpty: 'Aucune exécution en cours.',
-        executionIntro: 'Affiche le Ticket actuel, l’Assignment et la charge worker ; arrêter termine le Ticket actuel, pas une pause globale.',
-        executorRunning: 'Exécuteur en marche', processingPaused: 'Exécution worker en pause', executionIdle: 'Aucune exécution en cours',
-        pauseProcessing: 'Mettre les workers en pause', resumeProcessing: 'Reprendre les workers', pauseMessage: 'Ne met en pause ou en reprise que la nouvelle exécution automatique des workers ; les règles de réveil inline existantes sont inchangées.',
-        openSession: 'Ouvrir la Session',
-        healthUnknown: 'Éléments de santé inconnus.', healthEmpty: 'Aucun élément de santé.',
-        outboxUnknown: 'Outbox inconnu.', outboxEmpty: 'Outbox vide.', draftUnknown: 'Brouillon inconnu.',
-        back: 'Retour aux Ticket records', identifiers: 'Identifiants et exécution',
-        resume: 'Reprendre', stop: 'Arrêter', flush: 'Envoyer l’Outbox', save: 'Enregistrer le brouillon', clear: 'Vider le brouillon',
-        confirm: 'Confirmer', cancel: 'Annuler', resumeTitle: 'Reprendre le Ticket', stopTitle: 'Arrêter le Ticket',
-        resumeMessage: (id) => 'Reprendre ' + id + ' ? Une nouvelle assignation reste nécessaire avant de continuer.',
+        createdAt: 'Créé le', updatedAt: 'Mis à jour le', endedAt: 'Terminé le', endReason: 'Motif de clôture',
+        recordsUnknown: 'Liste des tickets indisponible.', recordsEmpty: 'Aucun ticket.',
+        executionUnknown: 'État de l’exécution indisponible.', executionEmpty: 'Aucune exécution en cours.',
+        executionIntro: 'Consultez le ticket en cours, son attribution et la charge des exécutants. La commande Arrêter termine l’exécution de ce ticket.',
+        executorRunning: 'Exécutant actif', processingPaused: 'Exécution des tâches suspendue', executionIdle: 'Aucune exécution en cours',
+        pauseProcessing: 'Suspendre les exécutants', resumeProcessing: 'Relancer les exécutants', pauseMessage: 'Ce réglage commande le lancement automatique de nouvelles tâches dans des sessions dédiées.',
+        openSession: 'Ouvrir la session',
+        healthUnknown: 'État des services indisponible.', healthEmpty: 'Aucun service à afficher.',
+        outboxUnknown: 'Boîte d’envoi indisponible.', outboxEmpty: 'Boîte d’envoi vide.', draftUnknown: 'Brouillon indisponible.',
+        back: 'Retour à la liste des tickets', identifiers: 'Identifiants et exécution',
+        resume: 'Reprendre', stop: 'Arrêter', flush: 'Envoyer les messages en attente', save: 'Enregistrer le brouillon', clear: 'Vider le brouillon',
+        confirm: 'Confirmer', cancel: 'Annuler', resumeTitle: 'Reprendre le ticket', stopTitle: 'Arrêter le ticket',
+        resumeMessage: (id) => 'Reprendre ' + id + ' ? Une nouvelle attribution reste nécessaire avant de continuer.',
         stopMessage: (id) => 'Arrêter ' + id + ' ? L’exécution en cours va se terminer.',
-        draftValue: 'Contenu du brouillon', revision: 'revision', phase: 'Phase', dirty: 'Modifié', unsaved: 'Non enregistré',
-        discard: 'Abandonner les modifications', saving: 'Enregistrement…', saveFailed: 'Échec de l’enregistrement, le brouillon reste en local.',
-        clearFailed: 'Échec du vidage, le brouillon est conservé.', invalidJson: 'Le brouillon doit être un JSON valide.',
+        draftValue: 'Contenu du brouillon', revision: 'Révision', phase: 'Phase', dirty: 'Modifié', unsaved: 'Non enregistré',
+        discard: 'Abandonner les modifications', saving: 'Enregistrement…', saveFailed: 'Échec de l’enregistrement, le brouillon est conservé dans ce navigateur.',
+        clearFailed: 'Impossible de vider le brouillon. Son contenu est conservé.', invalidJson: 'Le brouillon doit contenir du JSON valide.',
         states: {
           open: 'À prendre', assigned: 'En cours', waiting: 'En attente', ended: 'Terminé',
           pending: 'À envoyer', sending: 'Envoi', sent: 'Envoyé', failed: 'Échec', gone: 'Perdu',
           ready: 'Prêt', error: 'Erreur', starting: 'Démarrage', paused: 'En pause', unknown: 'Inconnu',
-          clean: 'Propre', editing: 'En édition',
+          clean: 'Enregistré', editing: 'En édition',
         },
       },
     }
@@ -2001,7 +2039,7 @@ window.__ModuleLoader__.load({
       const outbox = records.outbox && typeof records.outbox === 'object'
         ? records.outbox
         : (execution.outbox && typeof execution.outbox === 'object' ? execution.outbox : {})
-      const copy = modularCopy(source.locale)
+      const copy = modularCopy(source.locale || panelLocale)
       const available = (name) => Boolean((actions && typeof actions[name] === 'function') || typeof onAction === 'function')
       const perform = (name, args = [], payload) => {
         if (actions && typeof actions[name] === 'function') return actions[name](...args)
@@ -2256,7 +2294,7 @@ window.__ModuleLoader__.load({
         },
           h('div', { className: 'dt-modal-header' },
             h('span', { className: 'dt-title' }, title),
-            h('button', { type: 'button', className: 'dt-modal-close', onClick: onClose, 'aria-label': '关闭' }, h(Icon, { name: 'close' }))),
+            h('button', { type: 'button', className: 'dt-modal-close', onClick: onClose, 'aria-label': uiText('关闭', 'Fermer') }, h(Icon, { name: 'close' }))),
           description ? h('p', { className: 'dt-modal-description' }, description) : null,
           children !== undefined && children !== null ? h('div', { className: 'dt-modal-body' }, children) : null,
           footer !== undefined ? h('div', { className: 'dt-modal-footer' }, footer) : null))
@@ -2271,7 +2309,7 @@ window.__ModuleLoader__.load({
     const PanelModal = hostUi ? hostUi.Modal : Modal
 
     /** 确认层与触发器分离：DSH orbit 关闭后，同一个本地 Modal 仍能由 StatusOrbit 持有。 */
-    function ConfirmDialog({ open, label, confirmLabel = '确定执行', cancelLabel = '取消', title = confirmLabel, message, onConfirm, onClose, modalContext = 'panel', ButtonComponent = Btn, danger = true, preventDismissOnBusy = false, error = null, busyLabel = confirmLabel, busyHint = '安装进行中，完成后才能关闭' }) {
+    function ConfirmDialog({ open, label, confirmLabel = uiText('确定执行', 'Confirmer'), cancelLabel = uiText('取消', 'Annuler'), title = confirmLabel, message, onConfirm, onClose, modalContext = 'panel', ButtonComponent = Btn, danger = true, preventDismissOnBusy = false, error = null, busyLabel = confirmLabel, busyHint = uiText('安装进行中，完成后才能关闭', 'Installation en cours. Vous pourrez fermer cette fenêtre une fois l’installation terminée.') }) {
       const [busy, setBusy] = useState(false)
       const busyRef = useRef(false)
       const dismiss = () => {
@@ -2304,7 +2342,7 @@ window.__ModuleLoader__.load({
       return h(ModalView, {
         open,
         title,
-        description: message || ('确定要执行「' + label + '」操作吗？'),
+        description: message || (uiText('确定要执行「', 'Exécuter l’action « ') + label + uiText('」操作吗？', ' » ?')),
         onClose: dismiss,
         footer: h(React.Fragment, null,
           h(ButtonComponent, { variant: 'ghost', disabled: preventDismissOnBusy && busy, onClick: dismiss }, cancelLabel),
@@ -2320,7 +2358,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 官方 ConfirmButton 动线：触发按钮只开 Modal，取消不执行，确认期间 busy 防重复。 */
-    function ConfirmButton({ label, confirmLabel = '确定执行', cancelLabel = '取消', title = confirmLabel, message, onConfirm, variant = 'ghost', icon, size, disabled = false, modalContext = 'panel', ButtonComponent = Btn, danger = true, preventDismissOnBusy = false, error = null, busyLabel = confirmLabel, busyHint, onOpen }) {
+    function ConfirmButton({ label, confirmLabel = uiText('确定执行', 'Confirmer'), cancelLabel = uiText('取消', 'Annuler'), title = confirmLabel, message, onConfirm, variant = 'ghost', icon, size, disabled = false, modalContext = 'panel', ButtonComponent = Btn, danger = true, preventDismissOnBusy = false, error = null, busyLabel = confirmLabel, busyHint, onOpen }) {
       const [open, setOpen] = useState(false)
       const close = useCallback(() => setOpen(false), [])
       return h(React.Fragment, null,
@@ -2340,7 +2378,12 @@ window.__ModuleLoader__.load({
         h(ConfirmDialog, { open, label, confirmLabel, cancelLabel, title, message, onConfirm, onClose: close, modalContext, ButtonComponent, danger, preventDismissOnBusy, error, busyLabel, busyHint }))
     }
 
-    const watcherId = (w) => (w && w.id) || String((w && w.repo) || '') + '#' + String((w && w.sessionId) || '')
+    const watcherRepoSpec = (watcher) => {
+      const prefix = watcher?.provider === 'gitee' || watcher?.provider === 'gitlab' ? watcher.provider + ':' : ''
+      return prefix + (watcher?.repo || '')
+    }
+    const watcherKeyOf = (watcher) => (watcher?.kind === 'pr' ? 'pr:' : '') + watcherRepoSpec(watcher) + '#' + (watcher?.sessionId || '')
+    const watcherId = (watcher) => watcher?.id || watcherKeyOf(watcher)
     const orbitActionKey = (w, action) => JSON.stringify([watcherId(w), action])
     const short = (value, width = 19) => (typeof value === 'string' && value.length > width ? value.slice(0, width - 1) + '…' : (value ?? '—'))
     const when = (iso) => (typeof iso === 'string' ? iso.replace('T', ' ').replace('Z', '').slice(5, 19) : '—')
@@ -2380,7 +2423,7 @@ window.__ModuleLoader__.load({
       if (!w) return 'paused'
       // 历史数据里可能残留「gh: HTTP 304」这类不是错误的记录 —— 不把它当异常
       if (w.lastError && !/HTTP 304|304 Not Modified/i.test(String(w.lastError))) return 'error'
-      if (w.poll && POLL_STALE_TEXT[w.poll]) return 'error'
+      if (w.poll && POLL_STALE_TEXT()[w.poll]) return 'error'
       if (w.enabled === false) return 'paused'
       // 设了活跃时段、而此刻在窗口外：它其实不会唤醒，只是把条目攒着 ——
       // 这时候还标「主理中」就是在骗人（2026-11-02 用户截图指出）。
@@ -2395,7 +2438,7 @@ window.__ModuleLoader__.load({
       error: 'var(--dsw-alias-state-error-primary)',
       dormant: 'var(--dsw-alias-label-caption)',
     }
-    const STATE_TEXT = { active: '主理中', paused: '已暂停', error: '异常', dormant: '时段外' }
+    const STATE_TEXT = localizedDefinition(() => ({ active: uiText('主理中', 'Suivi actif'), paused: uiText('已暂停', 'Suspendu'), error: uiText('异常', 'En erreur'), dormant: uiText('时段外', 'Hors plage horaire') }))
 
     /** 尊重系统的「减少动态效果」设置。 */
     const prefersReducedMotion = () => {
@@ -2496,12 +2539,12 @@ window.__ModuleLoader__.load({
     const filterText = (f) => {
       if (!f) return ''
       const parts = []
-      if (f.labels && f.labels.length) parts.push('标签: ' + f.labels.join(','))
-      if (f.ignoreLabels && f.ignoreLabels.length) parts.push('排除: ' + f.ignoreLabels.join(','))
-      if (f.onlyAssigned) parts.push(f.assignee ? '只看指派给 @' + f.assignee : '只看已指派')
-      if (f.onlyNewComments) parts.push('只看新评论')
+      if (f.labels && f.labels.length) parts.push(uiText('标签: ', 'Étiquettes : ') + f.labels.join(','))
+      if (f.ignoreLabels && f.ignoreLabels.length) parts.push(uiText('排除: ', 'Étiquettes exclues : ') + f.ignoreLabels.join(','))
+      if (f.onlyAssigned) parts.push(f.assignee ? uiText('只看指派给 @', 'Uniquement les éléments attribués à @') + f.assignee : uiText('只看已指派', 'Uniquement les éléments attribués'))
+      if (f.onlyNewComments) parts.push(uiText('只看新评论', 'Nouveaux commentaires uniquement'))
       // 设了作者白名单就要能自查；只在编辑器里出现，列表上看不出「到底生效的是谁」。
-      if (f.allowAuthors && f.allowAuthors.length) parts.push('作者: ' + f.allowAuthors.join(','))
+      if (f.allowAuthors && f.allowAuthors.length) parts.push(uiText('作者: ', 'Auteurs : ') + f.allowAuthors.join(','))
       return parts.join(' · ')
     }
 
@@ -2513,7 +2556,7 @@ window.__ModuleLoader__.load({
     /** 隔离执行状态：开着隔离就显示上次用的 worktree。 */
     const isolationText = (w) => {
       if (!w || !w.isolated) return ''
-      return '隔离 · ' + (pathTail(w.lastWorktree) || pathTail(w.workdir) || '未建')
+      return uiText('隔离 · ', 'Exécution isolée · ') + (pathTail(w.lastWorktree) || pathTail(w.workdir) || uiText('未建', 'Aucune copie de travail créée'))
     }
 
     /** 最近一次唤醒的结果（面板第二行用）。 */
@@ -2522,7 +2565,7 @@ window.__ModuleLoader__.load({
       const last = list[list.length - 1]
       if (!last) return ''
       const nums = (last.numbers || []).map((n) => '#' + n).join(' ')
-      return (last.ok ? '上次唤醒 ' : '上次唤醒失败 ') + nums + ' · ' + ageText(last.at)
+      return (last.ok ? uiText('上次唤醒 ', 'Dernier réveil : ') : uiText('上次唤醒失败 ', 'Échec du dernier réveil : ')) + nums + ' · ' + ageText(last.at)
     }
 
     /** 等待回执：投递出去之后，接收方有没有真的处理（设计文档 3.3 的分支结论）。 */
@@ -2531,10 +2574,10 @@ window.__ModuleLoader__.load({
       if (!r || !r.state) return ''
       // delivered-working：目标会话**在跑**，说明它收到了、正在干 —— 别催。
       // 2.0.80 服务端就拆出了这一档，但面板一条文案都没有，等于白拆（双盲 B 组实测）。
-      if (r.state === 'delivered-working') return '已投递 · 对方正在处理 ' + ageText(r.since)
-      if (r.state === 'delivered-waiting') return '已投递 · 等待回复 ' + ageText(r.since)
-      if (r.state === 'acked') return r.since ? '已回复 ' + ageText(r.since) : '已回复'
-      if (r.state === 'not-delivered') return '未送达'
+      if (r.state === 'delivered-working') return uiText('已投递 · 对方正在处理 ', 'Transmis · traitement en cours ') + ageText(r.since)
+      if (r.state === 'delivered-waiting') return uiText('已投递 · 等待回复 ', 'En attente de réponse · message remis ') + ageText(r.since)
+      if (r.state === 'acked') return r.since ? uiText('已回复 ', 'Réponse reçue ') + ageText(r.since) : uiText('已回复', 'Réponse reçue')
+      if (r.state === 'not-delivered') return uiText('未送达', 'Message non remis')
       return ''
     }
 
@@ -2543,7 +2586,7 @@ window.__ModuleLoader__.load({
       if (!w || !w.nextAt) return ''
       const left = Date.parse(w.nextAt) - Date.now()
       if (!isFinite(left) || left <= 0) return ''
-      return '退避 ' + Math.ceil(left / 1000) + 's'
+      return uiText('退避 ', 'Nouvel essai dans ') + Math.ceil(left / 1000) + 's'
     }
 
     /** 下次轮询还有多久：正常轮询时不写 nextAt，用 lastPoll + intervalSec 推算。
@@ -2553,9 +2596,9 @@ window.__ModuleLoader__.load({
       if (w.nextAt) return ''
       const next = Date.parse(w.lastPoll) + Number(w.intervalSec) * 1000
       const left = next - Date.now()
-      if (!isFinite(left) || left <= 0) return '即将检查'
+      if (!isFinite(left) || left <= 0) return uiText('即将检查', 'Vérification imminente')
       if (left > 3600 * 1000) return ''
-      return Math.ceil(left / 1000) + 's 后检查'
+      return Math.ceil(left / 1000) + uiText('s 后检查', ' s avant la prochaine vérification')
     }
 
     const ageText = (iso) => {
@@ -2563,13 +2606,13 @@ window.__ModuleLoader__.load({
       const ms = Date.now() - Date.parse(iso)
       if (!isFinite(ms) || ms < 0) return '—'
       const s = Math.round(ms / 1000)
-      if (s < 90) return s + ' 秒前'
-      if (s < 5400) return Math.round(s / 60) + ' 分钟前'
-      return Math.round(s / 3600) + ' 小时前'
+      if (s < 90) return s + uiText(' 秒前', ' s plus tôt')
+      if (s < 5400) return Math.round(s / 60) + uiText(' 分钟前', ' min plus tôt')
+      return Math.round(s / 3600) + uiText(' 小时前', ' h plus tôt')
     }
     const wakeText = (value) => {
       if (typeof value !== 'string' || value === '') return '—'
-      if (value.indexOf('failed') === 0) return '失败'
+      if (value.indexOf('failed') === 0) return uiText('失败', 'Échec')
       return ageText(value)
     }
 
@@ -2603,7 +2646,7 @@ window.__ModuleLoader__.load({
       const [anchor, setAnchor] = useState(null)
       // 品牌名（issue #11）：/state 下发；老服务端没有这个字段时仍是「主理鱼」。
       // 只能在末尾追加状态槽，前面的位置契约（观测/删除确认）保持不变。
-      const [brandName, setBrandName] = useState('主理鱼')
+      const [brandName, setBrandName] = useState(() => displayBrand())
       const btnRef = useRef(null)
       const panelRef = useRef(null)
       const actionLocks = useRef(new Set())
@@ -2618,15 +2661,15 @@ window.__ModuleLoader__.load({
       })
 
       const isReadError = (value) => typeof value === 'string'
-        && (value.startsWith('读取失败：') || value.startsWith('写成功了，但刷新列表失败：'))
+        && (value.startsWith(uiText('读取失败：', 'Échec de la lecture : ')) || value.startsWith(uiText('写成功了，但刷新列表失败：', 'Enregistrement effectué. L’actualisation de la liste a échoué : ')))
       // 定时轮询与写后回读共用同一个代际：只允许最后一次请求改 watchers/读取错误。
-      const loadState = async (failurePrefix = '读取失败：') => {
+      const loadState = async (failurePrefix = uiText('读取失败：', 'Échec de la lecture : ')) => {
         const sequence = ++stateSequence.current
         try {
           const body = await call('/state')
           if (!orbitAlive.current || sequence !== stateSequence.current) return { applied: false, ok: true }
           setWatchers(Array.isArray(body && body.watchers) ? body.watchers : [])
-          setBrandName((typeof (body && body.brandName) === 'string' && body.brandName.trim()) || '主理鱼')
+          setBrandName(displayBrand(typeof (body && body.brandName) === 'string' && body.brandName.trim()))
           setOrbitError((current) => isReadError(current) ? null : current)
           return { applied: true, ok: true }
         } catch (error) {
@@ -2657,7 +2700,7 @@ window.__ModuleLoader__.load({
       // 终审 N2：删除失败只属于「那一次确认框」。打开新的删除确认时必须先清掉它，
       // 否则 A 的失败会跟着 B 的确认框一起出现（B 还没发任何请求）。读取错误属于列表状态，不能一起清。
       const clearDeleteError = () => setOrbitError((current) =>
-        typeof current === 'string' && current.startsWith('删除失败：') ? null : current)
+        typeof current === 'string' && current.startsWith(uiText('删除失败：', 'Échec de la suppression : ')) ? null : current)
       const openDeleteConfirm = (watcher) => {
         // 先选中待删 watcher（保持原有 state 调用顺序），再清旧错误；两者同批渲染。
         setAnchor(watcher)
@@ -2705,12 +2748,12 @@ window.__ModuleLoader__.load({
       const running = list.filter((w) => orbitStateOf(w) === 'active').length
       const broken = list.filter((w) => orbitStateOf(w) === 'error').length
       const summary = readError && watchers === null
-        ? '读不到' + brandName + '状态'
+        ? uiText('读不到', 'Impossible de lire l’état de ') + brandName + uiText('状态', '.')
         : list.length === 0
-          ? '还没有' + brandName
-          : '会话级 superagent：' + running + ' 运行中'
-            + (broken ? '，' + broken + ' 异常' : '')
-            + '（共 ' + list.length + ' 条）'
+          ? uiText('还没有', 'Aucun suivi pour ') + brandName
+          : uiText('会话级 superagent：', 'Suivis de session SuperAgent : ') + running + uiText(' 运行中', ' en cours')
+            + (broken ? uiText('，', ', ') + broken + uiText(' 异常', ' en erreur') : '')
+            + uiText('（共 ', ' (total : ') + list.length + uiText(' 条）', ')')
 
       const toggle = () => {
         if (!hostOrbit) {
@@ -2728,7 +2771,7 @@ window.__ModuleLoader__.load({
           await openSessionSuperagentTab()
           setOrbitError(null)
         } catch (error) {
-          setOrbitError('打开本会话右栏失败：' + String((error && error.message) || error))
+          setOrbitError(uiText('打开本会话右栏失败：', 'Impossible d’ouvrir le volet droit de cette session : ') + String((error && error.message) || error))
         }
       }
 
@@ -2738,8 +2781,8 @@ window.__ModuleLoader__.load({
         title: readError && watchers === null
           ? readError
           : list.length
-            ? list.map((w) => (w.repo + ' · ' + (w.title || '未命名会话') + ' · ' + sessionTag(w.sessionId) + ' · ' + STATE_TEXT[orbitStateOf(w)])).join('\n')
-            : '还没有' + brandName + ' —— 在「' + brandName + '」页加一条',
+            ? list.map((w) => (w.repo + ' · ' + (w.title || uiText('未命名会话', 'Session sans titre')) + ' · ' + sessionTag(w.sessionId) + ' · ' + STATE_TEXT()[orbitStateOf(w)])).join('\n')
+            : uiText('还没有', 'Aucun suivi pour ') + brandName + uiText(' —— 在「', '. Ajoutez-en un dans l’onglet « ') + brandName + uiText('」页加一条', ' ».'),
         'aria-label': summary,
         'aria-expanded': canOpenRight ? undefined : open ? 'true' : 'false',
         className: cx('dt-btn', 'dt-btn-ghost', 'sa-orbit-trigger', watchers === null && 'is-loading'),
@@ -2772,12 +2815,12 @@ window.__ModuleLoader__.load({
             await call('/watch', { method: 'POST', body: JSON.stringify({ action, id: watcherId(w) }) })
           } catch (error) {
             const message = String((error && error.message) || error).slice(0, 160)
-            setOrbitError(action === 'delete' ? '删除失败：' + message : message)
+            setOrbitError(action === 'delete' ? uiText('删除失败：', 'Échec de la suppression : ') + message : message)
             return false
           }
           // 写已成功：清掉上一代操作/读取错误；回读失败会由 loadState 写入新的可见错误。
           setOrbitError(null)
-          await loadState('写成功了，但刷新列表失败：')
+          await loadState(uiText('写成功了，但刷新列表失败：', 'Enregistrement effectué. L’actualisation de la liste a échoué : '))
           // 刷新失败不等于删除失败：动作已成功，确认框仍应关闭。
           return true
         } finally {
@@ -2794,7 +2837,7 @@ window.__ModuleLoader__.load({
         setAnchor(null)
         orbitConfirm.onConfirmClose()
       }
-      const deleteError = typeof orbitError === 'string' && orbitError.startsWith('删除失败：') ? orbitError : null
+      const deleteError = typeof orbitError === 'string' && orbitError.startsWith(uiText('删除失败：', 'Échec de la suppression : ')) ? orbitError : null
       const actionPending = (w, action) => actionLocks.current.has(orbitActionKey(w, action))
 
       // 悬浮面板也走移植来的 dt-* 设计系统（以前这里是一套自成体系的 inline style，
@@ -2803,14 +2846,14 @@ window.__ModuleLoader__.load({
       // 以前每条守最多 5 行提示挤在一起（goal / 时段 / 隔离 / 错误 / 历史），弹层读不动。
       // 弹层里先给人看的名字：会话标题（客户自己起的），没有标题才退回短 ID。
       // 以前只放 8 位 ID —— 客户认不出这是哪个会话。
-      const whoName = (w) => String(w.title || '').trim() || ('会话 ' + sessionTag(w.sessionId))
+      const whoName = (w) => String(w.title || '').trim() || (uiText('会话 ', 'Session ') + sessionTag(w.sessionId))
       const whoId = (w) => (String(w.title || '').trim() ? ' · #' + sessionTag(w.sessionId) : '')
       const shortSub = (w) => {
-        const parts = [whoName(w) + whoId(w), '每 ' + (Number(w.intervalSec) || 60) + 's']
+        const parts = [whoName(w) + whoId(w), uiText('每 ', 'Intervalle : ') + (Number(w.intervalSec) || 60) + 's']
         // ageText 自己已经带「前」（「76 秒前」），别再拼一个 —— 真机上显示成「76 秒前前」
         if (w.lastPoll) parts.push(ageText(w.lastPoll))
-        if (w.poll && POLL_STALE_TEXT[w.poll]) parts.push(POLL_STALE_TEXT[w.poll])
-        if (w.activeHours) parts.push('时段 ' + w.activeHours)
+        if (w.poll && POLL_STALE_TEXT()[w.poll]) parts.push(POLL_STALE_TEXT()[w.poll])
+        if (w.activeHours) parts.push(uiText('时段 ', 'Plage horaire : ') + w.activeHours)
         return parts.join(' · ')
       }
       // 「这个仓库正在处理哪一条」：服务端在唤醒真正发出后写 lastWakeItem（编号 + 标题 + 类型）。
@@ -2826,13 +2869,13 @@ window.__ModuleLoader__.load({
         const failed = typeof w.lastWake === 'string' && w.lastWake.indexOf('failed') === 0
         const total = Math.max(0, Number(w.lastWakeCount) || 0)
         const at = !failed && typeof w.lastWake === 'string' && w.lastWake ? ' · ' + ageText(w.lastWake) : ''
-        return (failed ? '上次成功唤醒 ' : '最近唤醒 ') + kind + ' #' + String(item.number)
+        return (failed ? uiText('上次成功唤醒 ', 'Dernier réveil réussi : ') : uiText('最近唤醒 ', 'Dernier réveil : ')) + kind + ' #' + String(item.number)
           + (title ? ' ' + title : '')
-          + (total > 1 ? ' 等 ' + total + ' 条' : '') + at
+          + (total > 1 ? uiText(' 等 ', ' (') + total + uiText(' 条', ' éléments au total)') : '') + at
       }
       const detailTitle = (w) => [
-        w.title || '未命名会话',
-        '会话 ' + sessionTag(w.sessionId),
+        w.title || uiText('未命名会话', 'Session sans titre'),
+        uiText('会话 ', 'Session ') + sessionTag(w.sessionId),
         filterText(w.filters),
         isolationText(w),
         backoffText(w),
@@ -2852,7 +2895,7 @@ window.__ModuleLoader__.load({
         const tone = state === 'active' ? 'success' : state === 'paused' ? 'neutral' : state === 'error' ? 'danger' : 'quiet'
         const key = String(w.repo || '') + '#' + String(w.sessionId || '')
         const statusDot = h('span', { className: 'dt-state-dot', 'data-state': dotState })
-        const statusTag = h('span', { className: 'dt-tag', 'data-tone': tone }, STATE_TEXT[state])
+        const statusTag = h('span', { className: 'dt-tag', 'data-tone': tone }, STATE_TEXT()[state])
         const pollPending = actionPending(w, 'poll')
         const toggleAction = w.enabled ? 'pause' : 'resume'
         const togglePending = actionPending(w, toggleAction)
@@ -2870,26 +2913,26 @@ window.__ModuleLoader__.load({
             size: 'sm', variant: 'ghost', disabled: pollPending,
             className: cx(pollPending && 'dt-btn-busy'), 'aria-busy': pollPending ? 'true' : undefined,
             onClick: () => act(w, 'poll'),
-          }, pollPending ? '轮询中…' : '立刻'),
+          }, pollPending ? uiText('轮询中…', 'Vérification…') : uiText('立刻', 'Vérifier maintenant')),
           h(Btn, {
             size: 'sm', variant: 'ghost', disabled: togglePending,
             className: cx(togglePending && 'dt-btn-busy'), 'aria-busy': togglePending ? 'true' : undefined,
             onClick: () => act(w, toggleAction),
-          }, togglePending ? (toggleAction === 'pause' ? '暂停中…' : '恢复中…') : (w.enabled ? '暂停' : '恢复')),
+          }, togglePending ? (toggleAction === 'pause' ? uiText('暂停中…', 'Suspension…') : uiText('恢复中…', 'Reprise…')) : (w.enabled ? uiText('暂停', 'Suspendre') : uiText('恢复', 'Reprendre'))),
           hostOrbit
             ? h(Btn, {
               variant: 'ghost', size: 'sm', icon: h(Icon, { name: 'trash' }),
-              'aria-label': '删除', 'aria-haspopup': 'dialog',
+              'aria-label': uiText('删除', 'Supprimer'), 'aria-haspopup': 'dialog',
               // 适配器保证先 onCloseOrbit，再由 onRequestConfirm 选中待删 watcher。
               onClick: () => orbitConfirm.onRequestConfirm({ watcher: w }),
-            }, '删除')
+            }, uiText('删除', 'Supprimer'))
             : h(ConfirmButton, {
-              label: '删除', confirmLabel: '确认删除', variant: 'ghost', size: 'sm', modalContext: 'orbit',
+              label: uiText('删除', 'Supprimer'), confirmLabel: uiText('确认删除', 'Confirmer la suppression'), variant: 'ghost', size: 'sm', modalContext: 'orbit',
               icon: h(Icon, { name: 'trash' }),
               // 打开确认框时清掉上一次的删除失败（读取错误不动）；本次失败由 act() 重新写入。
               onOpen: clearDeleteError,
               onConfirm: () => act(w, 'delete'), error: deleteError,
-              preventDismissOnBusy: true, busyLabel: '删除中…', busyHint: '删除进行中，完成后才能关闭',
+              preventDismissOnBusy: true, busyLabel: uiText('删除中…', 'Suppression…'), busyHint: uiText('删除进行中，完成后才能关闭', 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'),
             }))
 
         if (hostOrbitRow) {
@@ -2938,25 +2981,25 @@ window.__ModuleLoader__.load({
           h(Stat, {
             className: 'sa-dock-metric',
             value: watchers === null ? '—' : running + ' / ' + list.length,
-            unit: watchers === null ? (readError ? '读取失败' : '读取中') : '主理中',
+            unit: watchers === null ? (readError ? uiText('读取失败', 'Échec du chargement') : uiText('读取中', 'Chargement')) : uiText('主理中', 'en cours'),
           })),
         bar,
         watchers === null
-          ? (!readError ? h('div', { className: 'sa-dock-empty' }, '正在读取…') : null)
+          ? (!readError ? h('div', { className: 'sa-dock-empty' }, uiText('正在读取…', 'Chargement…')) : null)
           : list.length === 0
-            ? h('div', { className: 'sa-dock-empty' }, '还没有。在「' + brandName + '」标签页填 owner/name 加一条。')
+            ? h('div', { className: 'sa-dock-empty' }, uiText('还没有。在「', 'Aucun suivi. Dans l’onglet « ') + brandName + uiText('」标签页填 owner/name 加一条。', ' », saisissez le dépôt au format owner/name pour ajouter un suivi.'))
             : h(hostOrbitRow ? 'ul' : 'div', { className: 'sa-dock-rows' }, rows),
         // 读失败与写操作失败分开说；旧列表仍可保留在错误上方。
         readError ? h('div', { className: 'sa-dock-err', role: 'alert' }, readError) : null,
-        !readError && orbitError ? h('div', { className: 'sa-dock-err', role: 'alert' }, '操作失败：' + orbitError) : null,
+        !readError && orbitError ? h('div', { className: 'sa-dock-err', role: 'alert' }, uiText('操作失败：', 'Échec de l’action : ') + orbitError) : null,
         !canOpenRight ? h('div', { className: 'sa-dock-foot', role: 'status' },
           !hostSidebarRight || typeof hostSidebarRight.openTab !== 'function'
-            ? '宿主 sidebarRight 服务不存在；已保留旧操作列表。'
+            ? uiText('宿主 sidebarRight 服务不存在；已保留旧操作列表。', 'Le service sidebarRight de l’application hôte est indisponible. La liste d’actions précédente reste affichée.')
             : !props.sessionId
-              ? '当前 Dock 没有 sessionId；已保留旧操作列表，未读取右栏。'
-              : (rightIssue || RIGHT_TAB_UNAVAILABLE) + '；已保留旧操作列表。') : null,
+              ? uiText('当前 Dock 没有 sessionId；已保留旧操作列表，未读取右栏。', 'Le dock n’a pas d’identifiant de session (sessionId). La liste d’actions précédente reste affichée ; le volet droit n’a pas été consulté.')
+              : (rightIssue || RIGHT_TAB_UNAVAILABLE()) + uiText('；已保留旧操作列表。', ' ; la liste d’actions précédente reste affichée.')) : null,
         list.length > 0
-          ? h('div', { className: 'sa-dock-foot' }, '详细状态与凭证在「' + brandName + '」标签页')
+          ? h('div', { className: 'sa-dock-foot' }, uiText('详细状态与凭证在「', 'Consultez l’état détaillé et les identifiants dans l’onglet « ') + brandName + uiText('」标签页', ' ».'))
           : null)
 
       const panel = hostOrbit
@@ -2979,16 +3022,16 @@ window.__ModuleLoader__.load({
       const confirmation = hostOrbit && anchor
         ? h(ConfirmDialog, {
           open: true,
-          label: '删除',
-          confirmLabel: '确认删除',
-          title: '确认删除',
+          label: uiText('删除', 'Supprimer'),
+          confirmLabel: uiText('确认删除', 'Confirmer la suppression'),
+          title: uiText('确认删除', 'Confirmer la suppression'),
           modalContext: 'orbit',
           onConfirm: () => act(anchor, 'delete'),
           onClose: closeConfirm,
           error: deleteError,
           preventDismissOnBusy: true,
-          busyLabel: '删除中…',
-          busyHint: '删除进行中，完成后才能关闭',
+          busyLabel: uiText('删除中…', 'Suppression…'),
+          busyHint: uiText('删除进行中，完成后才能关闭', 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'),
         })
         : null
 
@@ -3067,22 +3110,22 @@ window.__ModuleLoader__.load({
 
     /** 判定页内联追溯时间线：结构化 traces 优先，旧服务端只有 text 时降级。 */
     function TraceTimeline({ payload }) {
-      if (payload.loading) return h('p', { className: 'dt-hint' }, '正在追溯 #' + payload.number + '…')
-      if (payload.error) return h('p', { className: 'dt-error', role: 'alert', 'aria-atomic': 'true' }, '追溯失败：' + payload.error)
+      if (payload.loading) return h('p', { className: 'dt-hint' }, uiText('正在追溯 #', 'Chargement de l’historique de l’élément #') + payload.number + '…')
+      if (payload.error) return h('p', { className: 'dt-error', role: 'alert', 'aria-atomic': 'true' }, uiText('追溯失败：', 'Impossible de récupérer l’historique : ') + payload.error)
       const traces = Array.isArray(payload.traces) ? payload.traces : []
-      if (traces.length === 0) return h('p', { className: 'dt-hint' }, payload.text || '没有结果')
+      if (traces.length === 0) return h('p', { className: 'dt-hint' }, payload.text || uiText('没有结果', 'Aucun résultat'))
       return h('ol', { className: 'dt-timeline' }, traces.map((trace) => {
         const events = []
-        if (trace.seen) events.push({ at: trace.seen, label: '首次看到' })
-        if (trace.reported) events.push({ at: trace.reported, label: '上次上报' })
-        for (const item of trace.filtered || []) events.push({ at: item.at, label: '被过滤：' + (item.reason || '未知') })
-        for (const item of trace.absorbed || []) events.push({ at: item.at, label: '被冷却期吸收' })
-        for (const item of trace.wakes || []) events.push({ at: item.at, label: item.ok ? '唤醒成功' : '唤醒失败：' + (item.reason || '未知') })
+        if (trace.seen) events.push({ at: trace.seen, label: uiText('首次看到', 'Première détection') })
+        if (trace.reported) events.push({ at: trace.reported, label: uiText('上次上报', 'Dernier signalement') })
+        for (const item of trace.filtered || []) events.push({ at: item.at, label: uiText('被过滤：', 'Écarté par le filtre : ') + (item.reason || uiText('未知', 'motif inconnu')) })
+        for (const item of trace.absorbed || []) events.push({ at: item.at, label: uiText('被冷却期吸收', 'Aucun réveil : délai minimal entre deux réveils non écoulé') })
+        for (const item of trace.wakes || []) events.push({ at: item.at, label: item.ok ? uiText('唤醒成功', 'Réveil réussi') : uiText('唤醒失败：', 'Échec du réveil : ') + (item.reason || uiText('未知', 'motif inconnu')) })
         events.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
         // 官方 Thread/ConfigHistory 是「一个事件一个 li」，不是一整个 trace 里塞一叠 foot。
         return [
           h('li', { className: 'dt-event', key: 'head' },
-            h('div', { className: 'dt-event-head' }, '#' + trace.number + ' @ ' + (trace.repo || '?') + '：' + trace.verdict)),
+            h('div', { className: 'dt-event-head' }, '#' + trace.number + ' @ ' + (trace.repo || '?') + uiText('：', ' : ') + trace.verdict)),
           ...events.map((event, index) => h('li', { className: 'dt-event', key: index },
             h('div', { className: 'dt-event-text' }, event.label),
             h('div', { className: 'dt-event-foot' }, event.at))),
@@ -3094,33 +3137,33 @@ window.__ModuleLoader__.load({
     // 门禁是内容层检查：只看要发出去的正文，不改工具权限（权限层留给官方那套）。
     // 所有状态都挂在这个子组件里 —— 主面板的 useState 队列按位置取值，
     // 往主面板加槽位会让一批用例静默错位（AGENTS 坑 9）。
-    const GATE_SCOPES = [
-      { value: 'default', label: '默认（只读）' },
-      { value: 'user', label: '我的' },
-      { value: 'project', label: '项目' },
-    ]
-    const GATE_LAYER_LABELS = { default: '默认', user: '我的', project: '项目', local: '本地' }
+    const GATE_SCOPES = localizedDefinition(() => ([
+      { value: 'default', label: uiText('默认（只读）', 'Par défaut (lecture seule)') },
+      { value: 'user', label: uiText('我的', 'Mes règles') },
+      { value: 'project', label: uiText('项目', 'Projet') },
+    ]))
+    const GATE_LAYER_LABELS = localizedDefinition(() => ({ default: uiText('默认', 'Par défaut'), user: uiText('我的', 'Mes règles'), project: uiText('项目', 'Projet'), local: uiText('本地', 'Local') }))
     // 四层顺序：数值越大越靠后、优先级越高。面板只能写 user / project 两层。
     const GATE_LAYER_RANK = { default: 0, user: 1, project: 2, local: 3 }
-    const GATE_SCOPE_HINTS = {
-      default: '默认规则随包发布，这里只读；要调整就切到「我的」或「项目」。',
-      user: '「我的」写到用户全局配置，本机所有仓库都生效。',
-      project: '「项目」写到这个仓库的 .superagent/gates.json，跟着仓库走。',
-    }
-    const GATE_TRIGGER_LABELS = {
-      'issue.reply': '议题回复',
-      'pr.reply': 'PR 回复',
-      'pr.handle': '处理 PR',
-      merge: '合并',
-      release: '发布',
-    }
-    const GATE_TYPE_LABELS = {
-      regex: '正则匹配',
-      contains: '包含指定文字',
-      maxLength: '长度上限',
-      nonEmpty: '内容不能为空',
-      'foreign-ref': '只引用当前编号',
-    }
+    const GATE_SCOPE_HINTS = localizedDefinition(() => ({
+      default: uiText('默认规则随包发布，这里只读；要调整就切到「我的」或「项目」。', 'Les règles par défaut sont fournies avec le plugin et ne sont pas modifiables ici. Pour les personnaliser, sélectionnez « Mes règles » ou « Projet ».'),
+      user: uiText('「我的」写到用户全局配置，本机所有仓库都生效。', 'Dans « Mes règles », les modifications sont enregistrées dans votre configuration globale et s’appliquent à tous les dépôts de cet ordinateur.'),
+      project: uiText('「项目」写到这个仓库的 .superagent/gates.json，跟着仓库走。', 'Au niveau « Projet », les réglages sont enregistrés dans le fichier .superagent/gates.json et suivent ainsi le dépôt.'),
+    }))
+    const GATE_TRIGGER_LABELS = localizedDefinition(() => ({
+      'issue.reply': uiText('议题回复', 'Réponse à un ticket'),
+      'pr.reply': uiText('PR 回复', 'Réponse à une PR'),
+      'pr.handle': uiText('处理 PR', 'Traitement d’une PR'),
+      merge: uiText('合并', 'Fusion'),
+      release: uiText('发布', 'Publication'),
+    }))
+    const GATE_TYPE_LABELS = localizedDefinition(() => ({
+      regex: uiText('正则匹配', 'Correspondance avec une expression régulière'),
+      contains: uiText('包含指定文字', 'Présence du texte indiqué'),
+      maxLength: uiText('长度上限', 'Longueur maximale'),
+      nonEmpty: uiText('内容不能为空', 'Contenu obligatoire'),
+      'foreign-ref': uiText('只引用当前编号', 'Références limitées au numéro en cours'),
+    }))
     // 语义复审只对这两类触发生效（G1 契约）；面板只如实说明，不另开判断。
     const GATE_SEMANTIC_TRIGGERS = ['merge', 'release']
 
@@ -3157,6 +3200,24 @@ window.__ModuleLoader__.load({
     }
 
     /** 这条规则被哪几层定义（卡片上的来源标签；本地层也要显示，否则看不出是手工覆盖）。 */
+    // /gates keeps editable rules canonical and projects localized text separately.
+    // Keep an unsaved change or an explicit override verbatim in every locale.
+    function displayedGateRule(data, rule) {
+      const copy = data.displayRules?.[rule.id]
+      if (panelLocale !== 'fr' || !copy) return rule
+      const persisted = data.config?.rules?.find((entry) => entry.id === rule.id)
+      if (!persisted) return rule
+      const overrides = ['user', 'project', 'local']
+        .flatMap((scope) => gateRawLayer(data, scope)?.rules || [])
+        .filter((entry) => entry && entry.id === rule.id)
+      const displayed = { ...rule }
+      for (const field of ['label', 'description', 'message']) {
+        if (typeof copy[field] === 'string' && rule[field] === persisted[field]
+          && !overrides.some((entry) => Object.hasOwn(entry, field))) displayed[field] = copy[field]
+      }
+      return displayed
+    }
+
     const gateLayerNames = (data, ruleId) => ['default', 'user', 'project', 'local'].filter((name) => {
       const layer = data && data.scopes && data.scopes[name] && data.scopes[name].config
       const rules = layer && Array.isArray(layer.rules) ? layer.rules : []
@@ -3293,7 +3354,7 @@ window.__ModuleLoader__.load({
         .map((item) => ({ id: String((item && item.id) || ''), label: String((item && (item.label || item.id)) || '') }))
         .filter((item) => item.id)
       if (value && !list.some((item) => item.id === value)) list.unshift({ id: value, label: value })
-      if (list.length === 0) list.push({ id: '', label: '（还没读到模型）' })
+      if (list.length === 0) list.push({ id: '', label: uiText('（还没读到模型）', 'Aucun modèle chargé pour le moment') })
       return list
     }
 
@@ -3301,7 +3362,7 @@ window.__ModuleLoader__.load({
     const gateExtendsText = (value) => {
       if (typeof value === 'string') return 'extends:' + value
       if (value === true) return 'extends:true'
-      if (value && typeof value === 'object') return 'extends 内联对象'
+      if (value && typeof value === 'object') return uiText('extends 内联对象', 'extends (objet défini directement)')
       return 'extends:' + String(value)
     }
 
@@ -3373,7 +3434,7 @@ window.__ModuleLoader__.load({
           if (!aliveRef.current || seq !== loadSeqRef.current) return
           // 仓库已经换过：旧仓库的响应不能提交（新仓库的读取由 effect 或确认流程负责）。
           if (repoRef.current !== requestedRepo) return
-          if (!value || value.ok === false) throw new Error((value && value.error) || '服务端没有返回门禁配置')
+          if (!value || value.ok === false) throw new Error(displayedError(value) || uiText('服务端没有返回门禁配置', 'Le serveur n’a renvoyé aucune configuration des règles de validation.'))
           // 草稿来自旧仓库、这次响应的却是新仓库：先不动 data（Q2 F1）。
           // 提交会让 repoMismatch 变 false、确认条消失，保存/预览/优化随后就会把旧仓库的
           // 规则状态和提示词写进新仓库（项目层和全局 user 层都复现过）。
@@ -3427,7 +3488,7 @@ window.__ModuleLoader__.load({
           const list = value && Array.isArray(value.models)
             ? value.models.map((item) => ({ id: String((item && item.id) || ''), label: String((item && (item.label || item.id)) || '') })).filter((item) => item.id)
             : []
-          setModels({ repo: requestedRepo, list, loading: false, error: value && value.ok === false ? String(value.error || '') : '' })
+          setModels({ repo: requestedRepo, list, loading: false, error: value && value.ok === false ? String(displayedError(value) || '') : '' })
         } catch (error) {
           if (!aliveRef.current || seq !== modelsSeqRef.current) return
           if (requestedRepo !== panelRepoOf()) return
@@ -3499,7 +3560,7 @@ window.__ModuleLoader__.load({
         if (layerExtends) {
           setStatus({
             tone: 'error',
-            text: '保存失败：本层写了 ' + gateExtendsText(rawExtends) + '（共享规则），面板整层重写会把共享规则冲掉；请直接改配置文件' + (scopePath ? '：' + scopePath : ''),
+            text: uiText('保存失败：本层写了 ', 'Enregistrement impossible : ce niveau utilise ') + gateExtendsText(rawExtends) + uiText('（共享规则），面板整层重写会把共享规则冲掉；请直接改配置文件', ' (règles partagées). Enregistrer depuis ce panneau remplacerait tout le niveau et effacerait ces règles. Modifiez directement le fichier de configuration') + (scopePath ? uiText('：', ' : ') + scopePath : ''),
           })
           return
         }
@@ -3507,15 +3568,15 @@ window.__ModuleLoader__.load({
         setStatus(null)
         try {
           const value = await call('/gates', { method: 'POST', body: JSON.stringify({ scope, config: gateConfigOf(scope, current, data), repo: targetRepo }) })
-          if (!value || value.ok === false) throw new Error((value && value.error) || '服务端没有返回保存结果')
-          const where = value.path ? '：' + value.path : ''
+          if (!value || value.ok === false) throw new Error(displayedError(value) || uiText('服务端没有返回保存结果', 'Le serveur n’a pas renvoyé le résultat de l’enregistrement.'))
+          const where = value.path ? uiText('：', ' : ') + value.path : ''
           setGateDraft(null)
           setPendingSwitch(null)
-          setStatus({ tone: 'ok', text: '已保存到「' + GATE_LAYER_LABELS[scope] + '」' + where })
-          if (notify) notify('门禁配置已保存', 'info')
+          setStatus({ tone: 'ok', text: uiText('已保存到「', 'Configuration enregistrée au niveau « ') + GATE_LAYER_LABELS()[scope] + uiText('」', ' »') + where })
+          if (notify) notify(uiText('门禁配置已保存', 'La configuration des règles de validation a été enregistrée.'), 'info')
           await load()
         } catch (error) {
-          const text = '保存失败：' + String((error && error.message) || error)
+          const text = uiText('保存失败：', 'Échec de l’enregistrement : ') + String((error && error.message) || error)
           setStatus({ tone: 'error', text })
           if (notify) notify(text, 'error')
         } finally {
@@ -3537,7 +3598,7 @@ window.__ModuleLoader__.load({
               semantic: semanticOn && GATE_SEMANTIC_TRIGGERS.includes(trigger),
             }),
           })
-          if (!value || typeof value !== 'object') throw new Error('服务端没有返回预览结果')
+          if (!value || typeof value !== 'object') throw new Error(uiText('服务端没有返回预览结果', 'Le serveur n’a renvoyé aucun résultat pour l’aperçu.'))
           setPreview(value)
         } catch (error) {
           setPreview({ ok: false, hits: [], failed: String((error && error.message) || error) })
@@ -3555,13 +3616,13 @@ window.__ModuleLoader__.load({
             method: 'POST',
             body: JSON.stringify({ repo: targetRepo, prompt: current.semantic.prompt, model: current.semantic.model }),
           })
-          if (!value || value.ok === false) throw new Error((value && value.error) || '服务端没有返回提示词')
+          if (!value || value.ok === false) throw new Error(displayedError(value) || uiText('服务端没有返回提示词', 'Le serveur n’a renvoyé aucune consigne.'))
           const text = String(value.text || '').trim()
-          if (!text) throw new Error('模型返回空内容')
+          if (!text) throw new Error(uiText('模型返回空内容', 'Le modèle a renvoyé une réponse vide.'))
           setDraftConfig({ ...current, semantic: { ...current.semantic, prompt: text } })
-          setStatus({ tone: 'ok', text: '提示词已更新，确认后点保存' })
+          setStatus({ tone: 'ok', text: uiText('提示词已更新，确认后点保存', 'La consigne a été mise à jour. Vérifiez-la, puis cliquez sur « Enregistrer ».') })
         } catch (error) {
-          setStatus({ tone: 'error', text: '优化提示词失败：' + String((error && error.message) || error) })
+          setStatus({ tone: 'error', text: uiText('优化提示词失败：', 'Échec de l’optimisation de la consigne : ') + String((error && error.message) || error) })
         } finally {
           setBusy('')
         }
@@ -3622,63 +3683,64 @@ window.__ModuleLoader__.load({
       // 合并后的 enabled 可能还是上层继承值，不能同屏出现「已关闭 + 当前开启」。
       const semanticOn = current.semantic.off !== true && current.semantic.enabled === true
       const semanticState = !semanticOn
-        ? '当前关闭：规则照跑，语义复审不发请求。'
+        ? uiText('当前关闭：规则照跑，语义复审不发请求。', 'Relecture désactivée : les règles restent appliquées, mais aucune requête n’est envoyée au modèle.')
         : !current.semantic.model
-          ? '开了但没选模型：语义复审会跳过，硬门禁照常。'
-          : '当前开启：命中只给提示，不阻断回复。'
+          ? uiText('开了但没选模型：语义复审会跳过，硬门禁照常。', 'La relecture est activée, mais aucun modèle n’est sélectionné. Elle sera ignorée et les règles de validation resteront appliquées.')
+          : uiText('当前开启：命中只给提示，不阻断回复。', 'Relecture activée : les problèmes relevés donnent lieu à un avertissement, sans bloquer la réponse.')
       const enabledRules = current.rules.filter((rule) => rule.enabled).length
 
-      return h(Section, { key: 'gate', title: '门禁' },
-        h(Hint, null, '内容层检查：只看要发出去的正文，不改工具权限。关掉一条规则会真正停用，不再参与检查。'),
+      return h(Section, { key: 'gate', title: uiText('门禁', 'Règles de validation') },
+        h(Hint, null, uiText('内容层检查：只看要发出去的正文，不改工具权限。关掉一条规则会真正停用，不再参与检查。', 'Les règles vérifient uniquement le texte à envoyer, sans modifier les autorisations des outils. Une règle désactivée ne participe plus aux vérifications.')),
         h('div', { className: 'dt-field' },
-          h('span', { className: 'dt-field-head' }, h('span', null, '作用域')),
+          h('span', { className: 'dt-field-head' }, h('span', null, uiText('作用域', 'Portée'))),
           h(SegmentedControl, {
             id: 'gate-scope',
-            options: GATE_SCOPES,
+            options: GATE_SCOPES(),
             value: scope,
-            label: '门禁作用域',
+            label: uiText('门禁作用域', 'Portée des règles de validation'),
             onChange: requestScope,
           }),
-          h('small', null, GATE_SCOPE_HINTS[scope] || '')),
+          h('small', null, GATE_SCOPE_HINTS()[scope] || '')),
         scopeConfirm
-          ? h('div', { className: 'dt-banner', role: 'group', 'aria-label': '切换作用域确认' },
-            h('p', null, '还有未保存的改动：切到「' + (GATE_LAYER_LABELS[pendingSwitch.next] || pendingSwitch.next) + '」会丢掉这份草稿。'),
+          ? h('div', { className: 'dt-banner', role: 'group', 'aria-label': uiText('切换作用域确认', 'Confirmer le changement de portée') },
+            h('p', null, uiText('还有未保存的改动：切到「', 'Des modifications ne sont pas enregistrées. Si vous passez à « ') + (GATE_LAYER_LABELS()[pendingSwitch.next] || pendingSwitch.next) + uiText('」会丢掉这份草稿。', ' », ce brouillon sera perdu.')),
             h('div', { className: 'dt-actions dt-banner-actions' },
-              h(Btn, { size: 'sm', variant: 'ghost', onClick: cancelSwitch }, '取消'),
-              h(Btn, { size: 'sm', variant: 'primary', onClick: confirmScopeSwitch }, '放弃草稿并切换')))
+              h(Btn, { size: 'sm', variant: 'ghost', onClick: cancelSwitch }, uiText('取消', 'Annuler')),
+              h(Btn, { size: 'sm', variant: 'primary', onClick: confirmScopeSwitch }, uiText('放弃草稿并切换', 'Abandonner le brouillon et changer de portée'))))
           : null,
         repoConfirm
-          ? h('div', { className: 'dt-banner', role: 'group', 'aria-label': '切换仓库确认' },
-            h('p', null, '仓库已切换到 ' + repo + '：当前面板还是 ' + panelRepo + ' 的配置，这份草稿还没保存。'),
+          ? h('div', { className: 'dt-banner', role: 'group', 'aria-label': uiText('切换仓库确认', 'Confirmer le changement de dépôt') },
+            h('p', null, uiText('仓库已切换到 ', 'Le dépôt actif est maintenant « ') + repo + uiText('：当前面板还是 ', ' ». Ce panneau affiche encore la configuration de « ') + panelRepo + uiText(' 的配置，这份草稿还没保存。', ' ». Votre brouillon n’est pas enregistré.')),
             h('div', { className: 'dt-actions dt-banner-actions' },
-              h(Btn, { size: 'sm', variant: 'ghost', onClick: cancelRepoSwitch }, '取消'),
-              h(Btn, { size: 'sm', variant: 'primary', onClick: confirmRepoSwitch }, '放弃草稿并切换')))
+              h(Btn, { size: 'sm', variant: 'ghost', onClick: cancelRepoSwitch }, uiText('取消', 'Annuler')),
+              h(Btn, { size: 'sm', variant: 'primary', onClick: confirmRepoSwitch }, uiText('放弃草稿并切换', 'Abandonner le brouillon et changer de dépôt'))))
           : null,
         repoHeld
           ? h('div', { className: 'dt-banner' },
-            h('p', null, '已保留草稿：面板仍是 ' + panelRepo + '，保存或放弃这份草稿后才会切到 ' + repo + '。'),
+            h('p', null, uiText('已保留草稿：面板仍是 ', 'Brouillon conservé : le panneau affiche toujours « ') + panelRepo + uiText('，保存或放弃这份草稿后才会切到 ', ' ». Il ne passera à « ') + repo + uiText('。', '.')),
             h('div', { className: 'dt-actions dt-banner-actions' },
-              h(Btn, { size: 'sm', variant: 'primary', onClick: confirmRepoSwitch }, '放弃草稿并切换')))
+              h(Btn, { size: 'sm', variant: 'primary', onClick: confirmRepoSwitch }, uiText('放弃草稿并切换', 'Abandonner le brouillon et changer de dépôt'))))
           : null,
-        h('p', { className: 'dt-hint' }, '配置文件：', h('span', { className: 'dt-mono' }, scopePath || '（服务端没有返回路径）')),
+        h('p', { className: 'dt-hint' }, uiText('配置文件：', 'Fichier de configuration : '), h('span', { className: 'dt-mono' }, scopePath || uiText('（服务端没有返回路径）', '(aucun chemin renvoyé par le serveur)'))),
         !readOnly && data && extendsDetached
           ? h('p', { className: 'dt-hint' },
-            '本层用 ' + gateExtendsDetachedText(rawExtends) + ' 断开了上层规则：保存会把这一项原样写回，上层规则不会重新合进来。')
+            uiText('本层用 ', 'Ce niveau utilise ') + gateExtendsDetachedText(rawExtends) + uiText(' 断开了上层规则：保存会把这一项原样写回，上层规则不会重新合进来。', ' pour ne pas hériter des règles des niveaux précédents. L’enregistrement conserve ce réglage et ne réintègre pas ces règles.'))
           : null,
-        !data && !loadError ? h('p', { className: 'dt-hint' }, '正在读取门禁配置…') : null,
+        !data && !loadError ? h('p', { className: 'dt-hint' }, uiText('正在读取门禁配置…', 'Chargement de la configuration des règles de validation…')) : null,
         loadError
           ? h('div', { className: 'dt-banner dt-danger' },
-            h('p', { className: 'dt-error', role: 'alert' }, '读取门禁配置失败：' + loadError),
+            h('p', { className: 'dt-error', role: 'alert' }, uiText('读取门禁配置失败：', 'Impossible de charger la configuration des règles de validation : ') + loadError),
             h('div', { className: 'dt-actions dt-banner-actions' },
-              h(Btn, { size: 'sm', variant: 'outline', onClick: () => { load() } }, '重新读取')))
+              h(Btn, { size: 'sm', variant: 'outline', onClick: () => { load() } }, uiText('重新读取', 'Recharger'))))
           : null,
         data
           ? h('div', { className: 'dt-subhead' },
-            h('span', null, '规则 ' + enabledRules + ' / ' + current.rules.length),
-            readOnly ? h(Tag, { tone: 'neutral' }, '只读') : null)
+            h('span', null, uiText('规则 ', 'Règles actives : ') + enabledRules + ' / ' + current.rules.length),
+            readOnly ? h(Tag, { tone: 'neutral' }, uiText('只读', 'Lecture seule')) : null)
           : null,
         data
           ? h('ul', { className: 'dt-rules' }, current.rules.map((rule) => {
+            const displayed = displayedGateRule(data, rule)
             const open = advanced === rule.id
             const disabledLayer = gateDisabledLayer(data, rule.id)
             // 停用来自更靠后的层（项目 / 本地）：当前作用域写什么都不生效，开关不能假装能改。
@@ -3686,48 +3748,48 @@ window.__ModuleLoader__.load({
             return h('li', { key: rule.id, className: 'dt-rule' },
               h('div', { className: 'dt-row-main' },
                 h('div', { className: 'dt-row-title' },
-                  h('span', { className: 'dt-row-name' }, rule.label),
-                  h(Tag, { tone: rule.severity === 'warn' ? 'warning' : 'quiet' }, rule.severity === 'warn' ? '提示' : '阻断'),
-                  gateLayerNames(data, rule.id).map((name) => h(Tag, { key: name, tone: 'outline' }, GATE_LAYER_LABELS[name]))),
-                h('div', { className: 'dt-hint' }, rule.description || '没有说明'),
+                  h('span', { className: 'dt-row-name' }, displayed.label),
+                  h(Tag, { tone: rule.severity === 'warn' ? 'warning' : 'quiet' }, rule.severity === 'warn' ? uiText('提示', 'Avertissement') : uiText('阻断', 'Blocage')),
+                  gateLayerNames(data, rule.id).map((name) => h(Tag, { key: name, tone: 'outline' }, GATE_LAYER_LABELS()[name]))),
+                h('div', { className: 'dt-hint' }, displayed.description || uiText('没有说明', 'Aucune description')),
                 !rule.enabled
                   ? h('div', { className: 'dt-hint' }, readOnly
-                    ? '已停用：这条规则不参与检查。'
+                    ? uiText('已停用：这条规则不参与检查。', 'Règle désactivée : elle ne participe pas aux vérifications.')
                     : lockedByLaterLayer
                       ? disabledLayer === 'local'
-                        ? '本地层（.superagent/gates.local.json，优先级最高）停用了这条：面板改不回来，要恢复请手改这个文件。'
-                        : '「' + GATE_LAYER_LABELS[disabledLayer] + '」层比当前作用域更靠后，停用了这条：这里改不回来，请到「' + GATE_LAYER_LABELS[disabledLayer] + '」层处理。'
+                        ? uiText('本地层（.superagent/gates.local.json，优先级最高）停用了这条：面板改不回来，要恢复请手改这个文件。', 'Cette règle a été désactivée au niveau local (.superagent/gates.local.json), qui est prioritaire sur tous les autres. Vous ne pouvez pas la réactiver dans ce panneau : modifiez directement ce fichier.')
+                        : uiText('「', '« ') + GATE_LAYER_LABELS()[disabledLayer] + uiText('」层比当前作用域更靠后，停用了这条：这里改不回来，请到「', ' », qui est prioritaire. Vous ne pouvez pas la réactiver ici : passez au niveau « ') + GATE_LAYER_LABELS()[disabledLayer] + uiText('」层处理。', ' ».')
                       : disabledLayer === scope
-                        ? '本层已停用：这条规则不参与检查；打开会把完整规则（含 enabled:true）写回本层。'
-                        : '上层已停用：打开会写一条完整规则到本层，把它恢复。')
+                        ? uiText('本层已停用：这条规则不参与检查；打开会把完整规则（含 enabled:true）写回本层。', 'Désactivée à ce niveau, cette règle ne participe pas aux vérifications. Si vous la réactivez, la règle complète sera enregistrée à ce niveau avec enabled:true.')
+                        : uiText('上层已停用：打开会写一条完整规则到本层，把它恢复。', 'Un niveau précédent a désactivé cette règle. Si vous la réactivez ici, la règle complète sera enregistrée à ce niveau.'))
                   : null,
                 h(DisclosureRow, {
-                  title: '高级',
+                  title: uiText('高级', 'Options avancées'),
                   icon: h(Icon, { name: 'question', size: 14 }),
                   open,
                   bodyId: 'gate-rule-' + rule.id + '-body',
                   onToggle: () => setAdvanced(open ? '' : rule.id),
                 }, h('div', { className: 'dt-rule-body' },
                   h('div', { className: 'dt-field' },
-                    h('span', { className: 'dt-field-head' }, h('span', null, '类型')),
-                    h('small', null, GATE_TYPE_LABELS[rule.type] || rule.type)),
+                    h('span', { className: 'dt-field-head' }, h('span', null, uiText('类型', 'Type de règle'))),
+                    h('small', null, GATE_TYPE_LABELS()[rule.type] || rule.type)),
                   rule.pattern
                     ? h('div', { className: 'dt-field' },
-                      h('span', { className: 'dt-field-head' }, h('span', null, '正则')),
+                      h('span', { className: 'dt-field-head' }, h('span', null, uiText('正则', 'Expression régulière'))),
                       h('span', { className: 'dt-mono' }, rule.pattern))
                     : null,
                   h('div', { className: 'dt-field' },
-                    h('span', { className: 'dt-field-head' }, h('span', null, '命中后提示')),
-                    h('small', null, rule.message || '没有提示')),
+                    h('span', { className: 'dt-field-head' }, h('span', null, uiText('命中后提示', 'Message affiché si la règle se déclenche'))),
+                    h('small', null, displayed.message || uiText('没有提示', 'Aucun message'))),
                   h('div', { className: 'dt-field' },
-                    h('span', { className: 'dt-field-head' }, h('span', null, '适用触发')),
-                    h('small', null, (rule.triggers || []).map((item) => GATE_TRIGGER_LABELS[item] || item).join('、') || '未指定'))))),
+                    h('span', { className: 'dt-field-head' }, h('span', null, uiText('适用触发', 'Événements déclencheurs'))),
+                    h('small', null, (rule.triggers || []).map((item) => GATE_TRIGGER_LABELS()[item] || item).join(uiText('、', ', ')) || uiText('未指定', 'Aucun déclencheur indiqué')))))),
               h('div', { className: 'dt-rule-switch' },
                 h(Toggle, {
                   id: 'gate-rule-' + rule.id + '-switch',
                   checked: rule.enabled,
                   disabled: readOnly || lockedByLaterLayer,
-                  label: '启用「' + rule.label + '」',
+                  label: uiText('启用「', 'Activer la règle « ') + displayed.label + uiText('」', ' »'),
                   onChange: (next) => toggleRule(rule.id, next),
                 })))
           }))
@@ -3735,13 +3797,13 @@ window.__ModuleLoader__.load({
         !readOnly && data && layerExtends
           ? h('div', { className: 'dt-banner dt-danger' },
             h('p', { className: 'dt-error', role: 'alert' },
-              '这一层用了 ' + gateExtendsText(rawExtends) + '（共享规则）：面板保存会整层重写并把共享规则冲掉，所以这里不写入。请直接改配置文件：'
-              + (scopePath || '（服务端没有返回路径）')))
+              uiText('这一层用了 ', 'Ce niveau utilise ') + gateExtendsText(rawExtends) + uiText('（共享规则）：面板保存会整层重写并把共享规则冲掉，所以这里不写入。请直接改配置文件：', ' (règles partagées). Enregistrer depuis ce panneau remplacerait tout le niveau et effacerait ces règles. L’enregistrement y est donc désactivé. Modifiez directement le fichier de configuration : ')
+              + (scopePath || uiText('（服务端没有返回路径）', '(aucun chemin renvoyé par le serveur)'))))
           : null,
         !readOnly && data
           ? h('div', { className: 'dt-savebar' },
             h('p', { className: 'dt-hint', 'aria-live': 'polite' },
-              busy === 'save' ? '保存中…' : layerExtends ? '本层有 extends：保存已禁用' : dirty ? '未保存' : '与已保存的一致'),
+              busy === 'save' ? uiText('保存中…', 'Enregistrement…') : layerExtends ? uiText('本层有 extends：保存已禁用', 'Enregistrement désactivé : ce niveau utilise extends') : dirty ? uiText('未保存', 'Modifications non enregistrées') : uiText('与已保存的一致', 'Aucune modification à enregistrer')),
             h(Btn, {
               size: 'sm',
               variant: 'ghost',
@@ -3753,111 +3815,111 @@ window.__ModuleLoader__.load({
                 setPendingSwitch(null)
                 if (repoMismatch) load()
               },
-            }, '放弃'),
-            h(Btn, { size: 'sm', variant: 'primary', disabled: !dirty || Boolean(busy) || layerExtends, onClick: save }, busy === 'save' ? '保存中…' : '保存'))
+            }, uiText('放弃', 'Abandonner les modifications')),
+            h(Btn, { size: 'sm', variant: 'primary', disabled: !dirty || Boolean(busy) || layerExtends, onClick: save }, busy === 'save' ? uiText('保存中…', 'Enregistrement…') : uiText('保存', 'Enregistrer')))
           : null,
         status
           ? h('p', { className: status.tone === 'error' ? 'dt-error' : 'dt-hint', role: status.tone === 'error' ? 'alert' : 'status' }, status.text)
           : null,
-        h(Hint, null, '保存是整层替换：本层已有的覆盖会原样带上，没改过的规则继续跟着下层走。关掉一条会写成 enabled:false 真正停用，重新打开会写成完整规则 + enabled:true。'),
+        h(Hint, null, uiText('保存是整层替换：本层已有的覆盖会原样带上，没改过的规则继续跟着下层走。关掉一条会写成 enabled:false 真正停用，重新打开会写成完整规则 + enabled:true。', 'L’enregistrement remplace la configuration de tout le niveau, mais conserve les règles déjà redéfinies ici. Les règles héritées que vous n’avez pas modifiées continuent de suivre les niveaux précédents. Désactiver une règle l’exclut des vérifications (enabled:false). La réactiver enregistre la règle complète avec enabled:true.')),
         data
           ? h('div', { className: 'dt-part' },
-            h('div', { className: 'dt-subhead' }, h('span', null, '试跑预览')),
-            h(Hint, null, '预览跑的是已保存的配置：先把改动保存，再看效果。'),
+            h('div', { className: 'dt-subhead' }, h('span', null, uiText('试跑预览', 'Aperçu de la validation'))),
+            h(Hint, null, uiText('预览跑的是已保存的配置：先把改动保存，再看效果。', 'L’aperçu utilise la configuration enregistrée. Enregistrez vos modifications pour voir leur effet.')),
             h('div', { className: 'dt-field' },
-              h('span', { className: 'dt-field-head' }, h('span', null, '触发')),
+              h('span', { className: 'dt-field-head' }, h('span', null, uiText('触发', 'Événement déclencheur'))),
               h('select', {
                 className: 'dt-select',
                 id: 'gate-preview-trigger',
                 value: trigger,
                 onChange: (event) => { setTrigger(event.target.value); setPreview(null) },
-              }, Object.keys(GATE_TRIGGER_LABELS).map((value) => h('option', { key: value, value }, GATE_TRIGGER_LABELS[value])))),
+              }, Object.keys(GATE_TRIGGER_LABELS()).map((value) => h('option', { key: value, value }, GATE_TRIGGER_LABELS()[value])))),
             h('div', { className: 'dt-field' },
-              h('span', { className: 'dt-field-head' }, h('span', null, '试跑正文')),
+              h('span', { className: 'dt-field-head' }, h('span', null, uiText('试跑正文', 'Texte à tester'))),
               h('textarea', {
                 className: 'dt-textarea',
                 id: 'gate-preview-text',
                 rows: 4,
                 value: sample,
-                placeholder: '把要发出去的那段回复粘进来',
+                placeholder: uiText('把要发出去的那段回复粘进来', 'Collez ici le texte de la réponse que vous souhaitez envoyer.'),
                 onChange: (event) => { setSample(event.target.value); setPreview(null) },
               })),
             h('div', { className: 'dt-actions' },
-              h(Btn, { size: 'sm', variant: 'outline', disabled: Boolean(busy), onClick: runPreview }, busy === 'preview' ? '预览中…' : '预览'),
+              h(Btn, { size: 'sm', variant: 'outline', disabled: Boolean(busy), onClick: runPreview }, busy === 'preview' ? uiText('预览中…', 'Aperçu en cours…') : uiText('预览', 'Lancer l’aperçu')),
               GATE_SEMANTIC_TRIGGERS.includes(trigger)
-                ? h(Tag, { tone: 'info' }, semanticOn ? '这类触发会追加语义复审' : '这类触发支持语义复审（当前关闭）')
+                ? h(Tag, { tone: 'info' }, semanticOn ? uiText('这类触发会追加语义复审', 'Cet événement prévoit aussi une relecture par le modèle') : uiText('这类触发支持语义复审（当前关闭）', 'Cet événement permet une relecture par le modèle (actuellement désactivée)'))
                 : null),
             preview && preview.failed
-              ? h('p', { className: 'dt-error', role: 'alert' }, '预览失败：' + preview.failed)
+              ? h('p', { className: 'dt-error', role: 'alert' }, uiText('预览失败：', 'Échec de l’aperçu : ') + preview.failed)
               : preview
                 ? h('div', { className: preview.ok ? 'dt-banner' : 'dt-banner dt-danger' },
                   h('p', { className: 'dt-banner-label' },
-                    preview.ok ? '通过：没有阻断项' : '命中 ' + ((preview.hits || []).length) + ' 条'),
+                    preview.ok ? uiText('通过：没有阻断项', 'Validation réussie : aucun blocage') : uiText('命中 ', 'Règles déclenchées : ') + ((preview.hits || []).length) + uiText(' 条', ' au total')),
                   (preview.hits || []).map((hit) => h('p', { key: hit.id || hit.label, className: 'dt-hint' },
-                    (hit.severity === 'error' ? '阻断 · ' : '提示 · ') + (hit.label || hit.id) + '：' + (hit.message || ''))),
+                    (hit.severity === 'error' ? uiText('阻断 · ', 'Blocage · ') : uiText('提示 · ', 'Avertissement · ')) + (panelLocale === 'fr' && hit.displayLabel || hit.label || hit.id) + uiText('：', ' : ') + (panelLocale === 'fr' && hit.displayMessage || hit.message || ''))),
                   preview.semantic && preview.semantic.warning
-                    ? h('p', { className: 'dt-hint' }, '语义复审：' + preview.semantic.warning)
+                    ? h('p', { className: 'dt-hint' }, uiText('语义复审：', 'Relecture par le modèle : ') + (panelLocale === 'fr' && preview.semantic.displayWarning || preview.semantic.warning))
                     : null,
                   preview.semantic && preview.semantic.skipped
-                    ? h('p', { className: 'dt-hint' }, '语义复审：已跳过（只对合并/发布生效，或没开、没配模型）')
+                    ? h('p', { className: 'dt-hint' }, uiText('语义复审：已跳过（只对合并/发布生效，或没开、没配模型）', 'Relecture par le modèle ignorée : elle ne s’applique qu’aux fusions et aux publications, et seulement si elle est activée et qu’un modèle est sélectionné.'))
                     : null)
                 : null)
           : null,
         data
           ? h('div', { className: 'dt-part' },
-            h('div', { className: 'dt-subhead' }, h('span', null, '语义复审')),
-            h(Hint, null, '只对合并（merge）和发布（release）生效；议题与 PR 回复永远只跑规则。模型不可用时放行并给提示，不阻断硬门禁。'),
+            h('div', { className: 'dt-subhead' }, h('span', null, uiText('语义复审', 'Relecture par le modèle'))),
+            h(Hint, null, uiText('只对合并（merge）和发布（release）生效；议题与 PR 回复永远只跑规则。模型不可用时放行并给提示，不阻断硬门禁。', 'La relecture ne s’applique qu’aux fusions (merge) et aux publications (release). Les réponses aux tickets et aux PR sont toujours vérifiées par les seules règles de validation. Si le modèle est indisponible, la relecture émet un avertissement sans bloquer l’envoi ; les règles bloquantes restent appliquées.')),
             scope === 'project'
               ? h('div', { className: 'dt-switch-row' },
-                h('div', { className: 'dt-field-head' }, h('span', null, '在本项目关闭语义复审')),
+                h('div', { className: 'dt-field-head' }, h('span', null, uiText('在本项目关闭语义复审', 'Désactiver la relecture par le modèle pour ce projet'))),
                 h(Toggle, {
                   id: 'gate-semantic-off',
                   checked: current.semantic.off,
                   disabled: readOnly,
-                  label: '在本项目关闭语义复审',
+                  label: uiText('在本项目关闭语义复审', 'Désactiver la relecture par le modèle pour ce projet'),
                   onChange: (next) => setSemantic({ off: next }),
                 }))
               : h('div', { className: 'dt-switch-row' },
-                h('div', { className: 'dt-field-head' }, h('span', null, '开启语义复审')),
+                h('div', { className: 'dt-field-head' }, h('span', null, uiText('开启语义复审', 'Activer la relecture par le modèle'))),
                 h(Toggle, {
                   id: 'gate-semantic-enabled',
                   // 本层写了 semantic:false 时 gateSemanticOf 已经把 enabled 算成 false，三处一致。
                   checked: current.semantic.enabled,
                   disabled: readOnly,
-                  label: '开启语义复审',
+                  label: uiText('开启语义复审', 'Activer la relecture par le modèle'),
                   // 打开时清掉 off：本层的 semantic:false 不擦掉就永远显示关闭（开关成了装饰）。
                   onChange: (next) => setSemantic({ enabled: next, off: next ? false : current.semantic.off }),
                 })),
             h('div', { className: 'dt-field' },
-              h('span', { className: 'dt-field-head' }, h('span', null, '模型')),
+              h('span', { className: 'dt-field-head' }, h('span', null, uiText('模型', 'Modèle'))),
               h('select', {
                 className: 'dt-select',
                 id: 'gate-semantic-model',
                 value: current.semantic.model,
                 disabled: semanticLocked,
                 onChange: (event) => setSemantic({ model: event.target.value }),
-              }, gateModelOptions(current.semantic.model, modelsView).map((item) => h('option', { key: item.id || 'empty', value: item.id }, item.label === item.id ? item.id : item.label + '（' + item.id + '）')))),
+              }, gateModelOptions(current.semantic.model, modelsView).map((item) => h('option', { key: item.id || 'empty', value: item.id }, item.label === item.id ? item.id : item.label + uiText('（', ' (') + item.id + uiText('）', ')'))))),
             h('div', { className: 'dt-actions' },
-              h(Btn, { size: 'sm', variant: 'ghost', disabled: models.loading, onClick: () => { loadModels() } }, models.loading ? '读取中…' : '读取模型列表'),
-              models.error ? h('span', { className: 'dt-error' }, '模型列表读取失败：' + models.error) : null,
+              h(Btn, { size: 'sm', variant: 'ghost', disabled: models.loading, onClick: () => { loadModels() } }, models.loading ? uiText('读取中…', 'Chargement…') : uiText('读取模型列表', 'Charger la liste des modèles')),
+              models.error ? h('span', { className: 'dt-error' }, uiText('模型列表读取失败：', 'Impossible de charger la liste des modèles : ') + models.error) : null,
               modelsStale
-                ? h('span', { className: 'dt-error' }, '模型列表属于 ' + modelsRepo + '，不是当前面板的 ' + modelsPanelRepo + '：已忽略，请重新读取')
+                ? h('span', { className: 'dt-error' }, uiText('模型列表属于 ', 'La liste des modèles appartient au dépôt « ') + modelsRepo + uiText('，不是当前面板的 ', ' », mais le panneau affiche « ') + modelsPanelRepo + uiText('：已忽略，请重新读取', ' ». La liste a été ignorée. Rechargez-la.'))
                 : null,
-              scope === 'project' ? h('span', { className: 'dt-hint' }, '项目层只能关闭语义复审，不能换模型或改提示词') : null),
+              scope === 'project' ? h('span', { className: 'dt-hint' }, uiText('项目层只能关闭语义复审，不能换模型或改提示词', 'Au niveau « Projet », vous pouvez seulement désactiver la relecture par le modèle, sans changer de modèle ni modifier la consigne.')) : null),
             h('div', { className: 'dt-field' },
-              h('span', { className: 'dt-field-head' }, h('span', null, '审核提示词')),
+              h('span', { className: 'dt-field-head' }, h('span', null, uiText('审核提示词', 'Consigne de relecture'))),
               h('textarea', {
                 className: 'dt-textarea',
                 id: 'gate-semantic-prompt',
                 rows: 5,
                 value: current.semantic.prompt,
                 disabled: semanticLocked,
-                placeholder: '给模型审核用的提示词，要求它输出 JSON',
+                placeholder: uiText('给模型审核用的提示词，要求它输出 JSON', 'Indiquez ce que le modèle doit vérifier et demandez-lui une réponse au format JSON.'),
                 onChange: (event) => setSemantic({ prompt: event.target.value }),
               })),
             h('div', { className: 'dt-actions' },
               h(Btn, { size: 'sm', variant: 'outline', disabled: Boolean(busy) || semanticLocked, onClick: optimizePrompt },
-                busy === 'optimize' ? '优化中…' : '优化提示词'),
+                busy === 'optimize' ? uiText('优化中…', 'Optimisation…') : uiText('优化提示词', 'Optimiser la consigne')),
               h('span', { className: 'dt-hint' }, semanticState)))
           : null)
     }
@@ -3869,14 +3931,14 @@ window.__ModuleLoader__.load({
       const missingSession = scope === 'session' && !sessionId
       /** 暂停原因码 → 人话（服务端 deferReason 是唯一来源）。 */
       const DEFER_LABELS = {
-        'active-hours': '不在活跃时段',
-        ratelimit: '被 GitHub 限流',
-        quota: '额度紧张',
-        unchanged: '没有变化',
-        observe: '仅观察',
-        'cap-session': '撞会话上限',
-        'cap-watcher': '撞单守上限',
-        busy: '会话忙',
+        'active-hours': uiText('不在活跃时段', 'Hors des plages actives'),
+        ratelimit: uiText('被 GitHub 限流', 'Limite de requêtes GitHub atteinte'),
+        quota: uiText('额度紧张', 'Quota presque épuisé'),
+        unchanged: uiText('没有变化', 'Aucun changement'),
+        observe: uiText('仅观察', 'Observation seule'),
+        'cap-session': uiText('撞会话上限', 'Limite de la session atteinte'),
+        'cap-watcher': uiText('撞单守上限', 'Limite du suivi atteinte'),
+        busy: uiText('会话忙', 'Session occupée'),
       }
       const [snap, setSnap] = useState({ loading: true, error: null, body: null })
       const [tab, setTab] = useState('overview')
@@ -3890,22 +3952,22 @@ window.__ModuleLoader__.load({
       if (scope === 'global') {
         try {
           if (!hostSessions || !hostSessions.list || typeof hostSessions.list.getSnapshot !== 'function') {
-            sessionCatalogMessage = '宿主 sessions catalog 不可用，无法选择目标会话。'
+            sessionCatalogMessage = uiText('宿主 sessions catalog 不可用，无法选择目标会话。', 'Le catalogue des sessions de DSH est indisponible. Impossible de choisir une session cible.')
           } else {
             sessionCatalog = hostSessions.list.getSnapshot()
             const byId = sessionCatalog && sessionCatalog.byId && typeof sessionCatalog.byId === 'object' ? sessionCatalog.byId : {}
             sessionCatalogIds = Object.keys(byId).sort()
             if (sessionCatalog.phase === 'error') {
-              sessionCatalogMessage = '会话目录读取失败：' + String(sessionCatalog.error || '未知错误')
+              sessionCatalogMessage = uiText('会话目录读取失败：', 'Impossible de lire la liste des sessions : ') + String(sessionCatalog.error || uiText('未知错误', 'erreur inconnue'))
             } else if (sessionCatalog.phase !== 'ready') {
-              sessionCatalogMessage = '正在读取会话目录…'
+              sessionCatalogMessage = uiText('正在读取会话目录…', 'Chargement des sessions…')
             } else if (sessionCatalogIds.length === 0) {
-              sessionCatalogMessage = '会话目录为空，无法新建 watcher。'
+              sessionCatalogMessage = uiText('会话目录为空，无法新建 watcher。', 'Aucune session disponible pour créer un suivi.')
             }
           }
         } catch (error) {
           sessionCatalog = null
-          sessionCatalogMessage = '会话目录读取失败：' + String((error && error.message) || error)
+          sessionCatalogMessage = uiText('会话目录读取失败：', 'Impossible de lire la liste des sessions : ') + String((error && error.message) || error)
         }
       }
       const createSessionReady = scope === 'session'
@@ -3923,7 +3985,7 @@ window.__ModuleLoader__.load({
           notify(successMessage, 'info')
           return true
         } catch (error) {
-          notify('复制失败：' + String((error && error.message) || error || '请手动选中文本'), 'error')
+          notify(uiText('复制失败：', 'Échec de la copie : ') + String((error && error.message) || error || uiText('请手动选中文本', 'sélectionnez le texte et copiez-le manuellement')), 'error')
           return false
         }
       }
@@ -3959,27 +4021,27 @@ window.__ModuleLoader__.load({
       const [glossary, setGlossary] = useState(false)
       // 术语表数据抽成函数：弹层和「设置 → 术语表」共用一份，避免两处各写一遍再漂移。
       const glossaryRows = () => [
-        [BRAND, '一条「盯办」绑定：某个仓库 → 某个会话'],
-        ['盯', '轮询 issue/PR、按水位去重、冷却期吸收自己的操作'],
-        ['办', '唤醒会话后按仓库 AGENTS.md 主动处理，完成后 watch_ack 打标签'],
-        ['唤醒', '只在会话空闲（idle）时注入一条【' + BRAND + '】消息'],
-        ['过滤', '标签白名单/黑名单、只看已指派、跳过机器人/草稿/已关闭'],
-        ['时段', 'activeHours，比如 09:00-12:00,14:00-23:00；多段任一命中，时段外只攒不唤醒'],
-        ['隔离', 'isolated：每次唤醒开一次性 git worktree，改副本不碰主工作区'],
-        ['ack', '处理完给条目打「' + (ACK_DEFAULTS && ACK_DEFAULTS.github ? ACK_DEFAULTS.github : '主理鱼:已处理') + '」标签，轮询直接跳过'],
-        ['goal', '会话目标（ctx.goals），和 /goal 命令同一份状态'],
-        ['凭证', 'token 存在服务端 secrets.json，面板只显示是否已配置'],
-        ['上限', '两种：单条守每小时最多 6 次、整条会话 12 次（面板里可调）；和 GitHub 的限流不是一回事'],
-        ['没有动作', '叫醒后会话没有调用 watch_ack（既没改也没回），连续 2 次就会在「需要关注」里提示'],
-        ['临时副本', '隔离执行开的一次性 git worktree：只在这里改，用完回收，不碰主工作区'],
-        ['盯办', '把「某个仓库」和「某个会话」绑在一起：仓库有动静就叫醒会话'],
-        ['轮询', '每隔一段时间问一次 GitHub「有没有新变化」（问不到会退避重试，不用管）'],
-        ['限流', '单位时间内唤醒次数撞到上限：会话每小时 12 次、单条守每小时 6 次。撞上不会丢消息，条目会攒到下一轮'],
+        [BRAND, uiText('一条「盯办」绑定：某个仓库 → 某个会话', 'Un suivi associe un dépôt à une session.')],
+        [uiText('盯', 'Surveiller'), uiText('轮询 issue/PR、按水位去重、冷却期吸收自己的操作', 'Vérifier régulièrement les tickets et PR, écarter les doublons et laisser passer le délai après ses propres actions.')],
+        [uiText('办', 'Traiter'), uiText('唤醒会话后按仓库 AGENTS.md 主动处理，完成后 watch_ack 打标签', 'Réveiller la session pour traiter les éléments selon le fichier AGENTS.md du dépôt, puis les marquer avec watch_ack.')],
+        [uiText('唤醒', 'Réveil'), uiText('只在会话空闲（idle）时注入一条【', 'Lorsque la session est libre (idle), lui envoyer un message identifié par « ') + BRAND + uiText('】消息', ' ».')],
+        [uiText('过滤', 'Filtres'), uiText('标签白名单/黑名单、只看已指派、跳过机器人/草稿/已关闭', 'Limiter par étiquette ou personne assignée et exclure les robots, les brouillons ou les éléments fermés.')],
+        [uiText('时段', 'Plages actives'), uiText('activeHours，比如 09:00-12:00,14:00-23:00；多段任一命中，时段外只攒不唤醒', 'activeHours accepte plusieurs plages, par exemple 09:00-12:00,14:00-23:00. En dehors de ces plages, les éléments sont conservés sans réveil.')],
+        [uiText('隔离', 'Exécution isolée'), uiText('isolated：每次唤醒开一次性 git worktree，改副本不碰主工作区', 'L’option isolated crée un worktree Git temporaire par réveil. Les modifications restent dans cette copie, hors de l’espace principal.')],
+        ['ack', uiText('处理完给条目打「', 'Marquer l’élément traité avec l’étiquette « ') + (ACK_DEFAULTS && ACK_DEFAULTS.github ? ACK_DEFAULTS.github : '主理鱼:已处理') + uiText('」标签，轮询直接跳过', ' » pour l’ignorer lors des prochaines vérifications.')],
+        ['goal', uiText('会话目标（ctx.goals），和 /goal 命令同一份状态', 'Objectif de session (ctx.goals), partagé avec la commande /goal.')],
+        [uiText('凭证', 'Identifiants'), uiText('token 存在服务端 secrets.json，面板只显示是否已配置', 'Le jeton est conservé côté serveur. Le panneau indique seulement s’il est configuré.')],
+        [uiText('上限', 'Limites'), uiText('两种：单条守每小时最多 6 次、整条会话 12 次（面板里可调）；和 GitHub 的限流不是一回事', 'Deux limites réglables : par défaut 6 réveils par heure par suivi et 12 par session. Elles sont distinctes des limites GitHub.')],
+        [uiText('没有动作', 'Sans action'), uiText('叫醒后会话没有调用 watch_ack（既没改也没回），连续 2 次就会在「需要关注」里提示', 'La session réveillée n’a pas appelé watch_ack. Après deux réveils consécutifs sans action, un avertissement apparaît dans « Points à vérifier ».')],
+        [uiText('临时副本', 'Copie temporaire'), uiText('隔离执行开的一次性 git worktree：只在这里改，用完回收，不碰主工作区', 'Worktree Git réservé à l’exécution isolée. Il est supprimé après utilisation et ne change pas l’espace principal.')],
+        [uiText('盯办', 'Suivi'), uiText('把「某个仓库」和「某个会话」绑在一起：仓库有动静就叫醒会话', 'Associer un dépôt à une session pour la réveiller lorsqu’une activité est détectée.')],
+        [uiText('轮询', 'Vérification périodique'), uiText('每隔一段时间问一次 GitHub「有没有新变化」（问不到会退避重试，不用管）', 'Interroger régulièrement GitHub pour détecter les changements. En cas d’échec, les essais sont automatiquement espacés.')],
+        [uiText('限流', 'Limitation'), uiText('单位时间内唤醒次数撞到上限：会话每小时 12 次、单条守每小时 6 次。撞上不会丢消息，条目会攒到下一轮', 'Par défaut, 12 réveils par heure par session et 6 par suivi. Les éléments en excès sont mis en attente pour la vérification suivante.')],
         // Hub 三条（2.0.60）：面板里原来一个字都没提 Hub，用户看到「Hub · 分派」框
         // 完全不知道怎么用 —— 预设随插件装好了，但没人告诉他去哪儿开。
-        ['SuperAgent', '一个新会话模式：只负责把外部事件分派给已配置的会话，自己不执行。新建会话时在模式里选「SuperAgent」（旧称中控 Hub）'],
-        ['分派规则', 'Hub 判定「这条事件交给谁」的依据，分四档：显式指定 > 按内容正则匹配 > 默认会话（default）> 你从候选里挑（llm）'],
-        ['未路由', '事件有动静但没有任何规则命中，于是留在收件箱不硬塞。补好规则或人工指定后再处理，不会丢'],
+        [uiText('SuperAgent', 'Mode SuperAgent'), uiText('一个新会话模式：只负责把外部事件分派给已配置的会话，自己不执行。新建会话时在模式里选「SuperAgent」（旧称中控 Hub）', 'Ce mode distribue les événements externes aux sessions configurées. Sélectionnez SuperAgent lors de la création de la session.')],
+        [uiText('分派规则', 'Règles de distribution'), uiText('Hub 判定「这条事件交给谁」的依据，分四档：显式指定 > 按内容正则匹配 > 默认会话（default）> 你从候选里挑（llm）', 'Le Hub choisit une session dans cet ordre : destination explicite, correspondance avec une expression régulière, session par défaut (default), puis choix parmi les candidates (llm).')],
+        [uiText('未路由', 'Sans destination'), uiText('事件有动静但没有任何规则命中，于是留在收件箱不硬塞。补好规则或人工指定后再处理，不会丢', 'En l’absence de règle correspondante, l’événement reste dans la boîte de réception. Attribuez-lui une destination pour le traiter.')],
       ]
       // 版本检查结果（只读）：面板里直接告诉客户「有没有新版本、该跑什么命令」
       const [update, setUpdate] = useState(null)
@@ -4027,8 +4089,8 @@ window.__ModuleLoader__.load({
         const result = saveTabName(tabNameDraft)
         setTabNameDraft(result.label)
         notify(result.persisted
-          ? '页签名称已保存：' + result.label
-          : '页签名称已改为「' + result.label + '」；浏览器本地存储不可用，刷新后会回到默认',
+          ? uiText('页签名称已保存：', 'Nom de l’onglet enregistré : ') + result.label
+          : uiText('页签名称已改为「', 'L’onglet a été renommé « ') + result.label + uiText('」；浏览器本地存储不可用，刷新后会回到默认', ' ». Le stockage local du navigateur est indisponible. Le nom par défaut sera rétabli après actualisation.'),
         result.persisted ? 'info' : 'error')
       }
       const resetTabNameDraft = () => {
@@ -4037,8 +4099,8 @@ window.__ModuleLoader__.load({
         const result = saveTabName('')
         setTabNameDraft(result.label)
         notify(result.persisted
-          ? '页签名称已恢复默认：' + result.label
-          : '页签名称已在本次会话内恢复默认：「' + result.label + '」；浏览器本地存储不可用（删除失败），刷新后可能又回到「' + previous + '」',
+          ? uiText('页签名称已恢复默认：', 'Nom par défaut de l’onglet rétabli : ') + result.label
+          : uiText('页签名称已在本次会话内恢复默认：「', 'Le nom par défaut a été rétabli pour cette session : « ') + result.label + uiText('」；浏览器本地存储不可用（删除失败），刷新后可能又回到「', ' ». L’ancien nom n’a pas pu être effacé du stockage du navigateur. Après rechargement, il pourrait redevenir « ') + previous + uiText('」', ' »'),
         result.persisted ? 'info' : 'error')
       }
       // 建议规则弹层：给"叫醒了没回音"一个下一步动作（只提供可复制的规则，不替客户写仓库文件）
@@ -4113,16 +4175,17 @@ window.__ModuleLoader__.load({
         Promise.resolve().then(() => hostSessions.refresh())
           .then(() => { if (alive) load() })
           .catch((error) => {
-            if (alive) setNotice({ ok: false, text: '会话目录读取失败：' + String((error && error.message) || error) })
+            if (alive) setNotice({ ok: false, text: uiText('会话目录读取失败：', 'Impossible de lire la liste des sessions : ') + String((error && error.message) || error) })
           })
         return () => { alive = false }
       }, [scope, load])
 
       const body = snap.body || {}
+      selectPanelLocale(body.locale)
       // 默认值提示从后端读：写死 12/3/6 会在常量变化后变成谎话（JSON Schema 的 default 也是这个用法）
-      const DEFAULTS = body.defaults || {}
+      const DEFAULTS = { ...body.defaults, ackLabels: body.defaultAckLabels }
       // 品牌与默认 ack 都来自 /state（issue #11）；缺省时保持 0.10.0 的文案。
-      const BRAND = (typeof body.brandName === 'string' && body.brandName.trim()) || '主理鱼'
+      const BRAND = displayBrand(typeof body.brandName === 'string' && body.brandName.trim())
       const ACK_DEFAULTS = body.defaultAckLabels || null
       const watchers = body.watchers || []
       const modular = body.modular && typeof body.modular === 'object' ? body.modular : null
@@ -4132,15 +4195,15 @@ window.__ModuleLoader__.load({
       const withWriteScope = (payload) => scopedWriteSessionId ? { ...payload, sessionId: scopedWriteSessionId } : payload
       const modularActions = {
         ...(modular && modular.actions === true && !hasExternalModularActions ? {
-          resume: (ticketId) => run(() => call('/tickets', { method: 'POST', body: JSON.stringify(withWriteScope({ action: 'resume', ticketId })) }), '已提交恢复'),
-          stop: (ticketId) => run(() => call('/tickets', { method: 'POST', body: JSON.stringify(withWriteScope({ action: 'stop', ticketId })) }), '已停止 Ticket'),
-          flush: () => run(() => call('/outbox', { method: 'POST', body: JSON.stringify(withWriteScope({})) }), 'Outbox 已刷新'),
+          resume: (ticketId) => run(() => call('/tickets', { method: 'POST', body: JSON.stringify(withWriteScope({ action: 'resume', ticketId })) }), uiText('已提交恢复', 'Demande de reprise envoyée')),
+          stop: (ticketId) => run(() => call('/tickets', { method: 'POST', body: JSON.stringify(withWriteScope({ action: 'stop', ticketId })) }), uiText('已停止 Ticket', 'Ticket arrêté')),
+          flush: () => run(() => call('/outbox', { method: 'POST', body: JSON.stringify(withWriteScope({})) }), uiText('Outbox 已刷新', 'Boîte d’envoi actualisée')),
           ...(scope === 'global' ? {
             // executorPaused 是全局开关；会话右栏不展示这个必然跨 scope 的动作。
-            pauseProcessing: (paused) => run(() => call('/tickets', { method: 'POST', body: JSON.stringify({ action: paused ? 'pause-processing' : 'resume-processing' }) }), paused ? '已暂停 worker' : '已恢复 worker'),
+            pauseProcessing: (paused) => run(() => call('/tickets', { method: 'POST', body: JSON.stringify({ action: paused ? 'pause-processing' : 'resume-processing' }) }), paused ? uiText('已暂停 worker', 'Exécutant suspendu') : uiText('已恢复 worker', 'Exécutant relancé')),
           } : {}),
-          save: (body, context) => run(() => call('/draft', { method: 'POST', body: JSON.stringify(withWriteScope({ ...context, body })) }), '草稿已保存'),
-          clear: (context) => run(() => call('/draft', { method: 'POST', body: JSON.stringify(withWriteScope({ ...context, clear: true })) }), '草稿已清空'),
+          save: (body, context) => run(() => call('/draft', { method: 'POST', body: JSON.stringify(withWriteScope({ ...context, body })) }), uiText('草稿已保存', 'Brouillon enregistré')),
+          clear: (context) => run(() => call('/draft', { method: 'POST', body: JSON.stringify(withWriteScope({ ...context, clear: true })) }), uiText('草稿已清空', 'Brouillon effacé')),
         } : {}),
         ...(props.modularActions || {}),
       }
@@ -4186,7 +4249,6 @@ window.__ModuleLoader__.load({
       // 同仓库同会话的 issue 守与 PR 守 repo#sessionId 一模一样：编辑目标必须带上 kind 前缀，
       // 否则点 PR 行会展开 issue 的表单（2026-11-13 review 实测 prClickEditingCalls=[{next:"o/r#s"}]、
       // prEditForms:0 / issueEditForms:1）。与渲染时的行 key 保持同一套算法。
-      const watcherKeyOf = (watcher) => (watcher.kind === 'pr' ? 'pr:' : '') + (watcher.repo || '') + '#' + (watcher.sessionId || '')
       const editingWatcher = watchers.find((watcher) => watcherKeyOf(watcher) === editing)
       const editingOpening = editSnapshotRef.current && editSnapshotRef.current.key === editing
         ? editSnapshotRef.current.values
@@ -4233,7 +4295,7 @@ window.__ModuleLoader__.load({
         // 审核 T22 B3：上一件事没跑完时点了会**静默丢弃**（界面毫无反应，客户以为按钮坏了）。
         // 至少说一句「还在处理」—— 不说的话没人知道该等。
         if (busyRef.current) {
-          const error = new Error('上一件事还在处理，请稍等再点')
+          const error = new Error(uiText('上一件事还在处理，请稍等再点', 'Une action est déjà en cours. Attendez la fin avant de réessayer.'))
           setNotice({ ok: false, text: error.message })
           if (options.rethrow) throw error
           return false
@@ -4244,7 +4306,7 @@ window.__ModuleLoader__.load({
           await work()
           if (options.requireReload) {
             const body = await load()
-            if (!body) throw new Error(options.reloadError || '操作已提交，但回读失败，请重试')
+            if (!body) throw new Error(options.reloadError || uiText('操作已提交，但回读失败，请重试', 'L’action a été envoyée, mais le résultat n’a pas pu être relu. Réessayez.'))
             if (options.afterReload) options.afterReload(body)
           }
           // 必须回读的保存只有在确认成功后才提示；其它动作保留原有通知/刷新契约。
@@ -4278,7 +4340,7 @@ window.__ModuleLoader__.load({
               // id 从 `gitee:owner/name#s` 变成 `owner/name#s`，匹配不到已有守 ⇒ **静默新建一条
               // github 孪生守**（每轮 gh 404），而原来那条的间隔/过滤分毫不动
               //（0.10.12 真机踩到：Gitee 仓库改 600 秒保存后仍是 180 秒，面板里还多出一条 404 的孪生）。
-              repo: (watcher.provider === 'gitee' ? 'gitee:' : '') + String(watcher.repo || ''),
+              repo: watcherRepoSpec(watcher),
               sessionId: watcher.sessionId,
               // 类型决定服务端 id 前缀（`pr:`）。编辑时 `watchKind` 控件不渲染（modes: ['create']），
               // 所以这里的值只用来让服务端认对 id，不是「用户改类型」的入口。
@@ -4346,15 +4408,15 @@ window.__ModuleLoader__.load({
         setEditing(null)
         touchedRef.current = new Set()
         editSnapshotRef.current = null
-      }, '已保存：' + watcher.repo, { rethrow: true })
+      }, uiText('已保存：', 'Enregistré : ') + watcher.repo, { rethrow: true })
 
       const act = (watcher, action) => run(async () => {
         await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher) })) })
-      }, action === 'delete' ? '已删除 ' + watcher.repo
-        : action === 'poll' ? '已触发一次轮询：' + watcher.repo
+      }, action === 'delete' ? uiText('已删除 ', 'Supprimé : ') + watcher.repo
+        : action === 'poll' ? uiText('已触发一次轮询：', 'Vérification lancée : ') + watcher.repo
         // 审核 T24 W6：暂停/恢复成功以前什么都不说，客户不确定点没点上。
-        : action === 'pause' ? '已暂停：' + watcher.repo
-        : action === 'resume' ? '已恢复：' + watcher.repo
+        : action === 'pause' ? uiText('已暂停：', 'Suspendu : ') + watcher.repo
+        : action === 'resume' ? uiText('已恢复：', 'Repris : ') + watcher.repo
         : null)
 
       // 审核 T24 W1：title 写「这一屏」，实现却遍历全部 watchers —— 筛到 1 条点「全部暂停」会发出 2 条 POST。
@@ -4365,10 +4427,10 @@ window.__ModuleLoader__.load({
           if (action === 'resume' && watcher.enabled) continue
           await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher) })) })
         }
-      }, action === 'pause' ? '全部已暂停' : '全部已恢复')
+      }, action === 'pause' ? uiText('全部已暂停', 'Tous les suivis ont été suspendus') : uiText('全部已恢复', 'Tous les suivis ont repris'))
 
       const addWatcher = () => run(async () => {
-        if (!createSessionReady) throw new Error('目标会话不可用：' + (sessionCatalogMessage || '请选择目标会话'))
+        if (!createSessionReady) throw new Error(uiText('目标会话不可用：', 'Session cible indisponible : ') + (sessionCatalogMessage || uiText('请选择目标会话', 'choisissez une session cible')))
         const value = { ...CREATE_WATCHER_VALUES, ...form }
         const created = await call('/watch', {
           method: 'POST',
@@ -4423,8 +4485,8 @@ window.__ModuleLoader__.load({
         createSnapshotRef.current = { ...CREATE_WATCHER_VALUES, ...nextForm }
         createTouchedRef.current = new Set()
         const warnings = (created && Array.isArray(created.warnings)) ? created.warnings : []
-        if (warnings.length > 0) notify('已添加，但注意：' + warnings.join(' ／ '), 'error')
-        else notify('已添加，首轮立即开始轮询', 'info')
+        if (warnings.length > 0) notify(uiText('已添加，但注意：', 'Suivi ajouté. À noter : ') + warnings.join(' ／ '), 'error')
+        else notify(uiText('已添加，首轮立即开始轮询', 'Suivi ajouté. La première vérification commence maintenant.'), 'info')
         return warnings
       }, null, { rethrow: true })
 
@@ -4445,9 +4507,9 @@ window.__ModuleLoader__.load({
           // 现在只有**填了东西**才发；要解绑请用旁边的「清除」按钮（它显式发空串）。
           if (ghDir.trim()) payload.ghConfigDir = ghDir.trim()
           await call('/credentials', { method: 'POST', body: JSON.stringify(payload) })
-        }, '凭证已保存', {
+        }, uiText('凭证已保存', 'Identifiants enregistrés'), {
           requireReload: true,
-          reloadError: '凭证已提交，但回读失败，请重试',
+          reloadError: uiText('凭证已提交，但回读失败，请重试', 'Les identifiants ont été transmis, mais leur relecture a échoué. Réessayez.'),
           afterReload: () => {
             if (saveSeq !== credentialsSaveSeqRef.current || draftVersion !== credentialsDraftVersionRef.current) return
             setToken('')
@@ -4460,7 +4522,7 @@ window.__ModuleLoader__.load({
       /** 显式解绑 gh 账号目录（T24 M3：不能在「只改 token」时顺带清掉）。 */
       const clearGhDir = () => run(async () => {
         await call('/credentials', { method: 'POST', body: JSON.stringify({ ghConfigDir: '' }) })
-      }, '已解绑 gh 账号目录（评论改回宿主账号）')
+      }, uiText('已解绑 gh 账号目录（评论改回宿主账号）', 'Dossier du compte gh dissocié. Les commentaires seront de nouveau publiés au nom du compte de l’hôte.'))
 
       const saveGoal = () => {
         // 与按钮/文本域的 disabled 同一道防线：没有会话归属时不能提交或假报成功。
@@ -4470,9 +4532,9 @@ window.__ModuleLoader__.load({
         return run(async () => {
           saveSeq = ++goalSaveSeqRef.current
           await call('/goal', { method: 'POST', body: JSON.stringify({ sessionId, objective: goalDraft }) })
-        }, 'goal 已保存', {
+        }, uiText('goal 已保存', 'Objectif de la session enregistré'), {
           requireReload: true,
-          reloadError: 'goal 已提交，但回读失败，请重试',
+          reloadError: uiText('goal 已提交，但回读失败，请重试', 'L’objectif a été transmis, mais sa relecture a échoué. Réessayez.'),
           afterReload: () => {
             if (saveSeq !== goalSaveSeqRef.current || draftVersion !== goalDraftVersionRef.current) return
             setGoalTouched(false)
@@ -4496,7 +4558,7 @@ window.__ModuleLoader__.load({
       const stateTag = (watcher) => {
         const state = orbitStateOf(watcher)
         const tone = state === 'active' ? 'success' : state === 'paused' ? 'warning' : state === 'dormant' ? 'outline' : 'danger'
-        return h(Tag, { tone, title: state === 'dormant' ? '不在活跃时段：只攒条目，不唤醒' : undefined }, STATE_TEXT[state])
+        return h(Tag, { tone, title: state === 'dormant' ? uiText('不在活跃时段：只攒条目，不唤醒', 'Hors plage active : les éléments sont conservés sans réveiller la session') : undefined }, STATE_TEXT()[state])
       }
 
       // 暂停原因：以前它是卡片第 5 行的一句普通字（14px，和「轮询 10 分钟前」同字号同色），
@@ -4512,19 +4574,19 @@ window.__ModuleLoader__.load({
         'cap-session', 'cap-watcher', 'busy', 'etag-stale'])
       const pauseNote = (watcher) => {
         if (watcher.enabled === false) {
-          return h('div', { className: 'dt-ticket-note' }, '已停用 —— 不轮询也不唤醒；点「恢复」继续')
+          return h('div', { className: 'dt-ticket-note' }, uiText('已停用 —— 不轮询也不唤醒；点「恢复」继续', 'Suivi suspendu : aucune vérification et aucun réveil. Cliquez sur « Reprendre » pour continuer.'))
         }
         const raw = String(watcher.lastDeferred || '').trim()
         const reason = raw
           // 只降全角冒号：时钟 09:00 的冒号是半角，动了就成了「09—— 00」
-          ? raw.replace(/（([^）]*?)\s*之外）/, '（$1）').replace(/：/g, '—— ')
+          ? raw.replace(/（([^）]*?)\s*之外）/, uiText('（$1）', ' ($1)')).replace(/：/g, '—— ')
           : ''
         if (!reason) return null
         const code = String(watcher.deferReason || '').trim()
         const calm = code ? DEFER_CALM.has(code) : /未变化|没有变化|不在活跃时段|仅观察|会话忙|上限|限流|额度/.test(raw)
         return calm
-          ? h('div', { className: 'dt-ticket-note' }, '等待中 · ' + reason)
-          : h('div', { className: 'dt-ticket-note dt-ticket-note-pause' }, '未唤醒 · ' + reason)
+          ? h('div', { className: 'dt-ticket-note' }, uiText('等待中 · ', 'En attente · ') + reason)
+          : h('div', { className: 'dt-ticket-note dt-ticket-note-pause' }, uiText('未唤醒 · ', 'Pas de réveil · ') + reason)
       }
 
       // 行结构对齐官方 rows.tsx 的 TicketLine：dt-ticket（左侧状态列）+ dt-open 标题 + dt-ticket-actions。
@@ -4535,12 +4597,12 @@ window.__ModuleLoader__.load({
         // 而它们的 `repo#sessionId` 一模一样 —— 只按 repo#session 生成的 key 会撞，
         // React 会把两行当成同一条（重复 key），编辑态也会一起展开、改一个两个都动。
         // 服务端的 id 前缀（`pr:`）本来就是为这个存在的，这里跟它对齐。
-        const key = (watcher.kind === 'pr' ? 'pr:' : '') + watcher.repo + '#' + watcher.sessionId
+        const key = watcherKeyOf(watcher)
         const state = orbitStateOf(watcher)
         const rowBody = h('div', { className: 'dt-ticket-body' },
           h('div', { className: 'dt-row-title' },
             h('button', {
-              type: 'button', className: 'dt-open', title: '展开或收起这条' + BRAND + '的设置',
+              type: 'button', className: 'dt-open', title: uiText('展开或收起这条' + BRAND + '的设置', 'Afficher ou masquer les réglages de ce suivi ' + BRAND),
               'aria-expanded': displayedEditing === key, onClick: () => toggleWatcherEditor(watcher),
             }, watcher.repo)),
           pauseNote(watcher),
@@ -4551,16 +4613,16 @@ window.__ModuleLoader__.load({
               active: badgeFilter === badge.text,
               onClick: () => setBadgeFilter(badgeFilter === badge.text ? null : badge.text),
             }, badge.text)),
-            watcher.observe ? h(Tag, { tone: 'warning' }, '仅观察') : null,
-            watcher.activeHours ? h(Tag, null, '时段 ' + watcher.activeHours) : null,
+            watcher.observe ? h(Tag, { tone: 'warning' }, uiText('仅观察', 'Observation seule')) : null,
+            watcher.activeHours ? h(Tag, null, uiText('时段 ', 'Horaires : ') + watcher.activeHours) : null,
             watcher.isolated ? h(Tag, null, isolationText(watcher)) : null,
             filterText(watcher.filters) ? h(Tag, null, filterText(watcher.filters)) : null,
             // ack 标签决定这条是否还会被叫醒，不能只在工具参数里出现。
-            h(Tag, { tone: 'quiet' }, '回执 ' + (watcher.ackLabel || ackLabelFallback(watcher, ACK_DEFAULTS))),
-            watcher.queuedWakes > 0 ? h(Tag, { tone: 'warning' }, '排队 ' + watcher.queuedWakes) : null,
+            h(Tag, { tone: 'quiet' }, uiText('回执 ', 'Étiquette de traitement : ') + (watcher.ackLabel || ackLabelFallback(watcher, ACK_DEFAULTS))),
+            watcher.queuedWakes > 0 ? h(Tag, { tone: 'warning' }, uiText('排队 ', 'En attente : ') + watcher.queuedWakes) : null,
             backoffText(watcher) ? h(Tag, { tone: 'warning' }, backoffText(watcher)) : null,
-            (watcher.poll && POLL_STALE_TEXT[watcher.poll])
-              ? h(Tag, { tone: 'warning' }, POLL_STALE_TEXT[watcher.poll])
+            (watcher.poll && POLL_STALE_TEXT()[watcher.poll])
+              ? h(Tag, { tone: 'warning' }, POLL_STALE_TEXT()[watcher.poll])
               : null),
           // 三行，各管一件事：① 是谁 ② 节律与最近结果 ③ 目标
           // 原来六段用 ' · ' 串成一行（会话 · 每 60s · 轮询 · 唤醒 · 上次唤醒 · 目标），
@@ -4568,15 +4630,15 @@ window.__ModuleLoader__.load({
           // 标题行已经写了仓库名；这里只补「会话 + 间隔」，并把最近一次结果并进来
           // （原来这一行和下面那行各占 20px，其实说的是同一件事：这个守在干什么、最近怎么样）
           h('div', { className: 'dt-ticket-note' },
-            (watcher.title || '未命名会话') + ' · ' + sessionTag(watcher.sessionId) + ' · 每 ' + (Number(watcher.intervalSec) || 60) + 's'
-            + ' · 轮询 ' + ageText(watcher.lastPoll)),
+            (watcher.title || uiText('未命名会话', 'Session sans nom')) + ' · ' + sessionTag(watcher.sessionId) + uiText(' · 每 ', ' · toutes les ') + (Number(watcher.intervalSec) || 60) + uiText('s', ' s')
+            + uiText(' · 轮询 ', ' · dernière vérification : ') + ageText(watcher.lastPoll)),
           watcher.lastWake
             ? h('div', { className: 'dt-ticket-note' },
-              '唤醒 ' + wakeText(watcher.lastWake) + (historyText(watcher) ? ' · ' + historyText(watcher) : ''))
+              uiText('唤醒 ', 'Réveil : ') + wakeText(watcher.lastWake) + (historyText(watcher) ? ' · ' + historyText(watcher) : ''))
             : null,
-          watcher.note ? h('div', { className: 'dt-ticket-note' }, '目标: ' + String(watcher.note).slice(0, 40)) : null,
+          watcher.note ? h('div', { className: 'dt-ticket-note' }, uiText('目标: ', 'Objectif : ') + String(watcher.note).slice(0, 40)) : null,
           (watcher.otherSessions && watcher.otherSessions.length > 0)
-            ? h('div', { className: 'dt-ticket-note' }, '还有 ' + watcher.otherSessions.length + ' 个会话也在守这个仓库：' + watcher.otherSessions.join('、') + '（各自独立唤醒；但 ack 标签是仓库级的 —— 任一方 ack 后两边都会跳过，想让两边各处理各的就给对方设不同标签）')
+            ? h('div', { className: 'dt-ticket-note' }, uiText('还有 ', 'Ce dépôt est aussi suivi par ') + watcher.otherSessions.length + uiText(' 个会话也在守这个仓库：', watcher.otherSessions.length > 1 ? ' autres sessions : ' : ' autre session : ') + watcher.otherSessions.join(uiText('、', ', ')) + uiText('（各自独立唤醒；但 ack 标签是仓库级的 —— 任一方 ack 后两边都会跳过，想让两边各处理各的就给对方设不同标签）', '. Les réveils sont indépendants, mais l’étiquette d’acquittement est commune au dépôt. Choisissez des étiquettes différentes pour que chaque session traite les éléments séparément.'))
             : null,
           (() => {
             const fails = Number(watcher.consecutiveFailures) || 0
@@ -4589,47 +4651,47 @@ window.__ModuleLoader__.load({
             const policy = (body && body.retryPolicy) || {}
             const budget = Number(policy.budgetAttempts) || 6
             const capMin = Number(policy.slowCapMinutes) || 120
-            const capText = capMin >= 60 ? (capMin / 60) + ' 小时' : capMin + ' 分钟'
-            const slow = fails >= budget ? '（已放慢到 ' + capText + '档）' : ''
+            const capText = capMin >= 60 ? (capMin / 60) + uiText(' 小时', ' h') : capMin + uiText(' 分钟', ' min')
+            const slow = fails >= budget ? uiText('（已放慢到 ', ' (intervalle porté à ') + capText + uiText('档）', ')') : ''
             return h('div', { className: 'dt-hint' },
-              '已连续失败 ' + fails + ' 次 · ' + (left > 0 ? '下次重试约 ' + mins + ' 分钟后' : '等待重试') + slow)
+              uiText('已连续失败 ', 'Échecs consécutifs : ') + fails + uiText(' 次 · ', ' · ') + (left > 0 ? uiText('下次重试约 ', 'nouvel essai dans environ ') + mins + uiText(' 分钟后', ' min') : uiText('等待重试', 'en attente d’un nouvel essai')) + slow)
           })(),
           watcher.needsReauth ? h('div', { className: 'dt-banner dt-danger' },
-            '凭证失效：跑 gh auth login 重新登录 —— 它不会自己恢复，在此之前这条守只会一直失败') : null,
+            uiText('凭证失效：跑 gh auth login 重新登录 —— 它不会自己恢复，在此之前这条守只会一直失败', 'Identifiants expirés : reconnectez-vous avec gh auth login. Le suivi restera en échec tant que la connexion ne sera pas rétablie.')) : null,
           watcher.lastError ? (() => {
             const parts = splitErrorText(watcher.lastError)
             // 错误光说「为什么」不够，要能点一下就到「下一步」（服务端已给 kind）
             const FIX = {
-              auth: { label: '去填 token', onClick: () => openSettings('creds') },
-              moved: { label: '改仓库地址', onClick: () => setTab('trigger') },
-              notfound: { label: '改仓库地址', onClick: () => setTab('trigger') },
-              permission: { label: '去填 token', onClick: () => openSettings('creds') },
+              auth: { label: uiText('去填 token', 'Renseigner un jeton'), onClick: () => openSettings('creds') },
+              moved: { label: uiText('改仓库地址', 'Modifier l’adresse du dépôt'), onClick: () => setTab('trigger') },
+              notfound: { label: uiText('改仓库地址', 'Modifier l’adresse du dépôt'), onClick: () => setTab('trigger') },
+              permission: { label: uiText('去填 token', 'Renseigner un jeton'), onClick: () => openSettings('creds') },
               // 本地解析错误：重试没用，只能让人把这段贴出来
-              'local-parse': { label: '看诊断', onClick: () => openSettings('diagnose') },
-              network: { label: '立刻重试', onClick: () => act(watcher, 'poll') },
-              ratelimit: { label: '立刻重试', onClick: () => act(watcher, 'poll') },
-              gateway: { label: '立刻重试', onClick: () => act(watcher, 'poll') },
+              'local-parse': { label: uiText('看诊断', 'Voir le diagnostic'), onClick: () => openSettings('diagnose') },
+              network: { label: uiText('立刻重试', 'Réessayer maintenant'), onClick: () => act(watcher, 'poll') },
+              ratelimit: { label: uiText('立刻重试', 'Réessayer maintenant'), onClick: () => act(watcher, 'poll') },
+              gateway: { label: uiText('立刻重试', 'Réessayer maintenant'), onClick: () => act(watcher, 'poll') },
             }
             const fix = FIX[watcher.lastErrorKind] || null
             const errAge = watcher.lastErrorAt ? ageText(watcher.lastErrorAt) : ''
             const staleErr = watcher.lastErrorAt && (Date.now() - Date.parse(watcher.lastErrorAt)) > 3600 * 1000
             return h('div', { className: 'dt-ticket-note dt-ticket-note-error' },
-              (errAge && errAge !== '—' ? (staleErr ? '旧记录（' + errAge + '）：' : '(' + errAge + ') ') : '')
+              (errAge && errAge !== '—' ? (staleErr ? uiText('旧记录（', 'Ancien incident (') + errAge + uiText('）：', ') : ') : '(' + errAge + ') ') : '')
               + parts.main.slice(0, 120) + (parts.main.length > 120 ? '…' : ''),
               parts.hint ? h('div', { className: 'dt-hint' }, parts.hint) : null,
               fix ? h('div', { className: 'dt-actions' }, h(Btn, { size: 'sm', variant: 'outline', 'aria-label': fix.label, onClick: fix.onClick }, fix.label)) : null)
           })() : null,
           h('div', { className: 'dt-ticket-actions' },
-            h(Btn, { size: 'sm', variant: 'outline', icon: h(Icon, { name: 'refresh' }), onClick: () => act(watcher, 'poll') }, '立刻'),
+            h(Btn, { size: 'sm', variant: 'outline', icon: h(Icon, { name: 'refresh' }), onClick: () => act(watcher, 'poll') }, uiText('立刻', 'Vérifier maintenant')),
             h(Btn, {
               size: 'sm', variant: 'ghost',
               icon: h(Icon, { name: watcher.enabled ? 'pause' : 'play' }),
-              label: watcher.enabled ? '暂停' : '恢复',
+              label: watcher.enabled ? uiText('暂停', 'Suspendre') : uiText('恢复', 'Reprendre'),
               onClick: () => act(watcher, watcher.enabled ? 'pause' : 'resume'),
-            }, watcher.enabled ? '暂停' : '恢复'),
+            }, watcher.enabled ? uiText('暂停', 'Suspendre') : uiText('恢复', 'Reprendre')),
             h(ConfirmButton, {
-              size: 'sm', variant: 'ghost', icon: h(Icon, { name: 'trash' }), label: '删除',
-              confirmLabel: '确认删除', onConfirm: () => act(watcher, 'delete'),
+              size: 'sm', variant: 'ghost', icon: h(Icon, { name: 'trash' }), label: uiText('删除', 'Supprimer'),
+              confirmLabel: uiText('确认删除', 'Confirmer la suppression'), onConfirm: () => act(watcher, 'delete'),
             })))
         const opening = editSnapshotRef.current && editSnapshotRef.current.key === key
           ? editSnapshotRef.current.values
@@ -4638,8 +4700,8 @@ window.__ModuleLoader__.load({
         const editor = displayedEditing === key
           ? h(WatcherForm, {
             mode: 'edit', idPrefix: 'watcher-edit-' + encodeURIComponent(key),
-            value: editorValue, snapshot: opening, defaults: DEFAULTS, sessionId,
-            submitLabel: '保存',
+            value: editorValue, snapshot: opening, defaults: { ...DEFAULTS, provider: watcher.provider }, sessionId,
+            submitLabel: uiText('保存', 'Enregistrer'),
             onChange: (name, next) => setField({ ...draft, [name]: next }),
             onSave: () => saveEdit(watcher),
             onDiscard: (snapshot) => {
@@ -4674,7 +4736,7 @@ window.__ModuleLoader__.load({
           'data-state': state === 'error' ? 'error' : undefined,
         },
           h('div', { className: 'dt-ticket-stage' },
-            h('span', { className: 'dt-stage', 'data-state': STAGE_STATE[state] }, STATE_TEXT[state])),
+            h('span', { className: 'dt-stage', 'data-state': STAGE_STATE[state] }, STATE_TEXT()[state])),
           h('div', { className: 'dt-ticket-body' }, ...bodyChildren, editor))
       }
 
@@ -4694,13 +4756,13 @@ window.__ModuleLoader__.load({
           problems.push({
             key: 'silent-' + watcher.repo,
             rank: 2, kind: 'silent',
-            text: watcher.repo + ' 连续 ' + watcher.silentWakes + ' 次被叫醒后没有动作（没看到 watch_ack 标签）—— 会话可能没按规则处理',
-            action: { label: '看建议规则', onClick: () => setGlossary('rules:' + watcher.repo) },
+            text: watcher.repo + uiText(' 连续 ', ' : ') + watcher.silentWakes + uiText(' 次被叫醒后没有动作（没看到 watch_ack 标签）—— 会话可能没按规则处理', ' réveils consécutifs sans action (aucune étiquette watch_ack). Vérifiez que la session suit les consignes du dépôt.'),
+            action: { label: uiText('看建议规则', 'Voir la règle suggérée'), onClick: () => setGlossary('rules:' + watcher.repo) },
           })
         }
         // 被反复重开的条目：说明"之前判过不做"可能有问题，值得人看一眼
         if (watcher.lastReopened) {
-          problems.push({ key: 'r-' + watcher.repo, text: watcher.repo + ' #' + watcher.lastReopened + ' 被重新打开过 —— 之前判"不做"可能不对', rank: 5, kind: 'reopened' })
+          problems.push({ key: 'r-' + watcher.repo, text: watcher.repo + ' #' + watcher.lastReopened + uiText(' 被重新打开过 —— 之前判"不做"可能不对', ' a été rouvert. La décision précédente de ne pas intervenir est peut-être à revoir.'), rank: 5, kind: 'reopened' })
         }
         if (watcher.lastError) {
           // 同样拆开：现象截断、建议保留（这里原来是整串塞进「需要关注」）
@@ -4710,7 +4772,7 @@ window.__ModuleLoader__.load({
             rank: 1, kind: 'error',
             // 审核 T33 M3：以前一律写「轮询失败」—— 而唤醒失败时轮询是**成功的**，归错了类。
             // `wake:` 前缀由 lib/watch.js 的 planWakeSettlement 打上。
-            text: watcher.repo + (isWakeFailure(watcher.lastError) ? ' 唤醒失败：' : ' 轮询失败：')
+            text: watcher.repo + (isWakeFailure(watcher.lastError) ? uiText(' 唤醒失败：', ' · échec du réveil : ') : uiText(' 轮询失败：', ' · échec de la vérification : '))
               + parts.main.replace(/^wake:\s*/, '').slice(0, 120) + (parts.main.length > 120 ? '…' : '') + ' ' + parts.hint,
           })
         }
@@ -4718,10 +4780,10 @@ window.__ModuleLoader__.load({
         // 两处并排会让同一句话在同一屏出现两次；而且「时段外 / 已停用」是配置出来的状态、不是待处理的问题。
       }
       if (body.gh && body.gh.ok === false && credentials.token === 'none') {
-        problems.push({ key: 'gh', rank: 0, kind: 'gh', text: 'gh CLI 不可用，且没有配置 token —— 现在所有轮询都会失败。先跑 gh auth login，或在「设置 → 凭证」填一个 token。' })
+        problems.push({ key: 'gh', rank: 0, kind: 'gh', text: uiText('gh CLI 不可用，且没有配置 token —— 现在所有轮询都会失败。先跑 gh auth login，或在「设置 → 凭证」填一个 token。', 'Aucun jeton configuré et gh CLI indisponible : toutes les vérifications échoueront. Connectez-vous avec gh auth login ou renseignez un jeton dans Réglages → Identifiants.') })
       }
       if (watchers.length > 0 && credentials.token === 'none') {
-        problems.push({ key: 'cred', rank: 7, kind: 'cred', text: '未配置 token，正在复用已登录的 gh CLI（可用 panel 填 token 换成独立凭据）' })
+        problems.push({ key: 'cred', rank: 7, kind: 'cred', text: uiText('未配置 token，正在复用已登录的 gh CLI（可用 panel 填 token 换成独立凭据）', 'Aucun jeton configuré : le plugin utilise le compte déjà connecté dans gh CLI. Vous pouvez définir un jeton distinct dans les réglages.') })
       }
 
       const needle = search.trim().toLowerCase()
@@ -4732,11 +4794,12 @@ window.__ModuleLoader__.load({
       const matchesBadge = (watcher) => !badgeFilter
         || repoBadges(watcher.repoAccess).some((badge) => badge.text === badgeFilter)
       const hasProblem = (watcher) => Boolean(watcher.lastError)
-        || Boolean(watcher.poll && POLL_STALE_TEXT[watcher.poll])
+        || Boolean(watcher.poll && POLL_STALE_TEXT()[watcher.poll])
         || Boolean(watcher.lastReopened)
         || Number(watcher.silentWakes) >= 2
         || Boolean(repoStructureNote(watcher.repoAccess))
         || repoBadges(watcher.repoAccess).some((badge) => badge.tone === 'warning' || badge.tone === 'danger')
+      const problemCount = watchers.filter(hasProblem).length
       const stateMatches = (watcher) => {
         const state = orbitStateOf(watcher)
         if (stateFilter === 'active') return state === 'active'
@@ -4762,22 +4825,22 @@ window.__ModuleLoader__.load({
         // 只有一个筛选时仍然是一句「只看 X 的守（N 条）：清除」。
           const chips = []
           if (badgeFilter) chips.push({ label: badgeFilter, clear: () => setBadgeFilter(null) })
-          if (stateFilter) chips.push({ label: STATE_TEXT[stateFilter], clear: () => setStateFilter(null) })
-          if (needle) chips.push({ label: '搜索「' + needle + '」', clear: () => setSearch('') })
-          if (problemsOnly) chips.push({ label: '有问题', clear: () => setProblemsOnly(false) })
-          if (deferFilter) chips.push({ label: '暂停原因「' + (DEFER_LABELS[deferFilter] || deferFilter) + '」', clear: () => setReasonFilter(null) })
+          if (stateFilter) chips.push({ label: STATE_TEXT()[stateFilter], clear: () => setStateFilter(null) })
+          if (needle) chips.push({ label: uiText('搜索「', 'Recherche : « ') + needle + uiText('」', ' »'), clear: () => setSearch('') })
+          if (problemsOnly) chips.push({ label: uiText('有问题', 'Avec incident'), clear: () => setProblemsOnly(false) })
+          if (deferFilter) chips.push({ label: uiText('暂停原因「', 'Motif de suspension : « ') + (DEFER_LABELS[deferFilter] || deferFilter) + uiText('」', ' »'), clear: () => setReasonFilter(null) })
           if (chips.length === 0) return null
           return h('div', { className: 'dt-row-meta', key: 'filter-summary' },
             (() => {
               // 拼成一个文本节点：拆成多段会让文案断言断在标签边界上
               const head = chips.length > 1
-                ? '已应用 ' + chips.length + ' 个筛选'
-                : '只看 ' + chips.map((c) => c.label).join('、')
-              return h('span', null, head + ' 的守（' + visible.length + ' 条）：')
+                ? uiText('已应用 ' + chips.length + ' 个筛选', 'Filtres actifs : ' + chips.length)
+                : uiText('只看 ', 'Filtre : ') + chips.map((c) => c.label).join(uiText('、', ', '))
+              return h('span', null, head + uiText(' 的守（', ' · suivis affichés : ') + visible.length + uiText(' 条）：', '. '))
             })(),
             ...chips.map((chip) => h(Pill, { key: chip.label, onClick: chip.clear }, chip.label + ' ✕')),
             chips.length > 1
-              ? h(Pill, { key: '__all', onClick: clearAllFilters }, '全部清除')
+              ? h(Pill, { key: '__all', onClick: clearAllFilters }, uiText('全部清除', 'Effacer tous les filtres'))
               : null)
       })()
 
@@ -4857,11 +4920,14 @@ window.__ModuleLoader__.load({
           kinds.set(k, (kinds.get(k) || 0) + 1)
         }
         const LABEL = {
-          structure: '仓库结构问题（收不到条目）',
-          readonly: '只读仓库（回写会 403）',
-          silent: '叫醒了没回音',
-          error: '轮询失败',
-          other: '其他',
+          structure: uiText('仓库结构问题（收不到条目）', 'Configuration du dépôt empêchant la réception'),
+          readonly: uiText('只读仓库（回写会 403）', 'Dépôt en lecture seule (écriture refusée avec un code 403)'),
+          silent: uiText('叫醒了没回音', 'Réveil sans réponse'),
+          error: uiText('轮询失败', 'Échec de l’interrogation'),
+          cred: uiText('cred', 'Identifiants GitHub'),
+          gh: uiText('gh', 'Accès à GitHub CLI'),
+          reopened: uiText('reopened', 'Éléments rouverts'),
+          other: uiText('其他', 'Autres'),
         }
         return [...kinds.entries()]
           .sort((a, b) => b[1] - a[1])
@@ -4872,35 +4938,36 @@ window.__ModuleLoader__.load({
           hubTodoKinds.map((row) => h('li', { key: row.key, className: 'dt-hub3-row' },
             h('span', { className: 'dt-hub3-name' }, row.label),
             h('span', { className: 'dt-hub3-num' }, String(row.n)))))
-        : h('p', { className: 'dt-hub3-empty' }, '没有需要你处理的')
+        : h('p', { className: 'dt-hub3-empty' }, uiText('没有需要你处理的', 'Aucune action requise'))
       const hubColumn = (title, body) => h('section', { className: 'dt-hub3-col' },
         h('h4', { className: 'dt-hub3-title' }, title), body)
       const hubSessionList = hubSessions.length > 0
         ? h('ul', { className: 'dt-hub3-list' },
           hubSessions.slice(0, 6).map((row) => h('li', { key: row.id, className: 'dt-hub3-row' },
-            h('span', { className: 'dt-hub3-name', title: row.id + (row.repos.length ? '\n盯着：' + row.repos.join('\n') : '') },
-              row.repos.length > 0 ? row.repos.slice(0, 2).join(' · ') : '（暂无仓库）'),
+            h('span', { className: 'dt-hub3-name', title: row.id + (row.repos.length ? uiText('\n盯着：', '\nDépôts suivis : ') + row.repos.join('\n') : '') },
+              row.repos.length > 0 ? row.repos.slice(0, 2).join(' · ') : uiText('（暂无仓库）', '(aucun dépôt)')),
             h('span', { className: 'dt-hub3-num' }, String(row.received + row.owned)))))
-        : h('p', { className: 'dt-hub3-empty' }, '还没有会话在盯着仓库')
+        : h('p', { className: 'dt-hub3-empty' }, uiText('还没有会话在盯着仓库', 'Aucune session ne suit de dépôt pour le moment'))
       const hubRuleList = hubRules.length > 0
         ? h('ul', { className: 'dt-hub3-list' },
           hubRules.slice(0, 6).map((row, i) => h('li', { key: 'r' + i, className: 'dt-hub3-row' },
-            h('span', { className: 'dt-hub3-tag' }, '绑定'),
+            h('span', { className: 'dt-hub3-tag' }, uiText('绑定', 'Associer')),
             h('span', { className: 'dt-hub3-name', title: row.repo }, String(row.repo || '?')))))
         // 空态要回答「那我该怎么用」而不是只说「还没有」（2.0.60）。
         // 用户实测反馈：「就一个小框，也没有设置页面，我该怎么使用呢」——
         // 根因是 Hub 预设随插件装好了、工具也有了，但面板里从没告诉人去哪儿开。
         : h('div', { className: 'dt-hub3-empty' },
-          h('p', null, '还没有跨会话分派。'),
-          h('p', null, '用法：新建一个会话，模式选「SuperAgent」。它能读外部事件、'
-            + '判断该交给哪个已配置的会话，自己不执行命令。'))
+          h('p', null, uiText('还没有跨会话分派。', 'Aucune distribution entre sessions.')),
+          h('p', null, uiText('用法：新建一个会话，模式选「SuperAgent」。它能读外部事件、', 'Créez une session en mode SuperAgent pour lire les événements externes ')
+            + uiText('判断该交给哪个已配置的会话，自己不执行命令。', 'et les attribuer à une session configurée. Le Hub exécute uniquement la distribution.')))
       const hubRuleMeta = h('div', { className: 'dt-hub3-meta' },
-        h('span', null, '守 ', h('b', null, String(watchers.length))),
-        h('span', null, '会话 ', h('b', null, String(hubSessions.length))),
-        h('span', null, '未路由 ', h('b', null, String(unrouted.count))))
+        h('span', null, uiText('守 ', 'Suivis : '), h('b', null, String(watchers.length))),
+        h('span', null, uiText('会话 ', 'Sessions : '), h('b', null, String(hubSessions.length))),
+        h('span', null, uiText('未路由 ', 'Sans destination : '), h('b', null, String(unrouted.count))))
+      const providerLabels = { github: uiText('GH', 'GitHub'), gitlab: uiText('GL', 'GitLab'), gitee: uiText('GT', 'Gitee') }
       const hubSourceList = h('ul', { className: 'dt-hub3-list' },
         hubSources.map((row) => h('li', { key: row.provider, className: 'dt-hub3-row' },
-          h('span', { className: 'dt-hub3-tag' }, row.provider === 'gitee' ? 'GT' : 'GH'),
+          h('span', { className: 'dt-hub3-tag' }, providerLabels[row.provider] || row.provider),
           h('span', { className: 'dt-hub3-name', title: [...row.repos.keys()].join(', ') },
             [...row.repos.keys()].join(' · ')))))
       // 三栏只在**有东西要看**时出现（2.0.60，取经 DeepSeek 官方 superagent 原型）。
@@ -4926,28 +4993,28 @@ window.__ModuleLoader__.load({
       const hubHasContent = problems.length > 0 || unrouted.count > 0
       const hubColumns = hubHasContent
         ? h('div', { className: 'dt-hub3' },
-          hubColumn('需要我处理', hubTodoList),
-          hubColumn('Hub · 分派', h('div', null, hubRuleList, hubRuleMeta)),
-          hubColumn('信息源', hubSourceList))
+          hubColumn(uiText('需要我处理', 'À traiter'), hubTodoList),
+          hubColumn(uiText('Hub · 分派', 'Centre de distribution'), h('div', null, hubRuleList, hubRuleMeta)),
+          hubColumn(uiText('信息源', 'Sources'), hubSourceList))
         : null
 
       const overview = [
         filterSummary,
         h('div', { className: 'dt-stats', key: 'stats', style: scope === 'session' ? { display: 'none' } : undefined },
           h(Stat, {
-            key: 'all', value: watchers.length, unit: '条' + BRAND,
+            key: 'all', value: watchers.length, unit: uiText('条', watchers.length > 1 ? 'suivis ' : 'suivi ') + BRAND,
             active: stateFilter === null, onClick: () => setStateFilter(null),
           }),
           h(Stat, {
-            key: 'run', value: running, unit: '主理中',
+            key: 'run', value: running, unit: uiText('主理中', 'en cours'),
             active: stateFilter === 'active', onClick: () => setStateFilter(stateFilter === 'active' ? null : 'active'),
           }),
           h(Stat, {
-            key: 'pause', value: paused, unit: '已暂停',
+            key: 'pause', value: paused, unit: uiText('已暂停', paused > 1 ? 'suspendus' : 'suspendu'),
             active: stateFilter === 'paused', onClick: () => setStateFilter(stateFilter === 'paused' ? null : 'paused'),
           }),
           h(Stat, {
-            key: 'err', value: broken, unit: '异常',
+            key: 'err', value: broken, unit: uiText('异常', 'en erreur'),
             active: stateFilter === 'error', onClick: () => setStateFilter(stateFilter === 'error' ? null : 'error'),
           }),
           // 「有动作（ack）」与「时段外」从首屏移到「判定」页（2.0.59）。
@@ -4955,24 +5022,24 @@ window.__ModuleLoader__.load({
           // 这两个是调优指标（叫醒准不准、时段配置合不合适），不是日常状态。
           // 仍然是可查的，只是不占首屏位置。
           dormant > 0 ? h(Stat, {
-            key: 'dormant', value: dormant, unit: '时段外',
+            key: 'dormant', value: dormant, unit: uiText('时段外', 'hors plage active'),
             active: stateFilter === 'dormant', onClick: () => setStateFilter(stateFilter === 'dormant' ? null : 'dormant'),
           }) : null),
         filteredEntries.length > 0 && scope !== 'session'
           // 右栏是「当前项目的最小视图」，被过滤明细留在左侧完整面板，避免 314px 里塞两块折叠列表。
-          ? h(Section, { key: 'filtered', title: '最近被过滤' },
+          ? h(Section, { key: 'filtered', title: uiText('最近被过滤', 'Éléments filtrés récemment') },
             h(CollapsibleList, {
-              title: '看被过滤的条目',
+              title: uiText('看被过滤的条目', 'Voir les éléments filtrés'),
               items: filteredEntries.map(({ watcher, entry, sourceIndex }) => {
-                const head = watcher.repo + ' · 会话 ' + sessionTag(watcher.sessionId)
+                const head = watcher.repo + uiText(' · 会话 ', ' · session ') + sessionTag(watcher.sessionId)
                   + ' · #' + String(entry.number ?? '—') + ' ' + (entry.title || '') + ' — ' + entry.reason
                 const at = String(entry.at || '')
                 return {
                   key: ['filtered', watcher.sessionId, watcher.repo, entry.number, entry.at, entry.reason, sourceIndex]
                     .map((part) => String(part ?? '')).join('|'),
-                  summary: head + ' · ' + (at || '时间未知'),
+                  summary: head + ' · ' + (at || uiText('时间未知', 'Heure inconnue')),
                   content: h(React.Fragment, null, head, ' · ',
-                    h('time', { dateTime: at || undefined, title: at || undefined }, at || '时间未知')),
+                    h('time', { dateTime: at || undefined, title: at || undefined }, at || uiText('时间未知', 'Heure inconnue'))),
                 }
               }),
             }))
@@ -4991,7 +5058,8 @@ window.__ModuleLoader__.load({
         })()
           // 审核 T24 W4：这里的 count 是**条目数**（一条守可能贡献多条），而「只看有问题的 (N)」是**守的条数**。
         // 两个数字口径不同是对的，但要说清，否则客户会以为算错了。
-        ? h(Section, { key: 'problems', title: '需要关注', count: problems.length, subtitle: '共 ' + problems.length + ' 条问题，涉及 ' + watchers.filter(hasProblem).length + ' 条守' },
+        ? h(Section, { key: 'problems', title: uiText('需要关注', 'Points à vérifier'), count: problems.length, subtitle: uiText('共 ' + problems.length + ' 条问题，涉及 ' + problemCount + ' 条守',
+          problems.length + (problems.length > 1 ? ' incidents' : ' incident') + ' · ' + problemCount + (problemCount > 1 ? ' suivis concernés' : ' suivi concerné')) },
             // 审核 T24 M4：以前只渲染 item.text，构造好的 item.action（「看建议规则」）没人消费 ——
             // 于是那个按钮永不出现，而 AGENTS.md 建议弹层唯一的入口就是它。
             h('ul', { className: 'dt-plain-list' }, problems.map((item) => h('li', { key: item.key, className: 'dt-danger' },
@@ -5003,27 +5071,27 @@ window.__ModuleLoader__.load({
         // 移进「判定」页的问号提示：主面板常驻四行灰字会把右栏挤成一团。
         (watchers.length > 0 && watchers.every((w) => !w.lastWake))
           ? h('div', { className: 'sa-dock-foot', key: 'waiting' },
-            '还没有唤醒过：仓库有新条目就叫醒本会话，点「立刻」可以先试一次。')
+            uiText('还没有唤醒过：仓库有新条目就叫醒本会话，点「立刻」可以先试一次。', 'Aucun réveil pour l’instant. Cette session sera réveillée en cas de nouvelle activité sur le dépôt. Pour essayer, cliquez sur « Vérifier maintenant ».'))
           : null,
         // 需要重启：这是"功能看起来没生效"最常见的根因，必须显眼
         (body.installedVersion && body.runningVersion && body.installedVersion !== body.runningVersion)
           ? h('div', { className: 'dt-banner dt-danger', key: 'restart-needed' },
-            '代码已更新到 ' + body.installedVersion + '，但宿主还在跑 ' + body.runningVersion
-            + ' —— 服务端改动需要重启宿主才生效（客户端部分已生效，所以界面可能看起来是新的）。')
+            uiText('代码已更新到 ', 'Version installée : ') + body.installedVersion + uiText('，但宿主还在跑 ', ' ; version en cours : ') + body.runningVersion
+            + uiText(' —— 服务端改动需要重启宿主才生效（客户端部分已生效，所以界面可能看起来是新的）。', '. Redémarrez DSH pour activer la partie serveur ; l’interface utilise déjà la nouvelle version.'))
           : null,
-        h(Section, { key: 'list', title: needle ? '搜索结果' : BRAND, count: visible.length },
+        h(Section, { key: 'list', title: needle ? uiText('搜索结果', 'Résultats de recherche') : uiText(BRAND, 'Suivis'), count: visible.length },
           watchers.length === 0
             ? h(Onboarding, { onStart: () => setTab('trigger'), sessionScope: scope === 'session' })
             : visible.length === 0
               ? h('div', { className: 'dt-empty' },
                 h(Hint, null, needle
-                  ? '没有匹配「' + search.trim() + '」的' + BRAND + '。'
+                  ? uiText('没有匹配「', 'Aucun résultat pour « ') + search.trim() + uiText('」的', ' » dans ') + BRAND + uiText('。', '.')
                   : hasActiveFilters
-                    ? '没有符合当前筛选条件的' + BRAND + '。'
-                    : '当前没有可显示的' + BRAND + '。'),
+                    ? uiText('没有符合当前筛选条件的', 'Aucun suivi ne correspond aux filtres dans ') + BRAND + uiText('。', '.')
+                    : uiText('当前没有可显示的', 'Aucun suivi à afficher dans ') + BRAND + uiText('。', '.')),
                 hasActiveFilters
                   ? h('div', { className: 'dt-actions' },
-                    h(Btn, { size: 'sm', variant: 'outline', onClick: clearAllFilters }, '清除全部筛选'))
+                    h(Btn, { size: 'sm', variant: 'outline', onClick: clearAllFilters }, uiText('清除全部筛选', 'Effacer tous les filtres')))
                   : null)
               : h('ul', { className: 'dt-list' }, visible.map(row))),
       ]
@@ -5040,21 +5108,21 @@ window.__ModuleLoader__.load({
         return Object.entries(merged).sort((a, b) => b[1] - a[1]).slice(0, 8)
       })()
       const judge = h(Section, {
-        title: '判定日志（最近 5 次唤醒）',
+        title: uiText('判定日志（最近 5 次唤醒）', 'Journal des décisions (5 derniers réveils)'),
         count: watchers.reduce((n, w) => n + (w.history || []).length, 0),
-        action: h(InfoTip, { text: '每轮判定都会记一条：唤醒、仅观察，或跳过及其原因。只存最近若干条。' }),
+        action: h(InfoTip, { text: uiText('每轮判定都会记一条：唤醒、仅观察，或跳过及其原因。只存最近若干条。', 'Chaque vérification indique sa décision : réveil, observation seule ou passage ignoré avec son motif. Seules les décisions récentes sont conservées.') }),
       },
         // 规则说明放这里而不是主面板：主面板只留一句，避免右栏被灰字堆满。
-        h(Hint, { key: 'rules' }, '叫醒后按 AGENTS.md → 修 / 回 / 待定 → 做完写回并 watch_ack；只处理列出的几条，不会扩大范围。'),
+        h(Hint, { key: 'rules' }, uiText('叫醒后按 AGENTS.md → 修 / 回 / 待定 → 做完写回并 watch_ack；只处理列出的几条，不会扩大范围。', 'Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.')),
         // 叫醒准不准：有动作（ack）的条数 / 叫醒过的条数。
         // 这是**调优指标**，从首屏搬到这里（2.0.59）—— 首屏留给「在盯多少 / 有没有异常」。
         // 低于 0.7 说明叫醒的多是噪音，该调过滤/优先级，而不是叫醒更多。
         qualityTotals.woken > 0
           ? h('div', { key: 'quality', className: 'dt-banner', role: 'status' },
-            h('p', null, '叫醒质量：' + qualityTotals.acked + ' / ' + qualityTotals.woken + ' 条叫醒后有动作（ack）。'),
+            h('p', null, uiText('叫醒质量：', 'Réveils utiles : ') + qualityTotals.acked + ' / ' + qualityTotals.woken + uiText(' 条叫醒后有动作（ack）。', ' réveils ont été suivis d’une action (ack). ')),
             h('p', null, qualityTotals.acked / qualityTotals.woken >= 0.7
-              ? '这个比例算健康 —— 叫醒的多数确实需要处理。'
-              : '低于 0.7 说明叫醒的有不少是噪音：该调过滤条件或优先级，而不是叫醒更多。'))
+              ? uiText('这个比例算健康 —— 叫醒的多数确实需要处理。', 'La plupart des réveils ont nécessité une intervention.')
+              : uiText('低于 0.7 说明叫醒的有不少是噪音：该调过滤条件或优先级，而不是叫醒更多。', 'En dessous de 70 %, ajustez les filtres ou les priorités pour réduire les réveils inutiles.')))
           : null,
         (() => {
           const needle = search.trim()
@@ -5062,7 +5130,7 @@ window.__ModuleLoader__.load({
           // 于是**连追溯按钮都不生成**。而「这条为什么没叫醒我」正是这个产品的核心诉求。
           const asNumber = /^#?[A-Za-z0-9_-]+$/.test(needle) ? needle.replace(/^#/, '') : ''
           const onlyRepo = watchers.length === 1 ? watchers[0].repo : ''
-          return h(Section, { key: 'trace', title: '追溯一条', hint: '在右上角搜索框输入编号（GitHub 如 42，Gitee 如 IKSQJH），就能查它经历了什么：被过滤、已唤醒，还是根本没轮到' },
+          return h(Section, { key: 'trace', title: uiText('追溯一条', 'Historique d’un élément'), hint: uiText('在右上角搜索框输入编号（GitHub 如 42，Gitee 如 IKSQJH），就能查它经历了什么：被过滤、已唤醒，还是根本没轮到', 'Dans la recherche en haut à droite, saisissez son numéro (par exemple 42 pour GitHub ou IKSQJH pour Gitee) pour savoir s’il a été filtré, a déclenché un réveil ou n’a pas encore été examiné.') },
             asNumber
               ? h('div', { className: 'dt-row-meta' },
                 h('button', {
@@ -5075,14 +5143,14 @@ window.__ModuleLoader__.load({
                       const query = '/trace?number=' + encodeURIComponent(asNumber) + (onlyRepo ? '&repo=' + encodeURIComponent(onlyRepo) : '')
                       const payload = await call(query)
                       if (seq !== traceSeqRef.current) return
-                      setTraceResult(payload || { text: '没有结果', traces: [] })
+                      setTraceResult(payload || { text: uiText('没有结果', 'Aucun résultat'), traces: [] })
                     } catch (error) {
                       if (seq !== traceSeqRef.current) return
                       setTraceResult({ error: String((error && error.message) || error), number: asNumber })
                     }
                   },
-                }, '追溯 #' + asNumber),
-                h('span', { className: 'dt-row-meta' }, onlyRepo ? '（在 ' + onlyRepo + ' 里查）' : '（在所有守里查）'))
+                }, uiText('追溯 #', 'Suivre le parcours du nº ') + asNumber),
+                h('span', { className: 'dt-row-meta' }, onlyRepo ? uiText('（在 ', ' (dans ') + onlyRepo + uiText(' 里查）', ')') : uiText('（在所有守里查）', ' (dans tous les suivis)')))
               : null,
             traceResult ? h(TraceTimeline, { payload: traceResult }) : null)
         })(),
@@ -5091,23 +5159,23 @@ window.__ModuleLoader__.load({
           for (const w of watchers) if (w.deferReason) counts.set(w.deferReason, (counts.get(w.deferReason) || 0) + 1)
           if (counts.size === 0) return null
           return h('div', { className: 'dt-row-meta', key: 'defer-totals' },
-            h('span', null, '暂停原因：'),
+            h('span', null, uiText('暂停原因：', 'Motif de suspension : ')),
             [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([code, n]) => h(Pill, {
               key: code,
               active: deferFilter === code,
               onClick: () => setReasonFilter(deferFilter === code ? null : 'defer:' + code),
             }, (DEFER_LABELS[code] || code) + ' × ' + n)),
-            deferFilter ? h(Pill, { key: 'clear-defer', onClick: () => setReasonFilter(null) }, '清除') : null)
+            deferFilter ? h(Pill, { key: 'clear-defer', onClick: () => setReasonFilter(null) }, uiText('清除', 'Effacer')) : null)
         })(),
         reasonTotals.length > 0
           ? h('div', { className: 'dt-row-meta', key: 'reason-totals' },
-            h('span', null, '跳过原因累计：'),
+            h('span', null, uiText('跳过原因累计：', 'Motifs d’omission cumulés : ')),
             reasonTotals.map(([reason, n]) => h(Pill, {
               key: reason,
               active: reasonFilter === reason,
               onClick: () => setReasonFilter(reasonFilter === reason ? null : reason),
             }, reason + ' × ' + n)),
-            reasonFilter ? h(Pill, { key: 'clear', onClick: () => setReasonFilter(null) }, '清除筛选') : null)
+            reasonFilter ? h(Pill, { key: 'clear', onClick: () => setReasonFilter(null) }, uiText('清除筛选', 'Effacer le filtre')) : null)
           : null,
         reasonFilter
           ? h('ul', { className: 'dt-plain-list', key: 'reason-entries' },
@@ -5119,10 +5187,10 @@ window.__ModuleLoader__.load({
         watchers.length === 0
           // 判定页的空态也要给路径：说清「加一条之后这里会出现什么」，而不是一句「还没有主理鱼」
           ? h('div', { className: 'dt-empty' },
-            h('p', { className: 'dt-step-title' }, '还没有可判定的记录'),
-            h('p', { className: 'dt-step-detail' }, '添加一条' + BRAND + '之后，每轮判定都会记在这里：唤醒、仅观察，或跳过及其原因。'),
+            h('p', { className: 'dt-step-title' }, uiText('还没有可判定的记录', 'Aucune décision enregistrée')),
+            h('p', { className: 'dt-step-detail' }, uiText('添加一条', 'Ajoutez un suivi dans ') + BRAND + uiText('之后，每轮判定都会记在这里：唤醒、仅观察，或跳过及其原因。', ' pour voir ici chaque décision : réveil, observation seule ou passage ignoré avec son motif.')),
             h('div', { className: 'dt-actions' },
-              h(Btn, { size: 'sm', variant: 'primary', onClick: () => setTab('trigger') }, '去添加第一条')))
+              h(Btn, { size: 'sm', variant: 'primary', onClick: () => setTab('trigger') }, uiText('去添加第一条', 'Ajouter le premier suivi'))))
           : (() => {
             // 跨守按时间倒序合并，再按「今天 / 昨天 / 具体日期」分组：
             // 每天独立 Section + ul，日期标题不是事件 li，列表语义不再混用。
@@ -5149,23 +5217,24 @@ window.__ModuleLoader__.load({
       /** 时间线分组标题：今天 / 昨天 / 具体日期（本地时区）。 */
       function dayLabel(iso) {
         const date = new Date(iso)
-        if (Number.isNaN(date.getTime())) return '更早'
+        if (Number.isNaN(date.getTime())) return uiText('更早', 'Plus ancien')
         const today = new Date()
         const day = (d) => d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()
-        if (day(date) === day(today)) return '今天'
+        if (day(date) === day(today)) return uiText('今天', 'Aujourd’hui')
         const yesterday = new Date(today.getTime() - 86400000)
-        if (day(date) === day(yesterday)) return '昨天'
+        if (day(date) === day(yesterday)) return uiText('昨天', 'Hier')
+        if (panelLocale === 'fr') return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })
         return (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日'
       }
 
       function eventRow(watcher, entry, index) {
-        const label = entry.ok ? '已唤醒' : entry.reason === 'observe' ? '仅观察（未唤醒）' : '跳过：' + (entry.reason || '未知')
+        const label = entry.ok ? uiText('已唤醒', 'Réveil effectué') : entry.reason === 'observe' ? uiText('仅观察（未唤醒）', 'Observation seule (sans réveil)') : uiText('跳过：', 'Ignoré : ') + (entry.reason || uiText('未知', 'inconnu'))
         const mark = entry.ok
-          ? { state: 'done', icon: 'decision', label: '已唤醒' }
+          ? { state: 'done', icon: 'decision', label: uiText('已唤醒', 'Réveil effectué') }
           : entry.reason === 'observe'
-            ? { state: 'idle', icon: 'clock', label: '仅观察' }
-            : { state: 'warning', icon: 'alert', label: '跳过' }
-        const reason = entry.ok ? '判定通过' : entry.reason === 'observe' ? '仅观察（未唤醒）' : '原因：' + (entry.reason || '未知')
+            ? { state: 'idle', icon: 'clock', label: uiText('仅观察', 'Observation seule') }
+            : { state: 'warning', icon: 'alert', label: uiText('跳过', 'Ignoré') }
+        const reason = entry.ok ? uiText('判定通过', 'Décision validée') : entry.reason === 'observe' ? uiText('仅观察（未唤醒）', 'Observation seule (sans réveil)') : uiText('原因：', 'Motif : ') + (entry.reason || uiText('未知', 'inconnu'))
         const numbers = (entry.numbers || []).map((n) => '#' + n).join(' ')
         return h('li', {
           key: watcher.repo + '#' + watcher.sessionId + entry.at + index,
@@ -5181,7 +5250,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dt-event-head' },
                 h('strong', { className: 'dt-event-actor' }, watcher.repo))),
             h('div', { className: 'dt-row-quote dt-line' },
-              label, ' · ', h('span', { className: 'dt-event-nums' }, numbers || '无编号')),
+              label, ' · ', h('span', { className: 'dt-event-nums' }, numbers || uiText('无编号', 'Sans numéro'))),
             h('div', { className: 'dt-row-meta dt-line' },
               h('span', { className: 'dt-line-text' }, reason),
               h('time', { className: 'dt-event-time', dateTime: entry.at, title: entry.at }, ageText(entry.at)))))
@@ -5196,14 +5265,14 @@ window.__ModuleLoader__.load({
         .slice(0, 20)
       const timeline = h(Section, {
         key: 'timeline',
-        title: '运行时事件（最近 20 条）',
+        title: uiText('运行时事件（最近 20 条）', 'Événements récents (20 derniers)'),
         // 和上面的「判定日志」区分开：那条记的是**每轮判定结果**，这条记的是**每次轮询做了什么**
-        hint: '每次轮询做了什么：唤醒、攒着、限流、回收。上面那条只记判定结果。',
+        hint: uiText('每次轮询做了什么：唤醒、攒着、限流、回收。上面那条只记判定结果。', 'Retrouvez les réveils, les mises en attente, les limites atteintes et les nettoyages. Le journal précédent présente uniquement les décisions.'),
       },
         watchers.length === 0
-          ? h(Hint, null, '还没有守。添加一条之后，这里会记录每次唤醒、攒着、限流、回收。')
+          ? h(Hint, null, uiText('还没有守。添加一条之后，这里会记录每次唤醒、攒着、限流、回收。', 'Aucun suivi. Une fois le premier ajouté, les réveils, mises en attente, limitations et nettoyages apparaîtront ici.'))
           : runtimeEvents.length === 0
-            ? h(Hint, null, '还没有运行时事件；完成一次轮询后，这里会记录唤醒、攒着、限流、回收。')
+            ? h(Hint, null, uiText('还没有运行时事件；完成一次轮询后，这里会记录唤醒、攒着、限流、回收。', 'Aucun événement pour l’instant. Les résultats apparaîtront après une vérification.'))
             : h('ol', { className: 'dt-timeline' }, runtimeEvents.map(({ watcher, event, sourceIndex }) => h('li', {
               key: ['event', watcher.sessionId, watcher.repo,
                 event.number ?? (Array.isArray(event.numbers) ? event.numbers.join(',') : ''),
@@ -5212,32 +5281,31 @@ window.__ModuleLoader__.load({
             },
               h('div', { className: 'dt-event-head' },
                 h(Tag, { tone: event.kind === 'wake' ? 'success' : event.kind === 'wake-failed' ? 'danger' : 'outline' },
-                  event.kind + (Number(event.count) > 1 ? ' ×' + event.count : '')),
+                  uiText(event.kind, EVENT_LABEL_FR[event.kind] || event.kind) + (Number(event.count) > 1 ? ' ×' + event.count : '')),
                 (Number(event.count) > 1 && event.since)
-                  ? h('span', { className: 'dt-row-meta' }, '持续 ' + durationText(event.since, event.at))
+                  ? h('span', { className: 'dt-row-meta' }, uiText('持续 ', 'Durée : ') + durationText(event.since, event.at))
                   : null,
-                h('span', { className: 'dt-row-meta' }, '会话 ' + sessionTag(watcher.sessionId)),
+                h('span', { className: 'dt-row-meta' }, uiText('会话 ', 'Session ') + sessionTag(watcher.sessionId)),
                 h('span', { className: 'dt-row-meta' }, ageText(event.at))),
               h('div', { className: 'dt-event-text' }, watcher.repo + ' · ' + event.text),
               h('div', { className: 'dt-event-foot' }, event.at)))))
 
       // 按仓库汇总：守多个仓库时先看哪个健康，再看明细（渐进披露）
-      const problemCount = watchers.filter(hasProblem).length
-      const repoSummary = watchers.length === 0 ? null : h(Section, { key: 'repo-summary', title: '按仓库', hint: '点仓库名只看它（再点取消）' },
+      const repoSummary = watchers.length === 0 ? null : h(Section, { key: 'repo-summary', title: uiText('按仓库', 'Par dépôt'), hint: uiText('点仓库名只看它（再点取消）', 'Cliquez sur un dépôt pour le sélectionner, puis à nouveau pour désactiver le filtre.') },
         h('div', { className: 'dt-row-meta' },
-          h(Pill, { active: problemsOnly, onClick: () => setProblemsOnly(!problemsOnly) }, '只看有问题的' + (problemCount > 0 ? ' (' + problemCount + ')' : '')),
-          problemsOnly ? h(Pill, { onClick: () => setProblemsOnly(false) }, '全部') : null),
+          h(Pill, { active: problemsOnly, onClick: () => setProblemsOnly(!problemsOnly) }, uiText('只看有问题的', 'Avec incidents uniquement') + (problemCount > 0 ? ' (' + problemCount + ')' : '')),
+          problemsOnly ? h(Pill, { onClick: () => setProblemsOnly(false) }, uiText('全部', 'Tous')) : null),
         body.sessionUsage
           ? h('div', { className: 'dt-row-meta' },
             // 和统计条同一套官方素材：数值强（dt-stat-value）+ 单位弱
-            h(Stat, { value: body.sessionUsage.used + ' / ' + body.sessionUsage.cap, unit: '本会话近一小时唤醒' }),
+            h(Stat, { value: body.sessionUsage.used + ' / ' + body.sessionUsage.cap, unit: uiText('本会话近一小时唤醒', 'réveils de cette session sur la dernière heure') }),
             body.sessionUsage.used >= body.sessionUsage.cap
               ? h('span', { className: 'dt-error-text' },
-                '已到上限：新条目会攒到下一小时' +
-                (body.sessionUsage.suggest ? '；建议把「这条会话每小时最多被唤醒」调到 ' + body.sessionUsage.suggest : '；可以把该上限调大'))
+                uiText('已到上限：新条目会攒到下一小时', 'Limite atteinte : les nouveaux éléments attendront l’heure suivante') +
+                (body.sessionUsage.suggest ? uiText('；建议把「这条会话每小时最多被唤醒」调到 ', ' ; limite horaire recommandée pour cette session : ') + body.sessionUsage.suggest : uiText('；可以把该上限调大', ' ; vous pouvez augmenter cette limite')))
               : null,
             body.sessionUsage.capped > 0
-              ? h('span', { className: 'dt-error-text' }, body.sessionUsage.capped + ' 条守正因上限暂停')
+              ? h('span', { className: 'dt-error-text' }, body.sessionUsage.capped + uiText(' 条守正因上限暂停', body.sessionUsage.capped > 1 ? ' suivis suspendus par la limite horaire' : ' suivi suspendu par la limite horaire'))
               : null,
             (() => {
               // 过去几天累计（数据来自每条守的 daily，几十字节）
@@ -5246,15 +5314,15 @@ window.__ModuleLoader__.load({
               if (total === 0) return null
               const span = Math.max(...watchers.map((w) => Number(w.daily && w.daily.days) || 0))
               return [
-                h('span', { key: 'hist', className: 'dt-row-meta' }, '过去 ' + span + ' 天：共 ' + total + ' 次（日均 ' + (Math.round((total / Math.max(1, span)) * 10) / 10) + '）'),
+                h('span', { key: 'hist', className: 'dt-row-meta' }, uiText('过去 ', 'Sur ') + span + uiText(' 天：共 ', span > 1 ? ' jours : ' : ' jour : ') + total + uiText(' 次（日均 ', total > 1 ? ' réveils (moyenne par jour : ' : ' réveil (moyenne par jour : ') + (Math.round((total / Math.max(1, span)) * 10) / 10) + uiText('）', ')')),
                 watchers.some((w) => w.busy)
-                  ? h('span', { key: 'busy', className: 'dt-error-text' }, '今天明显比平时忙 —— 上限可能不够用')
+                  ? h('span', { key: 'busy', className: 'dt-error-text' }, uiText('今天明显比平时忙 —— 上限可能不够用', 'L’activité du jour dépasse la normale. La limite risque d’être insuffisante.'))
                   : null,
               ]
             })())
           : null,
         visible.length === 0 && watchers.length > 0
-          ? h(Hint, null, '按仓库汇总也为空；请用上方「清除全部筛选」恢复。')
+          ? h(Hint, null, uiText('按仓库汇总也为空；请用上方「清除全部筛选」恢复。', 'Aucun dépôt à afficher. Utilisez « Effacer tous les filtres » pour les retrouver.'))
           : null,
         h('div', { className: 'dt-rows' }, ...summarizeByRepo(visible).map((group) => h('div', { key: 'repo-' + group.repo, className: 'dt-row' },
           h('div', { className: 'dt-row-main' },
@@ -5264,31 +5332,31 @@ window.__ModuleLoader__.load({
                 className: 'dt-textlink dt-row-name',
                 type: 'button',
                 onClick: () => setSearch(search === group.repo ? '' : group.repo),
-                title: '点一下只看这个仓库（再点取消）',
+                title: uiText('点一下只看这个仓库（再点取消）', 'Cliquer pour filtrer sur ce dépôt ; cliquer à nouveau pour annuler'),
               }, group.repo),
               ...group.badges.map((badge) => h(Tag, { key: 'rb-' + badge.text, tone: badge.tone }, badge.text))),
             h('div', { className: 'dt-row-meta' },
-              h('span', null, group.count + ' 条守（启用 ' + group.enabled + '）'),
-              h('span', null, group.lastWake ? '最近唤醒 ' + ageText(group.lastWake) : '还没唤醒过'),
-              group.silentWakes > 0 ? h('span', { className: 'dt-error-text' }, '未回音 ' + group.silentWakes + ' 次') : null,
-              group.errors > 0 ? h('span', { className: 'dt-error-text' }, group.errors + ' 条报错') : null))))))
+              h('span', null, group.count + uiText(' 条守（启用 ', group.count > 1 ? ' suivis (actifs : ' : ' suivi (actif : ') + group.enabled + uiText('）', ')')),
+              h('span', null, group.lastWake ? uiText('最近唤醒 ', 'Dernier réveil : ') + ageText(group.lastWake) : uiText('还没唤醒过', 'Aucun réveil')),
+              group.silentWakes > 0 ? h('span', { className: 'dt-error-text' }, uiText('未回音 ', 'Sans réponse : ') + group.silentWakes + uiText(' 次', ' fois')) : null,
+              group.errors > 0 ? h('span', { className: 'dt-error-text' }, group.errors + uiText(' 条报错', group.errors > 1 ? ' suivis en erreur' : ' suivi en erreur')) : null))))))
 
-      const trigger = h(Section, { title: '新增' + BRAND },
+      const trigger = h(Section, { title: uiText('新增', 'Ajouter un suivi · ') + BRAND },
         h(WatcherForm, {
           mode: 'create', idPrefix: 'watcher-new', value: { ...CREATE_WATCHER_VALUES, ...form },
           snapshot: createSnapshotRef.current, defaults: DEFAULTS, disabled: !createSessionReady, sessionId: createSessionId,
           submitLabel: scope === 'global'
-            ? (createSessionReady ? '添加到所选会话' : '选择目标会话')
-            : (sessionId ? '添加到当前会话' : '先打开一个会话'),
-          targetControl: scope === 'global' ? (busy) => h(Field, { id: 'watcher-new-session', label: '目标会话' },
+            ? (createSessionReady ? uiText('添加到所选会话', 'Ajouter à la session sélectionnée') : uiText('选择目标会话', 'Choisir la session cible'))
+            : (sessionId ? uiText('添加到当前会话', 'Ajouter à la session actuelle') : uiText('先打开一个会话', 'Ouvrez d’abord une session')),
+          targetControl: scope === 'global' ? (busy) => h(Field, { id: 'watcher-new-session', label: uiText('目标会话', 'Session cible') },
             h(React.Fragment, null,
               h('select', {
-                id: 'watcher-new-session', className: 'dt-select', 'aria-label': '目标会话',
+                id: 'watcher-new-session', className: 'dt-select', 'aria-label': uiText('目标会话', 'Session cible'),
                 value: createSessionId,
                 disabled: busy || !sessionCatalog || sessionCatalog.phase !== 'ready' || sessionCatalogIds.length === 0,
                 onChange: (event) => setCreateField('createSessionId', event.target.value),
               },
-                h('option', { value: '' }, '选择目标会话'),
+                h('option', { value: '' }, uiText('选择目标会话', 'Choisir la session cible')),
                 sessionCatalogIds.map((id) => {
                   const item = sessionCatalog.byId[id]
                   const title = item && (item.title || item.name)
@@ -5296,7 +5364,7 @@ window.__ModuleLoader__.load({
                 })),
               sessionCatalogMessage
                 ? h('p', { className: sessionCatalog && sessionCatalog.phase === 'error' ? 'dt-error' : 'dt-hint', role: sessionCatalog && sessionCatalog.phase === 'error' ? 'alert' : undefined }, sessionCatalogMessage)
-                : h('p', { className: 'dt-hint' }, '只用于新建 watcher；不改变全局读取或批量动作范围。'))) : null,
+                : h('p', { className: 'dt-hint' }, uiText('只用于新建 watcher；不改变全局读取或批量动作范围。', 'Ce choix concerne uniquement les nouveaux suivis. Il ne modifie ni la lecture globale ni les actions groupées.')))) : null,
           onChange: setCreateField,
           onSave: addWatcher,
           onDiscard: () => {
@@ -5309,9 +5377,9 @@ window.__ModuleLoader__.load({
       // 「仓库」行：先给条数，再看名字；超过 3 条截断成「… 等」。
       // 原先用 ", " 把三个 owner/name 粘成一行（实测 518px / 可用 541px），
       // 读者数不清有几条守，窄屏还会劈在 owner/name 中间；改用顿号后换行只发生在条目之间。
-      const repoListText = (list) => list.length + ' 条：'
-        + list.slice(0, 3).map((w) => w.repo).join('、')
-        + (list.length > 3 ? ' 等' : '')
+      const repoListText = (list) => list.length + uiText(' 条：', ' : ')
+        + list.slice(0, 3).map((w) => w.repo).join(uiText('、', ', '))
+        + (list.length > 3 ? uiText(' 等', '…') : '')
 
       // 项目层写到 <repo>/.superagent/gates.json：有隔离工作目录时它就是真实仓库路径；
       // 没有就交给服务端按默认目录来，面板把服务端回的路径原样显示出来。
@@ -5321,94 +5389,94 @@ window.__ModuleLoader__.load({
       const tabNameDirty = normalizeTabName(tabNameDraft) !== tabNameLabel()
       const tabNameOverridden = tabNameOverride !== null
       const settingsSections = [
-        h(Section, { key: 'source', title: '来源' },
+        h(Section, { key: 'source', title: uiText('来源', 'Sources') },
           h(KeyValues, { rows: [
-            ['仓库', watchers.length === 0 ? '未绑定' : repoListText(watchers)],
+            [uiText('仓库', 'Dépôts'), watchers.length === 0 ? uiText('未绑定', 'Aucun dépôt associé') : repoListText(watchers)],
             // 审核 T26 M1：`gh.ok` 是**三态**（true / false / null=「这次没探测，因为不需要」）。
             // 以前当二态用，null 落进 else —— 新客户（零守）和全 Gitee 客户都被要求去跑 gh auth login。
             ['gh CLI', !body.gh
-              ? '检测中…'
+              ? uiText('检测中…', 'Vérification en cours…')
               : body.gh.ok === null || body.gh.ok === undefined
-                ? '不需要（没有 GitHub 主理鱼）' + (body.gh.skipped ? ' · ' + String(body.gh.skipped) : '')
+                ? uiText('不需要（没有 GitHub 主理鱼）', 'Inutile ici : aucun dépôt GitHub suivi') + (body.gh.skipped ? ' · ' + String(body.gh.skipped) : '')
                 : body.gh.ok
-                  ? '可用 · ' + (body.gh.version || '')
-                  : '不可用 —— 先跑 gh auth login（或装 gh CLI）；也可以去「凭证」填 token · ' + String(body.gh.error || '').slice(0, 80)],
+                  ? uiText('可用 · ', 'Disponible · ') + (body.gh.version || '')
+                  : uiText('不可用 —— 先跑 gh auth login（或装 gh CLI）；也可以去「凭证」填 token · ', 'Indisponible. Exécutez gh auth login (ou installez gh CLI). Vous pouvez aussi saisir un jeton dans « Identifiants ». ') + String(body.gh.error || '').slice(0, 80)],
             // 标签要能和左栏「凭证」分区区分开；值要写出「面板 token / gh 登录态」二选一。
-            ['GitHub 凭证', credentials.token === 'none' ? '回退到已登录的 gh CLI' : '用面板 token（不再需要 gh login）'],
-            ['权限范围', (() => {
+            [uiText('GitHub 凭证', 'Identifiants GitHub'), credentials.token === 'none' ? uiText('回退到已登录的 gh CLI', 'À défaut de jeton, le plugin utilise le compte déjà connecté via gh CLI') : uiText('用面板 token（不再需要 gh login）', 'Jeton du panneau (gh login n’est plus nécessaire)')],
+            [uiText('权限范围', 'Autorisations du jeton'), (() => {
               const info = body.tokenScopes
-              if (!info) return '正在探测…'
-              if (!info.ok) return '探测失败：' + String(info.error || '').slice(0, 60)
-              if (!info.scopes.length) return '细粒度 token（无 OAuth scope）'
+              if (!info) return uiText('正在探测…', 'Vérification en cours…')
+              if (!info.ok) return uiText('探测失败：', 'Échec de la vérification : ') + String(info.error || '').slice(0, 60)
+              if (!info.scopes.length) return uiText('细粒度 token（无 OAuth scope）', 'Jeton à permissions ciblées (sans portée OAuth)')
               return info.scopes.join(', ')
             })()],
             (body.tokenScopes && body.tokenScopes.broad && body.tokenScopes.broad.length > 0)
-              ? ['提示', '这个 token 带 ' + body.tokenScopes.broad.join(', ') + ' —— 我们的功能只需要「读 issue/PR + 写评论和标签」，建议换细粒度 token 只授 Issues 读写']
+              ? [uiText('提示', 'Conseil'), uiText('这个 token 带 ', 'Autorisations de ce jeton : ') + body.tokenScopes.broad.join(', ') + uiText(' —— 我们的功能只需要「读 issue/PR + 写评论和标签」，建议换细粒度 token 只授 Issues 读写', '. Le plugin a seulement besoin de lire les tickets et les pull requests, de publier des commentaires et de gérer les étiquettes. Préférez un jeton à permissions ciblées avec la seule autorisation « Issues » en lecture et en écriture.')]
               : null,
             // 只有一个隔离根时「合计」恒等于前面那个数 —— 同一个数字写两遍；只有多根时才补合计。
-            ['隔离占用', (() => {
+            [uiText('隔离占用', 'Dossiers d’isolation'), (() => {
               const roots = (body.isolation && body.isolation.roots) || []
-              if (roots.length === 0) return '没有开隔离执行'
-              const each = roots.map((r) => r.count + ' 个隔离根 · ' + bytesText(r.bytes)).join('；')
-              return roots.length > 1 ? each + '（合计 ' + bytesText(body.isolation.totalBytes) + '）' : each
+              if (roots.length === 0) return uiText('没有开隔离执行', 'L’exécution isolée n’est pas activée')
+              const each = roots.map((r) => r.count + uiText(' 个隔离根 · ', ' sur disque · ') + bytesText(r.bytes)).join(uiText('；', ' ; '))
+              return roots.length > 1 ? each + uiText('（合计 ', ' (total : ') + bytesText(body.isolation.totalBytes) + uiText('）', ')') : each
             })()],
           ] }),
           // 页签名称：只改会话头第二个 row（对话 / 轨迹 / …）上的这一个页签，
           // 不动面板标题、唤醒抬头、插件包名和 ack 标签。
-          field('页签名称',
+          field(uiText('页签名称', 'Nom de l’onglet'),
             h(Input, {
               value: tabNameDraft,
-              'aria-label': '页签名称',
+              'aria-label': uiText('页签名称', 'Nom de l’onglet'),
               placeholder: BRAND,
               onChange: (e) => setTabNameDraft(clampTabNameDraft(e.target.value)),
             }),
-            '只改这个页签：会话标题、插件包名和 ack 标签都不动'),
-          h(Hint, null, '默认跟随品牌名「' + BRAND + '」；留空 = 恢复默认。最多 ' + TAB_NAME_MAX
-            + ' 个字符。存在这台机器的浏览器本地（同一浏览器的所有会话共用），不同步到服务端或其他设备。'),
+            uiText('只改这个页签：会话标题、插件包名和 ack 标签都不动', 'Seul cet onglet est renommé. Le titre de la session, le nom du paquet et l’étiquette ack restent inchangés.')),
+          h(Hint, null, uiText('默认跟随品牌名「', 'Par défaut, l’onglet porte le nom de la marque : « ') + BRAND + uiText('」；留空 = 恢复默认。最多 ', ' ». Laissez le champ vide pour rétablir ce nom. Limite : ') + TAB_NAME_MAX
+            + uiText(' 个字符。存在这台机器的浏览器本地（同一浏览器的所有会话共用），不同步到服务端或其他设备。', ' caractères. Ce nom est enregistré dans ce navigateur et partagé entre toutes ses sessions. Il n’est synchronisé ni avec le serveur ni avec d’autres appareils.')),
           h('div', { className: 'dt-actions' },
-            h(Btn, { variant: 'primary', size: 'sm', onClick: saveTabNameDraft, disabled: !tabNameDirty }, '保存名称'),
-            h(Btn, { variant: 'ghost', size: 'sm', onClick: resetTabNameDraft, disabled: !tabNameOverridden }, '恢复默认')),
+            h(Btn, { variant: 'primary', size: 'sm', onClick: saveTabNameDraft, disabled: !tabNameDirty }, uiText('保存名称', 'Enregistrer le nom')),
+            h(Btn, { variant: 'ghost', size: 'sm', onClick: resetTabNameDraft, disabled: !tabNameOverridden }, uiText('恢复默认', 'Rétablir le nom par défaut'))),
         ),
-        h(Section, { key: 'creds', title: '凭证' },
-          h(KeyValues, { rows: [['GitHub token', credentials.token === 'none' ? '未配置（回退到已登录的 gh CLI）' : '已配置'], ['SSH 私钥', credentials.sshKeyPath === 'none' ? '未配置（当前版本不使用）' : '已配置'],
-            ['gh 账号', credentials.ghConfigDir === 'configured' ? '已绑定独立配置目录（评论挂智能体账号）' : '宿主当前登录的账号'],
-            ['Gitee 令牌', credentials.giteeToken === 'configured' ? '已配置' : '未配置（公开仓库也能读，私有仓库需要）']] }),
-          field('Token', h(Input, { type: 'password', value: token, placeholder: 'ghp_… / github_pat_…（留空不改）', onChange: (e) => { credentialsDraftVersionRef.current += 1; setToken(e.target.value) } })),
-          field('Gitee 令牌', h(Input, { type: 'password', value: giteeToken, placeholder: '私人令牌（留空不改）；只盯 GitHub 可以不管' , onChange: (e) => { credentialsDraftVersionRef.current += 1; setGiteeToken(e.target.value) } })),
-          field('gh 账号目录', h(Input, { value: ghDir, placeholder: '绝对路径（留空 = 用宿主账号）', onChange: (e) => { credentialsDraftVersionRef.current += 1; setGhDir(e.target.value) } })),
+        h(Section, { key: 'creds', title: uiText('凭证', 'Identifiants') },
+          h(KeyValues, { rows: [['GitHub token', credentials.token === 'none' ? uiText('未配置（回退到已登录的 gh CLI）', 'Non configuré (le plugin utilise le compte déjà connecté via gh CLI)') : uiText('已配置', 'En place')], [uiText('SSH 私钥', 'Clé privée SSH'), credentials.sshKeyPath === 'none' ? uiText('未配置（当前版本不使用）', 'Non configurée (cette version ne l’utilise pas)') : uiText('已配置', 'En place')],
+            [uiText('gh 账号', 'Compte gh'), credentials.ghConfigDir === 'configured' ? uiText('已绑定独立配置目录（评论挂智能体账号）', 'Dossier de configuration dédié associé (commentaires publiés au nom de l’agent)') : uiText('宿主当前登录的账号', 'Compte actuellement connecté sur l’hôte')],
+            [uiText('Gitee 令牌', 'Jeton Gitee'), credentials.giteeToken === 'configured' ? uiText('已配置', 'En place') : uiText('未配置（公开仓库也能读，私有仓库需要）', 'Non configuré (facultatif pour lire les dépôts publics, nécessaire pour les dépôts privés)')]] }),
+          field('Token', h(Input, { type: 'password', value: token, placeholder: uiText('ghp_… / github_pat_…（留空不改）', 'ghp_… / github_pat_… (laisser vide pour ne rien modifier)'), onChange: (e) => { credentialsDraftVersionRef.current += 1; setToken(e.target.value) } })),
+          field(uiText('Gitee 令牌', 'Jeton Gitee'), h(Input, { type: 'password', value: giteeToken, placeholder: uiText('私人令牌（留空不改）；只盯 GitHub 可以不管', 'Jeton personnel (laisser vide pour ne rien modifier). Inutile si vous suivez uniquement GitHub.') , onChange: (e) => { credentialsDraftVersionRef.current += 1; setGiteeToken(e.target.value) } })),
+          field(uiText('gh 账号目录', 'Dossier du compte gh'), h(Input, { value: ghDir, placeholder: uiText('绝对路径（留空 = 用宿主账号）', 'Chemin absolu (laisser vide pour conserver le compte actuel ; par défaut, celui de l’hôte)'), onChange: (e) => { credentialsDraftVersionRef.current += 1; setGhDir(e.target.value) } })),
           // 解绑要**显式**：以前只改 token 时会顺带把已绑定的目录清掉，客户不知道评论为什么换回了宿主账号。
           credentials.ghConfigDir === 'configured'
-            ? h('div', { className: 'dt-actions' }, h(Btn, { variant: 'ghost', size: 'sm', onClick: clearGhDir }, '解绑 gh 账号目录'))
+            ? h('div', { className: 'dt-actions' }, h(Btn, { variant: 'ghost', size: 'sm', onClick: clearGhDir }, uiText('解绑 gh 账号目录', 'Dissocier le dossier du compte gh')))
             : null,
-          h('div', { className: 'dt-actions' }, h(Btn, { variant: 'primary', onClick: saveCredentials, disabled: !credentialsDirty }, '保存凭证')),
-          h(Hint, null, '不填也能用：插件直接复用已登录的 gh CLI。填了 gh 账号目录，插件就用那个目录里的账号发言（git push 仍用会话自己的身份，唤醒消息里会提醒会话）。')),
+          h('div', { className: 'dt-actions' }, h(Btn, { variant: 'primary', onClick: saveCredentials, disabled: !credentialsDirty }, uiText('保存凭证', 'Enregistrer les identifiants'))),
+          h(Hint, null, uiText('不填也能用：插件直接复用已登录的 gh CLI。填了 gh 账号目录，插件就用那个目录里的账号发言（git push 仍用会话自己的身份，唤醒消息里会提醒会话）。', 'Ces champs sont facultatifs : le plugin peut utiliser le compte déjà connecté via gh CLI. Si vous indiquez un dossier de configuration gh, le plugin publie ses commentaires au nom du compte associé à ce dossier. La commande git push continue d’utiliser l’identité de la session ; un rappel figure dans le message de réveil.'))),
         h(GateSettings, { key: 'gate', repo: gateRepo, notify }),
-        h(Section, { key: 'update', title: '版本与更新' },
+        h(Section, { key: 'update', title: uiText('版本与更新', 'Version et mises à jour') },
           h(KeyValues, { rows: [
-            ['当前版本', (update && update.current) || CLIENT_VERSION],
-            ['npm 最新', !update ? '检测中…' : update.error
-              ? h('span', { className: 'dt-error', role: 'alert', 'aria-atomic': 'true' }, '检测失败 · ' + update.error)
-              : (update.latest || '未知')],
-            ['状态', updateResult && updateResult.resultUnknown
-              ? UPDATE_UNKNOWN_HINT
+            [uiText('当前版本', 'Version actuelle'), (update && update.current) || CLIENT_VERSION],
+            [uiText('npm 最新', 'Dernière version sur npm'), !update ? uiText('检测中…', 'Vérification en cours…') : update.error
+              ? h('span', { className: 'dt-error', role: 'alert', 'aria-atomic': 'true' }, uiText('检测失败 · ', 'Échec de la vérification · ') + update.error)
+              : (update.latest || uiText('未知', 'Inconnue'))],
+            [uiText('状态', 'État'), updateResult && updateResult.resultUnknown
+              ? UPDATE_UNKNOWN_HINT()
               : updateAwaitingReload
-                ? '已安装，等待重载'
+                ? uiText('已安装，等待重载', 'Mise à jour installée, en attente du rechargement')
                 : updateResult
-                  ? (updateResult.needsReload ? '安装完成，需要重载才生效' : '安装完成')
-                  : !update ? '…' : update.error ? '检查失败' : update.hasUpdate ? '有新版本，可以升级' : '已是最新'],
-            updateResult ? ['安装副本（installedVersion）', updateResult.resultUnknown ? '未知 · 请重新检查' : updateResult.installedVersion] : null,
-            updateResult ? ['运行版本（runningVersion）', updateResult.resultUnknown ? '未知 · 请重新检查' : updateResult.runningVersion] : null,
-            updateResult ? ['重载要求（needsReload）', updateResult.resultUnknown ? '未知 · 请重新检查' : updateResult.needsReload ? 'true · 需要重载才生效' : 'false · 当前无需重载'] : null,
+                  ? (updateResult.needsReload ? uiText('安装完成，需要重载才生效', 'Installation terminée. Rechargez l’application hôte pour activer la mise à jour.') : uiText('安装完成', 'Installation terminée'))
+                  : !update ? '…' : update.error ? uiText('检查失败', 'Échec de la vérification') : update.hasUpdate ? uiText('有新版本，可以升级', 'Nouvelle version disponible') : uiText('已是最新', 'Déjà à jour')],
+            updateResult ? [uiText('安装副本（installedVersion）', 'Version installée (installedVersion)'), updateResult.resultUnknown ? uiText('未知 · 请重新检查', 'Impossible à déterminer · Relancez la vérification') : updateResult.installedVersion] : null,
+            updateResult ? [uiText('运行版本（runningVersion）', 'Version en cours d’exécution (runningVersion)'), updateResult.resultUnknown ? uiText('未知 · 请重新检查', 'Impossible à déterminer · Relancez la vérification') : updateResult.runningVersion] : null,
+            updateResult ? [uiText('重载要求（needsReload）', 'Rechargement requis (needsReload)'), updateResult.resultUnknown ? uiText('未知 · 请重新检查', 'Impossible à déterminer · Relancez la vérification') : updateResult.needsReload ? uiText('true · 需要重载才生效', 'true · Rechargez l’application hôte pour activer la mise à jour') : uiText('false · 当前无需重载', 'false · Aucun rechargement nécessaire pour le moment')] : null,
           ] }),
           update && update.hasUpdate
             ? h('div', null,
                 h('code', { className: 'dt-code' }, update.command),
                 h('div', { className: 'dt-actions' },
                   !updateAwaitingReload ? h(ConfirmButton, {
-                    label: '安装更新',
-                    confirmLabel: '确认安装',
-                    title: '安装更新',
-                    message: '将安装 ' + update.latest + '（当前 ' + (update.current || CLIENT_VERSION) + '）。这会修改安装副本；安装完成后需要重载宿主才生效，不会自动重启。',
+                    label: uiText('安装更新', 'Installer la mise à jour'),
+                    confirmLabel: uiText('确认安装', 'Confirmer l’installation'),
+                    title: uiText('安装更新', 'Installer la mise à jour'),
+                    message: uiText('将安装 ', 'La version ') + update.latest + uiText('（当前 ', ' sera installée (version actuelle : ') + (update.current || CLIENT_VERSION) + uiText('）。这会修改安装副本；安装完成后需要重载宿主才生效，不会自动重启。', '). Cette opération modifie la copie installée. L’application hôte ne redémarrera pas automatiquement : vous devrez la recharger pour activer la mise à jour.'),
                     variant: 'primary',
                     size: 'sm',
                     ButtonComponent: UpdateButton,
@@ -5420,13 +5488,13 @@ window.__ModuleLoader__.load({
                     size: 'sm',
                     // 审核 T24 W2：以前点了零反馈，writeText 的 rejection 也没人接 —— 客户不知道复制没成。
                     // 对照旁边「复制诊断信息」：await + notify 才是正例。
-                    onClick: () => copyText(update.command, '升级命令已复制'),
-                  }, '复制命令')))
+                    onClick: () => copyText(update.command, uiText('升级命令已复制', 'Commande de mise à jour copiée')),
+                  }, uiText('复制命令', 'Copier la commande'))))
             : null,
           h('div', { className: 'dt-actions' },
-            h(Btn, { size: 'sm', variant: 'ghost', onClick: () => checkUpdate(true), disabled: checking }, checking ? '检查中…' : '重新检查')),
-          h(Hint, null, '安装会修改当前安装副本，不会自动重启；安装成功后需要重载宿主才生效。复制命令保留作手动回退。'),
-          h(Hint, null, '反馈问题时把下面这份诊断贴给对方：里面有版本、挂载状态和每条守的最近错误（凭证已脱敏）。'),
+            h(Btn, { size: 'sm', variant: 'ghost', onClick: () => checkUpdate(true), disabled: checking }, checking ? uiText('检查中…', 'Vérification en cours…') : uiText('重新检查', 'Relancer la vérification'))),
+          h(Hint, null, uiText('安装会修改当前安装副本，不会自动重启；安装成功后需要重载宿主才生效。复制命令保留作手动回退。', 'La mise à jour modifie la copie installée sans redémarrage automatique. Une fois l’installation réussie, rechargez l’application hôte pour activer la mise à jour. Vous pouvez aussi copier la commande pour effectuer la mise à jour manuellement.')),
+          h(Hint, null, uiText('反馈问题时把下面这份诊断贴给对方：里面有版本、挂载状态和每条守的最近错误（凭证已脱敏）。', 'Si vous signalez un problème, joignez le diagnostic ci-dessous. Il indique la version, l’état de chargement du plugin et la dernière erreur de chaque suivi. Les identifiants y sont masqués.')),
           h('div', { className: 'dt-actions' },
             h(Btn, {
               size: 'sm',
@@ -5435,14 +5503,14 @@ window.__ModuleLoader__.load({
                 try {
                   const payload = await call('/diagnose')
                   const text = String((payload && payload.text) || '')
-                  await copyText(text, '诊断信息已复制（' + text.split(String.fromCharCode(10)).length + ' 行）')
+                  await copyText(text, uiText('诊断信息已复制（', 'Diagnostic copié (nombre de lignes : ') + text.split(String.fromCharCode(10)).length + uiText(' 行）', ')'))
                 } catch (error) {
-                  notify('生成诊断失败：' + String((error && error.message) || error), 'error')
+                  notify(uiText('生成诊断失败：', 'Impossible de produire le diagnostic : ') + String((error && error.message) || error), 'error')
                 }
               },
-            }, '复制诊断信息'))),
-        h(Section, { key: 'diagnose', title: '分诊信号与取舍' },
-          h(Hint, null, '一次只处理上限条数之内，这些信号的加权决定先后。事实默认展示，判断默认关闭。'),
+            }, uiText('复制诊断信息', 'Copier le diagnostic')))),
+        h(Section, { key: 'diagnose', title: uiText('分诊信号与取舍', 'Critères de tri') },
+          h(Hint, null, uiText('一次只处理上限条数之内，这些信号的加权决定先后。事实默认展示，判断默认关闭。', 'Chaque passage traite un nombre limité d’éléments. Le poids de ces critères détermine quels éléments passent en premier. Par défaut, les faits sont affichés et les appréciations sont désactivées.')),
           // 这张表要「竖着看是两列」：左列名字 + 两个标签成组，右列 `+N 分` 定宽贴右（数字等宽）。
           // 只挂局部类 dt-signal-*，全局 `.dt-row-title` 一行不动 —— 别的列表还在用它。
           h('div', { className: 'dt-rows' }, (body.triageSignals || []).map((sig) => h('div', { key: sig.key, className: 'dt-row' },
@@ -5450,23 +5518,23 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dt-row-title dt-signal-title' },
                 h('div', { className: 'dt-signal-lead' },
                   h('span', { className: 'dt-row-name' }, sig.label),
-                  h(Tag, { tone: sig.kind === 'fact' ? 'success' : 'warning' }, sig.kind === 'fact' ? '事实' : '判断'),
-                  h(Tag, { tone: sig.default ? 'outline' : 'quiet' }, sig.default ? '默认开' : '默认关')),
-                h('span', { className: 'dt-row-meta dt-signal-meta' }, '+' + sig.weight + ' 分')),
+                  h(Tag, { tone: sig.kind === 'fact' ? 'success' : 'warning' }, sig.kind === 'fact' ? uiText('事实', 'Fait') : uiText('判断', 'Appréciation')),
+                  h(Tag, { tone: sig.default ? 'outline' : 'quiet' }, sig.default ? uiText('默认开', 'Par défaut : oui') : uiText('默认关', 'Par défaut : non'))),
+                h('span', { className: 'dt-row-meta dt-signal-meta' }, '+' + sig.weight + uiText(' 分', ' au score'))),
               h('div', { className: 'dt-hint' }, sig.why)))))),
 
-        h(Section, { key: 'goal', title: '会话 goal' },
+        h(Section, { key: 'goal', title: uiText('会话 goal', 'Objectif de la session') },
           h('textarea', {
             className: 'dt-textarea', rows: 3, value: goalDraft,
-            'aria-label': '会话 goal', disabled: !sessionId,
-            placeholder: '这个会话要达成什么（会写进 /goal）',
+            'aria-label': uiText('会话 goal', 'Objectif de la session'), disabled: !sessionId,
+            placeholder: uiText('这个会话要达成什么（会写进 /goal）', 'Objectif à atteindre dans cette session (enregistré dans /goal)'),
             onChange: (e) => { goalDraftVersionRef.current += 1; setGoalTouched(true); setGoalDraft(e.target.value) },
           }),
-          !sessionId ? h(Hint, null, '没有会话上下文，无法编辑或保存 goal；请先在会话里打开本面板。') : null,
-          h('div', { className: 'dt-actions' }, h(Btn, { variant: 'primary', onClick: saveGoal, disabled: !sessionId }, '保存 goal'))),
+          !sessionId ? h(Hint, null, uiText('没有会话上下文，无法编辑或保存 goal；请先在会话里打开本面板。', 'Aucune session associée : impossible de modifier ou d’enregistrer l’objectif. Ouvrez d’abord ce panneau depuis une session.')) : null,
+          h('div', { className: 'dt-actions' }, h(Btn, { variant: 'primary', onClick: saveGoal, disabled: !sessionId }, uiText('保存 goal', 'Enregistrer l’objectif')))),
         // 术语表从工具栏挪到这里（2.0.59）：它是**查一次就走**的东西，
         // 常驻工具栏只会挤掉日常操作。工具栏现在留搜索、刷新、暂停/恢复。
-        h(Section, { key: 'glossary', title: BRAND + '术语表', hint: '面板里出现的说法，按你关心的顺序排' },
+        h(Section, { key: 'glossary', title: BRAND + uiText('术语表', ' · Glossaire'), hint: uiText('面板里出现的说法，按你关心的顺序排', 'Termes utilisés dans le panneau') },
           h(KeyValues, { rows: glossaryRows() })),
       ]
 
@@ -5474,14 +5542,14 @@ window.__ModuleLoader__.load({
       // 官方设置页是「左栏导航 + 右侧内容」的网格（dt-settings / dt-settings-nav / dt-settings-body）。
       // 我们之前是单列堆叠，四个分区一起铺开，深链路里翻起来很累。
       const SETTINGS_SECTIONS = [
-        { key: 'source', title: '来源' },
-        { key: 'creds', title: '凭证' },
-        { key: 'gate', title: '门禁' },
-        { key: 'update', title: '版本与更新' },
-        { key: 'diagnose', title: '分诊信号' },   // 与卡片标题「分诊信号与取舍」同名：导航与标题不同名会让人以为是两块东西
-        { key: 'goal', title: '会话 goal' },
+        { key: 'source', title: uiText('来源', 'Sources') },
+        { key: 'creds', title: uiText('凭证', 'Identifiants') },
+        { key: 'gate', title: uiText('门禁', 'Règles de validation') },
+        { key: 'update', title: uiText('版本与更新', 'Version et mises à jour') },
+        { key: 'diagnose', title: uiText('分诊信号', 'Critères de tri') },   // 与卡片标题「分诊信号与取舍」同名：导航与标题不同名会让人以为是两块东西
+        { key: 'goal', title: uiText('会话 goal', 'Objectif de la session') },
         // 术语表不是配置项，但它是**查一次就走**的东西 —— 常驻工具栏会挤掉日常操作（2.0.59）。
-        { key: 'glossary', title: '术语表' },
+        { key: 'glossary', title: uiText('术语表', ' · Glossaire') },
       ]
       // 审核（客户实拍）：**React 会把 `key` 从 props 里剥掉** —— `node.props.key` 在真机上是
       // undefined，于是 find 永远落空、回退到第一个分区。表现就是：点左栏导航高亮会动，
@@ -5489,7 +5557,7 @@ window.__ModuleLoader__.load({
       const settingsIndex = Math.max(0, SETTINGS_SECTIONS.findIndex((item) => item.key === settingsSection))
       const settingsBody = settingsSections[settingsIndex] || settingsSections.find(Boolean) || null
       const settings = h('div', { className: 'dt-settings' },
-        h('nav', { className: 'dt-settings-nav', 'aria-label': '设置分区' },
+        h('nav', { className: 'dt-settings-nav', 'aria-label': uiText('设置分区', 'Rubriques des réglages') },
           SETTINGS_SECTIONS.map((item) => h('button', {
             key: item.key, type: 'button', className: 'dt-settings-link',
             'aria-current': settingsSection === item.key ? 'page' : undefined,
@@ -5515,7 +5583,7 @@ window.__ModuleLoader__.load({
       async function installUpdate() {
         const version = update && update.latest
         if (!version) {
-          const text = '安装更新失败：缺少目标版本，请先重新检查'
+          const text = uiText('安装更新失败：缺少目标版本，请先重新检查', 'Impossible d’installer la mise à jour : aucune version cible. Relancez d’abord la vérification.')
           setNotice({ ok: false, text })
           notify(text, 'error')
           return false
@@ -5526,16 +5594,16 @@ window.__ModuleLoader__.load({
             method: 'POST',
             body: JSON.stringify({ version }),
           })
-          if (!result || result.ok === false) throw new Error((result && result.error) || '服务端没有返回安装结果')
+          if (!result || result.ok === false) throw new Error((result && result.error) || uiText('服务端没有返回安装结果', 'Le serveur n’a pas renvoyé le résultat de l’installation'))
           const receipt = {
-            installedVersion: String(result.installedVersion || '未知'),
-            runningVersion: String(result.runningVersion || '未知'),
+            installedVersion: String(result.installedVersion || uiText('未知', 'Inconnu')),
+            runningVersion: String(result.runningVersion || uiText('未知', 'Inconnu')),
             needsReload: result.needsReload === true,
           }
           setUpdateResult(receipt)
-          notify('安装完成：installedVersion ' + receipt.installedVersion
-            + '，runningVersion ' + receipt.runningVersion
-            + (receipt.needsReload ? '，需要重载才生效' : ''), 'success')
+          notify(uiText('安装完成：installedVersion ', 'Installation terminée. Version installée (installedVersion) : ') + receipt.installedVersion
+            + uiText('，runningVersion ', ' ; runningVersion ') + receipt.runningVersion
+            + (receipt.needsReload ? uiText('，需要重载才生效', '. Rechargez l’application hôte pour activer la mise à jour.') : ''), 'success')
           // 安装只改副本；重新检查由 GET 完成，不触发重启，也不推断 runningVersion 已变化。
           await checkUpdate(true, true)
           return true
@@ -5544,15 +5612,15 @@ window.__ModuleLoader__.load({
           const resultUnknown = Boolean(error && error.updateResultUnknown)
           if (resultUnknown) {
             setUpdateResult({
-              installedVersion: '未知',
-              runningVersion: '未知',
+              installedVersion: uiText('未知', 'Inconnu'),
+              runningVersion: uiText('未知', 'Inconnu'),
               needsReload: null,
               resultUnknown: true,
             })
           }
           const text = resultUnknown
-            ? '安装更新' + UPDATE_UNKNOWN_HINT + '：' + detail
-            : '安装更新失败：' + detail
+            ? uiText('安装更新', 'Installation de la mise à jour — ') + UPDATE_UNKNOWN_HINT() + uiText('：', ' : ') + detail
+            : uiText('安装更新失败：', 'Échec de l’installation de la mise à jour : ') + detail
           setNotice({ ok: false, text })
           notify(text, 'error')
           return false
@@ -5576,23 +5644,23 @@ window.__ModuleLoader__.load({
         const raw = String(text == null ? '' : text)
         if (!raw) return ''
         if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) {
-          return '连不上宿主：DSH 可能正在重启，或插件刚被重载。稍等几秒会自动重试；一直这样就去「设置 → 诊断」复制信息。'
+          return uiText('连不上宿主：DSH 可能正在重启，或插件刚被重载。稍等几秒会自动重试；一直这样就去「设置 → 诊断」复制信息。', 'Connexion à DSH impossible. L’application ou le plugin est peut-être en cours de redémarrage. Un nouvel essai aura lieu automatiquement. Si le problème persiste, copiez le diagnostic dans Réglages → Version et mises à jour.')
         }
-        if (/HTTP 401|HTTP 403/i.test(raw)) return '宿主拒绝了请求（401/403）：面板接口可能需要重新挂载，重启宿主即可。'
-        if (/HTTP 5\d\d/.test(raw)) return '宿主内部报错（5xx）：先把「设置 → 诊断」里的信息复制出来，再重启宿主试试。'
-        if (/HTTP 404/.test(raw)) return '接口不存在（404）：多半还在跑旧版本代码，重启宿主。'
-        if (/timeout|timed out|ETIMEDOUT/i.test(raw)) return '请求超时：宿主可能正忙（比如同时在建隔离 worktree），稍后自动重试。'
+        if (/HTTP 401|HTTP 403/i.test(raw)) return uiText('宿主拒绝了请求（401/403）：面板接口可能需要重新挂载，重启宿主即可。', 'Requête refusée (401/403). L’interface du plugin doit peut-être être reconnectée : redémarrez DSH.')
+        if (/HTTP 5\d\d/.test(raw)) return uiText('宿主内部报错（5xx）：先把「设置 → 诊断」里的信息复制出来，再重启宿主试试。', 'Erreur interne de DSH (5xx). Copiez le diagnostic dans Réglages → Version et mises à jour, puis redémarrez DSH.')
+        if (/HTTP 404/.test(raw)) return uiText('接口不存在（404）：多半还在跑旧版本代码，重启宿主。', 'Interface introuvable (404). Une ancienne version est probablement encore en cours d’exécution. Redémarrez DSH.')
+        if (/timeout|timed out|ETIMEDOUT/i.test(raw)) return uiText('请求超时：宿主可能正忙（比如同时在建隔离 worktree），稍后自动重试。', 'Délai dépassé. DSH est peut-être occupé. Une nouvelle tentative aura lieu automatiquement.')
         return raw
       }
 
       /** 建议追加到仓库 AGENTS.md 的处理规则（只给文本，绝不代写文件）。 */
       const AGENTS_SNIPPET = [
-        '## 主理鱼（dsh-session-superagent）处理规则',
+        uiText('## 主理鱼（dsh-session-superagent）处理规则', '## Règles de traitement de SuperAgent'),
         '',
-        '- 收到「【主理鱼】<owner/name> 有 N 条新动态」时，先读完整条目再决定做不做。',
-        '- 做：按【完成标准】三件事写清（改了什么 / 怎么验证 / 回写到哪），改完推分支开 PR。',
-        '- 不做：也要说明理由（例如"已有 PR 在做"），然后照样 ack。',
-        '- **无论做还是不做，最后都要 watch_ack 打标签**，否则下一轮会被再次唤醒。',
+        uiText('- 收到「【主理鱼】<owner/name> 有 N 条新动态」时，先读完整条目再决定做不做。', '- À la réception d’un réveil pour un dépôt, lire l’élément complet avant de décider de la suite.'),
+        uiText('- 做：按【完成标准】三件事写清（改了什么 / 怎么验证 / 回写到哪），改完推分支开 PR。', '- Pour une intervention, préciser ce qui a changé, les vérifications effectuées et où la réponse a été publiée. Pousser la branche et ouvrir une PR.'),
+        uiText('- 不做：也要说明理由（例如"已有 PR 在做"），然后照样 ack。', '- Si aucune intervention n’est nécessaire, en donner la raison (par exemple, une PR est déjà ouverte) puis accuser réception.'),
+        uiText('- **无论做还是不做，最后都要 watch_ack 打标签**，否则下一轮会被再次唤醒。', '- Dans les deux cas, appeler watch_ack pour que le même événement ne déclenche pas un nouveau réveil.'),
       ].join(String.fromCharCode(10))
 
       /** 按仓库汇总（与服务端 watch.js:summarizeByRepo 同语义）。 */
@@ -5606,7 +5674,7 @@ window.__ModuleLoader__.load({
           if (watcher.enabled !== false) group.enabled += 1
           if (watcher.lastWake && (!group.lastWake || String(watcher.lastWake) > String(group.lastWake))) group.lastWake = watcher.lastWake
           group.silentWakes = Math.max(group.silentWakes, Number(watcher.silentWakes) || 0)
-          if (watcher.lastError || (watcher.poll && POLL_STALE_TEXT[watcher.poll])) group.errors += 1
+          if (watcher.lastError || (watcher.poll && POLL_STALE_TEXT()[watcher.poll])) group.errors += 1
           for (const badge of repoBadges(watcher.repoAccess) || []) {
             if (!group.badges.some((b) => b.text === badge.text)) group.badges.push(badge)
           }
@@ -5622,11 +5690,11 @@ window.__ModuleLoader__.load({
         const to = Date.parse(String(untilIso || ''))
         if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return ''
         const minutes = Math.floor((to - from) / 60000)
-        if (minutes < 1) return '不到 1 分钟'
-        if (minutes < 60) return minutes + ' 分钟'
+        if (minutes < 1) return uiText('不到 1 分钟', 'moins de 1 min')
+        if (minutes < 60) return minutes + uiText(' 分钟', ' min')
         const hours = Math.floor(minutes / 60)
         const rest = minutes % 60
-        return rest > 0 ? hours + ' 小时 ' + rest + ' 分' : hours + ' 小时'
+        return rest > 0 ? hours + uiText(' 小时 ', ' h ') + rest + uiText(' 分', ' min') : hours + uiText(' 小时', ' h')
       }
 
       /** 只读仓库的提示（与服务端 gh-format.js:accessNote 同语义；面板要独立一份）。 */
@@ -5634,33 +5702,33 @@ window.__ModuleLoader__.load({
         if (!access || typeof access !== 'object') return ''
         if (access.push === true) return ''
         if (access.push !== false) return ''
-        return '你对 ' + String(access.repo || repo || '这个仓库') + ' 只有读权限：能看、能被叫醒，但没法回写评论或打标签 —— ' +
-          '要么换有写权限的 token，要么把结论写在本地/PR 描述里。'
+        return uiText('你对 ', 'Accès à ') + String(access.repo || repo || uiText('这个仓库', 'ce dépôt')) + uiText(' 只有读权限：能看、能被叫醒，但没法回写评论或打标签 —— ', ' en lecture seule : vous pouvez consulter le dépôt et recevoir les réveils, mais pas publier de commentaires ni d’étiquettes. ') +
+          uiText('要么换有写权限的 token，要么把结论写在本地/PR 描述里。', 'Utilisez un jeton avec accès en écriture ou consignez le résultat localement ou dans la description de la PR.')
       }
 
       /** 仓库能力徽章（与服务端 watch.js:repoBadges 同语义）。 */
       function repoBadges(access) {
         if (!access || typeof access !== 'object') return []
         const badges = []
-        if (access.archived === true) badges.push({ text: '已归档', tone: 'warning' })
-        if (access.disabled === true) badges.push({ text: '已禁用', tone: 'danger' })
-        if (access.hasIssues === false) badges.push({ text: '无 Issues', tone: 'warning' })
-        if (access.fork === true && access.parent && access.hasIssues !== true) badges.push({ text: 'fork · 上游 ' + String(access.parent), tone: 'outline' })
-        if (access.push === false) badges.push({ text: '只读', tone: 'warning' })
-        if (access.private === true) badges.push({ text: '私有', tone: 'outline' })
+        if (access.archived === true) badges.push({ text: uiText('已归档', 'Archivé'), tone: 'warning' })
+        if (access.disabled === true) badges.push({ text: uiText('已禁用', 'Désactivé'), tone: 'danger' })
+        if (access.hasIssues === false) badges.push({ text: uiText('无 Issues', 'Tickets désactivés'), tone: 'warning' })
+        if (access.fork === true && access.parent && access.hasIssues !== true) badges.push({ text: uiText('fork · 上游 ', 'Fork · dépôt amont : ') + String(access.parent), tone: 'outline' })
+        if (access.push === false) badges.push({ text: uiText('只读', 'Lecture seule'), tone: 'warning' })
+        if (access.private === true) badges.push({ text: uiText('私有', 'Privé'), tone: 'outline' })
         return badges
       }
 
       /** 仓库结构提示（与服务端 watch.js:repoStructureNote 同语义；客户端要独立一份，不能跨包 import）。 */
       function repoStructureNote(access) {
         if (!access || typeof access !== 'object') return ''
-        const repo = String(access.repo || '这个仓库')
+        const repo = String(access.repo || uiText('这个仓库', 'Ce dépôt'))
         // 顺序与服务端 gh-format.js:repoStructureNote 保持一致：归档/禁用优先
-        if (access.archived === true) return repo + ' 已归档：GitHub 上归档仓库是只读的，评论和打标签都会失败 —— 守它只能看、不能回写。'
-        if (access.disabled === true) return repo + ' 已被禁用：这个仓库当前不可用，主理鱼不会拿到任何条目。'
-        if (access.hasIssues === false) return repo + ' 关闭了 Issues —— 主理鱼只认 issue / PR，这里不会有任何条目可接。'
+        if (access.archived === true) return repo + uiText(' 已归档：GitHub 上归档仓库是只读的，评论和打标签都会失败 —— 守它只能看、不能回写。', ' est archivé et en lecture seule sur GitHub : consultation possible, mais pas de commentaires ni d’étiquettes.')
+        if (access.disabled === true) return repo + uiText(' 已被禁用：这个仓库当前不可用，主理鱼不会拿到任何条目。', ' est désactivé : aucun élément ne pourra être récupéré.')
+        if (access.hasIssues === false) return repo + uiText(' 关闭了 Issues —— 主理鱼只认 issue / PR，这里不会有任何条目可接。', ' n’accepte pas les tickets. SuperAgent ne prend en charge que les tickets et PR ; aucun élément n’est disponible ici.')
         if (access.fork === true && access.parent && access.hasIssues !== true) {
-          return repo + ' 是 ' + String(access.parent) + ' 的 fork。fork 默认不带 Issues，issue 大多落在上游 —— 确认你要守的是哪一个。'
+          return repo + uiText(' 是 ', ' est un fork de ') + String(access.parent) + uiText(' 的 fork。fork 默认不带 Issues，issue 大多落在上游 —— 确认你要守的是哪一个。', '. Les tickets sont généralement ouverts sur le dépôt amont ; vérifiez lequel vous souhaitez suivre.')
         }
         return ''
       }
@@ -5682,9 +5750,9 @@ window.__ModuleLoader__.load({
       if (missingSession) {
         return h('div', { className: 'dt-page' }, h('div', { className: 'dt-column' },
           h('div', { className: 'dt-card dt-error-card' },
-            h('div', { className: 'dt-card-head' }, h('span', { className: 'dt-card-title' }, '无法打开会话工作台')),
-            h('p', { className: 'dt-error', role: 'alert' }, '右栏 slot 没有提供当前 sessionId；未读取全局数据，也未发出任何会话写操作。'),
-            h(Hint, null, '请从已打开会话的头部入口或 Dock 进入；宿主必须提供真实 sessionId。'))))
+            h('div', { className: 'dt-card-head' }, h('span', { className: 'dt-card-title' }, uiText('无法打开会话工作台', 'Impossible d’ouvrir le panneau de la session'))),
+            h('p', { className: 'dt-error', role: 'alert' }, uiText('右栏 slot 没有提供当前 sessionId；未读取全局数据，也未发出任何会话写操作。', 'DSH n’a pas fourni l’identifiant de la session. Aucune donnée globale n’a été lue et aucune modification n’a été envoyée.')),
+            h(Hint, null, uiText('请从已打开会话的头部入口或 Dock 进入；宿主必须提供真实 sessionId。', 'Ouvrez le panneau depuis l’en-tête d’une session ou depuis le Dock.')))))
       }
 
       // scope 标在根节点上：会话右栏是「当前项目的轻量视图」，完整中枢在左侧全局页。
@@ -5693,18 +5761,18 @@ window.__ModuleLoader__.load({
           h('div', null,
             h('h1', { className: 'dt-page-title' }, BRAND),
             scope === 'session' && hostLayout && typeof hostLayout.selectPanel === 'function'
-              ? h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': '在左侧打开完整面板',
-                  onClick: () => { try { hostLayout.selectPanel(GLOBAL_PANEL_ID) } catch {} } }, '完整面板')
+              ? h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': uiText('在左侧打开完整面板', 'Ouvrir le panneau complet à gauche'),
+                  onClick: () => { try { hostLayout.selectPanel(GLOBAL_PANEL_ID) } catch {} } }, uiText('完整面板', 'Panneau complet'))
               : null,
             h('span', { className: 'dt-hint' },
               scope === 'global'
-                ? '全局中枢 · 全部项目会话的 watcher、Ticket、执行、Outbox 与健康'
-                : (body.sessionTitle ? '会话：' + body.sessionTitle + ' · ' : '')
-                  + (sessionId ? '盯办 + 主动办：仓库有动静就叫醒本会话' : '（在会话里打开本面板，才能把仓库绑到会话上）'))),
+                ? uiText('全局中枢 · 全部项目会话的 watcher、Ticket、执行、Outbox 与健康', 'Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet')
+                : (body.sessionTitle ? uiText('会话：', 'Session : ') + body.sessionTitle + ' · ' : '')
+                  + (sessionId ? uiText('盯办 + 主动办：仓库有动静就叫醒本会话', 'Le suivi peut réveiller cette session en cas d’activité sur le dépôt.') : uiText('（在会话里打开本面板，才能把仓库绑到会话上）', 'Ouvrez ce panneau depuis une session pour lui associer un dépôt.')))),
           h('div', { className: 'dt-toolbar', style: scope === 'session' ? { display: 'none' } : undefined },
-            h(Input, { value: search, placeholder: '搜索仓库 / 编号 / 标题', onChange: (e) => setSearch(e.target.value), 'aria-label': '搜索' }),
+            h(Input, { value: search, placeholder: uiText('搜索仓库 / 编号 / 标题', 'Rechercher'), onChange: (e) => setSearch(e.target.value), 'aria-label': uiText('搜索', 'Rechercher par dépôt, numéro ou titre') }),
             // 术语表入口已移到「设置 → 术语表」（2.0.59）：它不是日常操作，常驻工具栏只挤位置。
-            h(Btn, { size: 'sm', icon: h(Icon, { name: 'refresh' }), onClick: () => load() }, '刷新'),
+            h(Btn, { size: 'sm', icon: h(Icon, { name: 'refresh' }), onClick: () => load() }, uiText('刷新', 'Actualiser')),
             // 停用态下这个按钮以前是个空操作：actBulk('pause') 对 !enabled 的守直接 continue，
             // 按钮却照常可点，点完什么也没发生 —— 客户会以为坏了。没有可暂停的守时置灰并说明原因
             // （保留按钮而不是隐藏：工具栏不会随状态跳来跳去，位置也一直在）。
@@ -5712,31 +5780,31 @@ window.__ModuleLoader__.load({
               size: 'sm',
               disabled: pausable === 0,
               title: pausable === 0
-                ? '没有可暂停的主理鱼：当前 ' + watchers.length + ' 条守都已停用 —— 要一起恢复请点「全部恢复」'
-                : '暂停这一屏显示的 主理鱼' + (visible.length !== watchers.length ? '（已筛选：' + visible.length + '/' + watchers.length + '）' : '') + '，共 ' + pausable + ' 条可暂停',
-              'aria-label': pausable === 0 ? '全部暂停（不可用：没有在轮询的主理鱼）' : '全部暂停',
+                ? uiText('没有可暂停的主理鱼：当前 ', 'Aucun suivi à suspendre : les ') + watchers.length + uiText(' 条守都已停用 —— 要一起恢复请点「全部恢复」', ' suivis sont déjà suspendus. Pour les reprendre, cliquez sur « Tout reprendre ».')
+                : uiText('暂停这一屏显示的 主理鱼', 'Suspendre les suivis affichés') + (visible.length !== watchers.length ? uiText('（已筛选：', ' (filtre : ') + visible.length + '/' + watchers.length + uiText('）', ')') : '') + uiText('，共 ', ' ; suivis à suspendre : ') + pausable + uiText(' 条可暂停', '.'),
+              'aria-label': pausable === 0 ? uiText('全部暂停（不可用：没有在轮询的主理鱼）', 'Tout suspendre (indisponible : aucun suivi actif)') : uiText('全部暂停', 'Tout suspendre'),
               onClick: () => actBulk('pause', visible),
-            }, '全部暂停') : null,
+            }, uiText('全部暂停', 'Tout suspendre')) : null,
             // 与「全部暂停」同口径：没有可恢复的守时置灰并说明（actBulk 对 enabled 的守直接 continue）
             watchers.length > 0 ? h(Btn, {
               size: 'sm',
               disabled: resumable === 0,
               title: resumable === 0
-                ? '没有可恢复的主理鱼：当前 ' + watchers.length + ' 条守都在轮询 —— 要一起停下请点「全部暂停」'
-                : '恢复这一屏显示的已暂停主理鱼' + (visible.length !== watchers.length ? '（已筛选：' + visible.length + '/' + watchers.length + '）' : '') + '，共 ' + resumable + ' 条可恢复',
-              'aria-label': resumable === 0 ? '全部恢复（不可用：没有已暂停的主理鱼）' : '全部恢复',
+                ? uiText('没有可恢复的主理鱼：当前 ', 'Aucun suivi à reprendre : les ') + watchers.length + uiText(' 条守都在轮询 —— 要一起停下请点「全部暂停」', ' suivis sont déjà actifs. Pour les suspendre, cliquez sur « Tout suspendre ».')
+                : uiText('恢复这一屏显示的已暂停主理鱼', 'Reprendre les suivis suspendus affichés') + (visible.length !== watchers.length ? uiText('（已筛选：', ' (filtre : ') + visible.length + '/' + watchers.length + uiText('）', ')') : '') + uiText('，共 ', ' ; suivis à reprendre : ') + resumable + uiText(' 条可恢复', '.'),
+              'aria-label': resumable === 0 ? uiText('全部恢复（不可用：没有已暂停的主理鱼）', 'Tout reprendre (indisponible : aucun suivi suspendu)') : uiText('全部恢复', 'Tout reprendre'),
               onClick: () => actBulk('resume', visible),
-            }, '全部恢复') : null)),
+            }, uiText('全部恢复', 'Tout reprendre')) : null)),
         h(SegTabs, {
           hidden: scope === 'session',
           items: [
-            { value: 'overview', label: '总览', id: 'sa-main-tab-overview', panelId: 'sa-main-panel-overview' },
-            { value: 'judge', label: '判定', id: 'sa-main-tab-judge', panelId: 'sa-main-panel-judge' },
-            { value: 'trigger', label: '触发', id: 'sa-main-tab-trigger', panelId: 'sa-main-panel-trigger' },
-            { value: 'settings', label: '设置', id: 'sa-main-tab-settings', panelId: 'sa-main-panel-settings' },
-            ...(modular ? [{ value: 'modular', label: modularCopy(modular.locale).tab, id: 'sa-main-tab-modular', panelId: 'sa-main-panel-modular' }] : []),
+            { value: 'overview', label: uiText('总览', 'Vue d’ensemble'), id: 'sa-main-tab-overview', panelId: 'sa-main-panel-overview' },
+            { value: 'judge', label: uiText('判定', 'Décisions'), id: 'sa-main-tab-judge', panelId: 'sa-main-panel-judge' },
+            { value: 'trigger', label: uiText('触发', 'Déclencheurs'), id: 'sa-main-tab-trigger', panelId: 'sa-main-panel-trigger' },
+            { value: 'settings', label: uiText('设置', 'Réglages'), id: 'sa-main-tab-settings', panelId: 'sa-main-panel-settings' },
+            ...(modular ? [{ value: 'modular', label: modularCopy(modular.locale || panelLocale).tab, id: 'sa-main-tab-modular', panelId: 'sa-main-panel-modular' }] : []),
           ],
-          value: tab, onChange: setTab, label: '主理鱼分区',
+          value: tab, onChange: setTab, label: uiText('主理鱼分区', 'Rubriques de SuperAgent'),
         }),
         notice ? h('div', { className: 'dt-banner dt-danger', role: 'alert', 'aria-atomic': 'true' }, notice.text) : null,
         // 未路由事件：有动静、但没命中任何规则，所以没派出去。
@@ -5745,39 +5813,39 @@ window.__ModuleLoader__.load({
         // 只在 >0 时出现：0 是正常态，不该占位置。
         unrouted.count > 0
           ? h('div', { className: 'dt-banner', role: 'status', 'aria-atomic': 'true' },
-            h('p', null, '有 ' + unrouted.count + ' 条未路由：它们有动静但没命中任何规则，还没派出去。'
+            h('p', null, uiText('有 ', 'Éléments sans destination : ') + unrouted.count + uiText(' 条未路由：它们有动静但没命中任何规则，还没派出去。', '. Ils ont reçu de l’activité mais aucune règle ne leur correspond.')
               // 原来这句写「要处理请在收件箱里选它重新路由」—— 面板里**没有**这个入口，
               // 也没有任何重放 API（双盲 B 组 2026-12-04 实测全仓 0 处实现）。
               // 承诺一个不存在的按钮，比不提示更糟：用户会去找，找不到就以为坏了。
               // 改成用户**真的能做**的事：补规则 + 用 hub_inbox 看/清。
-              + '（已留在收件箱，补好规则后**不会自动重新判定**。'
-              + '补完规则后请用 hub_inbox 查看具体条目、用 hub_inbox drop 清掉已过时的；'
-              + '要让它重新走一遍规则，需要把事件重新发出来）'),
+              + uiText('（已留在收件箱，补好规则后**不会自动重新判定**。', '(L’événement reste dans la boîte de réception. L’ajout d’une règle ne relance pas son traitement. ')
+              + uiText('补完规则后请用 hub_inbox 查看具体条目、用 hub_inbox drop 清掉已过时的；', 'Consultez les événements avec hub_inbox et retirez les éléments périmés avec hub_inbox drop. ')
+              + uiText('要让它重新走一遍规则，需要把事件重新发出来）', 'Renvoyez l’événement pour évaluer de nouveau les règles.)')),
             unrouted.recent.length > 0
-              ? h('p', null, '最近：' + unrouted.recent.slice(-3).map((row) => {
-                const subject = String((row && row.subject) || '（无 subject）')
+              ? h('p', null, uiText('最近：', 'Dernier élément : ') + unrouted.recent.slice(-3).map((row) => {
+                const subject = String((row && row.subject) || uiText('（无 subject）', '(sans objet)'))
                 const at = String((row && row.at) || '').slice(0, 16).replace('T', ' ')
                 // 2.0.57 的服务端会算「为什么没派出去」（whyText 是给人读的一句话，
                 // 带下一步动作）。以前面板只有 subject + 时间，用户看到也不知道该做什么。
                 const why = row && typeof row.whyText === 'string' && row.whyText ? row.whyText : ''
                 return subject + (at ? ' @ ' + at : '') + (why ? ' —— ' + why : '')
-              }).join('；'))
+              }).join(uiText('；', ' ; ')))
               : null)
           : null,
         // 有新版本时在顶部提示一次；已装到 latest 且等待重载时完全隐藏，避免重复安装入口。
         update && update.hasUpdate && !updateAwaitingReload
           ? h('div', { className: 'dt-banner dt-banner-actions' },
-              h('span', { className: 'dt-banner-label' }, '有新版本 ' + update.latest + '（当前 ' + update.current + '）'),
-              h('button', { className: 'dt-btn dt-btn-sm dt-btn-outline', type: 'button', onClick: () => openSettings('update') }, '去更新'))
+              h('span', { className: 'dt-banner-label' }, uiText('有新版本 ', 'Nouvelle version : ') + update.latest + uiText('（当前 ', ' (version actuelle : ') + update.current + uiText('）', ')')),
+              h('button', { className: 'dt-btn dt-btn-sm dt-btn-outline', type: 'button', onClick: () => openSettings('update') }, uiText('去更新', 'Voir la mise à jour')))
           : null,
         toastView,
         snap.error
           ? h('div', { className: 'dt-card dt-error-card', key: 'read-error' },
-            h('div', { className: 'dt-card-head' }, h('span', { className: 'dt-card-title' }, '读不到面板数据')),
+            h('div', { className: 'dt-card-head' }, h('span', { className: 'dt-card-title' }, uiText('读不到面板数据', 'Impossible de lire les données du panneau'))),
             h('p', { className: 'dt-error', role: 'alert', 'aria-atomic': 'true' }, humanizeError(snap.error)),
-            h('div', { className: 'dt-actions' }, h(Btn, { size: 'sm', variant: 'primary', onClick: () => load() }, '重试')))
+            h('div', { className: 'dt-actions' }, h(Btn, { size: 'sm', variant: 'primary', onClick: () => load() }, uiText('重试', 'Réessayer'))))
           : null,
-        snap.loading && !snap.body ? h(Hint, null, '正在读取…') : null,
+        snap.loading && !snap.body ? h(Hint, null, uiText('正在读取…', 'Chargement…')) : null,
         snap.body && tab === 'overview' ? h('div', {
           id: 'sa-main-panel-overview', role: 'tabpanel', 'aria-labelledby': 'sa-main-tab-overview', className: 'dt-tabpanel',
         },
@@ -5802,16 +5870,16 @@ window.__ModuleLoader__.load({
           id: 'sa-main-panel-modular', role: 'tabpanel', 'aria-labelledby': 'sa-main-tab-modular', className: 'dt-tabpanel',
         }, h(ModularView, {
           data: modular, actions: modularActions, onAction: props.onModularAction,
-          onOpenSession: (props.onOpenSession || hostOpenSession) ? (id) => run(() => (props.onOpenSession || hostOpenSession)(id), '已打开 Session') : null,
+          onOpenSession: (props.onOpenSession || hostOpenSession) ? (id) => run(() => (props.onOpenSession || hostOpenSession)(id), uiText('已打开 Session', 'Session ouverte')) : null,
         })) : null,
         glossary && glossary.type === 'watcher-draft' ? h(ConfirmDialog, {
           open: true,
-          label: '放弃未保存的修改',
-          title: '放弃未保存的修改？',
-          confirmLabel: glossary.nextKey ? '放弃并切换' : '放弃并收起',
+          label: uiText('放弃未保存的修改', 'Abandonner les modifications non enregistrées'),
+          title: uiText('放弃未保存的修改？', 'Abandonner les modifications non enregistrées ?'),
+          confirmLabel: glossary.nextKey ? uiText('放弃并切换', 'Abandonner et changer') : uiText('放弃并收起', 'Abandonner et replier'),
           message: glossary.nextKey
-            ? '当前 watcher 有未保存的修改。切换到 ' + glossary.watcher.repo + ' 会丢弃这些修改；取消会继续编辑当前草稿。'
-            : '当前 watcher 有未保存的修改。收起会丢弃这些修改；取消会继续编辑当前草稿。',
+            ? uiText('当前 watcher 有未保存的修改。切换到 ', 'Ce suivi a des modifications non enregistrées. Passer à ') + glossary.watcher.repo + uiText(' 会丢弃这些修改；取消会继续编辑当前草稿。', ' les abandonnera. Annulez pour continuer à modifier le brouillon.')
+            : uiText('当前 watcher 有未保存的修改。收起会丢弃这些修改；取消会继续编辑当前草稿。', 'Ce suivi a des modifications non enregistrées. Replier le panneau les abandonnera. Annulez pour conserver le brouillon ouvert.'),
           onClose: dismissWatcherDraft,
           onConfirm: () => {
             watcherDraftConfirmedRef.current = true
@@ -5821,19 +5889,19 @@ window.__ModuleLoader__.load({
         }) : null,
         typeof glossary === 'string' ? h(PanelModal, {
           open: true,
-          title: '建议追加到 ' + String(glossary).replace('rules:', '') + ' 的 AGENTS.md',
+          title: uiText('建议追加到 ', 'Règle suggérée pour ') + String(glossary).replace('rules:', '') + uiText(' 的 AGENTS.md', ' (AGENTS.md)'),
           onClose: () => setGlossary(false),
         },
-          h('p', { className: 'dt-hint' }, '问题通常不是"没叫醒"，而是"叫醒了但没动手"。这段规则会明确要求：无论做不做，最后都要 ack。'),
+          h('p', { className: 'dt-hint' }, uiText('问题通常不是"没叫醒"，而是"叫醒了但没动手"。这段规则会明确要求：无论做不做，最后都要 ack。', 'Une session peut se réveiller sans intervenir. Cette règle lui rappelle de confirmer le traitement (ack), même si elle décide de ne pas agir.')),
           h('pre', { className: 'dt-pre' }, AGENTS_SNIPPET),
           h('div', { className: 'dt-actions' },
             h(Btn, {
               size: 'sm',
               variant: 'primary',
-              onClick: () => copyText(AGENTS_SNIPPET, '规则已复制，粘贴到 AGENTS.md 末尾即可'),
-            }, '复制这段规则'),
-            h(Btn, { size: 'sm', variant: 'ghost', onClick: () => setGlossary(false) }, '关闭'))) : null,
-        h(PanelModal, { open: glossary === true, title: BRAND + '术语表', onClose: () => setGlossary(false) },
+              onClick: () => copyText(AGENTS_SNIPPET, uiText('规则已复制，粘贴到 AGENTS.md 末尾即可', 'Règle copiée. Vous pouvez la coller à la fin de votre fichier AGENTS.md.')),
+            }, uiText('复制这段规则', 'Copier la règle d’origine (en chinois)')),
+            h(Btn, { size: 'sm', variant: 'ghost', onClick: () => setGlossary(false) }, uiText('关闭', 'Fermer')))) : null,
+        h(PanelModal, { open: glossary === true, title: BRAND + uiText('术语表', ' · Glossaire'), onClose: () => setGlossary(false) },
           h(KeyValues, { rows: [
             ...glossaryRows(),
           ] })))
@@ -5865,7 +5933,7 @@ window.__ModuleLoader__.load({
         return typeof unsubscribe === 'function' ? unsubscribe : undefined
       }, [props.sessionId])
       const unavailable = !props.sessionId
-        ? '当前头部 slot 没有 sessionId'
+        ? uiText('当前头部 slot 没有 sessionId', 'Identifiant de session indisponible dans cet en-tête')
         : rightTabIssue()
       const toggle = async () => {
         if (unavailable) return
@@ -5878,7 +5946,7 @@ window.__ModuleLoader__.load({
           setError(String((failure && failure.message) || failure))
         }
       }
-      const label = '本会话的主理鱼'
+      const label = uiText('本会话的主理鱼', 'SuperAgent de cette session')
       const tip = unavailable || label
       // 官方 Forge 头部入口不传 variant：默认 ghost 就是无底色，只有按下态才给
       // interactive-bg-active。之前传 toolbar，命中安装版 Button 的填充 variant，
@@ -5896,7 +5964,7 @@ window.__ModuleLoader__.load({
         : h('button', { type: 'button', className: 'dt-header-entry', ...shared }, h(SuperagentNavIcon))
       return h(React.Fragment, null,
         useHostTooltip ? h(hostTooltipPrimitive, { label: tip, side: 'bottom', openOnClick: true }, button) : button,
-        error ? h('span', { className: 'dt-error', role: 'alert' }, '切换右栏失败：' + error) : null)
+        error ? h('span', { className: 'dt-error', role: 'alert' }, uiText('切换右栏失败：', 'Impossible d’ouvrir le volet droit : ') + error) : null)
     }
 
     function SuperagentRightTabTitle() {
@@ -5983,7 +6051,7 @@ window.__ModuleLoader__.load({
         }
         const mountGlobalEntries = () => {
           if (!hostLayout || typeof hostLayout.selectPanel !== 'function') {
-            noteOnce('layout-unavailable', 'layout.selectPanel 服务不存在；不注册无法选择的全局入口')
+            noteOnce('layout-unavailable', uiText('layout.selectPanel 服务不存在；不注册无法选择的全局入口', 'L’entrée globale requiert le service layout.selectPanel.'))
             return
           }
           if (globalEntriesCleanup && globalEntriesHost === hostLayout) return
@@ -6037,7 +6105,7 @@ window.__ModuleLoader__.load({
         }
         const mountRightDefinition = () => {
           if (!canRegisterRightTab()) {
-            noteOnce('sidebar-right-tabs-unavailable', 'sidebarRightTabs.register 服务不存在；会话头部入口显示不可用原因')
+            noteOnce('sidebar-right-tabs-unavailable', uiText('sidebarRightTabs.register 服务不存在；会话头部入口显示不可用原因', 'Le service sidebarRightTabs.register est indisponible. Le motif figure dans l’en-tête de session.'))
             return
           }
           if (rightDefinitionCleanup && rightDefinitionHost === hostSidebarRightTabs && rightTabOwnedByUs()) return
@@ -6052,7 +6120,7 @@ window.__ModuleLoader__.load({
                 id: 'session-superagent',
                 order: 20,
                 title: () => tabNameLabel(),
-                description: () => '查看当前项目会话的 watcher、Ticket、执行、Outbox 与草稿',
+                description: () => uiText('查看当前项目会话的 watcher、Ticket、执行、Outbox 与草稿', 'Consulter les suivis, tickets, exécutions, envois et brouillons de la session du projet'),
                 icon: SuperagentNavIcon,
               }],
             })
@@ -6156,7 +6224,7 @@ window.__ModuleLoader__.load({
           mountRightDefinition()
           mountRightPane()
           mountGlobalEntries()
-          if (changed) note('host-services-ready', '收到宿主导航服务，补挂右栏与头部入口')
+          if (changed) note('host-services-ready', uiText('收到宿主导航服务，补挂右栏与头部入口', 'Navigation disponible. Enregistrement du volet de session et de son bouton.'))
           if (headerCleanup) {
             if (headerRemount) {
               try { headerRemount() } catch {}

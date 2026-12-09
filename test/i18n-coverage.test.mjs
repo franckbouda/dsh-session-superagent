@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempDir } from './fixtures/tmpdir.mjs'
@@ -92,4 +92,38 @@ test('#55 : nouvelle source non traduite → WARN non fatal', () => {
   const c = run(root, ['--check'])
   assert.equal(c.status, 0, 'WARN ne doit pas rendre rouge : ' + c.stdout)
   assert.match(c.stdout, /texte manquant \(pas de cible/)
+})
+
+test('le SKILL français livré à DSH est compté comme traduction de la source anglaise', () => {
+  const skill = 'skills/dsh-session-superagent-github/'
+  const root = makeRoot({ [skill + 'SKILL.en.md']: OK_ZH.replaceAll('doc.md', 'SKILL.en.md'),
+    [skill + 'SKILL.md']: OK_FR.replaceAll('doc.md', 'SKILL.en.md') })
+  const baseline = run(root, ['--write'])
+  assert.equal(baseline.status, 0)
+  assert.match(baseline.stdout, /1\/1 sources/)
+  const healthy = run(root, ['--check'])
+  assert.equal(healthy.status, 0, healthy.stdout)
+  rmSync(join(root, skill, 'SKILL.md'))
+  const missing = run(root, ['--check'])
+  assert.equal(missing.status, 1)
+  assert.match(missing.stdout, /texte manquant/)
+})
+
+test('le README affiché par défaut est la traduction de README.zh.md et son alias est exclu du calcul', () => {
+  const root = makeRoot({
+    'README.zh.md': '# 中文说明\n\n## 一览\n',
+    'README.md': '# Guide de SuperAgent\n\n<a name="一览"></a>\n\n## Présentation\n',
+    'README.fr.md': 'Le [guide français](README.md) a déménagé.\n',
+  })
+  const baseline = run(root, ['--write'])
+  assert.equal(baseline.status, 0)
+  const manifest = JSON.parse(readFileSync(join(root, 'test/fixtures/i18n-manifest.json'), 'utf8'))
+  assert.deepEqual(Object.keys(manifest.entries), ['README.zh.md'])
+  assert.equal(manifest.entries['README.zh.md'].target, 'README.md')
+  const good = run(root, ['--check'])
+  assert.equal(good.status, 0, good.stdout)
+  rmSync(join(root, 'README.md'))
+  const missing = run(root, ['--check'])
+  assert.equal(missing.status, 1)
+  assert.match(missing.stdout, /cible README\.md supprimée/)
 })

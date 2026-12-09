@@ -476,10 +476,9 @@ function auditHost(hostSource, clientSource, audit) {
     const callB = findPropsCall(inline.body, ['closeLabel'])
     audit.parity('host.Modal.primitive', canonical(callA.call.args[0]), canonical(callB.call.args[0]), "primitive('Modal')")
     for (const key of expectedParams.filter((key) => key !== 'children')) {
-      const expected = key === 'closeLabel' ? "'关闭'" : key
-      audit.parity(`host.Modal.${key}`, canonical(property(callA.props, key)), canonical(property(callB.props, key)), expected)
+      audit.parity(`host.Modal.${key}`, canonical(property(callA.props, key)), canonical(property(callB.props, key)), key)
     }
-    audit.parity('host.Modal.closeLabel', canonical(property(callA.props, 'closeLabel')), canonical(property(callB.props, 'closeLabel')), "'关闭'")
+    audit.parity('host.Modal.closeLabel', canonical(property(callA.props, 'closeLabel')), canonical(property(callB.props, 'closeLabel')), canonical("localize('关闭', 'Fermer')"))
     audit.parity('host.Modal.children', canonical(callA.call.args[2]), canonical(callB.call.args[2]), 'children')
   })
 

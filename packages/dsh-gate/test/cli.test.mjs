@@ -9,7 +9,7 @@ import { tempDir, writeJsonFile, writeTextFile } from '../test-support/helpers.m
 const BIN = fileURLToPath(new URL('../bin/gate.mjs', import.meta.url))
 const PACKAGE_ROOT = fileURLToPath(new URL('..', import.meta.url))
 
-function runCli(args, { cwd = PACKAGE_ROOT, input } = {}) {
+function runCli(args, { cwd = PACKAGE_ROOT, input, env } = {}) {
   const home = tempDir('gate-cli-home-')
   const result = spawnSync(process.execPath, [BIN, ...args], {
     cwd,
@@ -17,8 +17,14 @@ function runCli(args, { cwd = PACKAGE_ROOT, input } = {}) {
     input,
     env: {
       ...process.env,
+      LANG: 'C',
+      LC_ALL: '',
+      LC_MESSAGES: '',
+      DSH_SUPERAGENT_LOCALE: '',
+      DSH_GATE_LOCALE: '',
       DSH_SUPERAGENT_STATE: join(home, 'state'),
       DSH_GATE_USER_CONFIG: join(home, 'user-gates.json'),
+      ...env,
     },
   })
   return { code: result.status, stdout: result.stdout, stderr: result.stderr, home }
@@ -336,4 +342,75 @@ test('CLI：硬门禁失败时不请求模型（本地模型桩计数）', async
   } finally {
     await new Promise((resolvePromise) => server.close(resolvePromise))
   }
+})
+
+test('French help, argument errors and locale precedence from the executable', () => {
+  const env = { DSH_GATE_LOCALE: 'fr_CA.UTF-8', LC_ALL: 'zh' }
+  const help = runCli(['-h'], { env })
+  assert.equal(help.code, 0)
+  assert.match(help.stdout, /Utilisation : dsh-gate/)
+  assert.match(help.stdout, /--locale/)
+  assert.doesNotMatch(help.stdout, /[\p{Script=Han}]/u)
+  assert.match(runCli(['--locale=zh', '--help'], { env }).stdout, /用法/)
+  assert.match(runCli(['--help'], { env: { LANG: 'fr_FR.UTF-8' } }).stdout, /Codes de sortie/)
+  for (const [args, expected] of [
+    [['--inconnu', '--locale', 'fr'], /Option inconnue : --inconnu/],
+    [['--locale=fr', '--current'], /Valeur manquante pour --current/],
+    [['--locale', 'fr'], /L’option --trigger est obligatoire/],
+    [['--locale', 'fr', '--trigger', '用户'], /Déclencheur inconnu « 用户 »/],
+  ]) {
+    const result = runCli(args)
+    assert.equal(result.code, 2)
+    assert.match(result.stderr, expected)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('French reports translate only inherited built-in rules and keep JSON receipts byte-identical', () => {
+  const repo = tempDir('gate-cli-fr-')
+  const args = ['--trigger', 'issue.reply', '--current', '11', '--body-file', '-', '--repo', repo]
+  const opts = { input: '#12' }
+  const fr = runCli([...args, '--locale', 'fr'], opts)
+  assert.equal(fr.code, 1)
+  assert.match(fr.stdout, /^FAIL issue\.reply  1 erreur bloquante/)
+  assert.match(fr.stdout, /\[erreur\] foreign-ref Rester dans le fil de la demande/)
+  assert.doesNotMatch(fr.stdout, /[\p{Script=Han}]/u)
+  assert.equal(runCli([...args, '--locale=fr', '--json'], opts).stdout, runCli([...args, '--json'], opts).stdout)
+  assert.equal(runCli([...args, '--locale=fr'], { input: 'Texte.' }).stdout, 'PASS issue.reply  aucune règle déclenchée\n')
+  // An explicitly authored label can intentionally equal the bundled wording.
+  const rule = { id: 'foreign-ref', type: 'contains', value: '#12', label: '只引用当前 issue/PR', message: '用户 {0} $&', severity: 'warn' }
+  const shared = join(repo, 'shared.json')
+  writeJsonFile(shared, { rules: [rule] })
+  writeJsonFile(join(repo, '.superagent', 'gates.json'), { extends: '../shared.json', rules: [] })
+  for (const config of [[], ['--config', shared]]) {
+    const result = runCli([...args, '--locale=fr', ...config], opts)
+    assert.equal(result.code, 0)
+    assert.equal(result.stdout, 'PASS issue.reply  1 avertissement\n  [avertissement] foreign-ref 只引用当前 issue/PR : 用户 {0} $&\n')
+  }
+})
+
+test('French configuration, file and native semantic diagnostics stay separate from JSON', () => {
+  const repo = tempDir('gate-cli-fr-errors-')
+  const path = join(repo, '配置.json')
+  const args = ['--locale=fr', '--trigger', 'merge', '--body-file', '-', '--config', path]
+  const opts = { input: 'Réponse.' }
+  const missing = runCli(args, opts)
+  assert.equal(missing.code, 2)
+  assert.match(missing.stderr, /Lecture impossible pour « .*配置\.json » \(ENOENT\)/)
+  writeTextFile(path, '[')
+  assert.match(runCli(args, opts).stderr, /contient du JSON invalide/)
+  writeJsonFile(path, { rules: [{ id: 'Mauvais?用户', type: 'contains', value: 'x' }] })
+  const invalid = runCli(args, opts)
+  assert.equal(invalid.code, 2)
+  assert.match(invalid.stderr, /Configuration invalide. Identifiant de règle invalide : Mauvais\?用户/)
+  writeJsonFile(path, {
+    rules: [],
+    semantic: { enabled: true, mode: 'block', baseURL: 'http://127.0.0.1:1', model: 'test' },
+  })
+  const empty = { input: '' }
+  const fr = runCli(args, empty)
+  assert.equal(fr.code, 1)
+  assert.match(fr.stdout, /semantic-empty Revue sémantique : La revue exige un texte non vide/)
+  assert.match(fr.stdout, /Le modèle n’a pas été sollicité/)
+  assert.equal(runCli([...args, '--json'], empty).stdout, runCli([...args, '--locale=zh', '--json'], empty).stdout)
 })

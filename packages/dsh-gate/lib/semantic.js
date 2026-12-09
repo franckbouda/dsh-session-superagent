@@ -103,9 +103,19 @@ export function parseSemanticReply(content) {
   return null
 }
 
-async function requestChatCompletion({ baseURL, model, messages, timeoutMs, fetchImpl }) {
-  if (!baseURL) throw new Error('缺少 baseURL')
-  if (!model) throw new Error('缺少 model')
+function operatorError(message, french, locale) {
+  const error = new Error(message)
+  if (locale === 'fr') error.displayMessage = french
+  return error
+}
+
+function warning(source, french, fr) {
+  return fr ? { warning: source, displayWarning: french } : { warning: source }
+}
+
+async function requestChatCompletion({ baseURL, model, messages, timeoutMs, fetchImpl, locale }) {
+  if (!baseURL) throw operatorError('缺少 baseURL', 'L’adresse du service de modèles (baseURL) est obligatoire.', locale)
+  if (!model) throw operatorError('缺少 model', 'Le nom du modèle (model) est obligatoire.', locale)
   const controller = new AbortController()
   const timer = setTimeout(
     () => controller.abort(),
@@ -128,13 +138,15 @@ async function requestChatCompletion({ baseURL, model, messages, timeoutMs, fetc
   }
 }
 
-function semanticHit(issue, severity) {
+function semanticHit(issue, severity, fr) {
   const rule = String((issue && issue.rule) || 'scope').replace(/[^a-z0-9-]/gi, '').slice(0, 32) || 'scope'
   return {
     id: 'semantic-' + rule,
     label: '语义复审',
+    ...(fr ? { displayLabel: 'Revue sémantique' } : {}),
     severity,
     message: redact(String((issue && issue.reason) || '语义复审未通过')),
+    ...(fr && !issue?.reason ? { displayMessage: 'La revue sémantique a signalé un problème.' } : {}),
   }
 }
 
@@ -146,27 +158,30 @@ function semanticHit(issue, severity) {
  * - 空回复：不浪费模型调用，直接给一条（warn 模式不阻断）。
  * - 任何异常：放行 + warning。
  */
-export async function semanticReview(text, config, { trigger = 'merge', current, fetchImpl = fetch } = {}) {
+export async function semanticReview(text, config, { trigger = 'merge', current, fetchImpl = fetch, locale } = {}) {
+  const fr = locale === 'fr'
   void current // 保留签名，方便 provider 透传；语义复审不需要当前编号
   const semantic = resolveSemanticConfig(config && config.semantic)
   if (!semantic || semantic.enabled !== true || !SEMANTIC_TRIGGER_SET.has(trigger)) {
     return { skipped: true, ok: true, hits: [] }
   }
   if (!semantic.baseURL || !semantic.model) {
-    return { skipped: true, ok: true, warning: '语义复审未配置模型，已跳过', hits: [] }
+    return { skipped: true, ok: true, ...warning('语义复审未配置模型，已跳过', 'Aucun modèle configuré. La revue a été ignorée.', fr), hits: [] }
   }
   const body = redact(String(text ?? '')).slice(0, semantic.maxInputChars)
   if (body.trim().length === 0) {
     return {
       skipped: false,
       ok: semantic.mode !== 'block',
-      warning: '语义复审收到空回复，已跳过模型调用',
+      ...warning('语义复审收到空回复，已跳过模型调用', 'Le texte est vide. Le modèle n’a pas été sollicité.', fr),
       hits: [
         {
           id: 'semantic-empty',
           label: '语义复审',
+          ...(fr ? { displayLabel: 'Revue sémantique' } : {}),
           severity: semantic.mode === 'block' ? 'error' : 'warn',
           message: '空回复不能通过语义复审。',
+          ...(fr ? { displayMessage: 'La revue exige un texte non vide.' } : {}),
         },
       ],
     }
@@ -177,6 +192,7 @@ export async function semanticReview(text, config, { trigger = 'merge', current,
       model: semantic.model,
       timeoutMs: semantic.timeoutMs,
       fetchImpl,
+      locale,
       messages: [
         { role: 'system', content: semantic.prompt },
         { role: 'user', content: body },
@@ -184,29 +200,30 @@ export async function semanticReview(text, config, { trigger = 'merge', current,
     })
     const parsed = parseSemanticReply(content)
     if (!parsed || typeof parsed.pass !== 'boolean') {
-      return { skipped: false, ok: true, warning: '模型返回不是合法 JSON，已放行', hits: [] }
+      return { skipped: false, ok: true, ...warning('模型返回不是合法 JSON，已放行', 'Le modèle a renvoyé du JSON invalide. Le contrôle a laissé passer le texte.', fr), hits: [] }
     }
     const severity = semantic.mode === 'block' ? 'error' : 'warn'
     const issues = parsed.pass === true ? [] : Array.isArray(parsed.issues) ? parsed.issues : []
     return {
       skipped: false,
       ok: parsed.pass === true || semantic.mode !== 'block',
-      hits: issues.map((issue) => semanticHit(issue, severity)),
+      hits: issues.map((issue) => semanticHit(issue, severity, fr)),
       model: semantic.model,
     }
   } catch (error) {
     const reason = redact(String((error && error.message) || error))
-    return { skipped: false, ok: true, warning: '语义复审不可用，已放行：' + reason, hits: [] }
+    return { skipped: false, ok: true, ...warning('语义复审不可用，已放行：' + reason, 'Revue indisponible. Le contrôle a laissé passer le texte. Détail : ' + redact(String(error?.displayMessage || reason)), fr), hits: [] }
   }
 }
 
 /** 提示词润色：只返回模型文本，不落盘、不校验业务语义。 */
-export async function optimizePrompt(prompt, { baseURL, model, timeoutMs = 20000, fetchImpl = fetch } = {}) {
+export async function optimizePrompt(prompt, { baseURL, model, timeoutMs = 20000, fetchImpl = fetch, locale } = {}) {
   const content = await requestChatCompletion({
     baseURL,
     model,
     timeoutMs,
     fetchImpl,
+    locale,
     messages: [
       { role: 'system', content: '你是提示词编辑。只输出润色后的审核提示词，不要解释，不要加代码围栏。' },
       {
@@ -216,13 +233,13 @@ export async function optimizePrompt(prompt, { baseURL, model, timeoutMs = 20000
     ],
   })
   const text = String(content || '').trim()
-  if (!text) throw new Error('模型返回空内容')
+  if (!text) throw operatorError('模型返回空内容', 'Le modèle a renvoyé un contenu vide.', locale)
   return text
 }
 
 /** 列出网关可用模型；调用方负责把失败降级成空列表。 */
-export async function listModels({ baseURL, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
-  if (!baseURL) throw new Error('缺少 baseURL')
+export async function listModels({ baseURL, fetchImpl = fetch, timeoutMs = 5000, locale } = {}) {
+  if (!baseURL) throw operatorError('缺少 baseURL', 'L’adresse du service de modèles (baseURL) est obligatoire.', locale)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), clampInt(timeoutMs, 5000, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS))
   try {

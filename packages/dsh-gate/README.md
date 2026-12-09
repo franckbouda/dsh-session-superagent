@@ -254,6 +254,7 @@ printf '正文' | node bin/gate.mjs --trigger pr.reply --body-file - --current 1
 | `--repo` | 仓库目录（默认当前目录） |
 | `--config` | 直接用一份配置，不读四层（调试 / CI） |
 | `--semantic` | 在 `merge` / `release` 上强制跑语义复审（硬门禁已失败时不会请求模型） |
+| `--locale` | 文本语言：`fr` 或 `zh`。优先级：参数、`DSH_GATE_LOCALE`、`DSH_SUPERAGENT_LOCALE`、`LC_ALL`、`LC_MESSAGES`、`LANG`；JSON 输出保持原样。 |
 | `--json` | 输出 JSON |
 | `--help` | 帮助 |
 

@@ -672,6 +672,7 @@ export function createGate({
   config,
   semantic = true,
   semanticOptions = {},
+  locale,
   ...loadOptions
 } = {}) {
   return {
@@ -682,6 +683,7 @@ export function createGate({
       assertTrigger(trigger)
       const text = String(input.text ?? '')
       const current = input.current
+      const displayLocale = input.locale ?? semanticOptions.locale ?? locale
       const loaded = config !== undefined
         ? { config: normalizeConfig(config), sources: [], errors: [] }
         : loadGateConfig({ ...loadOptions, repo: input.repo || repo || process.cwd() })
@@ -692,9 +694,13 @@ export function createGate({
       if (semantic !== false && semanticEnabled && SEMANTIC_TRIGGER_SET.has(trigger)) {
         if (!deterministic.ok) {
           // 先确定性、后语义：硬门禁已经不过，就不再请求模型（省一次调用，也不把正文发出去）。
-          semanticResult = { skipped: true, reason: '硬门禁未通过，未请求模型' }
+          semanticResult = {
+            skipped: true,
+            reason: '硬门禁未通过，未请求模型',
+            ...(displayLocale === 'fr' ? { displayReason: 'Un contrôle déterministe a bloqué le texte. Le modèle n’a pas été sollicité.' } : {}),
+          }
         } else {
-          semanticResult = await semanticReview(text, loaded.config, { trigger, current, ...semanticOptions })
+          semanticResult = await semanticReview(text, loaded.config, { trigger, current, ...semanticOptions, locale: displayLocale })
           hits.push(...(semanticResult.hits || []))
         }
       }

@@ -1,7 +1,7 @@
 {
   "name": "@mycf711/dsh-gate",
   "version": "0.1.5",
-  "description": "内容层门禁：四层配置、确定性规则与可选语义复审，可作为 DSH 插件依赖独立安装。",
+  "description": "Contrôle du contenu pour DSH avec quatre niveaux de configuration, des règles déterministes et une revue sémantique facultative.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -23,6 +23,7 @@
     "bin/",
     "gates/",
     "README.md",
+    "README.fr.md",
     "LICENSE"
   ],
   "engines": {
@@ -44,11 +45,11 @@
   "author": "MYCF711",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/MYCF711/dsh-session-superagent.git",
+    "url": "git+https://github.com/franckbouda/dsh-session-superagent.git",
     "directory": "packages/dsh-gate"
   },
-  "homepage": "https://github.com/MYCF711/dsh-session-superagent#readme",
+  "homepage": "https://github.com/franckbouda/dsh-session-superagent#readme",
   "bugs": {
-    "url": "https://github.com/MYCF711/dsh-session-superagent/issues"
+    "url": "https://github.com/franckbouda/dsh-session-superagent/issues"
   }
 }

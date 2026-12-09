@@ -700,3 +700,20 @@ test('persona 里提到的工具参数必须真实存在', async () => {
       'delegatePreset 在 watch_start 里不存在，persona 必须明确说它不生效')
   }
 })
+
+test('Le sélecteur conserve le Hub historique et propose un mode entièrement français avec les mêmes outils', () => {
+  const french = INSERTED.find((row) => row.id === 'preset-hub-fr')
+  assert.equal(HUB.config.id, 'superagent')
+  assert.equal(french.config.id, 'superagent-fr')
+  assert.equal(french.config.name, 'SuperAgent (français)')
+  assert.deepEqual(french.disabled, HUB.disabled)
+  assert.deepEqual(french.config.plugins.filter((p) => p.id !== 'persona'), PLUGINS.filter((p) => p.id !== 'persona'))
+  const persona = french.config.plugins.find((p) => p.id === 'persona').config
+  assert.match(persona.suffix, /La lecture du code, les modifications et les commandes relèvent de la session destinataire/)
+  assert.match(persona.suffix, /delegatePreset` est sans effet/)
+  assert.doesNotMatch(persona.prefix + persona.suffix + french.config.description, /\p{Script=Han}/u)
+  for (const token of ['watch_start', 'hub_route', 'record: true', 'targetSessionId', 'source.labels', 'unrouted']) {
+    assert.ok(persona.suffix.includes(token))
+    assert.ok(byId.get('persona').config.suffix.includes(token))
+  }
+})

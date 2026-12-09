@@ -1,0 +1,96 @@
+# SuperAgent pour DeepSeek Harness
+
+SuperAgent surveille les tickets et demandes de fusion d’un dépôt et réveille la session DSH chargée de les traiter. Chaque veille a ses propres filtres, horaires et limites. Le paquet de ce fork s’appelle `dabou-dsh-superagent`.
+
+## Démarrer en français
+
+Installez la version publiée dans le profil que vous utilisez.
+
+```sh
+dsh plugin --profile desktop add dabou-dsh-superagent
+```
+
+Dans la déclaration du plugin `session-superagent`, ajoutez `locale: fr` à la configuration existante, puis rechargez l’hôte. Un profil de développement peut utiliser une installation locale du paquet pour essayer cette traduction avant publication. Le guide d’installation détaille le premier réveil et sa vérification. [Installer le plugin](../SETUP.fr.md)
+
+```yaml
+config:
+  locale: fr
+```
+
+Depuis la session qui doit recevoir les notifications, vous pouvez demander les appels suivants. Remplacez les exemples de dépôt et d’auteur.
+
+```text
+watch_start({repo:"organisation/projet", allowAuthors:["mon-identifiant"], goal:"Trier les nouveaux tickets."})
+watch_status()
+watch_doctor({repo:"organisation/projet"})
+```
+
+## Choisir une forge et un type de veille
+
+| Forge | Référence du dépôt | Éléments suivis |
+|---|---|---|
+| GitHub | `organisation/projet` | Issues et pull requests. `watch_pr_start` suit aussi les échanges de revue. |
+| GitLab.com | `gitlab:groupe/sous-groupe/projet` | Issues et merge requests, notes, approbations et informations de pipeline lorsqu’elles sont disponibles. |
+| Gitee | `gitee:organisation/projet` | Issues, pull requests et commentaires de revue. |
+
+La veille ordinaire se crée avec `watch_start`. Pour recevoir uniquement les nouveaux commentaires, ajoutez `onlyNewComments:true`. Pour suivre spécifiquement les échanges d’une PR ou d’une MR, utilisez `watch_pr_start` et consultez `watch_pr_status`. Le suivi des nouveaux commits de PR est disponible sur GitHub. Les objectifs, les titres et les commentaires enregistrés gardent leur langue d’origine.
+
+GitHub peut utiliser le compte connecté à `gh`. Une veille GitLab utilise le jeton du champ `gitlabToken` du serveur du plugin. Les références GitLab ci-dessus utilisent l’API de GitLab.com. Le formulaire d’identifiants du panneau propose GitHub et Gitee.
+
+## Régler les réveils
+
+| Réglage | Valeur ou comportement |
+|---|---|
+| `intervalSec` | 60 secondes par défaut, réglable de 30 à 3 600 secondes |
+| `activeHours` | Heure locale. Plusieurs plages acceptées, par exemple `09:00-12:00,14:00-18:00` ou `22:00-02:00` |
+| `batchLimit` | Cinq éléments par lot par défaut |
+| Limites de réveil | Six réveils par heure par veille et douze par session par défaut |
+| Délai de répétition | Trois minutes par défaut |
+| `executionMode` | `inline` utilise la session courante. `worker` associe une session d’exécution au ticket. |
+| `isolated` et `workdir` | Active un worktree Git distinct. La limite par défaut est de cinq worktrees, avec recyclage après trois jours. |
+
+Les filtres portent notamment sur les étiquettes, les auteurs et les personnes assignées. `trustedBots` permet d’autoriser certains comptes automatisés. Les demandes de réveil attendent que la session soit disponible. `watch_trace` indique comment un élément a été filtré, différé ou signalé.
+
+## Confirmer le traitement
+
+```text
+watch_ack({repo:"organisation/projet", number:12, note:"Corrigé dans la PR #13", comment:false})
+```
+
+Cet appel marque la version traitée de l’élément et peut écrire l’étiquette sur le dépôt. Avec `comment:true`, il publie également la note. Une réouverture, un commentaire ultérieur ou une nouvelle révision peut générer un autre réveil. Pour une veille de revue, `watch_pr_ack` avance le repère du dernier commentaire traité.
+
+Pour suspendre la veille ordinaire, appelez `watch_stop`. Ajoutez `delete:true` si vous souhaitez supprimer sa configuration. Utilisez `watch_pr_stop` pour la veille de revue.
+
+## Se repérer dans DSH
+
+- La page du plugin dans la barre latérale gauche regroupe les veilles, les décisions, l’historique et les réglages. L’anneau de la barre d’état donne accès à l’état des veilles depuis la conversation.
+- Le panneau de droite suit le projet de la session courante. Les vues modulaires exposent les tickets, l’exécution, la santé, la boîte d’envoi et les brouillons.
+- La boîte d’envoi conserve l’ordre par ticket et réessaie les envois après un échec. La boîte de réception du Hub conserve les événements qui attendent une décision de routage.
+- Le Hub répartit les événements entre les sessions configurées. `hub_route` détermine la destination, `hub_inbox` affiche les événements en attente et `sat_presets` décrit les préréglages visibles dans l’hôte. Pour une nouvelle session de répartition en français, choisissez le préréglage français dans le sélecteur de DSH.
+
+Le nom affiché peut être réglé avec `brandName`, ou localement dans les réglages de l’onglet. Les valeurs d’acquittement `defaultAckLabel`, `defaultAckLabelGitee` et `defaultAckLabelGitlab` désignent des étiquettes réelles sur les dépôts. Choisir le français conserve ces identifiants. Gitee accepte un tiret à la place du deux-points ASCII.
+
+## Diagnostic et intégration
+
+`watch_doctor` vérifie les accès au dépôt, l’acquittement et l’isolation. Depuis un checkout ou un paquet extrait, la commande suivante vérifie les composants installés et essaie de joindre le port du plugin. Adaptez le port à votre profil.
+
+```sh
+node bin/check.mjs --locale fr --port 65466
+```
+
+`watch_status({format:"json"})` fournit des données structurées. La langue modifie les explications destinées à être lues. Les noms d’outils, les clés JSON, les valeurs techniques et les étiquettes configurées restent utilisables par les intégrations. [Contrat des outils](json-契约.fr.md)
+
+La route GitHub accepte les opérations d’écriture avec `confirm:true`. Les identifiants sont gérés par le plugin. Lors d’une intervention au nom d’un utilisateur, convenez avec lui des actions à publier sur le dépôt et du texte du commentaire.
+
+## Documentation
+
+- [Installation guidée et premier réveil](../SETUP.fr.md)
+- [Recevoir un premier réveil](首次唤醒走查.fr.md) et [lire le message produit par le plugin](示例-唤醒消息.fr.md)
+- [Contrôles à effectuer dans DSH](verification-dsh.fr.md)
+- [Contrat JSON et stabilité des champs](json-契约.fr.md)
+- [Instructions de l’agent GitHub](../skills/dsh-session-superagent-github/SKILL.md)
+- [Base de connaissances par sujet](kb/README.fr.md)
+- [Historique des versions du fork](historique.fr.md)
+- [Dépôt du fork](https://github.com/franckbouda/dsh-session-superagent) et [projet d’origine](https://github.com/MYCF711/dsh-session-superagent)
+
+Le projet est distribué sous [licence MIT](../LICENSE).

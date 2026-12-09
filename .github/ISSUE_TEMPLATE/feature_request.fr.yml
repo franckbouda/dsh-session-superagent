@@ -1,0 +1,20 @@
+name: Proposer une amélioration
+description: Expliquer le besoin et le résultat souhaité.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Quelle tâche souhaitez-vous accomplir ?
+      description: Décrivez le contexte et la difficulté rencontrée.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Quel changement vous aiderait ?
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Comment procédez-vous aujourd’hui ?
+      description: Si vous utilisez une solution de contournement, indiquez ses limites.
