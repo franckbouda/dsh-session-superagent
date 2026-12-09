@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T12:25:53.055Z",
+  "generatedAt": "2026-12-09T13:01:48.106Z",
   "sources": 387,
   "targets": 34,
   "coverage": 8.8,
@@ -45,9 +45,9 @@
       "parity": "ok"
     },
     "README.zh.md": {
-      "fp": "90d3819e745b80db",
+      "fp": "fe47a5c75b631318",
       "target": "README.md",
-      "targetFp": "a8032c6dce6a45f7",
+      "targetFp": "3ebf70e3070765e9",
       "parity": "ok"
     },
     "SECURITY.md": {
