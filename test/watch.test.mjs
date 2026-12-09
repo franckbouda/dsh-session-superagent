@@ -42,6 +42,7 @@ import {
   countReasons,
   jitterMs,
   retryAfterMs,
+  scheduleNextPollIso,
   throttleDelayMs,
   applyWatcherAction, batchFresh, decideWake, formatWatchText,
   hasAckLabel,
@@ -596,7 +597,16 @@ test('Retry-After：stage 2 限流按服务端说的等，别瞎猜', () => {
   assert.equal(retryAfterMs(42), 42000)
   assert.equal(retryAfterMs(0), 0, '没给就别推迟')
   assert.equal(retryAfterMs('abc'), 0, '解析不了当没给')
-  assert.equal(retryAfterMs(99999), 3600 * 1000, '封顶 1 小时')
+  // Issue #76 : on ne bride plus Retry-After — au minimum le délai communiqué par GitHub.
+  assert.equal(retryAfterMs(3599), 3599 * 1000, 'sous 1 h')
+  assert.equal(retryAfterMs(3600), 3600 * 1000, 'égal à 1 h')
+  assert.equal(retryAfterMs(7200), 7200 * 1000, '2 h de pause -> 2 h d\'attente (issue #76)')
+  assert.equal(retryAfterMs(99999), 99999 * 1000, 'au-dessus de 1 h')
+  assert.equal(retryAfterMs(7200, { capMs: 3600 * 1000 }), 3600 * 1000, 'plafond explicite toujours disponible')
+  // Horloge contrôlée : échéance du prochain sondage = now + attente (même échéance que le panneau).
+  const T0 = Date.parse('2026-12-09T00:00:00Z')
+  assert.equal(scheduleNextPollIso(T0, retryAfterMs(7200)), new Date(T0 + 7200 * 1000).toISOString())
+  assert.equal(scheduleNextPollIso(T0, retryAfterMs('abc')), new Date(T0).toISOString(), 'en-tête absent -> aucun report')
 })
 
 test('countReasons：按原因累计并按次数排序（客户问「为什么没叫醒」要有答案）', () => {
