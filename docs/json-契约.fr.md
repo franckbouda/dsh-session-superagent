@@ -1,0 +1,379 @@
+# Contrat JSON des outils de SuperAgent
+
+Les outils proposant `format: 'json'` renvoient un objet qui contient `schemaVersion`. Sa valeur actuelle est `1`.
+
+Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne `[exit code: N]`. Pour obtenir directement les données JSON de GitHub, utilisez `gh api`.
+
+**Stabilité des champs.** Un champ stable conserve son nom et son rôle. Un champ expérimental peut changer ou disparaître. Un champ facultatif conserve son nom et apparaît dans certaines situations.
+
+## watch_status
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `session` | Stable |
+| `watchers` | Stable |
+| `prWatchersOnly` | Facultatif |
+| `hint` | Facultatif |
+
+**`session`**
+
+| Champ | Stabilité |
+|---|---|
+| `id` | Stable |
+| `used` | Stable |
+| `cap` | Stable |
+| `capped` | Stable |
+| `suggest` | Stable |
+
+**Chaque entrée de `watchers[]`**
+
+| Champ | Stabilité |
+|---|---|
+| `repo` | Stable |
+| `provider` | Stable |
+| `executionMode` | Stable |
+| `sessionId` | Stable |
+| `enabled` | Stable |
+| `intervalSec` | Stable |
+| `observe` | Stable |
+| `isolated` | Stable |
+| `activeHours` | Stable |
+| `labels` | Stable |
+| `onlyAssigned` | Stable |
+| `onlyNewComments` | Stable |
+| `batchLimit` | Stable |
+| `maxWakesPerHour` | Stable |
+| `sessionMaxWakes` | Stable |
+| `isolateKeepDays` | Stable |
+| `maxIsolated` | Stable |
+| `ackLabel` | Stable |
+| `workdir` | Stable |
+| `priority` | Stable |
+| `ignoreLabels` | Stable |
+| `assignee` | Stable |
+| `allowAuthors` | Stable |
+| `deferReason` | Stable |
+| `lastDeferred` | Expérimental |
+| `silentWakes` | Stable |
+| `cursor` | Expérimental |
+| `lastPoll` | Stable |
+| `poll` | Facultatif |
+| `lastWake` | Stable |
+| `lastError` | Stable |
+| `lastErrorKind` | Stable |
+
+## watch_doctor
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `checks` | Stable |
+| `repoScan` | Facultatif |
+
+**Chaque entrée de `checks[]`**
+
+| Champ | Stabilité |
+|---|---|
+| `status` | Stable |
+| `text` | Stable |
+
+## watch_trace
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `number` | Stable |
+| `results` | Stable |
+
+**Chaque entrée de `results[]`**
+
+| Champ | Stabilité |
+|---|---|
+| `number` | Stable |
+| `repo` | Stable |
+| `seen` | Stable |
+| `reported` | Stable |
+| `filtered` | Stable |
+| `wakes` | Stable |
+| `verdict` | Stable |
+| `absorbed` | Stable |
+
+**`filteredItem`**
+
+| Champ | Stabilité |
+|---|---|
+| `at` | Stable |
+| `reason` | Stable |
+| `title` | Expérimental |
+
+**`wakeItem`**
+
+| Champ | Stabilité |
+|---|---|
+| `at` | Stable |
+| `ok` | Stable |
+| `reason` | Stable |
+
+**`absorbedItem`**
+
+| Champ | Stabilité |
+|---|---|
+| `at` | Stable |
+| `title` | Expérimental |
+
+## watch_start
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `ok` | Stable |
+| `repo` | Stable |
+| `sessionId` | Stable |
+| `id` | Stable |
+| `intervalSec` | Stable |
+| `flags` | Stable |
+| `filters` | Stable |
+| `updated` | Stable |
+| `observe` | Stable |
+| `isolated` | Stable |
+| `activeHours` | Stable |
+| `repos` | Stable |
+
+**`reposItem`**
+
+| Champ | Stabilité |
+|---|---|
+| `repo` | Stable |
+| `id` | Stable |
+| `updated` | Stable |
+
+## watch_stop
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `ok` | Stable |
+| `id` | Stable |
+| `repo` | Stable |
+
+## watch_ack
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `ok` | Stable |
+| `repo` | Stable |
+| `label` | Stable |
+| `acked` | Stable |
+| `at` | Stable |
+| `labelNote` | Stable |
+| `failed` | Facultatif |
+
+**`failed`**
+
+| Champ | Stabilité |
+|---|---|
+| `number` | Stable |
+| `text` | Stable |
+| `kind` | Stable |
+| `retryable` | Stable |
+| `advice` | Stable |
+| `phase` | Stable |
+
+## hub_route
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `targetSessionId` | Stable |
+| `ruleId` | Stable |
+| `reason` | Stable |
+| `candidates` | Stable |
+| `skipped` | Stable |
+| `recorded` | Stable |
+| `rejectedTarget` | Facultatif |
+| `why` | Facultatif |
+| `whyText` | Facultatif |
+| `pool` | Facultatif |
+| `droppedByCap` | Facultatif |
+| `recordSkippedReason` | Facultatif |
+
+**`skipped`**
+
+| Champ | Stabilité |
+|---|---|
+| `ruleId` | Stable |
+| `reason` | Stable |
+
+## hub_inbox
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `count` | Stable |
+| `entries` | Stable |
+| `decisionStats` | Facultatif |
+
+**`entries`**
+
+| Champ | Stabilité |
+|---|---|
+| `subject` | Stable |
+| `reason` | Stable |
+| `at` | Stable |
+| `why` | Facultatif |
+| `whyText` | Facultatif |
+| `ruleId` | Facultatif |
+| `candidates` | Facultatif |
+| `pool` | Facultatif |
+| `seenCount` | Facultatif |
+
+## sat_presets
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `ok` | Stable |
+| `source` | Stable |
+| `sources` | Stable |
+| `presets` | Stable |
+| `partial` | Stable |
+| `note` | Facultatif |
+| `unnamed` | Facultatif |
+| `unnamedNote` | Facultatif |
+| `reason` | Facultatif |
+
+**`presets`**
+
+| Champ | Stabilité |
+|---|---|
+| `id` | Stable |
+| `name` | Expérimental |
+| `description` | Expérimental |
+| `source` | Expérimental |
+| `hasName` | Stable |
+| `hasDescription` | Stable |
+
+## watch_pr_status
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `session` | Stable |
+| `watchers` | Stable |
+
+**`session`**
+
+| Champ | Stabilité |
+|---|---|
+| `id` | Stable |
+| `used` | Stable |
+| `cap` | Stable |
+| `capped` | Stable |
+
+**Chaque entrée de `watchers[]`**
+
+| Champ | Stabilité |
+|---|---|
+| `receipt` | Stable |
+| `id` | Stable |
+| `repo` | Stable |
+| `provider` | Stable |
+| `sessionId` | Stable |
+| `kind` | Stable |
+| `enabled` | Stable |
+| `intervalSec` | Stable |
+| `seenComments` | Stable |
+| `tracked` | Stable |
+| `observe` | Stable |
+| `activeHours` | Stable |
+| `audit` | Stable |
+| `adversarialAudit` | Stable |
+| `auditMode` | Stable |
+| `goal` | Stable |
+| `deferReason` | Facultatif |
+| `lastDeferred` | Facultatif |
+| `lastPoll` | Facultatif |
+| `lastWake` | Facultatif |
+| `lastWakeCount` | Stable |
+| `consecutiveFailures` | Stable |
+| `nextAt` | Facultatif |
+| `lastError` | Facultatif |
+
+## watch_pr_start
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `ok` | Stable |
+| `repo` | Stable |
+| `provider` | Stable |
+| `sessionId` | Stable |
+| `id` | Stable |
+| `kind` | Stable |
+| `intervalSec` | Stable |
+| `seenComments` | Stable |
+| `updated` | Facultatif |
+| `audit` | Facultatif |
+| `adversarialAudit` | Facultatif |
+| `auditMode` | Facultatif |
+| `observe` | Facultatif |
+| `activeHours` | Facultatif |
+| `flags` | Facultatif |
+| `repos` | Facultatif |
+
+## watch_pr_stop
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `ok` | Stable |
+| `id` | Stable |
+| `repo` | Stable |
+
+## watch_pr_ack
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `ok` | Stable |
+| `id` | Stable |
+| `repo` | Stable |
+| `provider` | Stable |
+| `pr` | Stable |
+| `before` | Stable |
+| `seenCommentId` | Stable |
+| `moved` | Stable |
+| `error` | Facultatif |
+
+---
+
+Chaque nouveau champ doit être déclaré dans `test/fixtures/contract-stability.json`.
+Pour actualiser les deux versions de ce document, exécutez `node scripts/render-contract.mjs --write`.

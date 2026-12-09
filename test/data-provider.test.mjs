@@ -209,3 +209,25 @@ test('数据源房：同一一致性套件覆盖 fake/GitHub/Gitee/GitLab', asyn
     assert.equal(checks.every((check) => check.ok), true, provider.name)
   }
 })
+
+test('Les adaptateurs GitLab et Gitee localisent les erreurs internes et conservent les détails HTTP de la forge', async () => {
+  for (const createProvider of [createGitlabProvider, createGiteeProvider]) {
+    const calls = []
+    const remoteDetail = '权限 refusée — number is required'
+    const fetchImpl = async (_url, init) => {
+      calls.push(init.method)
+      return new Response(remoteDetail, { status: 403 })
+    }
+    const provider = createProvider({ locale: 'fr-CA', fetchImpl })
+    const ctx = { repo: 'g/r', number: 17, label: 'suivi' }
+    const missing = await provider.acknowledge({ ...ctx, label: '' })
+    assert.deepEqual(missing, { ok: false, stage: 'ensure-label', error: 'Indiquez le nom de l’étiquette.' })
+    const failed = await provider.acknowledge(ctx)
+    assert.equal(failed.reason, 'list-failed')
+    assert.equal(failed.status, 403)
+    assert.equal(failed.error, 'Lecture des étiquettes existantes impossible (HTTP 403) : ' + remoteDetail)
+    assert.deepEqual(calls, ['GET'])
+    const legacy = await createProvider({ fetchImpl }).acknowledge({ ...ctx, label: '' })
+    assert.equal(legacy.error, 'label is required')
+  }
+})

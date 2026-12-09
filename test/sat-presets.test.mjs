@@ -32,11 +32,11 @@ test('sat_presets：完全读不到时说清「试过什么」，只列自带预
     assert.ok(/agentPresets/.test(j.reason || ''),
       '要把试过的候选名列出来，实际：' + String(j.reason).slice(0, 80))
 
-    // 绝不能编造：只允许出现自带那一个，且必须标明来源
     const presets = j.presets || []
-    assert.equal(presets.length, 1, '读不到宿主列表时不能凭空多出预设，实际：' + JSON.stringify(presets.map((p) => p.id)))
-    assert.equal(presets[0].source, 'built-in', '自带预设要单独标 source=built-in')
-    assert.equal(presets[0].id, 'superagent', '自带的那个是 superagent')
+    assert.deepEqual(presets.map(({ id, source }) => ({ id, source })), [
+      { id: 'superagent', source: 'built-in' },
+      { id: 'superagent-fr', source: 'built-in' },
+    ])
   } finally {
     delete process.env.DSH_SUPERAGENT_NO_PATCH_PRESETS
   }

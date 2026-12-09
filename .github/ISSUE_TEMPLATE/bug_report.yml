@@ -47,5 +47,5 @@ body:
     id: logs
     attributes:
       label: 相关输出
-      description: `watch_status` / `watch_doctor` 的输出，或面板上的错误原文
+      description: '`watch_status` / `watch_doctor` 的输出，或面板上的错误原文'
       render: text

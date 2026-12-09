@@ -4,46 +4,44 @@
 // 这样这条检查本身是零成本的；单独跑时才自己去数。
 //
 // 用法：node scripts/audit-readme-tests.mjs [实际用例数]
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
-// 审核 T25：以前用 `match` 只取**第一处** —— README 里第二处写错也看不见。
-// README 同时说「369 项单测」的地方不止一处，全部收集，要求它们一致。
-// Le README principal est passé au français (restructuration owner 2026-12-08) :
-// collecter les deux motifs (zh « N 项单测 » et fr « N tests unitaires »).
-const claims = [
-  ...[...readme.matchAll(/(\d+)\s*项单测/g)].map((m) => m[1]),
-  ...[...readme.matchAll(/Actuellement\s+(\d+)\s+tests unitaires/g)].map((m) => m[1]),
+const files = [
+  ['README.md', /(\d+)\s*tests? unitaires?\b/g],
+  ['README.zh.md', /(\d+)\s*项单测/g],
 ]
-const claimed = claims.length > 0 ? claims[0] : null
-const claimsDisagree = new Set(claims).size > 1
-
 let actual = process.argv[2]
 if (!actual) {
-  // 与 scripts/test.mjs 同口径：单测不许出网，也不许真的探测更新。
-  // 少了这几个变量，routes.test.mjs 里那几条会真的 spawn gh（30s 超时起步），
-  // 于是这里拿到 status 1 崩掉，看起来像「README 数字写错了」。
-  const env = { ...process.env, DSH_SUPERAGENT_OFFLINE: '1', DSH_SUPERAGENT_UPDATE_OFFLINE: '1' }
-  for (const key of ['DSH_SUPERAGENT_STATE', 'DSH_SUPERAGENT_NO_POLL', 'DSH_SUPERAGENT_TRIGGER', 'DSH_GATE_LOCK_TOKEN']) {
-    delete env[key]
+  // The CI entry point selects the root suite and sets its offline environment.
+  const result = spawnSync(process.execPath, ['scripts/test.mjs'], {
+    cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 8 * 1024 * 1024,
+  })
+  const out = result.stdout || ''
+  if (result.status !== 0) {
+    // Surface the runner's failure summary instead of reporting a stale README count.
+    const summaryAt = out.indexOf('✖ failing tests:')
+    process.stderr.write(summaryAt >= 0 ? out.slice(summaryAt) : out)
+    if (result.error) console.error(result.error.message)
+    process.exit(result.status || 1)
   }
-  const out = execFileSync('node', ['--test'], { cwd: ROOT, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
   actual = (out.match(/^ℹ tests (\d+)/m) || out.match(/# tests (\d+)/) || [])[1]
 }
 
-if (claimsDisagree) {
-  console.log('FAIL README 单测数  README 里几处单测数不一致：' + claims.join(' / '))
-  process.exitCode = 1
-} else if (!claimed) {
-  console.log('FAIL README 单测数  README 没写单测数')
-  process.exitCode = 1
-} else if (claimed !== String(actual)) {
-  console.log('FAIL README 单测数  README 写 ' + claimed + '，实际 ' + actual + '（改 README）')
+const errors = []
+for (const [file, pattern] of files) {
+  const text = readFileSync(join(ROOT, file), 'utf8')
+  const claims = [...text.matchAll(pattern)].map((match) => match[1])
+  if (!claims.length || claims.some((claim) => claim !== String(actual))) {
+    errors.push(file + ' : ' + (claims.join(' / ') || 'absent') + ' ; attendu ' + actual)
+  }
+}
+if (errors.length) {
+  console.log('FAIL README 单测数  ' + errors.join(' | '))
   process.exitCode = 1
 } else {
-  console.log('PASS README 单测数  README 写 ' + claimed + '，实际 ' + actual)
+  console.log('PASS README 单测数  README.md / README.zh.md : ' + actual)
 }

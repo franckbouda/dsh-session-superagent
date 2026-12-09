@@ -41,20 +41,31 @@ function walkMd(dir, out = []) {
   return out
 }
 
+// The DSH skill loader reads SKILL.md. The fork ships French at that entry
+// point and keeps the original English file beside it for language switching.
+const publishedTranslations = new Map([
+  ['README.zh.md', 'README.md'],
+  ['skills/dsh-session-superagent-github/SKILL.en.md', 'skills/dsh-session-superagent-github/SKILL.md'],
+])
+const frenchEntryPoints = new Set(publishedTranslations.values())
+
+function isSource(path) {
+  return !path.endsWith('.fr.md') && !frenchEntryPoints.has(path)
+}
+
 function listSources(root) {
   try {
-    // -z : noms bruts séparés par NUL — git ls-files quotte sinon les chemins non-ASCII en octal.
-    const out = execFileSync('git', ['ls-files', '-z', '*.md'], { cwd: root, encoding: 'utf8' })
+    const paths = execFileSync('git', ['ls-files', '-z', '*.md'], { cwd: root, encoding: 'utf8' })
       .split(String.fromCharCode(0)).filter(Boolean)
-      .filter((p) => !p.endsWith('.fr.md'))
-    if (out.length) return out.sort()
-  } catch { /* pas un repo git : repli sur l'exploration */ }
-  return walkMd(root).filter((p) => !p.endsWith('.fr.md')).sort()
+    if (paths.length) return paths.filter(isSource).sort()
+  } catch { /* outside a Git checkout, use the Markdown files on disk */ }
+  return walkMd(root).filter(isSource).sort()
 }
 
 const keysOf = (md) => (md.match(/^#{1,6}\s+.+$/gm) || []).map((l) => l.replace(/^#+\s*/, '').trim()).sort()
 // Placeholders génériques : <…> / {…} sans espace (exclut de facto les tags HTML à attributs).
-const varsOf = (md) => (md.match(/<[^<>\s]+>|\{[^{}\s]+\}/g) || []).sort()
+// Empty named anchors preserve old incoming links. They are HTML, not placeholders.
+const varsOf = (md) => (md.replace(/<a\s+(?:name|id)="[^"]+"\s*><\/a>/gi, '').match(/<[^<>\s]+>|\{[^{}\s]+\}/g) || []).sort()
 const linksOf = (md) => (md.match(/\]\(([^)\s]+)[^)]*\)/g) || []).map((l) => l.slice(2, -1).replace(/#.*$/, '').split('#')[0]).filter((u) => u && !u.startsWith('http')).sort()
 const anchorsOf = (md) => (md.match(/^#{1,6}\s+.+$/gm) || []).map((l) => l.replace(/^#+\s*/, '').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')).sort()
 
@@ -86,22 +97,15 @@ function parity(src, tgt, srcRel, tgtRel) {
   return diffs
 }
 
-// Restructuration owner 2026-12-08 : README.md est désormais le README PRINCIPAL en
-// français ; la référence zh vit dans README.zh.md. On donc exclude README.md des sources
-// zh et on apparie README.zh.md -> README.md (et non README.zh.fr.md).
-const FR_MAIN = 'README.md'
-const TARGET_ALIAS = { 'README.zh.md': 'README.md' }
-
 const sources = listSources(ROOT)
 const entries = {}
 const drift = []
 const warns = []
 let targets = 0
 for (const src of sources) {
-  if (src === FR_MAIN) continue
   const content = readFileSync(join(ROOT, src), 'utf8')
   const fp = sha(content)
-  const targetRel = TARGET_ALIAS[src] || src.replace(/\.md$/, '.fr.md')
+  const targetRel = publishedTranslations.get(src) || src.replace(/\.md$/, '.fr.md')
   const targetAbs = join(ROOT, targetRel)
   const hasTarget = existsSync(targetAbs)
   if (hasTarget) targets += 1
@@ -132,7 +136,7 @@ if (manifest && manifest.entries) {
 }
 
 const coverage = sources.length ? Math.round((targets / sources.length) * 1000) / 10 : 0
-console.log('couverture française : ' + targets + '/' + sources.length + ' sources avec cible .fr.md (' + coverage + ' %)')
+console.log('couverture française : ' + targets + '/' + sources.length + ' sources avec traduction (' + coverage + ' %)')
 for (const w of warns.slice(0, 12)) console.log('WARN ' + w)
 if (warns.length > 12) console.log('WARN … +' + (warns.length - 12) + ' autres sources non traduites')
 for (const d of drift) console.log('DRIFT ' + d)

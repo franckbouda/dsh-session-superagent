@@ -27,7 +27,7 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
 const version = pkg.version
 const tag = 'v' + version
 const changelog = readFileSync('CHANGELOG.md', 'utf8')
-const readme = readFileSync('README.md', 'utf8')
+const readmes = ['README.md', 'README.zh.md'].map((name) => readFileSync(name, 'utf8'))
 const serverSrc = readFileSync('lib/index.js', 'utf8')
 const clientSrc = readFileSync('client.js', 'utf8')
 
@@ -98,11 +98,11 @@ check('tag 指向已提交的 commit', /^[0-9a-f]{40}$/.test(tagSha) || effectiv
     : (blindCheckout ? BLIND_REASON : (effectivePending ? PENDING_REASON : '解析不出 commit')))
 
 // ⑤ 四处版本一致
-const badge = (readme.match(/version-(\d+\.\d+\.\d+)-green\.svg/) || [])[1]
+const badges = readmes.map((readme) => readme.match(/version-(\d+\.\d+\.\d+)-green\.svg/)?.[1])
 const serverV = (serverSrc.match(/SERVER_VERSION = '([^']+)'/) || [])[1]
 const clientV = (clientSrc.match(/CLIENT_VERSION = '([^']+)'/) || [])[1]
-const consistent = [badge, serverV, clientV].every((v) => v === version)
-check('README 徽章 / lib / client 版本一致', consistent, 'package=' + version + ' badge=' + (badge || '?') + ' server=' + (serverV || '?') + ' client=' + (clientV || '?'))
+const consistent = [...badges, serverV, clientV].every((v) => v === version)
+check('README 徽章 / lib / client 版本一致', consistent, 'package=' + version + ' badge=' + badges.map((value) => value || '?').join('/') + ' server=' + (serverV || '?') + ' client=' + (clientV || '?'))
 
 // ⑥ 改了代码但没 bump（提示，不失败）
 //

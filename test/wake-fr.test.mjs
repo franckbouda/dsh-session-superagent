@@ -48,8 +48,7 @@ test('wakeCriteria : fr rend des critères français ; la variante zh est inchan
   assert.notDeepEqual(fr, zh)
   // iso.dir → variante « pousse une branche et ouvre une PR »
   const frIso = wakeCriteria({ isolation: { dir: '/tmp/w' }, locale: 'fr' })
-  assert.ok(frIso[2].includes('PR'))
-  assert.ok(!frIso[2].includes('PR') === false)
+  assert.match(frIso[2], /ouvre une demande de fusion/)
   // zh default inchangé (le hash wake-samples le verrouille déjà ; on re-vérifie la forme)
   assert.ok(zh[2].startsWith('回写到哪：'))
 })
@@ -155,16 +154,13 @@ const mrOpts = (over = {}) => ({
 
 test('buildMrWakeText : fr — structure isomorphe au zh, chaînes toutes fr, ancre machine conservée', () => {
   const fr = buildMrWakeText(mrOpts({ locale: 'fr', more: 2 }))
-  assert.ok(fr.includes('【PR 响应】acme/demo#7'), 'ancre machine wakeSourceFacts conservée')
-  assert.ok(fr.includes('nouveau(x) commentaire(s)'), 'titre fr')
-  assert.ok(fr.includes('Review : bob (pas vous) approuvée'), 'review fr')
-  assert.ok(fr.includes('Commenter : alice (pas vous)'), 'commenter fr')
-  assert.ok(fr.includes('Date : 2026-12-08T00:00:00Z'), 'date fr')
-  assert.ok(fr.includes('État du MR : Pipeline : en échec · Fusion : fusionnable'), 'état MR fr')
-  assert.ok(fr.includes('Encore 2 commentaire(s)'), 'troncature fr')
-  assert.ok(!fr.includes('评论者'), 'pas de ligne zh « 评论者 »')
-  assert.ok(!fr.includes('处理建议'), 'pas de ligne zh « 处理建议 »')
-  assert.ok(!fr.includes('MR 状态：'), 'pas de ligne zh « MR 状态 »')
+  assert.equal(fr.split('\n')[0], '【Suivi MR】acme/demo#7 — 3 nouveaux commentaires, 1 approbation')
+  assert.match(fr, /^Revue de bob — approbation$/m)
+  assert.match(fr, /^Auteur du commentaire : alice$/m)
+  assert.match(fr, /^Date : 2026-12-08T00:00:00Z$/m)
+  assert.match(fr, /^État de la MR : Pipeline : en échec · Fusion : fusionnable$/m)
+  assert.match(fr, /^2 commentaires supplémentaires sont disponibles dans la discussion\.$/m)
+  assert.doesNotMatch(fr, /\p{Script=Han}/u)
 })
 
 test('buildMrWakeText : zh — délègue à buildPrWakeText (préfixe identique) + ligne état MR', () => {
@@ -185,4 +181,19 @@ test('cas inversé : buildMrWakeText — locale inconnue retombe sur zh ; GitLab
   const noState = buildMrWakeText(mrOpts({ mrState: null }))
   assert.ok(!noState.includes('MR 状态：'), 'pas d\'état MR → pas de ligne')
   assert.ok(!noState.includes('État du MR'), 'idem fr')
+})
+
+test('Fusion de deux notifications de revue sans ticket et motifs de sélection localisés', () => {
+  const pr = buildPrWakeText(mrOpts({ locale: 'fr', goal: 'Objectif personnalisé' }))
+  const mr = buildMrWakeText(mrOpts({ locale: 'fr', base: 'g/s/projet' }))
+  const joined = mergeWakeTexts([pr, mr], { brandName: 'Équipe' })
+  assert.match(joined, /^【Équipe】2 changements/)
+  assert.match(joined, /【Suivi MR】g\/s\/projet#7/)
+  assert.match(joined, /Objectif : Objectif personnalisé/)
+  const text = formatWatchText('g/s/projet', [item(1)], {
+    provider: 'gitlab', locale: 'fr', brandName: 'Équipe', skippedReasons: { '草稿 PR': 2, '排除标签: 存档': 3 },
+  })
+  assert.match(text, /PR en brouillon × 2, étiquette exclue : 存档 × 3/)
+  assert.match(text, /réponds sur GitLab puis appelle watch_ack/)
+  assert.doesNotMatch(text.replace('存档', ''), /\p{Script=Han}/u)
 })

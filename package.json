@@ -4,7 +4,7 @@
   "workspaces": [
     "packages/*"
   ],
-  "description": "Session-level superagent for DeepSeek Harness: watch a GitHub repository and wake a session when something needs doing. Credentials never reach the model.",
+  "description": "SuperAgent pour DeepSeek Harness. Surveille les tickets et les demandes de fusion de vos dépôts et réveille la session chargée de les traiter.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -38,6 +38,9 @@
   },
   "files": [
     "lib/index.js",
+    "lib/server-copy.js",
+    "packages/dsh-gate/lib/display-fr.js",
+    "lib/tool-descriptions-fr.js",
     "lib/watch.js",
     "lib/rooms/watermark-state.js",
     "lib/rooms/watermark-decision.js",
@@ -76,9 +79,21 @@
     "lib/semver.js",
     "cordis.patch.yml",
     "README.md",
+    "README.fr.md",
     "README.zh.md",
     "AGENTS.md",
+    "AGENTS.fr.md",
     "SETUP.md",
+    "SETUP.fr.md",
+    "docs/guide.fr.md",
+    "docs/README.fr.md",
+    "docs/01-架构.fr.md",
+    "docs/design-system.fr.md",
+    "docs/面板文案.fr.md",
+    "docs/首次唤醒走查.fr.md",
+    "docs/示例-唤醒消息.fr.md",
+    "docs/设计-会话级导航与运行时.fr.md",
+    "docs/verification-dsh.fr.md",
     "CHANGELOG.md",
     "LICENSE",
     "client.js",
@@ -88,13 +103,36 @@
     "assets/icon-180.png",
     "assets/icon-app.png",
     "skills/dsh-session-superagent-github/SKILL.md",
+    "skills/dsh-session-superagent-github/SKILL.en.md",
     "docs/设计-模块化房间.md",
+    "docs/设计-模块化房间.fr.md",
     "docs/whats-new-0.9.md",
+    "docs/whats-new-0.9.fr.md",
     "docs/json-契约.md",
+    "docs/json-契约.fr.md",
     "docs/真机验证清单.md",
+    "docs/真机验证清单.fr.md",
     "UPDATING.md",
+    "UPDATING.fr.md",
     "CHECKLIST.md",
-    "MAINTENANCE.md"
+    "CHECKLIST.fr.md",
+    "CONTRIBUTING.fr.md",
+    "SECURITY.fr.md",
+    "MAINTENANCE.md",
+    "MAINTENANCE.fr.md",
+    "docs/historique.fr.md",
+    "docs/kb/README.fr.md",
+    "docs/kb/github-conditional-requests.fr.md",
+    "docs/kb/polling-jitter.fr.md",
+    "docs/kb/rate-limit-adaptive.fr.md",
+    "docs/kb/rate-limit-secondary.fr.md",
+    "docs/kb/state-crash-safety.fr.md",
+    "docs/kb/etag-on-our-own-api.fr.md",
+    "docs/kb/active-hours-before-fetch.fr.md",
+    "docs/kb/wake-cap-wait-visibility.fr.md",
+    "docs/kb/worktree-count-cap.fr.md",
+    "docs/kb/humanize-errors.fr.md",
+    "docs/kb/windows-secrets-perms.fr.md"
   ],
   "engines": {
     "node": ">=22.19.0",
@@ -150,16 +188,20 @@
     }
   },
   "author": "MYCF711",
-  "homepage": "https://github.com/MYCF711/dsh-session-superagent#readme",
+  "homepage": "https://github.com/franckbouda/dsh-session-superagent#readme",
   "bugs": {
-    "url": "https://github.com/MYCF711/dsh-session-superagent/issues"
+    "url": "https://github.com/franckbouda/dsh-session-superagent/issues"
   },
   "bin": {
     "dsh-zhuli": "bin/check.mjs"
   },
   "devDependencies": {
+    "acorn": "8.19.0",
     "semver": "7.8.6"
   },
+  "bundleDependencies": [
+    "@mycf711/dsh-gate"
+  ],
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.5",
     "@mycf711/dsh-gate": "0.1.5"

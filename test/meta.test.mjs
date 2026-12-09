@@ -15,9 +15,11 @@ test('CHANGELOG 顶部版本 = package.json 版本', () => {
 })
 
 test('README 徽章版本 = package.json 版本', () => {
-  const badge = read('../README.md').match(/badge\/version-(\d+\.\d+\.\d+)-green/)
-  assert.ok(badge, 'README 里找不到版本徽章')
-  assert.equal(badge[1], pkg.version)
+  for (const file of ['README.md', 'README.zh.md']) {
+    const badge = read('../' + file).match(/badge\/version-(\d+\.\d+\.\d+)-green/)
+    assert.ok(badge, file + ' : badge absent')
+    assert.equal(badge[1], pkg.version, file)
+  }
 })
 
 test('CLIENT_VERSION = package.json 版本', () => {

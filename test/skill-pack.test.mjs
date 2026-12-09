@@ -98,3 +98,13 @@ test('GitHub skill：名称契约不能被其他 skill 混用', () => {
     return true
   })
 })
+
+test('Les instructions françaises renvoient à la version originale avec le même contrat d’outils', () => {
+  const pack = loadSkillPack(GITHUB_SKILL_PATH, (path, encoding) => readFileSync(new URL('../' + path, import.meta.url), encoding))
+  assert.match(pack.content, /\[English version\]\(\.\/SKILL\.en\.md\)/)
+  const original = loadSkillPack(GITHUB_SKILL_PATH.replace('SKILL.md', 'SKILL.en.md'),
+    (path, encoding) => readFileSync(new URL('../' + path, import.meta.url), encoding))
+  assert.equal(original.name, pack.name)
+  assert.equal(original.description, 'Read and handle GitHub issues, pull requests, reviews, and watcher state with the session superagent tools.')
+  assert.deepEqual(skillToolReferences(original), skillToolReferences(pack))
+})

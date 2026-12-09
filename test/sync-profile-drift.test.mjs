@@ -200,7 +200,11 @@ test('TARGETS 必须覆盖全部运行时文件，且不把 test/ docs/ 塞进�
     '这些运行时文件没进 TARGETS：改了会同步不到 profile，而 --check 仍全零（新增运行时文件必须加清单）：' + missing.join(', '))
 
   // 反向：清单里不许出现开发件 —— 否则 profile 会多出测试和文档（也不该靠递归目录把它带进来）
-  const dev = scriptTargets().filter((rel) => /^(test|docs|scripts|packages)\//.test(rel))
+  // The main plugin and the independently packaged gate CLI import this runtime module.
+  const gateDisplay = 'packages/dsh-gate/lib/display-fr.js'
+  assert.ok(readFileSync(join(ROOT, 'lib/index.js'), 'utf8').includes("from '../" + gateDisplay + "'"))
+  const dev = scriptTargets().filter((rel) =>
+    rel !== gateDisplay && /^(test|docs|scripts|packages)\//.test(rel))
   assert.deepEqual(dev, [], 'TARGETS 不该包含开发件（test/ docs/ scripts/ packages/）：' + dev.join(', '))
 
   // 只有随包发布的文件才可能出现在 profile 里：清单里写了没发布的东西，npm 安装出来的副本照样缺

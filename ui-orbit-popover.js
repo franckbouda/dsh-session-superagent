@@ -31,26 +31,26 @@ function closeReason(detail) {
  * React.createPortal 必须由调用方从宿主 react-dom 注入；普通 React export 没有它。
  * 缺少任何必需能力都会显式报错，由调用方决定是否完整保留旧实现。
  */
-export function createOrbitPopover({ React, primitives } = {}) {
+export function createOrbitPopover({ React, primitives, localize = (source) => source } = {}) {
   if (!React || typeof React.createElement !== 'function') {
-    throw new TypeError('createOrbitPopover 需要宿主 React.createElement')
+    throw new TypeError(localize('createOrbitPopover 需要宿主 React.createElement', 'createOrbitPopover requiert React.createElement'))
   }
   for (const hook of ['useRef', 'useCallback', 'useEffect']) {
     if (typeof React[hook] !== 'function') {
-      throw new TypeError(`createOrbitPopover 需要宿主 React.${hook}`)
+      throw new TypeError(localize(`createOrbitPopover 需要宿主 React.${hook}`, `createOrbitPopover requiert React.${hook}`))
     }
   }
   if (typeof React.createPortal !== 'function') {
-    throw new TypeError('createOrbitPopover 需要宿主 React.createPortal（从 react-dom 注入）')
+    throw new TypeError(localize('createOrbitPopover 需要宿主 React.createPortal（从 react-dom 注入）', 'createOrbitPopover requiert React.createPortal fourni par react-dom'))
   }
   if (!primitives || (typeof primitives !== 'object' && typeof primitives !== 'function')) {
-    throw new TypeError('createOrbitPopover 需要 DSH primitives')
+    throw new TypeError(localize('createOrbitPopover 需要 DSH primitives', 'createOrbitPopover requiert les composants DSH'))
   }
 
   const primitive = (name, kind) => {
     const value = primitives[name]
     if (kind === 'function' ? typeof value !== 'function' : !value) {
-      throw new Error(`DSH primitives.${name} 不可用；OrbitPopover 不会创建替代弹层`)
+      throw new Error(localize(`DSH primitives.${name} 不可用；OrbitPopover 不会创建替代弹层`, `Le composant DSH ${name} requis par le menu Orbit est indisponible`))
     }
     return value
   }
@@ -145,13 +145,13 @@ export function createOrbitPopover({ React, primitives } = {}) {
 
     if (!open) return null
     if (!anchorRef || typeof anchorRef !== 'object') {
-      throw new TypeError('OrbitPopover 需要调用方传入 anchorRef')
+      throw new TypeError(localize('OrbitPopover 需要调用方传入 anchorRef', 'OrbitPopover requiert une référence anchorRef'))
     }
     if (!Number.isFinite(width) || width <= 0) {
-      throw new TypeError('OrbitPopover 需要调用方传入正数 width；适配器不推导业务宽度')
+      throw new TypeError(localize('OrbitPopover 需要调用方传入正数 width；适配器不推导业务宽度', 'OrbitPopover requiert une largeur positive'))
     }
     if (!portalTarget) {
-      throw new Error('OrbitPopover portal target 不可用；不会退化为非 portal surface')
+      throw new Error(localize('OrbitPopover portal target 不可用；不会退化为非 portal surface', 'Le portail du menu Orbit est indisponible'))
     }
     // DSH 只 clamp 坐标，不会替你缩宽；368px 在 320/360px 视口会把 left 挤成负数。
     const viewportWidth = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : width + 16

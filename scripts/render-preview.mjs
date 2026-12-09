@@ -12,6 +12,9 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const previewLocale = (process.argv.find((arg) => arg.startsWith('--locale=')) || '--locale=zh').slice('--locale='.length)
+const frenchPreview = /^fr(?:[-_]|$)/i.test(previewLocale.trim())
+const sample = (zh, fr) => frenchPreview ? fr : zh
 const OUT = process.argv[2] || join(ROOT, 'preview-panel.html')
 
 // ── 假 React：只需要 createElement/useState/useEffect/useCallback/useRef/memo/Fragment ──
@@ -36,6 +39,7 @@ const React = {
 // 假宿主：只收集注册，不真的挂任何东西
 const registrations = []
 const sandbox = {
+  navigator: { language: previewLocale },
   window: {
     __ModuleLoader__: { load: (mod) => registrations.push(mod) },
     innerWidth: 1280, innerHeight: 900,
@@ -51,7 +55,7 @@ const sandbox = {
   // 页签名称的本地覆盖：预览要展示「已保存」的样子（输入框里的名字 = 生效的名字），
   // 所以像真机一样从 localStorage 读，而不是往组件里塞一个假的脏草稿。
   localStorage: {
-    getItem: (key) => (key === 'dsh-session-superagent.tab-name' ? '夜猫' : null),
+    getItem: (key) => (key === 'dsh-session-superagent.tab-name' ? sample('夜猫', 'Chouette') : null),
     setItem: () => {},
     removeItem: () => {},
   },
@@ -62,7 +66,7 @@ vm.createContext(sandbox)
 vm.runInContext(readFileSync(join(ROOT, 'client.js'), 'utf8'), sandbox)
 
 const mod = registrations[0]
-if (!mod) throw new Error('client.js 没有注册任何模块')
+if (!mod) throw new Error(sample('client.js 没有注册任何模块', 'Aucun module enregistré par client.js'))
 const slots = new Map()
 const tabDefinitions = []
 const navigationCalls = { selectPanel: [], openTab: [] }
@@ -71,7 +75,7 @@ const hostServices = {
   sidebarRight: { openTab: (...args) => { navigationCalls.openTab.push(args) } },
   sidebarRightTabs: { register: (definition) => { tabDefinitions.push(definition); return () => {} } },
   sessions: {
-    list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: '当前项目会话' }, s2: { title: '另一项目会话' } } }) },
+    list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: sample('当前项目会话', 'Session du projet') }, s2: { title: sample('另一项目会话', 'Autre session du projet') } } }) },
     refresh: async () => {},
   },
 }
@@ -93,13 +97,13 @@ const SessionDesk = slots.get('sidebar.right.pane.tab#dsh-session-superagent/ses
 const HeaderUtility = slots.get('conversation.session.header.utilities#session-superagent-current')
 const Orbit = slots.get('conversation.composer.dock#session-superagent-orbit')
 if (!Desk || !SessionDesk || !HeaderUtility || !Orbit) {
-  throw new Error('全局页/会话右栏/头部/Dock 入口注册不完整，已注册：' + [...slots.keys()].join(','))
+  throw new Error(sample('全局页/会话右栏/头部/Dock 入口注册不完整，已注册：', 'Entrées manquantes pour la vue globale, le panneau de session, l’en-tête ou le Dock. Entrées enregistrées : ') + [...slots.keys()].join(','))
 }
 if ([...slots.keys()].some((key) => key.startsWith('conversation.view#'))) {
-  throw new Error('旧 conversation.view 中栏注册必须保持删除')
+  throw new Error(sample('旧 conversation.view 中栏注册必须保持删除', 'La vue centrale conversation.view doit rester désactivée'))
 }
 if (tabDefinitions.length !== 1 || tabDefinitions[0].kind !== 'sessionSuperagent') {
-  throw new Error('sidebarRightTabs definition 未按 sessionSuperagent 注册')
+  throw new Error(sample('sidebarRightTabs definition 未按 sessionSuperagent 注册', 'L’onglet sessionSuperagent est absent de sidebarRightTabs'))
 }
 
 // ── 样本快照：覆盖各种状态（正常/暂停/异常/仅观察/隔离/退避/过滤记录/历史）──
@@ -108,7 +112,8 @@ const iso = (ms) => new Date(now - ms).toISOString()
 const snapshot = {
   loading: false, error: null,
   body: {
-    sessionTitle: 'README 收尾与发布',
+    locale: previewLocale,
+    sessionTitle: sample('README 收尾与发布', 'Finalisation du README et publication'),
     sessionGoal: null,
     // 未路由收件箱（服务端 2.0.12 起就有，面板 2.0.19 起显示）。
     // 预览里给 2 条，才能同时演练「有未路由时的提示行」与 recent 的渲染。
@@ -120,25 +125,25 @@ const snapshot = {
       ],
     },
     modular: {
-      actions: true, locale: 'zh',
+      actions: true, locale: previewLocale,
       records: {
         total: 1, counts: { open: 0, assigned: 1, waiting: 0, ended: 0 },
         records: [{ id: 'ticket:github:MYCF711/dsh-session-superagent#67', threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2 }],
         subscriptions: { active: 1, inactive: 0 },
         assignments: { total: 1, counts: { assigned: 1, waiting: 0, ended: 0 } },
-        outbox: { total: 1, records: [{ id: 'ack:67', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', channel: { type: 'ack' }, body: '处理完成，准备回写。', status: 'failed', attempts: 1, nextAt: iso(-5000), createdAt: iso(60000), updatedAt: iso(5000), lastError: '网络超时：已按退避保留，恢复后可重试。' }], counts: { pending: 0, sending: 0, sent: 0, failed: 1, gone: 0 } },
+        outbox: { total: 1, records: [{ id: 'ack:67', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', channel: { type: 'ack' }, body: sample('处理完成，准备回写。', 'Traitement terminé. La réponse est prête à être envoyée.'), status: 'failed', attempts: 1, nextAt: iso(-5000), createdAt: iso(60000), updatedAt: iso(5000), lastError: sample('网络超时：已按退避保留，恢复后可重试。', 'Délai réseau dépassé. La réponse reste en attente et pourra être renvoyée.') }], counts: { pending: 0, sending: 0, sent: 0, failed: 1, gone: 0 } },
       },
       execution: { total: 1, activeCount: 1, running: 1, queued: 0, maxWorkers: null, paused: false, current: { id: 'ticket:github:MYCF711/dsh-session-superagent#67', status: 'assigned' }, assignment: { id: 'assign:ticket:67:1', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', sessionId: 'worker-ticket:67', workdir: 'E:/temp/iso', status: 'assigned', attempts: 1 } },
       deployment: { status: 'ready', stateDir: 'E:/temp/state', problem: null, health: [{ name: 'executor', state: 'ready', detail: null }], counts: { total: 1, ready: 1, error: 0, starting: 0, paused: 0, unknown: 0 } },
-      draft: { base: { ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', body: '' }, value: { ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', body: '处理完成，准备回写。' }, revision: 0, phase: 'editing', dirty: true },
+      draft: { base: { ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', body: '' }, value: { ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', body: sample('处理完成，准备回写。', 'Traitement terminé. La réponse est prête à être envoyée.') }, revision: 0, phase: 'editing', dirty: true },
     },
     // 诊断页要用：分诊信号（事实/判断 + 权重 + 是否默认开）
     triageSignals: [
-      { key: 'reopened', label: '被重新打开', kind: 'fact', weight: 100, default: true, why: 'state_reason=reopened' },
-      { key: 'comments', label: '有人评论', kind: 'fact', weight: 10, default: true, why: '在等回应' },
-      { key: 'labels', label: '带标签', kind: 'fact', weight: 5, default: true, why: '命中过某个分类' },
-      { key: 'unassigned', label: '无人认领', kind: 'judgment', weight: 3, default: false, why: '团队经验，无官方依据' },
-      { key: 'stale', label: '长期没动静', kind: 'fact', weight: 2, default: false, why: 'open 且超过 30 天没更新' },
+      { key: 'reopened', label: sample('被重新打开', 'Élément rouvert'), kind: 'fact', weight: 100, default: true, why: 'state_reason=reopened' },
+      { key: 'comments', label: sample('有人评论', 'Commentaire reçu'), kind: 'fact', weight: 10, default: true, why: sample('在等回应', 'Une réponse est attendue') },
+      { key: 'labels', label: sample('带标签', 'Étiquette présente'), kind: 'fact', weight: 5, default: true, why: sample('命中过某个分类', 'Une catégorie correspond') },
+      { key: 'unassigned', label: sample('无人认领', 'Sans responsable'), kind: 'judgment', weight: 3, default: false, why: sample('团队经验，无官方依据', 'Appréciation de l’équipe, sans critère officiel') },
+      { key: 'stale', label: sample('长期没动静', 'Inactivité prolongée'), kind: 'fact', weight: 2, default: false, why: sample('open 且超过 30 天没更新', 'Élément ouvert sans mise à jour depuis plus de 30 jours') },
     ],
     serverVersion: '0.9.140',
     runningVersion: '0.9.140',
@@ -146,8 +151,8 @@ const snapshot = {
     routeBase: '/session-superagent',
     defaults: { sessionMaxWakes: 12, maxWakesPerHour: 6, isolateKeepDays: 3 },
     // issue #11：品牌与两家默认 ack 标签（client.js 从 /state 顶层读）
-    brandName: '主理鱼',
-    defaultAckLabels: { github: '主理鱼:已处理', gitee: '主理鱼-已处理' },
+    brandName: sample('主理鱼', 'SuperAgent'),
+    defaultAckLabels: { github: sample('主理鱼:已处理', 'traité'), gitee: sample('主理鱼-已处理', 'traité') },
     retryPolicy: { budgetAttempts: 6, slowCapMinutes: 120 },
     sessionUsage: { used: 3, cap: 12, capped: 0 },
     tokenScopes: { ok: true, scopes: ['repo', 'read:org'] },
@@ -160,7 +165,7 @@ const snapshot = {
       // s1 自守（github），s2 由 s1 分派过来的（gitee），s3 只有 owned 没有 received。
       {
         id: 'acme/widgets#s2', repo: 'acme/widgets', provider: 'gitee', sessionId: 's2', ownerSessionId: 's1',
-        intervalSec: 120, enabled: true, observe: false, title: '小组件', note: '',
+        intervalSec: 120, enabled: true, observe: false, title: sample('小组件', 'Composants'), note: '',
         lastPoll: iso(60000), lastWake: null, lastWakeCount: 0, lastAbsorbed: 0,
         filters: { labels: [], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         activeHours: null, isolated: false, workdir: null, lastWorktree: null,
@@ -176,7 +181,7 @@ const snapshot = {
       },
       {
         id: 'MYCF711/dsh-session-superagent#s1', repo: 'MYCF711/dsh-session-superagent', sessionId: 's1',
-        intervalSec: 60, enabled: true, observe: false, title: 'README 收尾与发布', note: '把 0.8.x 的文档补齐',
+        intervalSec: 60, enabled: true, observe: false, title: sample('README 收尾与发布', 'Finalisation du README et publication'), note: sample('把 0.8.x 的文档补齐', 'Compléter la documentation de la version 0.8.x'),
         lastPoll: iso(15000), lastWake: iso(300000), lastWakeCount: 3, lastAbsorbed: 1, receipt: { state: 'delivered-waiting', since: iso(300000), ageMs: 300000 },
         filters: { labels: ['ai-fix'], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         activeHours: '09:00-23:00', isolated: true, workdir: 'E:/temp/iso', lastWorktree: 'E:/temp/iso/.dsh-zhuli/a-b',
@@ -187,18 +192,18 @@ const snapshot = {
           { at: iso(26 * 3600000), numbers: [10], ok: true, reason: null },
           { at: iso(50 * 3600000), numbers: [9], ok: false, reason: 'cap-session' },
         ],
-        filteredLog: [{ number: 7, title: '机器人提的依赖升级', reason: '机器人', at: iso(120000) }],
+        filteredLog: [{ number: 7, title: sample('机器人提的依赖升级', 'Mise à jour des dépendances proposée par un robot'), reason: sample('机器人', 'Robot'), at: iso(120000) }],
       },
       {
         id: 'MYCF711/dsh-GOkifu-compact#s2', repo: 'MYCF711/dsh-GOkifu-compact', sessionId: 's2',
-        intervalSec: 120, enabled: false, observe: true, title: '联调会话',
-        lastPoll: iso(900000), lastDeferred: '仅观察：本轮本会唤醒 2 条（#4 #3）',
+        intervalSec: 120, enabled: false, observe: true, title: sample('联调会话', 'Session d’intégration'),
+        lastPoll: iso(900000), lastDeferred: sample('仅观察：本轮本会唤醒 2 条（#4 #3）', 'Observation seule : deux éléments auraient déclenché un réveil (#4 et #3).'),
         filters: { labels: [], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         history: [], filteredLog: [],
       },
       {
         id: 'a/b#s3', repo: 'someone/broken-repo', sessionId: 's3', intervalSec: 30, enabled: true,
-        title: '出错示例', lastPoll: iso(5000), lastError: 'gh: Not Found (HTTP 404)（仓库不存在或没权限：检查 owner/name）',
+        title: sample('出错示例', 'Exemple d’erreur'), lastPoll: iso(5000), lastError: sample('gh: Not Found (HTTP 404)（仓库不存在或没权限：检查 owner/name）', 'gh: Not Found (HTTP 404). Vérifiez le nom du dépôt et vos droits d’accès.'),
         consecutiveFailures: 2, nextAt: new Date(now + 180000).toISOString(),
         filters: { labels: [], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         history: [], filteredLog: [],
@@ -276,7 +281,9 @@ const DOCK_CSS = clientSrc.slice(dockHead, dockTail)
 // 「一条守都没有时面板长什么样」「守失败时红字长什么样」谁也没见过。这里单独造三份：
 // 字段与真机 /state 返回同形，只改各自状态关心的那几个键，其余共用一个基座，避免三份快照漂移。
 const baseBody = (over = {}) => ({
-  sessionTitle: '新会话',
+  locale: previewLocale,
+  defaultAckLabels: snapshot.body.defaultAckLabels,
+  sessionTitle: sample('新会话', 'Nouvelle session'),
   sessionGoal: null,
   serverVersion: '0.9.183',
   runningVersion: '0.9.183',
@@ -299,7 +306,7 @@ const baseWatcher = (over = {}) => ({
   intervalSec: 60,
   enabled: true,
   observe: false,
-  title: 'README 收尾与发布',
+  title: sample('README 收尾与发布', 'Finalisation du README et publication'),
   lastPoll: iso(5000),
   lastWake: iso(1800000),
   filters: { labels: [], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
@@ -315,12 +322,12 @@ const emptySnapshot = { loading: false, error: null, body: baseBody() }
 const errorSnapshot = {
   loading: false, error: null,
   body: baseBody({
-    sessionTitle: '发布 0.9.184',
+    sessionTitle: sample('发布 0.9.184', 'Publier la version 0.9.184'),
     watchers: [baseWatcher({
-      title: '发布 0.9.184',
+      title: sample('发布 0.9.184', 'Publier la version 0.9.184'),
       lastPoll: iso(28 * 60000),
       lastWake: iso(3 * 3600000),
-      lastError: 'GitHub API 请求: 401 Unauthorized（gh 登录失效：跑 gh auth login，或在面板填 token）',
+      lastError: sample('GitHub API 请求: 401 Unauthorized（gh 登录失效：跑 gh auth login，或在面板填 token）', 'API GitHub : 401 Unauthorized. Reconnectez-vous avec gh auth login ou saisissez un jeton dans le panneau.'),
       lastErrorKind: 'auth',
       lastErrorAt: iso(28 * 60000),
       consecutiveFailures: 7,
@@ -335,16 +342,16 @@ const errorSnapshot = {
 const pausedSnapshot = {
   loading: false, error: null,
   body: baseBody({
-    sessionTitle: '联调会话',
+    sessionTitle: sample('联调会话', 'Session d’intégration'),
     credentials: { token: 'configured', sshKeyPath: 'none' },
     watchers: [baseWatcher({
       repo: 'MYCF711/dsh-GOkifu-compact',
-      title: '联调会话',
+      title: sample('联调会话', 'Session d’intégration'),
       enabled: false,
       lastPoll: iso(10 * 60000),
       lastWake: iso(2 * 3600000),
       activeHours: '09:00-23:00',
-      lastDeferred: '不在活跃时段（09:00-23:00 之外）：只攒条目，不唤醒',
+      lastDeferred: sample('不在活跃时段（09:00-23:00 之外）：只攒条目，不唤醒', 'Hors plage active (09:00–23:00). Les éléments sont conservés pour le prochain réveil.'),
       deferReason: 'active-hours',
     })],
   }),
@@ -353,10 +360,10 @@ const pausedSnapshot = {
 const stalledSnapshot = {
   loading: false, error: null,
   body: baseBody({
-    sessionTitle: '无头联调会话',
+    sessionTitle: sample('无头联调会话', 'Session d’intégration sans interface'),
     credentials: { token: 'configured', sshKeyPath: 'none' },
     watchers: [baseWatcher({
-      title: '无头联调会话', enabled: true, lastPoll: iso(2 * 3600000), poll: 'boot-miss',
+      title: sample('无头联调会话', 'Session d’intégration sans interface'), enabled: true, lastPoll: iso(2 * 3600000), poll: 'boot-miss',
     })],
   }),
 }
@@ -368,7 +375,7 @@ const blankForm = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssig
 const editKey = 'MYCF711/dsh-session-superagent#s1'
 const editDraft = {
   intervalSec: '60', labels: 'ai-fix', ignoreLabels: '', assignee: '', activeHours: '09:00-12:00,14:00-23:00',
-  goal: '把 0.8.x 的文档补齐', ackLabel: '主理鱼:已处理', onlyAssigned: false, onlyNewComments: false, allowAuthors: '',
+  goal: sample('把 0.8.x 的文档补齐', 'Compléter la documentation de la version 0.8.x'), ackLabel: sample('主理鱼:已处理', 'traité'), onlyAssigned: false, onlyNewComments: false, allowAuthors: '',
   observe: false, isolated: true, workdir: 'E:/temp/iso', batchLimit: '', maxWakesPerHour: '',
   sessionMaxWakes: '', isolateKeepDays: '', maxIsolated: '', priorityReopened: true,
   priorityComments: true, priorityLabels: true, priorityUnassigned: false, priorityStale: false,
@@ -376,10 +383,10 @@ const editDraft = {
 const editingHooks = (dirty = false, snap = snapshot) => {
   const hooks = deskHooks({ snap })
   hooks[8] = editKey
-  hooks[9] = { ...editDraft, goal: dirty ? '修改后的目标' : editDraft.goal }
+  hooks[9] = { ...editDraft, goal: dirty ? sample('修改后的目标', 'Objectif modifié') : editDraft.goal }
   return hooks
 }
-const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = '主理鱼' } = {}) => [
+const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = sample('主理鱼', 'SuperAgent') } = {}) => [
   snap, tab, notice, blankForm, '', '', false, [], null, {}, '', glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // 末尾：ghDir / giteeToken / traceResult / updateResult / tabName
   tabName,
 ]
@@ -394,41 +401,41 @@ const modularHooks = ({ detail = false, confirm = false, snap = snapshot } = {})
   return hooks
 }
 const scenarios = [
-  { name: '总览', hooks: deskHooks({}) },
-  { name: '行内编辑', hooks: editingHooks(false) },
-  { name: '行内编辑（已修改）', hooks: editingHooks(true) },
-  { name: '判定', hooks: deskHooks({ tab: 'judge' }) },
-  { name: '模块化任务', hooks: modularHooks() },
-  { name: '模块化任务（Ticket 详情）', hooks: modularHooks({ detail: true }) },
-  { name: '模块化任务（停止确认）', hooks: modularHooks({ confirm: true }) },
-  { name: '触发', hooks: deskHooks({ tab: 'trigger' }) },
+  { name: sample('总览', 'Vue d’ensemble'), hooks: deskHooks({}) },
+  { name: sample('行内编辑', 'Édition sur place'), hooks: editingHooks(false) },
+  { name: sample('行内编辑（已修改）', 'Édition sur place avec modifications'), hooks: editingHooks(true) },
+  { name: sample('判定', 'Décisions'), hooks: deskHooks({ tab: 'judge' }) },
+  { name: sample('模块化任务', 'Salles'), hooks: modularHooks() },
+  { name: sample('模块化任务（Ticket 详情）', 'Salles · Détail du ticket'), hooks: modularHooks({ detail: true }) },
+  { name: sample('模块化任务（停止确认）', 'Salles · Confirmation de l’arrêt'), hooks: modularHooks({ confirm: true }) },
+  { name: sample('触发', 'Déclencheurs'), hooks: deskHooks({ tab: 'trigger' }) },
   // 页签名称：这一帧展示「已保存」的样子（输入框里就是生效中的名字；保存按钮因无改动而禁用、
   // 恢复默认可点）。不注入 toast：成功提示走 useToast 的 toastView 槽，不能拿错误色的 notice 冒充。
-  { name: '设置（来源）', hooks: deskHooks({ tab: 'settings', settingsSection: 'source', tabName: '夜猫' }) },
+  { name: sample('设置（来源）', 'Réglages · Sources'), hooks: deskHooks({ tab: 'settings', settingsSection: 'source', tabName: sample('夜猫', 'Chouette') }) },
   // 页签名称：改完之后的样子（字段里是自定义名 + 保存成功提示），深浅两套各出一张图
-  { name: '设置（凭证）', hooks: deskHooks({ tab: 'settings', settingsSection: 'creds' }) },
-  { name: '设置（诊断）', hooks: deskHooks({ tab: 'settings', settingsSection: 'diagnose' }) },
-  { name: '设置（版本与更新）', hooks: deskHooks({ tab: 'settings', settingsSection: 'update', update: { current: '0.8.45', latest: '0.9.0', hasUpdate: true, command: 'dsh plugin add dsh-session-superagent@0.9.0' } }) },
-  { name: '有新版本横幅', hooks: deskHooks({ update: { current: '0.8.45', latest: '0.9.0', hasUpdate: true } }) },
-  { name: 'Toast（保存成功）', hooks: deskHooks({ notice: { id: 't1', text: '已保存：MYCF711/dsh-session-superagent', tone: 'info' } }) },
-  { name: 'Toast（错误）', hooks: deskHooks({ notice: { id: 't2', text: '保存失败：gh: Not Found (HTTP 404)', tone: 'error' } }) },
-  { name: '术语表', hooks: deskHooks({ glossary: true }) },
-  { name: '总览（已按异常筛选）', hooks: [{ loading: false, error: null, body: snapshot.body }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null, false, 'error'] },
-  { name: '空态（一条都没有）', hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: '新会话', credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] } }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
-  { name: '空态（判定页）', hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: '新会话', credentials: {}, watchers: [] } }, 'judge', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
+  { name: sample('设置（凭证）', 'Réglages · Identifiants'), hooks: deskHooks({ tab: 'settings', settingsSection: 'creds' }) },
+  { name: sample('设置（诊断）', 'Réglages · Diagnostic'), hooks: deskHooks({ tab: 'settings', settingsSection: 'diagnose' }) },
+  { name: sample('设置（版本与更新）', 'Réglages · Version et mises à jour'), hooks: deskHooks({ tab: 'settings', settingsSection: 'update', update: { current: '0.8.45', latest: '0.9.0', hasUpdate: true, command: 'dsh plugin add dsh-session-superagent@0.9.0' } }) },
+  { name: sample('有新版本横幅', 'Bannière de mise à jour'), hooks: deskHooks({ update: { current: '0.8.45', latest: '0.9.0', hasUpdate: true } }) },
+  { name: sample('Toast（保存成功）', 'Notification · Enregistrement réussi'), hooks: deskHooks({ notice: { id: 't1', text: sample('已保存：MYCF711/dsh-session-superagent', 'Enregistré : MYCF711/dsh-session-superagent'), tone: 'info' } }) },
+  { name: sample('Toast（错误）', 'Notification · Erreur'), hooks: deskHooks({ notice: { id: 't2', text: sample('保存失败：gh: Not Found (HTTP 404)', 'Échec de l’enregistrement : gh: Not Found (HTTP 404)'), tone: 'error' } }) },
+  { name: sample('术语表', 'Glossaire'), hooks: deskHooks({ glossary: true }) },
+  { name: sample('总览（已按异常筛选）', 'Vue d’ensemble filtrée sur les erreurs'), hooks: [{ loading: false, error: null, body: snapshot.body }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null, false, 'error'] },
+  { name: sample('空态（一条都没有）', 'Vue d’ensemble sans suivi'), hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: sample('新会话', 'Nouvelle session'), credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] } }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
+  { name: sample('空态（判定页）', 'Décisions sans suivi'), hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: sample('新会话', 'Nouvelle session'), credentials: {}, watchers: [] } }, 'judge', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
   // 空态 / 错误态 / 暂停态：这三态以前没有出过图，各自出 shot-empty / shot-error / shot-paused
-  { name: '空态（无守）', hooks: deskHooks({ snap: emptySnapshot }) },
-  { name: '错误态（守失败）', hooks: deskHooks({ snap: errorSnapshot }) },
-  { name: '暂停态（已停用）', hooks: deskHooks({ snap: pausedSnapshot }) },
-  { name: '轮询停摆（headless）', hooks: deskHooks({ snap: stalledSnapshot }) },
-  { name: '读取失败', hooks: [{ loading: false, error: 'Failed to fetch', body: null }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
+  { name: sample('空态（无守）', 'Aucun suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
+  { name: sample('错误态（守失败）', 'Suivi en erreur'), hooks: deskHooks({ snap: errorSnapshot }) },
+  { name: sample('暂停态（已停用）', 'Suivi suspendu'), hooks: deskHooks({ snap: pausedSnapshot }) },
+  { name: sample('轮询停摆（headless）', 'Vérifications interrompues en mode sans interface'), hooks: deskHooks({ snap: stalledSnapshot }) },
+  { name: sample('读取失败', 'Échec du chargement'), hooks: [{ loading: false, error: 'Failed to fetch', body: null }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
 ]
 
 const orbitWatchers = [
   // 第一条带 lastWakeItem：预览图要能看出「最近唤醒的是哪一条」（编号 + 标题 + 时间）
-  { repo: 'MYCF711/dsh-go', sessionId: 'session-c0a5847a-d34c-4281-8521-54384849d956', title: '用 Go 实现 DSH 插件化方案', enabled: true, intervalSec: 120, lastPoll: new Date(Date.now() - 83000).toISOString(), lastWake: new Date(Date.now() - 3600000).toISOString(), lastWakeCount: 2, lastWakeItem: { number: '128', title: '插件在 0.2.3 下报 tool already registered', kind: 'issue' }, activeHours: '09:00-23:00', isolated: true, workdir: 'E:/temp/iso', receipt: { state: 'delivered-waiting', since: new Date(Date.now() - 3600000).toISOString(), ageMs: 3600000 } },
-  { repo: 'MYCF711/dsh-go', sessionId: 'session-685dfadb-f641-4a4f-95d7-6b659ee238d6', title: '询问当前情况', enabled: false, intervalSec: 120, lastPoll: new Date(Date.now() - 3 * 3600000).toISOString(), activeHours: '09:00-23:00' },
-  { repo: 'acme/web', sessionId: 'session-7f7155cf-20f0-4d9a', title: '前端修 bug', enabled: true, intervalSec: 60, lastPoll: new Date(Date.now() - 5000).toISOString(), consecutiveFailures: 2, nextAt: new Date(Date.now() + 45000).toISOString(), lastError: 'GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）' },
+  { repo: 'MYCF711/dsh-go', sessionId: 'session-c0a5847a-d34c-4281-8521-54384849d956', title: sample('用 Go 实现 DSH 插件化方案', 'Développer une extension DSH en Go'), enabled: true, intervalSec: 120, lastPoll: new Date(Date.now() - 83000).toISOString(), lastWake: new Date(Date.now() - 3600000).toISOString(), lastWakeCount: 2, lastWakeItem: { number: '128', title: sample('插件在 0.2.3 下报 tool already registered', 'La version 0.2.3 signale « tool already registered »'), kind: 'issue' }, activeHours: '09:00-23:00', isolated: true, workdir: 'E:/temp/iso', receipt: { state: 'delivered-waiting', since: new Date(Date.now() - 3600000).toISOString(), ageMs: 3600000 } },
+  { repo: 'MYCF711/dsh-go', sessionId: 'session-685dfadb-f641-4a4f-95d7-6b659ee238d6', title: sample('询问当前情况', 'Faire le point'), enabled: false, intervalSec: 120, lastPoll: new Date(Date.now() - 3 * 3600000).toISOString(), activeHours: '09:00-23:00' },
+  { repo: 'acme/web', sessionId: 'session-7f7155cf-20f0-4d9a', title: sample('前端修 bug', 'Corriger un défaut de l’interface'), enabled: true, intervalSec: 60, lastPoll: new Date(Date.now() - 5000).toISOString(), consecutiveFailures: 2, nextAt: new Date(Date.now() + 45000).toISOString(), lastError: sample('GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）', 'API GitHub : 401. Reconnectez-vous avec gh auth login ou saisissez un jeton dans le panneau.') },
 ]
 
 const shown = ONLY_NAME ? scenarios.filter((s) => s.name.includes(ONLY_NAME)) : scenarios
@@ -436,14 +443,14 @@ const sessionSnapshot = {
   ...snapshot,
   body: {
     ...snapshot.body,
-    sessionTitle: '当前项目会话',
+    sessionTitle: sample('当前项目会话', 'Session du projet'),
     watchers: snapshot.body.watchers.filter((watcher) => watcher.sessionId === 's1'),
   },
 }
 const sessionScenarios = [
-  { name: '会话右栏 · 模块化任务', hooks: modularHooks({ snap: sessionSnapshot }) },
-  { name: '会话右栏 · 行内编辑', hooks: editingHooks(false, sessionSnapshot) },
-  { name: '会话右栏 · 空态', hooks: deskHooks({ snap: emptySnapshot }) },
+  { name: sample('会话右栏 · 模块化任务', 'Panneau de session · Salles'), hooks: modularHooks({ snap: sessionSnapshot }) },
+  { name: sample('会话右栏 · 行内编辑', 'Panneau de session · Édition sur place'), hooks: editingHooks(false, sessionSnapshot) },
+  { name: sample('会话右栏 · 空态', 'Panneau de session sans suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
 ]
 const sessionShown = ONLY_NAME ? sessionScenarios.filter((s) => s.name.includes(ONLY_NAME)) : sessionScenarios
 
@@ -506,15 +513,15 @@ const headerSection = (() => {
   hookQueue = [null, false]
   hookIndex = 0
   const tree = HeaderUtility({ sessionId: 's1' })
-  return '<h2 class="preview-title">会话头部入口</h2><div class="preview-frame">' + render(tree) + '</div>'
+  return sample('<h2 class="preview-title">会话头部入口</h2><div class="preview-frame">', '<h2 class="preview-title">En-tête de session</h2><div class="preview-frame">') + render(tree) + '</div>'
 })()
 
 const orbitSection = (() => {
   hookQueue = [orbitWatchers, true, { x: 200, y: 400 }]
   hookIndex = 0
   const tree = Orbit()
-  return '<h2 class="preview-title">卫星环弹层（点开状态栏圆环后的样子）</h2>'
-    + '<div class="preview-popover">' + render(tree) + '<div class="preview-mask">宿主里弹层浮在这层内容之上</div></div>'
+  return sample('<h2 class="preview-title">卫星环弹层（点开状态栏圆环后的样子）</h2>', '<h2 class="preview-title">Fenêtre Orbit ouverte depuis la barre d’état</h2>')
+    + '<div class="preview-popover">' + render(tree) + sample('<div class="preview-mask">宿主里弹层浮在这层内容之上</div></div>', '<div class="preview-mask">Dans DSH, la fenêtre flotte au-dessus de ce contenu.</div></div>')
 })()
 
 const ONLY_POPOVER = process.argv.includes('--popover')
@@ -531,13 +538,13 @@ const themeBlock = (label, tokens) => '<section>'
   + '<div class="themed" style="' + tokens.split(String.fromCharCode(10)).join(' ') + '">'
   + (ONLY_NAME ? '' : orbitSection)
   + headerSection
-  + '<h2 class="preview-title">左侧全局中枢</h2>' + sectionsForTheme
+  + sample('<h2 class="preview-title">左侧全局中枢</h2>', '<h2 class="preview-title">Vue globale</h2>') + sectionsForTheme
   + sessionSectionsForTheme
   + '</div></section>'
 
 
 
-const html = '<!doctype html><meta charset="utf-8"><title>主理鱼面板预览（浅色 / 深色）</title>'
+const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板预览（浅色 / 深色）</title>', '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Aperçu du panneau SuperAgent en thèmes clair et sombre</title>')
   + '<style>'
   + 'body{font:14px/1.45 -apple-system,"Segoe UI",system-ui,sans-serif;background:#eef1f4;margin:0;padding:24px;color:#1f2328}'
   + '.theme-name{font-size:18px;margin:28px 0 4px}'
@@ -560,12 +567,12 @@ const html = '<!doctype html><meta charset="utf-8"><title>主理鱼面板预览�
   + (process.argv.includes('--outline') ? '.dt-page > * { outline: 1px dashed #f0f !important; }' : '')
   + '</style>'
   + (process.argv.includes('--measure') ? '<script>window.addEventListener("load", function () { var body = document.querySelectorAll(".dt-ticket-body")[0]; var rows = []; rows.push("body h" + Math.round(body.getBoundingClientRect().height)); Array.prototype.forEach.call(body.children, function (el) { var r = el.getBoundingClientRect(); rows.push((el.className.split(" ")[0] || el.tagName) + " h" + Math.round(r.height) + " " + (el.textContent || "").slice(0, 14)); }); var pre = document.createElement("pre"); pre.id = "measure"; pre.textContent = rows.join(" | "); document.body.insertBefore(pre, document.body.firstChild); });</script>' : '')
-  + '<div style="font:13px/1.5 system-ui;opacity:.75">主理鱼最终导航静态预览（无旧 conversation.view 中栏）—— 真实 client.js 渲染的 DOM + 移植的官方 CSS。'
-  + '仅保留左侧全局中枢、会话右栏、头部入口与 Dock/Orbit；兜底色值只是近似（真机以宿主注入的 --dsw-alias-* 为准）。</div>'
+  + sample('<div style="font:13px/1.5 system-ui;opacity:.75">主理鱼最终导航静态预览（无旧 conversation.view 中栏）—— 真实 client.js 渲染的 DOM + 移植的官方 CSS。', '<div style="font:13px/1.5 system-ui;opacity:.75">Aperçu de la navigation du plugin, généré avec le DOM de client.js et les styles de DSH. ')
+  + sample('仅保留左侧全局中枢、会话右栏、头部入口与 Dock/Orbit；兜底色值只是近似（真机以宿主注入的 --dsw-alias-* 为准）。</div>', 'La vue globale, le panneau de session, l’en-tête et le Dock/Orbit utilisent ici des couleurs de démonstration. DSH fournit les couleurs exactes dans --dsw-alias-*.</div>')
   + (ONLY_POPOVER
-    ? (process.argv.includes('--dark') ? themePopover('深色主题', darkTokens) : themePopover('浅色主题', lightTokens) + themePopover('深色主题', darkTokens))
-    : (process.argv.includes('--dark') ? themeBlock('深色主题', darkTokens) : themeBlock('浅色主题', lightTokens) + themeBlock('深色主题', darkTokens)))
+    ? (process.argv.includes('--dark') ? themePopover(sample('深色主题', 'Thème sombre'), darkTokens) : themePopover(sample('浅色主题', 'Thème clair'), lightTokens) + themePopover(sample('深色主题', 'Thème sombre'), darkTokens))
+    : (process.argv.includes('--dark') ? themeBlock(sample('深色主题', 'Thème sombre'), darkTokens) : themeBlock(sample('浅色主题', 'Thème clair'), lightTokens) + themeBlock(sample('深色主题', 'Thème sombre'), darkTokens)))
 
 writeFileSync(outArg, html)
-console.log('已写出：' + outArg)
-console.log('字节：' + html.length)
+console.log(sample('已写出：', 'Fichier généré : ') + outArg)
+console.log(sample('字节：', 'Taille en octets : ') + Buffer.byteLength(html))

@@ -9,11 +9,11 @@ import { join } from 'node:path'
 export const CASES = [
   {
     name: 'README 数字漂移',
-    files: ['README.md'],
+    files: ['README.zh.md'],
     kb: 'readme-numbers-come-from-code.md',
     what: 'README 写死的单测数/冷却期等与代码不一致',
     fault: (root) => {
-      const path = join(root, 'README.md')
+      const path = join(root, 'README.zh.md')
       const original = readFileSync(path, 'utf8')
       // 用 README 里现有的数字当"真实值"（它和实际用例数是否一致，由 preflight 另一条检查守）
       // Restructuration owner 2026-12-08 : README.md = fr ; le motif zh peut être absent —

@@ -147,6 +147,7 @@ const FAST = process.argv.includes('--fast')
 // PR 分支上跳过维护一致性：版本号已 bump 但 tag 只在合并后才打，这条必然红。
 // CI 里用 --no-maintenance 跳过它，改成 push 到 main 时单独跑一步。
 const SKIP_MAINTENANCE = process.argv.includes('--no-maintenance')
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 const rows = []
 // 记一项检查；耗时用「距上一项记录」的差值算出来 —— 不用改任何调用点
 let lastMark = Date.now()
@@ -200,7 +201,6 @@ const tryRun = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: ROOT, encod
     console.log('--- 失败详情结束 ---')
   }
   // README 里写着“N 项单测”：这个数最容易悄悄过期（本轮从 136 掉到 181 才发现）
-  const claimed = (readFileSync(join(ROOT, 'README.md'), 'utf8').match(/(\d+) 项单测/) || [])[1]
   const res2 = tryRun('node', ['scripts/audit-readme-tests.mjs', String(tests)], { timeout: 60000 })
   const line2 = (String(res2.stdout || '').trim().split(String.fromCharCode(10)).pop() || '无输出')
   record('README 单测数', res2.status === 0, line2.replace(/^(PASS|FAIL) README 单测数\s*/, ''))
@@ -271,7 +271,7 @@ if (!FAST) {
 // ③ profile 一致性（CI 上没有 profile，自动 SKIP）
 {
   const home = process.env.DSH_HOME || join(process.env.USERPROFILE || process.env.HOME || '', '.dsh')
-  const profileDir = join(home, 'profiles', 'desktop', 'node_modules', 'dsh-session-superagent')
+  const profileDir = join(home, 'profiles', 'desktop', 'node_modules', pkg.name)
   if (!existsSync(profileDir)) {
     console.log('SKIP profile 一致性 --check        没有 profile 安装目录（CI 环境正常）')
   } else {
@@ -289,15 +289,14 @@ if (!FAST) {
 
 // ④ 版本五处一致
 {
-  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
   const client = readFileSync(join(ROOT, 'client.js'), 'utf8')
-  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+  const readmes = ['README.md', 'README.zh.md'].map((name) => readFileSync(join(ROOT, name), 'utf8'))
   const changelog = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8')
   const clientVersion = (client.match(/const CLIENT_VERSION = '([^']+)'/) || [])[1]
-  const badge = (readme.match(/badge\/version-([0-9.]+)-green/) || [])[1]
+  const badges = readmes.map((readme) => readme.match(/badge\/version-([0-9.]+)-green/)?.[1])
   const top = (changelog.match(/## \[([0-9.]+)\]/) || [])[1]
-  const same = clientVersion === pkg.version && badge === pkg.version && top === pkg.version
-  record('版本一致（4 处）', same, `${pkg.version} / client ${clientVersion} / badge ${badge} / changelog ${top}`)
+  const same = clientVersion === pkg.version && badges.every((value) => value === pkg.version) && top === pkg.version
+  record('版本一致（4 处）', same, `${pkg.version} / client ${clientVersion} / badges ${badges.join('/')} / changelog ${top}`)
 }
 
 // ⑤ 路由面（独立脚本，注入验证也能单独跑）
@@ -530,7 +529,7 @@ if (!FAST) {
   const res = tryRun('node', ['scripts/verify-readme-claims.mjs'], { timeout: 60000 })
   const out = String(res.stdout || '')
   const bad = out.split(String.fromCharCode(10)).filter((line) => line.startsWith('FAIL ') && line.includes('：'))
-  record('README 与代码一致', res.status === 0, bad.length > 0 ? bad[0].replace(/^FAIL /, '') : '8 组说法都对得上')
+  record('README 与代码一致', res.status === 0, bad.length > 0 ? bad[0].replace(/^FAIL /, '') : 'README.md / README.zh.md')
 }
 
 // ⑥.4 面板请求体积（/state @ 20 条守，现实上限 ≤ 50 KB）
@@ -684,7 +683,7 @@ if (SKIP_MAINTENANCE) {
   // 跑全量时 here=43，而那行写「全量 42 项」就判不出来（合法值算出 42/43/44）。
   // 换 mode 就红的门禁是噪音，不是信号。
   const modes = new Set([here - 1, here, here + 1])
-  const docs = ['docs/真机验证清单.md', 'AGENTS.md', 'README.md']
+  const docs = ['docs/真机验证清单.md', 'AGENTS.md', 'README.zh.md']
   const bad = []
   for (const rel of docs) {
     let text = ''

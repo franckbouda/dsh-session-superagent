@@ -18,19 +18,19 @@ export function dismissToast(current, id) {
  * 用宿主注入的 React 与 @deepseek-ai/dsh-client-ui-primitives 创建适配器。
  * 原语必须由调用方通过 factory require 取得；本模块不做文件系统包解析。
  */
-export function createHostUi({ React, primitives } = {}) {
+export function createHostUi({ React, primitives, localize = (source) => source } = {}) {
   if (!React || typeof React.createElement !== 'function' || typeof React.cloneElement !== 'function' || typeof React.isValidElement !== 'function') {
-    throw new TypeError('createHostUi 需要宿主 React.createElement、React.cloneElement 与 React.isValidElement')
+    throw new TypeError(localize('createHostUi 需要宿主 React.createElement、React.cloneElement 与 React.isValidElement', 'createHostUi requiert React.createElement, React.cloneElement et React.isValidElement'))
   }
   if (!primitives || (typeof primitives !== 'object' && typeof primitives !== 'function')) {
-    throw new TypeError('createHostUi 需要 DSH primitives')
+    throw new TypeError(localize('createHostUi 需要 DSH primitives', 'createHostUi requiert les composants DSH'))
   }
 
   const h = React.createElement
   const primitive = (name) => {
     const value = primitives[name]
     if (!value) {
-      throw new Error(`DSH primitives.${name} 不可用；适配层不会创建替代弹层`)
+      throw new Error(localize(`DSH primitives.${name} 不可用；适配层不会创建替代弹层`, `Le composant DSH ${name} requis par la fenêtre est indisponible`))
     }
     return value
   }
@@ -44,7 +44,7 @@ export function createHostUi({ React, primitives } = {}) {
       footer,
       onClose,
       className,
-      closeLabel: '关闭',
+      closeLabel: localize('关闭', 'Fermer'),
     }, children)
   }
 
@@ -72,7 +72,7 @@ export function createHostUi({ React, primitives } = {}) {
   function Tooltip({ text, icon = 'question', warn = false, children } = {}) {
     const HostTooltip = primitive('Tooltip')
     if (typeof React.cloneElement !== 'function') {
-      throw new TypeError('Tooltip 需要宿主 React.cloneElement 以合并 trigger ref')
+      throw new TypeError(localize('Tooltip 需要宿主 React.cloneElement 以合并 trigger ref', 'L’infobulle requiert React.cloneElement pour gérer le focus du bouton'))
     }
     const [remountKey, setRemountKey] = React.useState(0)
     const [scrollFocusSuppressed, setScrollFocusSuppressed] = React.useState(false)
@@ -105,7 +105,7 @@ export function createHostUi({ React, primitives } = {}) {
         }, defaultTooltipIcon(icon))
       : children
     if (!React.isValidElement(trigger)) {
-      throw new TypeError('Tooltip children 必须是单个 React element')
+      throw new TypeError(localize('Tooltip children 必须是单个 React element', 'Le déclencheur de l’infobulle doit être un seul élément React'))
     }
     const originalRef = trigger.ref
     const setTriggerRef = React.useCallback((node) => {
