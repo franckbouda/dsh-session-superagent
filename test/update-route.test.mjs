@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import metadata from '../package.json' with { type: 'json' }
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
@@ -121,6 +124,51 @@ test('GET 保持只读；其它方法 405，均不启动 runner', async () => {
   assert.equal(put.headers.Allow, 'GET, POST')
   assert.deepEqual(put.json(), { error: 'method not allowed' })
   assert.equal(runs, 0)
+})
+
+test('#21 : registre, mise à jour et diagnostic ciblent le même paquet', async () => {
+  delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
+  const profile = 'fork-test-profile'
+  const version = '9.8.7'
+  const spec = metadata.name + '@' + version
+  const urls = []
+  globalThis.fetch = async (url) => {
+    urls.push(String(url))
+    return { ok: true, json: async () => ({ version }) }
+  }
+  const invocations = []
+  const runner = createSpawnRunner({
+    resolveCommand: () => ({ file: 'dsh-factice', args: [], env: {} }),
+    spawn(file, args) {
+      invocations.push({ file, args })
+      const child = new EventEmitter()
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = () => true
+      queueMicrotask(() => child.emit('close', 0))
+      return child
+    },
+  })
+  const route = await setup({ runner, profile })
+  const get = await route.call('GET')
+  assert.equal(get.statusCode, 200)
+  assert.equal(get.json().latest, version)
+  assert.equal(get.json().command.split(' ').at(-1), spec)
+  const post = await route.call('POST', {})
+  assert.equal(post.statusCode, 200, post.body)
+  assert.equal(post.json().ok, true)
+  assert.deepEqual(urls, ['https://registry.npmjs.org/' + encodeURIComponent(metadata.name) + '/latest'])
+  assert.deepEqual(invocations, [{ file: 'dsh-factice', args: ['plugin', '--profile', profile, 'add', spec] }])
+
+  const cli = fileURLToPath(new URL('../bin/check.mjs', import.meta.url))
+  const probe404 = 'data:text/javascript,' + encodeURIComponent('globalThis.fetch = async () => new Response(null, { status: 404 })')
+  for (const locale of ['zh', 'fr']) {
+    const result = spawnSync(process.execPath, ['--import', probe404, cli, '--locale', locale], {
+      env: process.env, encoding: 'utf8', timeout: 5000,
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.ok(result.stdout.includes('dsh plugin --profile <p> add ' + metadata.name), result.stdout)
+  }
 })
 
 test('GET 以 installedVersion 为磁盘基线，SemVer 反例与 running 漂移均准确', async () => {
