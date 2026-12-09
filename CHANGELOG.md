@@ -3,6 +3,22 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.6] - 2026-12-09
+
+Lot correctifs connecteur GitLab + état des watchers (issues #25, #26, #32, #37, #43, #44, #45, #46, #47) :
+
+- **#25** : `listGitlabMrPs` reconnaît les MR de fork dans la forme REST réelle (sans objets imbriqués) — `source_project_id`/`target_project_id` différents → résolution du projet source via `GET /projects/<id>` (un appel par ID distinct, cache par cycle) ; `headRepo` = chemin résolu, `baseRepo` = projet surveillé ; IDs égaux/absents ou résolution échouée → `null` sans crash ;
+- **#26** : `addGitlabLabel` passe en `PUT /projects/:id/issues/:iid` avec `{ add_labels: <chaîne> }` — la route `POST …/labels` n'existe pas côté GitLab (404 : l'acquittement échouait de bout en bout) et la clé `labels` de PUT remplacerait les étiquettes existantes ;
+- **#32** : `fetchGitlabLastComment` en `sort=desc&order_by=created_at` — la dernière note revient en une requête (au lieu de 5 pages × 100 en asc) ; descente seulement si la page est intégralement système ; `truncated` honnête (présent même avec `comment: null`) ;
+- **#37** : `ensureGitlabLabel` pagine jusqu'à l'épuisement confirmé (`x-next-page`, plafond 50 pages = 5000 labels) — plus de POST aveugle quand la liste est incomplète (`list-incomplete`) ; 409 à la création → `{ ok: true, created: false, reason: 'already-exists' }` (idempotent) ; `gitlabLabels` pagine et expose `truncated`/`pages` ;
+- **#43** : la route HTTP `/watch` (création/édition) passe `{ revive: [id] }` à `writeState` — recréer un id supprimé depuis le panneau lève son tombstone ; les écritures d'instantané antérieur sans revive restent bloquées par le tombstone ;
+- **#44** : les chemins action et création/édition de `/watch` capturent le retour de `writeState` — une erreur d'écriture durable répond 500 `state_write_failed` sans démarrer/arrêter de timer ni rendre `ok: true` ; la planification n'intervient qu'après confirmation de l'écriture ;
+- **#45** : `writeSecrets` écrit atomiquement (tmp + rename) et propage l'erreur ; `/credentials` répond 500 `secrets_write_failed` en préservant les anciennes valeurs ;
+- **#46** : `readState` restaure `.bak` quand le fichier principal manque (ENOENT) ou est illisible (EACCES/EPERM) — avant, seul le cas « JSON corrompu » tentait la restauration ; les erreurs transientes (EMFILE) et EISDIR restent sur le chemin « état vide » (le contrat « une écriture durable échouée est visible » est préservé) ;
+- **#47** : les handlers HTTP n'écrivent plus l'instantané complet relu en début de handler mais seulement le watcher visé — une pause concurrente prise sur un autre watcher survit à l'ajout ; une édition sans `enabled` explicite ne porte pas la valeur de l'instantané périmé ;
+- `test/watch-state-issues.test.mjs` : 9 cas de régression #43-#47 (routes réelles + primitives, injection de panne : répertoire non inscriptible, fichier manquant/illisible, course entre deux vues avec fetch bloqué) ;
+- compteur de tests : 1731 (1730 réussis + 1 réservé Windows).
+
 ## [0.0.5] - 2026-12-09
 
 Lot post-0.0.4 (issues #21, #67, #86) :
