@@ -164,7 +164,7 @@ node scripts/render-preview.mjs preview.html
 
 ## 十、当前基线（fork 谱系）
 
-fork `dabou-dsh-superagent` **0.0.3**（tag `v0.0.3` / Release `v0.0.3` / npm `latest=0.0.3`）；全量 **1646**（1645 通过 + 1 跳过，跳过项为 Windows 预留）、房间边界 **20/20**、preflight 项数以实际运行摘要为准（贡献归属仅 PR CI 执行，本地 / main push 为 SKIP）、UI **11/11**。
+fork `dabou-dsh-superagent` **0.0.4**（tag `v0.0.4` / Release `v0.0.4` / npm `latest=0.0.4`）；全量 **1695**（1694 通过 + 1 跳过，跳过项为 Windows 预留）、房间边界 **20/20**、preflight 项数以实际运行摘要为准（贡献归属仅 PR CI 执行，本地 / main push 为 SKIP）、UI **11/11**。
 
 上游谱系（历史，不再发布）：`MYCF711/dsh-session-superagent` 基线 2.0.113 / 1548 测试 —— 仅作分叉起点参照，见 MAINTENANCE.md「一、身份」。
 无 `webServer` 的 headless 实例已完成 `watch_start`、重新 import/apply 与 interval 恢复验收；单守异常隔离及 `lastError` 落盘有独立测试。

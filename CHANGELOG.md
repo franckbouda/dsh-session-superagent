@@ -3,6 +3,18 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.4] - 2026-12-09
+
+Lot de releases post-0.0.3 (issues #55, #59, #60, #63, #64, #76 + livraison fr du owner #78) :
+
+- **#76** : `retryAfterMs` ne bride plus les `Retry-After` supérieurs à une heure ; échéance du prochain sondage via `scheduleNextPollIso` (horloge contrôlée) ;
+- **#55** : gate couverture française + dérive i18n (`scripts/i18n-coverage.mjs`, manifeste source/cible/empreinte, étape CI des deux forges) ;
+- **#59** : fixture GitLab de forme réelle assainie + mesure du coût des polls (`scripts/measure-poll-cost.mjs`) ;
+- **#60/#63/#64** : quota GitHub absent ≠ épuisé, suite workspace en CI isolée, profil examiné = paquet du fork ;
+- **#78 (owner)** : livraison française du plugin (locale `fr`, guides opérateur, catalogues) + restructuration README (README.md = fr, README.zh.md = zh) ;
+- gates adaptés à la restructuration README (compteur, liens, claims, cas inverse lisent les deux README) ;
+- compteur de tests : 1695.
+
 ## [0.0.3] - 2026-12-08
 
 Correctifs de l’interface pour les tickets #20, #50, #51 et #52.
