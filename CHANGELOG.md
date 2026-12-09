@@ -3,6 +3,15 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.5] - 2026-12-09
+
+Lot post-0.0.4 (issues #21, #67, #86) :
+
+- **#21** (PR #85) : la mise à jour intégrée dérive le nom du paquet des métadonnées du fork — `lib/update.js` exporte `UPDATE_PACKAGE_NAME`, la consultation du registre npm, la commande générée et le diagnostic `bin/check.mjs` l'utilisent (le champ `name` du paquet installé) ; le conseil chinois du HTTP 404 ne recommande plus le paquet amont. Test : `test/update-route.test.mjs` (registre + CLI en zh et fr) ;
+- **#86** (PR #87) : workflow GitHub Actions de publication npm sur demande (`.github/workflows/publish-npm.yml`) — simulation sans droit de publication par défaut ; publication OIDC (Trusted Publishing) sur `main` avec version exacte ; contrôles du commit, du tag, de la dernière release stable et de l'empreinte SHA-256 du tarball avant l'écriture npm ; `UPDATING.md` documente la procédure et la configuration du Trusted Publisher ;
+- **#67** : suppression des sept scripts de modification ponctuelle de la racine (addb4, addpc, cl79, fixlim, fixprio, fixrule1, regexfix — effets déjà intégrés à l'arbre, aucun appelant suivi) et du `index.js` racine, copie périmée de `lib/index.js` commise par erreur dans c23f884 : jamais chargée (`main` = `lib/index.js`), jamais publiée, aucune référence dans scripts/, test/ ou lib/ ;
+- manifeste i18n régénéré (empreinte CHANGELOG.md) ; compteur de tests : 1703 (1702 réussis + 1 réservé Windows).
+
 ## [0.0.4] - 2026-12-09
 
 Lot de releases post-0.0.3 (issues #55, #59, #60, #63, #64, #76 + livraison fr du owner #78) :
