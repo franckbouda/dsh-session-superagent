@@ -7,9 +7,9 @@
 // 这个脚本**不依赖宿主加载**：它只看包本身、状态目录、凭证文件，以及（可选）探测宿主端口。
 //
 // 用法：
-//   npx dsh-session-superagent            # = check
-//   npx dsh-session-superagent check      # 同上
-//   npx dsh-session-superagent check --port 65466
+//   npx dabou-dsh-superagent            # = check
+//   npx dabou-dsh-superagent check      # 同上
+//   npx dabou-dsh-superagent check --port 65466
 //
 // 退出码：0 = 一切正常；1 = 有问题（详情会打印出来）。
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -39,8 +39,11 @@ if (missing.length > 0) fail(say`安装副本缺文件：${missing.join('、')}�
 else ok(say`安装副本完整（${NEEDED.length} 个必需文件都在）`)
 
 let version = '?'
+let packageName = ''
 try {
-  version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
+  const metadata = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+  version = metadata.version
+  if (typeof metadata.name === 'string') packageName = metadata.name
   ok(say`版本 ${version}`)
 } catch {
   fail(say`package.json 读不出来 —— 安装副本损坏，重装一次`)
@@ -82,7 +85,8 @@ const probe = async () => {
   try {
     const res = await fetch('http://127.0.0.1:' + port + '/session-superagent/state', { signal: AbortSignal.timeout(2500) })
     if (res.status === 404) {
-      warn(say`宿主在 ${port} 上，但没挂这个插件 —— 装进 profile 了吗？（dsh plugin --profile <p> add dsh-session-superagent）`)
+      const hint = packageName ? say`（dsh plugin --profile <p> add ${packageName}）` : ''
+      warn(say`宿主在 ${port} 上，但没挂这个插件 —— 装进 profile 了吗？${hint}`)
       return
     }
     if (!res.ok) {
