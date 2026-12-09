@@ -12,7 +12,7 @@ import {
   GITLAB_API, gitlabProjectId, normalizeGitlabState, normalizeGitlabItem, normalizeGitlabList,
   listGitlabItems, fetchGitlabLastComment, fetchGitlabItemComments, addGitlabComment, addGitlabLabel,
   gitlabWhoami, gitlabRepo, getGitlabItem, mapGitlabRepoAccess,
-  DEFAULT_ACK_LABEL_GITLAB, isValidGitlabLabel, suggestGitlabLabel, ensureGitlabLabel, gitlabHasLabel,
+  DEFAULT_ACK_LABEL_GITLAB, isValidGitlabLabel, suggestGitlabLabel, ensureGitlabLabel, gitlabHasLabel, gitlabLabels,
   listGitlabMrPs, fetchGitlabMrComments, fetchGitlabMrApprovals,
 } from '../lib/gitlab.js'
 
@@ -435,6 +435,103 @@ test('ensureGitlabLabel：已存在 → 不 POST；列标签失败 → 绝不盲
   assert.equal(r5.ok, false)
   assert.equal(r5.reason, 'invalid-name', '非空但含控制字符 → invalid-name')
   assert.equal(r5.suggestion, DEFAULT_ACK_LABEL_GITLAB)
+})
+
+// ---------------------------------------------------------------------------
+// #37 : au-delà de la première page — pagination jusqu'à épuisement confirmé
+// ---------------------------------------------------------------------------
+
+const fillerLabels = (page) => Array.from({ length: 100 }, (_, i) => ({ name: 'label-' + page + '-' + i, color: '#ffffff' }))
+
+test('#37 régression : label en page 6 — pagination jusqu’à épuisement confirmé → trouvé sans POST', async () => {
+  const pages = []
+  const posts = []
+  const fetchImpl = async (url, init) => {
+    if (init && init.method === 'POST') { posts.push(url); return created201() }
+    const page = Number(new URL(url).searchParams.get('page'))
+    pages.push(page)
+    if (page < 6) return okRes(fillerLabels(page), { 'x-next-page': String(page + 1) })
+    return okRes([{ name: '主理鱼:已处理', color: '#ededed' }], { 'x-next-page': '' })
+  }
+  const res = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  assert.equal(res.ok, true)
+  assert.equal(res.created, false)
+  assert.equal(res.reason, 'already-exists', 'label page 6 : trouvé après pagination, sans POST aveugle (ancien plafond 5 pages → POST → 409 → create-failed)')
+  assert.deepEqual(pages, [1, 2, 3, 4, 5, 6], 'paginate jusqu’à l’épuisement confirmé (x-next-page vide)')
+  assert.equal(posts.length, 0)
+})
+
+test('#37 garde : 403 en cours de pagination → list-failed, jamais de POST aveugle', async () => {
+  const posts = []
+  const fetchImpl = async (url, init) => {
+    if (init && init.method === 'POST') { posts.push(url); return created201() }
+    const page = Number(new URL(url).searchParams.get('page'))
+    if (page === 1) return okRes(fillerLabels(1), { 'x-next-page': '2' })
+    return errRes(403, '403 Forbidden')
+  }
+  const res = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  assert.equal(res.ok, false)
+  assert.equal(res.reason, 'list-failed')
+  assert.equal(res.status, 403)
+  assert.equal(posts.length, 0, 'G6 : lecture impossible → jamais de POST aveugle')
+})
+
+test('#37 régression : 409 à la création → {ok:true, created:false, reason:already-exists} (idempotent, deux appels)', async () => {
+  let posts = 0
+  const fetchImpl = async (url, init) => {
+    if (init && init.method === 'POST') { posts += 1; return errRes(409, '{"message":"Label already exists"}') }
+    return okRes([], {})
+  }
+  const first = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  assert.equal(first.ok, true, '409 = la label existe déjà (course entre GET et POST) : succès idempotent, pas create-failed')
+  assert.equal(first.created, false)
+  assert.equal(first.reason, 'already-exists')
+  const second = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  assert.equal(second.ok, true)
+  assert.equal(second.reason, 'already-exists', 'second appel : même idempotence')
+  assert.equal(posts, 2, 'un POST par appel, chacun mappé sur already-exists')
+})
+
+test('#37 régression : plafond de pagination sans épuisement confirmé → list-incomplete, pas de POST', async () => {
+  let gets = 0
+  const posts = []
+  const fetchImpl = async (url, init) => {
+    if (init && init.method === 'POST') { posts.push(url); return created201() }
+    gets += 1
+    return okRes(fillerLabels(gets), { 'x-next-page': String(gets + 1) })
+  }
+  const res = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  assert.equal(res.ok, false)
+  assert.equal(res.reason, 'list-incomplete', 'plafond atteint sans épuisement confirmé → signaler au lieu de POSTer aveuglement')
+  assert.equal(posts.length, 0, 'jamais de POST aveugle quand la lecture est incomplète')
+  assert.equal(gets, 50, 'plafond = 50 pages (5000 labels)')
+})
+
+test('#37 : gitlabLabels (diagnostic) pagine jusqu’à l’épuisement et expose la limite atteinte', async () => {
+  // ① Pagination : label en page 3 → présent dans data, truncated:false
+  const fetchImpl = async (url) => {
+    const page = Number(new URL(url).searchParams.get('page'))
+    if (page < 3) return okRes(fillerLabels(page), { 'x-next-page': String(page + 1) })
+    return okRes([{ name: '主理鱼:已处理' }], { 'x-next-page': '' })
+  }
+  const res = await gitlabLabels({ repo: 'o/r', fetchImpl })
+  assert.equal(res.ok, true)
+  assert.equal(res.data.length, 201, '3 pages : 100 + 100 + 1')
+  assert.ok(gitlabHasLabel(res.data, '主理鱼:已处理'), 'label page 3 : trouvé par le diagnostic (l’ancien code lisait 1 seule page)')
+  assert.equal(res.truncated, false)
+
+  // ② Plafond sans épuisement → truncated:true explicite (honnêteté du diagnostic)
+  let gets = 0
+  const endless = async () => { gets += 1; return okRes(fillerLabels(gets), { 'x-next-page': String(gets + 1) }) }
+  const capped = await gitlabLabels({ repo: 'o/r', fetchImpl: endless })
+  assert.equal(capped.ok, true)
+  assert.equal(capped.truncated, true, 'limite atteinte → truncated exposé dans le résultat')
+  assert.equal(gets, 50, 'même plafond borné que ensureGitlabLabel')
+
+  // ③ Échec → {ok:false, status} structuré, forme inchangée
+  const failed = await gitlabLabels({ repo: 'o/r', fetchImpl: async () => errRes(401) })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.status, 401)
 })
 
 test('标签名规则：GitLab 无 Gitee 式白名单 —— 单冒号/空格合法（逆对照），空/控制字符非法', () => {
