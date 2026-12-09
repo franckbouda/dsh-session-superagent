@@ -19,7 +19,9 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const REPO = 'MYCF711/dsh-session-superagent'
+// Issue #70 : le script doit viser le FORK publié (tag / Release / npm du fork), pas
+// l'amont. Override possible via SUPERAGENT_RELEASE_REPO pour les clones hors fork.
+const REPO = process.env.SUPERAGENT_RELEASE_REPO || 'franckbouda/dsh-session-superagent'
 const LF = String.fromCharCode(10)
 const args = new Set(process.argv.slice(2))
 const DRY = args.has('--dry-run')

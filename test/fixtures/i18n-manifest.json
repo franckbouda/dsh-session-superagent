@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T00:09:29.248Z",
+  "generatedAt": "2026-12-09T11:47:57.879Z",
   "sources": 387,
   "targets": 34,
   "coverage": 8.8,
@@ -11,13 +11,13 @@
       "parity": "ok"
     },
     "AGENTS.md": {
-      "fp": "70dff022b2240792",
+      "fp": "9bf1f981dbc6904b",
       "target": "AGENTS.fr.md",
       "targetFp": "23c03d24849b3915",
       "parity": "ok"
     },
     "CHANGELOG.md": {
-      "fp": "5ae08963a0db8b81",
+      "fp": "91280bc566979417",
       "target": null,
       "targetFp": null
     },
@@ -39,15 +39,15 @@
       "targetFp": null
     },
     "MAINTENANCE.md": {
-      "fp": "70a846335e27065f",
+      "fp": "84433f2d273350e8",
       "target": "MAINTENANCE.fr.md",
-      "targetFp": "055bc2ca150f14dd",
+      "targetFp": "f3cb6688d859590f",
       "parity": "ok"
     },
     "README.zh.md": {
-      "fp": "e06f6091b6b911f1",
+      "fp": "f4855923ff0ab02c",
       "target": "README.md",
-      "targetFp": "7bb09c7d5880a61e",
+      "targetFp": "a492d3b9e23771e9",
       "parity": "ok"
     },
     "SECURITY.md": {
