@@ -1,76 +1,48 @@
-# MAINTENANCE.md —— 维护台账（给接手的 agent 看）
+# Reprendre la maintenance du fork
 
-> 接手前先读这一页，再按 [AGENTS.md](./AGENTS.md) 的「先定位你在哪一步」读对应文档。
-> **每次干完活必须更新「二、当前状态」与「三、下一步」** —— 这页不是历史，是交接单。
+Consultez d’abord ce registre puis les instructions du dépôt. Actualisez l’état et la prochaine étape lorsque vous transmettez le travail. Les résultats décrits dans la partie historique correspondent aux essais amont aux dates indiquées.
 
-## 一、身份
+## 1. Identifier le projet
 
-| 项 | 值 |
+| Élément | Valeur |
 |---|---|
-| 仓库 | **fork `franckbouda/dsh-session-superagent`** —— 当前谱系：所有 tag / Release / npm 都从这里出 |
-| 上游（历史） | `MYCF711/dsh-session-superagent`（`remote=upstream`）—— 分叉起点与历史快照；**不再从上游发布** |
-| 实验仓 | `MYCF711/dsh-session-superagent-refactor` —— 模块化房间重构的**历史快照**，停在 `95b5a72`。**不要从这里取版本**。 |
-| npm 包名 | `dabou-dsh-superagent`（fork 谱系；上游名 `dsh-session-superagent` 仅历史） |
-| 当前版本 | `0.0.4`（已发布：tag `v0.0.4` / GitHub Release `v0.0.4` / npm `latest=0.0.4`，main CI 双 Node 通过） |
-| 上游基线 | 上游 `MYCF711/dsh-session-superagent` 的 `0.11.0` 是**分叉起点**，不是当前能力上限 |
-| 形态 | DSH 插件：15 个工具 + 16 条路由 + 客户端面板与状态栏圆环 |
-| 目标宿主 | DeepSeek Harness `>=0.2.2-rc.1 <0.3.0-0`；Node ≥ 22.19；需已登录 `gh` CLI |
+| Dépôt du fork | `franckbouda/dsh-session-superagent` |
+| Projet amont | `MYCF711/dsh-session-superagent`, remote `upstream` |
+| Ancien dépôt expérimental | `MYCF711/dsh-session-superagent-refactor`, photographie du travail modulaire à `95b5a72` |
+| Paquet du fork | `dabou-dsh-superagent`. Le nom historique de l’amont est `dsh-session-superagent`. |
+| Version de référence | 0.0.4 pour ce registre (tag `v0.0.4` / Release `v0.0.4` / npm `latest=0.0.4`). La version effective du checkout se lit dans `package.json`. |
+| Origine de la lignée | L’amont 0.11.0 constitue le point de départ du fork. |
+| Distribution | Plugin DSH avec outils de session, routes HTTP, panneau et indicateur de barre d’état. |
+| Hôte | DeepSeek Harness `>=0.2.2-rc.1 <0.3.0-0`, Node.js 22.19 ou supérieur. GitHub peut utiliser le compte connecté à `gh`. |
 
-## 二、当前状态（2026-11-23）
+## 2. État de la refonte au 23 novembre 2026
 
-```text
-基线        上游 main@95b5a72（水位 v2 / 1.0.0）
-工作树      session-superagent-ui（基于 c80353f）；团队实现会话级导航，未推送，主仓库不改
-候选版本    2.0.0；20 个最小房间 + modular-runtime + modular-outbox-host
-默认行为    旧 watcher 仍 inline；只有显式 executionMode=worker 才创建独立 worker Session
-当前目标    左侧全局中枢 + 会话右栏 + 服务端 session scope；旧中栏已删除
-统一契约    docs/设计-会话级导航与运行时.md（结论、要求、目标、验收与 10 条踩坑）
-团队任务    task-16 后端 scope；task-17 官方 slot；task-18 共享 UI；task-19 集成；task-20/21 双盲
-```
+La version candidate amont 2.0.0 associait 20 modules à un orchestrateur et à une boîte d’envoi. La veille existante utilisait `inline` par défaut. Le réglage explicite `executionMode: worker` créait une session d’exécution dédiée. La navigation proposait un centre global à gauche et le projet courant à droite. Les écritures étaient limitées à la session concernée sur le serveur.
 
-| 资产 / 验证 | 当前结果 |
+| Domaine | Résultat historique consigné |
 |---|---|
-| 全量单测 | **1548/1548，exit 0**；隔离 preflight 41 PASS + 3 SKIP。新增右栏入口「宿主服务晚到必须补注册 definition、注册失败头部禁用」两条回归（2.0.0 真机点击报 no tab type registered），以及 Cordis 未 inject admission 可选服务代理回归 |
-| 房间边界 | **20/20 PASS**；UI audit **11/11** |
-| Outbox | 同进程单飞、跨进程租约、热重载共享 flush、不同 Ticket 排队、attempts 栅栏均有回归 |
-| 生产接线 | worker/inline、bot/系统事件、ack 操作 ID、watcher 世代、marker 分页、执行模式切换已定向复验 |
-| 草稿 | revision 乐观锁 + 旧值 409；前端保留另一标签页未保存文本 |
-| 隔离 preflight / 实例 | **exit 0：41 PASS + 3 个预期 SKIP**；`session-ui-review-preflight.log`。profile 缺失/断链/陈旧均 0；2.0.0 headless 实例 `watch_start`、重挂 interval、工具注册通过 |
-| CI 预验 / PR CI | Node **22.23.5** 按 CI 命令跑 fast preflight：**1415/1415、39 项检查 exit 0**，UI/docs 通过；`session-ui-node22-preflight.log`。Node **24.20.0** 已跑完整 preflight。GitHub PR [#2](https://github.com/MYCF711/dsh-session-superagent-refactor/pull/2) 初始 head `d356156` 的 Node 22/24 CI 均 pass（run `45170097802`）；最新 head 以 PR checks 为准 |
-| 双盲 Debug | task-20 核心重试：25 个真实 HTTP、10 类跨会话写 403、状态哈希不变、公开回归 19/19，**0 findings**；`session-ui-blind-core-retry/REPORT.md`。task-21 UI 原四项复核全部 CLOSED，独立 18/18；`session-ui-blind-ui/REPORT-RECHECK.md` |
-| UI | 新导航真实 Chromium **18/18，exit 0**；旧中栏缺席、会话隔离、全局新建、头部 pressed/toggle/Tooltip、键盘、双主题与 700px 完整矩阵通过；`session-ui-review-final-v3/`。**用户已确认整版 UI；实验仓 PR [#2](https://github.com/MYCF711/dsh-session-superagent-refactor/pull/2)** |
-| headless | 无 `webServer` 实例 `watch_start`、重新 import/apply、interval 恢复通过；单守异常不连累好守，`lastError` 落盘有回归 |
-| 双盲修正 | 正常退避/时段外不误报；长期 never、enabled 兼容、optional 缺 stable、异常筛选/Orbit/按仓库错误点均有反向用例；双主题预览含错误点 |
+| Tests et modules | 1 548 tests réussis, 20 frontières de modules validées et 11 contrôles d’interface réussis. Le contrôle préalable isolé signalait 41 réussites et trois contrôles ignorés. |
+| Boîte d’envoi | Tests des appels concurrents, des baux entre processus, de la reprise à chaud, des files par ticket et du nombre de tentatives. |
+| Exécution et brouillons | Essais des modes inline et worker, de l’acquittement et des générations de veille. Les modifications concurrentes d’un brouillon conservaient le texte local et renvoyaient HTTP 409 sur une révision obsolète. |
+| Installation de test | Chargement des outils et reprise des minuteries dans une instance headless. Le contrôle du profil isolé ne signalait aucun fichier manquant ou obsolète. |
+| CI amont | Le compte rendu Node 22.23.5 mentionne 1 415 tests, 39 contrôles et les vérifications de l’interface et des documents. Un contrôle complet a été exécuté avec Node 24.20.0. [PR expérimentale](https://github.com/MYCF711/dsh-session-superagent-refactor/pull/2) |
+| Examens indépendants | Le premier groupe a vérifié 25 requêtes HTTP et dix catégories d’écritures entre sessions. Le second a revu les quatre observations d’interface. |
+| Navigation | Le parcours Chromium historique comptait 18 réussites. Il couvrait navigation, clavier, thèmes et fenêtre de 700 px. L’accord donné à cette époque concernait cette version du dépôt expérimental. |
 
-### 本轮已修复的关键边界
+### Limites corrigées dans cette série
 
-- 活跃 `leaseUntil` 不被其他进程 recover；过期租约才允许接管，marker/messageId 负责崩溃后的远端查重。
-- 同 ctx/热重载共享 host；同 scope 共用回执，不同 scope 排队执行，A 的回执不能冒充 B。
-- bot 与无评论系统事件不 resume ended Ticket；ack ID 包含 kind/comment/note/label 与 watcher 世代。
-- inline resume 缺会话 409；busy queued 不回滚；最终失败只回滚同 assignment 世代。
-- 执行模式切换结束旧 Assignment 并解除/重建订阅；worker→inline 必须先停旧 worker。
-- 成功写盘清 `lastWriteError`；inline 不需要 `sessionController`，不再误报 paused。
-- marker 查重分页，截断显式失败；不能因一页没查到而重复评论。
+Un processus peut reprendre un message lorsque son bail expire. Les marqueurs de commentaires et les identifiants de messages facilitent la détection des envois déjà effectués. Le rechargement à chaud partage l’hôte dans le même contexte. Les accusés sont associés à leur opération, à leur périmètre et à la génération de veille.
 
-### 未验证 / 边界
+Les événements système et les robots ne réactivent pas automatiquement un ticket terminé. Une reprise inline sans session renvoie 409. Un changement de mode met fin à l’affectation précédente et reconstruit l’abonnement. Une écriture réussie efface `lastWriteError`. La détection des marqueurs consulte les pages nécessaires et signale une réponse tronquée.
 
-- **目标阻塞已解除（2026-11-23）**：用户已在独立交互实例 <http://127.0.0.1:8878/> 完成整版 UI 确认，并明确允许推实验仓分支。此前目标轮 3/4/5 与 6/7/8 的确认门已解除；主仓库仍不改，tag/Release/npm 未授权。
+### Vérifications encore ouvertes dans le registre amont
 
-- 新导航已有最终截图、真实 Chromium fixture 点击链路和用户整版确认；未验真实 DSH WebView 的读屏/触摸/IME。
-- 当前 task-20/21 两组双盲均已签收；证据范围是独立 HTTP、真实 Chromium fixture 与官方源码对照，不扩展为真实宿主长期运行通过。
-- 真实 DSH 宿主重载后的长期运行、读屏/触摸/IME；本轮不重启宿主。
-- 真实 Gitee 写操作仍未验；fake/本地归一化不能替代真实仓库回读。
-- 跨主机 NFS/SMB 锁语义、不经过本锁的外部写者、连续 24 小时运行未验。
+L’interface expérimentale a été approuvée le 23 novembre sur une instance isolée (<http://127.0.0.1:8878/>). L’essai Chromium et la comparaison avec les composants officiels n’établissaient pas le fonctionnement du lecteur d’écran, du tactile ou de la saisie IME dans le WebView de DSH. Restent également distincts les essais d’écriture Gitee, les verrous sur NFS ou SMB, les rédacteurs externes et une exécution continue de 24 heures.
 
-### 非回环 IPv4 同源写入（待上游评审）
+### Écritures de même origine depuis une adresse IPv4
 
-- 运行中的 2.0.2 已复现：同源 IPv4 写请求被回环白名单误拒。候选修复只改共享服务端门禁，按宿主实际监听来源校验，不改客户端及会话隔离。
-- 路由与更新接口 118 项通过；全量单测 1492 通过、1 跳过、0 失败。README 计数已同步并复验；完整 preflight 未全绿，尚有 profile 自检、深色对比度和维护一致性三项待核对。隔离 DSH 0.2.2-rc.5（非回环 IPv4、端口 61070）加载候选版本后，Chrome 从面板提交新增 watcher，带同源 Origin 返回 200，状态读回一致；测试 watcher 删除后读回确认不存在。隔离实例已退出，未重启原宿主。
+Le registre décrit un défaut de l’amont 2.0.2 sur une instance écoutant hors de l’adresse de bouclage. L’adaptation proposée utilisait l’origine réellement servie par l’hôte. L’essai a couvert 118 vérifications des routes et de la mise à jour. La suite comptait 1 492 réussites et un cas ignoré. Dans l’instance DSH 0.2.2-rc.5 de test, une veille créée depuis le panneau a été relue puis supprimée. À cette étape, le contrôle du profil, le contraste sombre et la cohérence de livraison restaient à examiner.
 
-## 三、下一步
+## 3. Préparer la suite
 
-- IPv4 修复：确认剩余预检门禁结果；Issue 和 PR 等确认后再发。
-
-1. 按 task-16/17 → task-18 → task-19 → task-20/21 推进；写作用域不重叠，Lead 负责最终 diff 与集成。
-2. 全量、隔离实例、双主题、真实交互和两组双盲未完成不得宣称完成；最终 UI 确认前不推送，不发布 tag / Release / npm。
-3. 有可写 Gitee 测试 issue/PR 后，补真实 ack + 写后重读并清理，再关闭该未验项。
+Le registre amont prévoyait d’intégrer successivement l’isolation serveur, le point de montage officiel, l’interface partagée et l’ensemble des composants avant les revues indépendantes. Pour le fork, consignez les résultats sur la branche et l’environnement effectivement vérifiés. Avant d’envoyer un changement d’interface, présentez la version candidate et ses interactions à la personne chargée de la valider. Sur une forge de test autorisée, une vérification d’acquittement inclut la relecture du résultat à distance.
