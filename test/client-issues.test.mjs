@@ -99,3 +99,45 @@ test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TE
   assert.equal(modularCopy('zh'), catalog.zh)
   assert.equal(modularCopy('de'), catalog.zh, 'repli zh conservé pour les autres')
 })
+
+test('#51 e2e : le serveur a appliqué la mutation avant la perte de la réponse — aucun rejeu', async () => {
+  const isIdempotentMethod = new Function(extractFunction('isIdempotentMethod') + '; return isIdempotentMethod')()
+  const server = { applied: 0, calls: 0, discover: 0 }
+  // Serveur simulé : la mutation POST prend effet côté hôte PUIS la réponse se perd
+  // (erreur de transport après effet) — le scénario exact que l'issue exige.
+  const fetchStub = async (url, init) => {
+    server.calls += 1
+    const method = String((init && init.method) || 'GET').toUpperCase()
+    if (method === 'POST') { server.applied += 1; throw new Error('ECONNRESET: réponse perdue après effet serveur') }
+    throw new Error('GET ne doit pas être rejoué ici')
+  }
+  const call = new Function(
+    'BASE', 'fetch', 'isIdempotentMethod', 'discoverBase', 'writeStateEtag', 'displayedError', 'syncTabNameBrand',
+    'async ' + extractFunction('call') + '; return call',
+  )('http://host', fetchStub, isIdempotentMethod,
+    async () => { server.discover += 1 }, () => {}, () => null, () => {})
+  await assert.rejects(
+    () => call('/gates/optimize', { method: 'POST' }),
+    (error) => error && error.resultUnknown === true,
+    'la mutation perdue doit remonter en « résultat inconnu »',
+  )
+  assert.equal(server.applied, 1, 'le serveur a appliqué la mutation une fois')
+  assert.equal(server.calls, 1, 'aucun rejeu : le client ne renvoie pas la mutation')
+  assert.equal(server.discover, 0, 'pas de redécouverte pour une mutation')
+
+  // Contraste : une lecture idempotente se voit relancée (découverte puis nouvelle requête).
+  let getSeen = 0
+  const fetchOk = async () => {
+    getSeen += 1
+    if (getSeen === 1) throw new Error('ECONNRESET lecture')
+    return { status: 200, ok: true, headers: { get: () => null }, text: async () => '{"ok":true}' }
+  }
+  const callGet = new Function(
+    'BASE', 'fetch', 'isIdempotentMethod', 'discoverBase', 'writeStateEtag', 'displayedError', 'syncTabNameBrand',
+    'async ' + extractFunction('call') + '; return call',
+  )('http://host', fetchOk, isIdempotentMethod,
+    async () => { server.discover += 1 }, () => {}, () => null, () => {})
+  const body = await callGet('/state', {})
+  assert.equal(body.ok, true, 'la lecture idempotente finit par revenir')
+  assert.equal(getSeen, 2, 'lecture relancée une fois')
+})
