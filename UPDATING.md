@@ -36,8 +36,9 @@ git push origin "$tag" || exit 1
 # 5. Créer la release du fork. Le titre v<version> correspond au tag distant vérifié.
 gh release create "$tag" --repo franckbouda/dsh-session-superagent --verify-tag --title "$tag" --notes-file "$RELEASE_NOTES_FILE" --latest
 
-# 6. Publier le paquet de la racine sur npm.
-npm publish
+# 6. Publier via Actions → Publication npm (voir ci-dessous).
+# Alternative manuelle si nécessaire, avec des droits npm appropriés :
+# npm publish
 
 # 7. Pour une installation locale de développement associée au dépôt, synchroniser la copie choisie.
 node scripts/sync-profile.mjs --dir "$PLUGIN_INSTALL_DIR"
@@ -54,6 +55,14 @@ gh run list --repo franckbouda/dsh-session-superagent --workflow ci --branch mai
 Avant l’étape 4, un tag manquant dans le contrôle de maintenance local est attendu. Si le tag existe déjà, vérifiez le commit qu’il désigne avant de reprendre une publication interrompue. Pour l’étape 7, définissez `PLUGIN_INSTALL_DIR` sur le répertoire du paquet dans le profil que vous administrez. La synchronisation simple ajoute les fichiers manquants. L’option `--check` diagnostique les liens périmés et `--repair` les reconstruit. Le contrôle `check-profile-version.mjs` examine les profils déclarés sous `DSH_HOME` et son option `--fix` applique les corrections qu’il prend en charge.
 
 Le script historique `scripts/release-gh.mjs` a été conçu pour compléter les releases à partir de `CHANGELOG.md`. Sans option il parcourt l’historique, avec `--latest` il se limite à la dernière rubrique et avec `--dry-run` il simule les écritures. Dans cette révision son dépôt cible est `MYCF711/dsh-session-superagent`. Pour compléter une release du fork, sélectionnez son tag dans `git tag`, préparez ses notes et reprenez la commande `gh release create` ci-dessus en utilisant `--latest=false` pour une ancienne version.
+
+## Publier le paquet avec GitHub Actions
+
+Après fusion du workflow, ouvrez **Actions → Publication npm → Run workflow** sur `main`. Laissez le champ **version** vide pour une simulation : le workflow vérifie puis met le tarball à disposition, sans droit de publication. Les PR qui modifient le workflow exercent elles aussi le parcours de simulation uniquement.
+
+Avant une première publication, configurez le [Trusted Publisher npm](https://docs.npmjs.com/trusted-publishers/) du paquet `dabou-dsh-superagent` : GitHub Actions, organisation ou utilisateur `franckbouda`, dépôt `dsh-session-superagent`, fichier `publish-npm.yml`, environnement `npm-release`. Dans GitHub, créez cet environnement, limitez-le à `main` et protégez-le par approbation si votre offre le permet. Le workflow n’utilise aucun jeton npm permanent.
+
+Une fois le tag et la release GitHub créés (étapes 4 et 5), saisissez la version exacte du paquet **sans** `v` pour publier. Le workflow refuse si le commit préparé n’est plus la tête de `main`, si `v<version>` ne pointe pas sur ce commit ou si la dernière release stable ne porte pas ce titre et ce tag. Il revérifie l’empreinte du tarball avant d’écrire sur npm. Si `main` a avancé, n’essayez pas de déplacer le tag : annoncez une nouvelle version. Après la publication, comparez le tag GitHub et `dist-tags.latest` comme indiqué ci-dessous.
 
 ## Vérifier la publication
 
