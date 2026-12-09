@@ -4,18 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
-  # 手动兜底：2026-12-03 实测过 GitHub Actions major_outage 期间 pull_request 事件完全不派发
-  # （三条分支 runs 全为 0，换全新分支重建 PR 仍然 0，而 push main 正常）。
-  # 没有这个入口时，本地跑完全部 5 步也无法让「CI 绿」这件事成立，只能干等平台恢复。
+  # Manual fallback: On 2026-12-03, it was tested that during the GitHub Actions major_outage, pull_request events were not dispatched at all
+  # (all three branch runs were 0, even creating a new branch and rebuilding the PR still resulted in 0, while push to main worked normally).
+  # Without this entry point, running all 5 steps locally still cannot make the "CI green" thing true, you can only wait for the platform to recover.
   workflow_dispatch:
 
-# 顶层只读：job 需要写权限时再单独提权（默认权限可能是 write，这是最常见的过度授权）
+# Top-level read-only: elevate privileges only when a job needs write access (default permissions might be write, which is the most common over-privilege)
 permissions:
   contents: read
   # 贡献归属门禁只读 PR / commits / issue 评论，不写 PR、标签或仓库内容。
   pull-requests: read
 
-# 同一分支的旧运行直接取消：省 runner，也避免"旧结果盖新结果"
+# Directly cancel old runs on the same branch: saves runners and prevents 'old results from overwriting new results'
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -24,27 +24,27 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      # preflight 的贡献归属门禁通过 gh api 只读查询；local / main push 为 SKIP。
+      # The contribution attribution of preflight access is read-only queried through gh api; local / main push is SKIP.
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     strategy:
       matrix:
         node: [22, 24]
     steps:
-      # fetch-depth: 0 —— check-maintenance 要读 tag，浅克隆会看不到
+      # fetch-depth: 0 —— check-maintenance needs to read tags, shallow clone will not see them
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      # engines 回归使用官方 node-semver；CI 不能假设仓库自带 node_modules。
-      - name: 安装测试依赖
+      # engines revert to using the official node-semver; CI cannot assume the repository comes with node_modules.
+      - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      # PR 分支跳过「维护一致性」：版本号已 bump，但 tag 要合并后才打，这条必然红。
-      # 它改由下面那步只在 push 到 main 时跑。
-      - name: 门禁（单测 / 语法 / 路由 / 打包内容 / 文案 / 术语 / UI）
+      # PR branch skips "maintaining consistency": the version number has been bumped, but the tag will only be created after the merge, so this will inevitably show red.
+      # This is now handled by the step below, which runs only when pushing to main.
+      - name: Access Control (Unit Test / Grammar / Routing / Packaged Content / Copywriting / Terminology / UI)
         run: node scripts/preflight.mjs --fast ${{ github.event_name == 'pull_request' && '--no-maintenance' || '' }}
 
       # Issue #63 : la suite du workspace packages/dsh-gate a sa propre commande test ;
@@ -57,13 +57,13 @@ jobs:
       - name: Couverture française + dérive i18n
         run: node scripts/i18n-coverage.mjs --check
 
-      - name: UI 体检（写死颜色 / 可访问性 / 官方结构）
+      - name: UI Checkup (Hardcoded Colors / Accessibility / Official Structure)
         run: node scripts/ui-audit.mjs
 
-      - name: 文档契约（链接 / 索引总数 / 阅读路径）
+      - name: Document Contract (Link / Total Index / Reading Path)
         run: node scripts/check-docs.mjs
 
-      # 只在 main 上查：PR 分支的版本号还没打 tag，这条必然红
-      - name: 维护一致性（版本 / tag / CHANGELOG / 徽章）
+      # Only check on main: The PR branch hasn't been tagged with a version number yet, so this will definitely fail
+      - name: Maintain consistency (version / tag / CHANGELOG / badge)
         if: github.event_name == 'push'
         run: node scripts/check-maintenance.mjs

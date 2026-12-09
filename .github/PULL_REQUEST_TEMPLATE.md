@@ -1,23 +1,23 @@
-## 这个 PR 修/加了什么
+## Changement proposé
 
-<!-- 一句话说清「什么问题」和「怎么改的」 -->
+<!-- Quel problème ce changement résout-il et pour qui ? -->
 
-## 根因（修 bug 必填）
+## Cause du défaut
 
-<!-- 为什么会出现这个现象？能贴复现步骤/探针更好 -->
+<!-- Pour une correction, expliquez la cause et donnez les étapes de reproduction. -->
 
-## 验证
+## Vérifications
 
-```bash
-node --test
+```sh
+npm test
 node scripts/preflight.mjs --fast
 ```
 
-- [ ] 新增/修改了测试（修 bug 时**必须**有一条会红的用例，否则下一个人会改回去）
-- [ ] 改的是用户可见文案 / 数字 → 跑了 `render-panel-copy.mjs --write`
-- [ ] 改的是 `client.js` → 出图核对（深浅各一张）
-- [ ] 版本号五处一致（`package.json` / `lib/index.js` / `client.js` / README 徽章 / CHANGELOG）
+- [ ] Pour un défaut, un test échoue avant la correction et passe après.
+- [ ] Les modifications de texte ou de chiffres visibles sont couvertes par les instantanés appropriés.
+- [ ] Pour une modification de `client.js`, les captures des deux thèmes sont jointes.
+- [ ] Pour une livraison, les versions du paquet, du serveur, du client, du badge README et du journal concordent.
 
-## 影响面
+## Périmètre et effets
 
-<!-- 动了哪些文件；服务端改动要不要重启宿主；有没有破坏性变更 -->
+<!-- Précisez les modules concernés, si le chargement du serveur est nécessaire et les éventuelles incompatibilités. -->

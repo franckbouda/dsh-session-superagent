@@ -1,5 +1,5 @@
-# 只管 GitHub Actions：本项目零运行时依赖（dependencies / devDependencies 都是空的），
-# 但 action 的版本会悄悄落后（actions/checkout@v4 已经到 v7 了，没人会主动告诉你）。
+# Just rely on GitHub Actions: This project has zero runtime dependencies (both dependencies and devDependencies are empty),
+# but the versions of actions will quietly fall behind (actions/checkout@v4 is already at v7, and nobody will proactively tell you).
 version: 2
 updates:
   - package-ecosystem: github-actions

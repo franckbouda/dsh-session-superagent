@@ -1,15 +1,9 @@
 {
-  "generatedAt": "2026-12-09T13:26:36.558Z",
-  "sources": 5,
-  "targets": 3,
-  "coverage": 60,
+  "generatedAt": "2026-12-09T13:44:01.761Z",
+  "sources": 4,
+  "targets": 2,
+  "coverage": 50,
   "entries": {
-    ".github/PULL_REQUEST_TEMPLATE.md": {
-      "fp": "fc401b4ea32cb705",
-      "target": ".github/PULL_REQUEST_TEMPLATE.fr.md",
-      "targetFp": "632b98cb50c43dbd",
-      "parity": "ok"
-    },
     "CHANGELOG.md": {
       "fp": "9460227f1dea2a42",
       "target": null,
