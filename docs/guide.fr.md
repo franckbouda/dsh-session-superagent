@@ -59,6 +59,8 @@ watch_ack({repo:"organisation/projet", number:12, note:"Corrigé dans la PR #13"
 
 Cet appel marque la version traitée de l’élément et peut écrire l’étiquette sur le dépôt. Avec `comment:true`, il publie également la note. Une réouverture, un commentaire ultérieur ou une nouvelle révision peut générer un autre réveil. Pour une veille de revue, `watch_pr_ack` avance le repère du dernier commentaire traité.
 
+Pour un lot (`numbers:"12,13,14"`), chaque acquittement est enregistré localement avant de passer au suivant. Si un numéro échoue, le lot s’arrête : en JSON, `acked` liste les succès complets et `failed.number` identifie le premier échec. Corrigez la cause, puis relancez uniquement les numéros absents de `acked`, y compris ceux qui n’ont pas encore été tentés. Avec `failed.phase: "local"`, l’envoi distant a déjà été confirmé mais la finalisation locale n’a pas abouti.
+
 Pour suspendre la veille ordinaire, appelez `watch_stop`. Ajoutez `delete:true` si vous souhaitez supprimer sa configuration. Utilisez `watch_pr_stop` pour la veille de revue.
 
 ## Se repérer dans DSH
