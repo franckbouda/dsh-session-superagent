@@ -206,7 +206,10 @@ const tryRun = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: ROOT, encod
   // 审核 T28 M1：失败时**必须**把失败用例名打出来。
   // 以前整段输出被吞掉，CI 日志只剩「361/363 通过，失败 1」—— 本地复现不了就永远查不出是哪个。
   if (res.status !== 0) {
-    const failed = out.split(String.fromCharCode(10)).filter((line) => /^(✖|not ok |  AssertionError|ℹ fail )/.test(line.trim()))
+    // NB : le motif porte sur la ligne DÉJÀ trimée (pas d'indentation) — l'ancien
+    // motif «  AssertionError » (2 espaces) ne matchait jamais après trim() et les
+    // détails d'assertion/erreur n'étaient ni dans ce détail, ni dans les annotations.
+    const failed = out.split(String.fromCharCode(10)).filter((line) => /^(✖|not ok |AssertionError|ℹ fail |Error|fatal:|Command failed|expected:|actual:)/.test(line.trim()))
     console.log('--- 失败详情（最多 40 行）---')
     for (const line of failed.slice(0, 40)) console.log('  ' + line.trim())
     // CI : les noms d'échec deviennent des annotations (lisibles via l'API).
