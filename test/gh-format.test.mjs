@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { classifyGhError } from '../lib/gh-format.js'
+import { classifyGhError, parseGhInclude, paginateGhIssues } from '../lib/gh-format.js'
 
 // 真实 Gitee 404 页的骨架（原页 7187 字节，这里只留分类要用的那几行，其余是 CSS / JS / 页脚）。
 const GITEE_HTML_404 = [
@@ -456,4 +456,75 @@ test('formatPrCommentLine 压成单行：@作者 时间: 正文', async () => {
   assert.equal(formatPrCommentLine({ author: 'a', createdAt: 't', body: '' }), '@a t')
   assert.equal(formatPrCommentLine(null), '')
   assert.equal(formatPrCommentLine(undefined), '')
+})
+
+// ── #27 : pagination des issues GitHub ───────────────────────────────────────
+// Bug d'origine : une seule requête per_page=20 sans boucle de pages — une rafale
+// > 20 (ou des PR intercalées qui consomment les emplacements) rendait les issues
+// au-delà de la page 1 invisibles ; l'ETag avançait après la seule page 1 → le
+// cycle suivant recevait 304 et les éléments page 2 restaient perdus.
+
+test('parseGhInclude #27 : nextPage depuis l\'en-tête Link (rel="next")', () => {
+  const LF = String.fromCharCode(10)
+  const withNext = [
+    'HTTP/2.0 200 OK',
+    'link: <https://api.github.com/repositories/1/issues?page=2>; rel="next", <https://api.github.com/repositories/1/issues?page=5>; rel="last"',
+    '',
+    '[{"number":1}]',
+  ].join(LF)
+  assert.equal(parseGhInclude(withNext).nextPage, true)
+  const lastPage = [
+    'HTTP/2.0 200 OK',
+    'link: <https://api.github.com/repositories/1/issues?page=5>; rel="prev"',
+    '',
+    '[{"number":5}]',
+  ].join(LF)
+  assert.equal(parseGhInclude(lastPage).nextPage, false)
+  const noLink = ['HTTP/2.0 200 OK', 'etag: W/"x"', '', '[]'].join(LF)
+  assert.equal(parseGhInclude(noLink).nextPage, false)
+})
+
+test('paginateGhIssues #27 : boucle de pages, troncature bornée, fusion des corps', async () => {
+  const LF = String.fromCharCode(10)
+  const page = (items, link) => [
+    'HTTP/2.0 200 OK',
+    ...(link ? ['link: <https://api.github.com/x?page=2>; rel="next"'] : []),
+    '',
+    JSON.stringify(items),
+  ].join(LF)
+
+  const single = await paginateGhIssues({
+    firstParsed: parseGhInclude(page([{ number: 1 }], false)),
+    runPage: async () => { throw new Error('ne doit pas être appelé') },
+  })
+  assert.equal(single.truncated, false)
+  assert.equal(single.pages, 1)
+  assert.deepEqual(single.items.map((i) => i.number), [1])
+
+  let calls = 0
+  const two = await paginateGhIssues({
+    firstParsed: parseGhInclude(page([{ number: 1 }], true)),
+    maxPages: 3,
+    runPage: async (n) => { calls += 1; assert.equal(n, 2); return page([{ number: 2 }], false) },
+  })
+  assert.equal(two.truncated, false)
+  assert.equal(two.pages, 2)
+  assert.equal(calls, 1)
+  assert.deepEqual(two.items.map((i) => i.number), [1, 2])
+
+  const failed = await paginateGhIssues({
+    firstParsed: parseGhInclude(page([{ number: 1 }], true)),
+    maxPages: 3,
+    runPage: async () => { throw new Error('gh page 2 failed') },
+  })
+  assert.equal(failed.truncated, true)
+
+  const capped = await paginateGhIssues({
+    firstParsed: parseGhInclude(page([{ number: 1 }], true)),
+    maxPages: 2,
+    runPage: async () => page([{ number: 2 }], true),
+  })
+  assert.equal(capped.truncated, true)
+  assert.equal(capped.pages, 2)
+  assert.deepEqual(JSON.parse(capped.body).map((i) => i.number), [1, 2])
 })
