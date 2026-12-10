@@ -3,6 +3,14 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.9] - 2026-12-10
+
+Lot polling (issues #27, #31) — pagination et watermark du sondage :
+
+- **#27** : les issues GitHub sont paginées avant de valider un cycle de veille — `parseGhInclude` expose `nextPage` (en-tête Link rel="next") ; `paginateGhIssues` (fonction testable, `runPage` injectable) boucle jusqu'à 3 pages et fusionne les corps ; `per_page` 20 → 100 (plafond de l'endpoint) ; lot incomplet (échec d'une page ou borne atteinte avec lien suivant) → `deferReason='truncated'`, ETag et curseurs préservés (motif G3), relecture au cycle suivant. Auparavant une rafale > 20 (ou des PR intercalées) rendait les issues page 2+ invisibles et l'ETag validait un lot partiel ;
+- **#31** : Gitee et GitLab distinguent l'horodatage de **tentative** (`lastPoll`, affichage/santé) du watermark **consommé** (`lastConsumedAt`, avancé uniquement sur lot complet ok && !truncated) ; `sinceIso` dérive de `lastConsumedAt` (repli `lastPoll` — migration transparente) ; `lastConsumedAt` persisté (`POLL_RESULT_FIELDS`). Auparavant `lastPoll` avançait inconditionnellement — une panne > recouvrement faisait glisser la fenêtre et perdre les événements, et la troncature contredisait son commentaire « ne pas avancer le水位 » ;
+- compteur de tests : 1781 (1780 réussis + 1 réservé Windows).
+
 ## [0.0.8] - 2026-12-10
 
 Lot correctifs GitLab MR + diagnostic CI (issues #22, #40 ; incident CI #56) :
