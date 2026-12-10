@@ -3,6 +3,21 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.18] - 2026-12-10
+
+Lot veilles (issue #106) — prochaine plage de veille calculée à l'heure locale malgré le changement d'heure :
+
+- **#106** : `msUntilActiveWindow` (lib/watch.js) calculait la prochaine ouverture par une
+  différence de minutes naïve (`segment.start - curMin`) ajoutée en millisecondes réelles.
+  Aux changements d'heure (printemps/hiver) cette différence ne correspond plus au temps réel :
+  à 23h00 le 28 mars 2026 (Europe/Paris), une fenêtre 08h00-08h30 était reprogrammée à **09h00**
+  locale le lendemain (la journée de 23h du passage à l'heure d'été décalait l'ouverture d'une
+  heure → fenêtre entière ratée). Calcul désormais via l'arithmétique **Date locale**
+  (`new Date(année, mois, jour ± 1, h, mi)`) : l'écart `target - now` est le temps réel
+  jusqu'à HH:MM locale de la date cible, le DST étant normalisé par JS. Couvre heure d'été,
+  heure d'hiver, fenêtre courte et fenêtre à cheval sur minuit. Tests : watch-active-hours-dst.test.mjs (4).
+- compteur de tests : 1813 (1812 réussis + 1 réservé Windows).
+
 ## [0.0.17] - 2026-12-10
 
 Lot veilles (issue #115) — préserver intervalSec à la mise à jour :
