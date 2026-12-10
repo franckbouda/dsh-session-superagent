@@ -33,7 +33,7 @@ const semanticConfig = (mode = 'warn') => ({
   },
 })
 
-test('createGate 暴露稳定的 GateProvider 形状', async () => {
+test('createGate expose un GateProvider de structure stable', async () => {
   const gate = createGate({ config: customConfig() })
   assert.equal(gate.id, 'dsh-gate')
   assert.equal(gate.version, '0.1.5')
@@ -42,14 +42,14 @@ test('createGate 暴露稳定的 GateProvider 形状', async () => {
   assert.deepEqual(result, { ok: true, hits: [], semantic: { skipped: true } })
 })
 
-test('check 默认 trigger 是 issue.reply，空正文被空回复规则拦住', async () => {
+test('check utilise issue.reply par défaut et la règle de réponse vide bloque un texte vide', async () => {
   const gate = createGate({ home: tempDir('gate-provider-home-'), env: {} })
   const result = await gate.check({ text: '   ', repo: tempDir('gate-provider-repo-') })
   assert.equal(result.ok, false)
   assert.ok(result.hits.some((hit) => hit.id === 'empty'))
 })
 
-test('check 使用自定义配置并保留 hits 结构', async () => {
+test('check utilise la configuration personnalisée et conserve la structure de hits', async () => {
   const gate = createGate({ config: customConfig() })
   const result = await gate.check({ trigger: 'issue.reply', text: '我要 banana' })
   assert.equal(result.ok, false)
@@ -58,7 +58,7 @@ test('check 使用自定义配置并保留 hits 结构', async () => {
   ])
 })
 
-test('check 读取仓库里的 .superagent/gates.json', async () => {
+test('check lit le fichier .superagent/gates.json du dépôt', async () => {
   const repo = tempDir('gate-provider-repo-')
   const home = tempDir('gate-provider-home-')
   writeJsonFile(join(repo, '.superagent', 'gates.json'), {
@@ -81,7 +81,7 @@ test('check 读取仓库里的 .superagent/gates.json', async () => {
   assert.equal(result.hits[0].id, 'no-pineapple')
 })
 
-test('check 支持 current，用来判断无关引用', async () => {
+test('check prend en charge current pour repérer les références hors sujet', async () => {
   const home = tempDir('gate-provider-home-')
   const repo = tempDir('gate-provider-repo-')
   const gate = createGate({ home, env: {} })
@@ -92,7 +92,7 @@ test('check 支持 current，用来判断无关引用', async () => {
   assert.ok(foreign.hits.some((hit) => hit.id === 'foreign-ref'))
 })
 
-test('语义复审只对 merge / release 生效：issue.reply 不调用模型', async () => {
+test('La revue sémantique ne s’applique qu’à merge et release : issue.reply ne sollicite pas le modèle', async () => {
   let calls = 0
   const gate = createGate({
     config: semanticConfig(),
@@ -109,7 +109,7 @@ test('语义复审只对 merge / release 生效：issue.reply 不调用模型', 
   assert.equal(calls, 0)
 })
 
-test('merge + warn：语义问题只告警，不阻断', async () => {
+test('merge en mode warn : un problème sémantique produit un avertissement sans bloquer', async () => {
   const gate = createGate({
     config: semanticConfig('warn'),
     semanticOptions: {
@@ -126,7 +126,7 @@ test('merge + warn：语义问题只告警，不阻断', async () => {
   assert.equal(result.hits[0].severity, 'warn')
 })
 
-test('release + block：语义问题算 error 并阻断', async () => {
+test('release en mode block : un problème sémantique est classé error et bloque la réponse', async () => {
   const gate = createGate({
     config: semanticConfig('block'),
     semanticOptions: {
@@ -141,7 +141,7 @@ test('release + block：语义问题算 error 并阻断', async () => {
   assert.equal(result.hits[0].severity, 'error')
 })
 
-test('semantic:false 时即使配置开启也跳过语义复审', async () => {
+test('semantic:false désactive la revue sémantique même si la configuration l’active', async () => {
   let calls = 0
   const gate = createGate({
     config: semanticConfig(),
@@ -159,7 +159,7 @@ test('semantic:false 时即使配置开启也跳过语义复审', async () => {
   assert.equal(calls, 0)
 })
 
-test('硬门禁失败时不请求模型（先确定性、后语义），硬门禁判定照旧', async () => {
+test('Les contrôles déterministes passent en premier : en cas d’échec, le modèle n’est pas sollicité et le verdict reste bloquant', async () => {
   let calls = 0
   const gate = createGate({
     config: semanticConfig(),
@@ -173,11 +173,11 @@ test('硬门禁失败时不请求模型（先确定性、后语义），硬门�
   const result = await gate.check({ trigger: 'merge', text: 'banana' })
   assert.equal(result.ok, false)
   assert.ok(result.hits.some((hit) => hit.id === 'banana'))
-  assert.equal(calls, 0, '硬门禁已经不过，就不该再花一次模型调用')
+  assert.equal(calls, 0, 'Le modèle ne doit pas être sollicité après un échec des contrôles déterministes')
   assert.equal(result.semantic.skipped, true)
 })
 
-test('语义复审不可用时放行：硬门禁干净就不阻断', async () => {
+test('Si la revue sémantique est indisponible, la réponse passe quand les contrôles déterministes réussissent', async () => {
   const gate = createGate({
     config: semanticConfig(),
     semanticOptions: {
@@ -192,7 +192,7 @@ test('语义复审不可用时放行：硬门禁干净就不阻断', async () =>
   assert.match(result.semantic.warning, /语义复审不可用/)
 })
 
-test('check 拒绝未知 trigger', async () => {
+test('check rejette une valeur inconnue de trigger', async () => {
   const gate = createGate({ config: customConfig() })
   await assert.rejects(() => gate.check({ trigger: 'push', text: 'x' }), /trigger 必须是/)
 })
