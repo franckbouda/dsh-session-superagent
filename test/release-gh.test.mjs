@@ -8,9 +8,9 @@
 // n'existait pas.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './fixtures/tmpdir.mjs'
 import test from 'node:test'
 
 const SCRIPT = new URL('../scripts/release-gh.mjs', import.meta.url).pathname
@@ -39,7 +39,7 @@ function fakeGh(opts) {
 }
 
 function setup(opts = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'relgh-'))
+  const root = tempDir('relgh-')
   const repo = join(root, 'repo')
   mkdirSync(repo, { recursive: true })
   const git = (args, cwd = repo) => execFileSync('git', args, { cwd, encoding: 'utf8' })

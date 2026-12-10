@@ -108,13 +108,13 @@ test('DEFAULT_UPSTREAM_URL pointe vers le vrai amont', () => {
 // (strings: [] silencieusement). Les renommages vers un nom Unicode
 // perdaient en plus la comparaison fork (ancien chemin jamais essayé).
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tempDir } from './fixtures/tmpdir.mjs'
 import { join } from 'node:path'
 import { runReport } from '../scripts/sync-upstream.mjs'
 
 test('#56 : chemins Unicode/espaces — lecture réelle, renommage comparé sur les deux chemins', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'syncup-'))
+  const root = tempDir('syncup-')
   const fork = join(root, 'fork')
   const upstream = join(root, 'upstream')
   const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8' })
