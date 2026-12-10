@@ -112,7 +112,7 @@ Une correspondance de sévérité `error` donne `ok: false`. Une correspondance 
 | `destructive` | Suggestion destructive | regex | Envoi Git forcé, suppression récursive de la racine, suppression de branche ou fermeture de la PR d’un tiers. |
 | `empty` | Réponse vide | nonEmpty | Chaîne vide ou uniquement composée de blancs, pour les déclencheurs de réponse. |
 
-Les identifiants sont stables. Les motifs et les déclencheurs effectifs figurent dans [la configuration distribuée](gates/default.json).
+Les identifiants sont stables. Les motifs et les déclencheurs effectifs figurent dans la configuration distribuée `gates/default.json` (embarquée avec le plugin : `node_modules/@mycf711/dsh-gate/gates/default.json`).
 
 ### Activer ou désactiver une règle avec `enabled`
 

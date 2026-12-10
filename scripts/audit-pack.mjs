@@ -6,9 +6,11 @@
 //
 // 用法：node scripts/audit-pack.mjs
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { acquireGate } from './gate-lock.mjs'
+import { findBrokenLinks } from './pack-links.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -46,6 +48,9 @@ const required = [
   'client.js', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE',
   'CHANGELOG.md', 'bin/check.mjs', 'assets/icon-180.png', 'UPDATING.md', 'CHECKLIST.md',
   'MAINTENANCE.md', 'docs/README.fr.md', 'docs/contrat-json.fr.md',
+  // #57 : garde anti-régression — la base de connaissances et le guide du design
+  // système font partie du paquet ; les manquer = documentation cassée à l'installation.
+  'docs/kb/README.md', 'docs/design-system.fr.md',
 ]
 
 // The dependency runs inside the installed plugin. Its 11 distributable files
@@ -75,6 +80,16 @@ try {
       excluded.length && 'fichiers interdits (' + excluded.length + ') : ' + excluded.slice(0, 5).join(', '),
       missing.length && 'fichiers manquants : ' + missing.join(', '),
     ].filter(Boolean).join(' / '))
+  }
+  // #57 : contrôle post-pack — les liens relatifs des guides packagés doivent
+  // résoudre DANS l'arbre du tarball (pas du dépôt). Un lien vers un fichier non
+  // packagé = lien mort à l'installation (sonde #57 : gates/default.json).
+  const mdReports = [...files]
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => ({ path: name, text: readFileSync(join(ROOT, name), 'utf8') }))
+  const brokenLinks = findBrokenLinks(mdReports, [...files])
+  if (brokenLinks.length) {
+    throw new Error('liens relatifs cassés (' + brokenLinks.length + ') : ' + brokenLinks.slice(0, 3).map((b) => b.file + ' → ' + b.target).join('; '))
   }
   console.log('PASS npm pack 内容  ' + files.size + ' 个文件')
 } catch (error) {
