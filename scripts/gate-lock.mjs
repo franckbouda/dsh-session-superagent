@@ -6,11 +6,12 @@
  * 2026-11-05 真机事故：`client.js` 里永久留下 `ZZ_DUP` 两行、`package.json` 的 `files` 少了两项、
  * `README.md` 的单测数变成 `9999`。当时看到的现象是「改坏后 code=0 / 还原后 code=1」这种反号。
  *
- * 实现：用 `mkdirSync` 的原子性（EEXIST 即被占用）做锁，锁目录里写 pid 与起始时间。
- * - 持锁进程已死 → 视为陈旧锁，清掉重试；
- * - 超过 maxAgeMs 仍占着 → 也视为陈旧（防止 pid 复用导致的永久卡死）；
+ * 实现：用 `mkdirSync` 的原子性（EEXIST 即被占用）做锁，锁目录里写 pid、进程启动标识与拿锁时间。
+ * - 持锁进程已死或可靠的启动标识证明 pid 已被复用 → 视为陈旧锁，清掉重试；
+ * - 无法验证启动标识时不按持锁时间接管；
  * - owner.json 尚未写入 → 给新目录留出宽限期；超期只清理空目录。
  */
+import { spawnSync } from 'node:child_process'
 import { lstatSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,15 +26,48 @@ const sleepSync = (ms) => {
   Atomics.wait(shared, 0, 0, ms)
 }
 
-const alive = (pid) => {
-  if (!Number.isFinite(pid) || pid <= 0) return false
+const START_ID_PATTERN = {
+  linux: /^linux:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:\d+$/,
+  darwin: /^darwin:[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/,
+}[process.platform]
+const validStartId = (id) => typeof id === 'string' && START_ID_PATTERN?.test(id)
+
+const readProcessStart = (pid) => {
+  let id
+  try {
+    if (process.platform === 'linux') {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+      // Field 22 is the kernel start time in ticks; comm (field 2) can contain spaces and parentheses.
+      const endOfComm = stat.lastIndexOf(') ')
+      if (endOfComm === -1) return null
+      const ticks = stat.slice(endOfComm + 2).split(/\s+/)[19]
+      const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+      id = `linux:${bootId}:${ticks}`
+    } else if (process.platform === 'darwin') {
+      // Fixed formatting makes lstart comparable. Starts in the same second are indistinguishable.
+      const ps = spawnSync('/bin/ps', ['-p', String(pid), '-o', 'lstart='], {
+        encoding: 'utf8', env: { LC_ALL: 'C', TZ: 'UTC0' }, timeout: 500, killSignal: 'SIGKILL',
+      })
+      if (ps.error || ps.status !== 0) return null
+      id = 'darwin:' + ps.stdout.trim().replace(/ +/g, ' ')
+    }
+  } catch {
+    return null // Unavailable metadata is not evidence that the process changed.
+  }
+  return validStartId(id) ? id : null
+}
+
+const isStaleOwner = ({ pid, processStart }) => {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fff_ffff) return false
   try {
     process.kill(pid, 0)
-    return true
   } catch (error) {
-    // EPERM = 进程存在但没权限（仍然算活着）；ESRCH = 不存在
-    return Boolean(error && error.code === 'EPERM')
+    if (error?.code === 'ESRCH') return true
+    if (error?.code !== 'EPERM') return false
   }
+  if (!validStartId(processStart)) return false
+  const currentStart = readProcessStart(pid)
+  return currentStart !== null && currentStart !== processStart
 }
 
 const readOwner = (lockPath) => {
@@ -61,10 +95,9 @@ const unchangedDirectory = (lockPath, before) => {
 }
 
 /**
- * 拿锁。拿不到就等（默认最多等 120 秒），超时抛错（调用方会红，这是对的：
- * 说明另一个门禁跑了超过两分钟，需要人看一眼）。
+ * 拿锁。拿不到就等（默认最多等 240 秒），超时抛错。
  */
-export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 * 60 * 1000, quiet = false, lockPath = LOCK } = {}) {
+export function acquireGate(name = 'mutate', { timeoutMs = 240000, quiet = false, lockPath = LOCK } = {}) {
   // 可重入：门禁跑器自己会调用别的门禁脚本（如 audit-pack），子进程再抢同一把锁就是死锁。
   // 真机事故（2026-11-05）：父子互相等，两个进程挂了两分钟才被 timeout 杀掉。
   //
@@ -75,8 +108,8 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
     const { owner } = readOwner(lockPath)
     if (owner?.token === inheritedToken) return () => {}
   }
-  // maxAgeMs 只有 5 分钟：正经跑一遍门禁 <60 秒。pid 会被复用，光靠「进程还活着」判断不够 ——
-  // 2026-11-05 真机：一次被 timeout 杀掉的门禁留下锁，下一个门禁对着一个复用了 pid 的进程白等 180 秒。
+  // Probe before mkdir so it cannot consume the ownerless grace period.
+  const processStart = readProcessStart(process.pid)
   const started = Date.now()
   let waited = false
   for (;;) {
@@ -85,7 +118,7 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
       const token = String(process.pid) + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
       // 超过宽限期才恢复的进程，不能覆盖后来者已写入的 owner.json。
       writeFileSync(join(lockPath, 'owner.json'), JSON.stringify({
-        name, pid: process.pid, at: new Date().toISOString(), cwd: process.cwd(), token,
+        name, pid: process.pid, at: new Date().toISOString(), cwd: process.cwd(), token, processStart,
       }, null, 2), { flag: 'wx' })
       process.env.DSH_GATE_LOCK_TOKEN = token
       if (waited && !quiet) console.log('（等到锁了：另一个门禁先跑完了）')
@@ -103,8 +136,7 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
       const directory = readLockDirectory(lockPath)
       const { owner, missing, raw } = readOwner(lockPath)
       const now = Date.now()
-      const age = owner && owner.at ? now - Date.parse(owner.at) : 0
-      const staleOwner = owner && (!alive(Number(owner.pid)) || (Number.isFinite(age) && age > maxAgeMs))
+      const staleOwner = owner && isStaleOwner(owner)
       const staleOwnerless = missing && directory && now - directory.mtimeMs >= OWNERLESS_GRACE_MS
       // 删除前重新核对目录及持有者，尽量避免并发清理时拆掉已被替换的锁。
       if ((staleOwnerless || (staleOwner && readOwner(lockPath).raw === raw)) && unchangedDirectory(lockPath, directory)) {
