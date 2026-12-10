@@ -10,12 +10,15 @@
  * - 持锁进程已死 → 视为陈旧锁，清掉重试；
  * - 超过 maxAgeMs 仍占着 → 也视为陈旧（防止 pid 复用导致的永久卡死）。
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const LOCK = join(ROOT, '.gate-lock')
+// #133 : période de grâce pour l'initialisation d'un verrou (mkdir → owner.json). Un
+// répertoire plus vieux sans propriétaire est un orphelin à récupérer.
+const INIT_GRACE_MS = 30 * 1000
 
 /** 同步睡眠（不求人、不引依赖）。 */
 const sleepSync = (ms) => {
@@ -82,8 +85,16 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
       if (!error || error.code !== 'EEXIST') throw error
       const owner = readOwner(lockPath)
       const age = owner && owner.at ? Date.now() - Date.parse(owner.at) : 0
+      // #133 : répertoire de verrou SANS owner.json — création interrompue entre mkdirSync et
+      // l'écriture du propriétaire. readOwner renvoie null, l'âge reste 0 → un orphelin vieux de
+      // minutes passait pour «initialisation en cours» → GATE_BUSY à tort. Récent = grâce
+      // (INIT_GRACE_MS, on attend) ; ancien = orphelin (créateur mort) → on récupère.
+      let orphan = false
+      if (!owner) {
+        try { orphan = Date.now() - statSync(lockPath).mtimeMs > INIT_GRACE_MS } catch { /* disparu entre-temps */ }
+      }
       // 陈旧锁：持有者已死，或占得太久（pid 复用 / 挂起）
-      if ((owner && !alive(Number(owner.pid))) || (Number.isFinite(age) && age > maxAgeMs)) {
+      if ((owner && !alive(Number(owner.pid))) || orphan || (Number.isFinite(age) && age > maxAgeMs)) {
         if (!quiet) console.log('清理陈旧锁：' + JSON.stringify(owner))
         try { rmSync(lockPath, { recursive: true, force: true }) } catch { /* 下一轮再试 */ }
         continue
