@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { CHECKS, expectedCount, checkDocClaims } from '../scripts/preflight-modes.mjs'
+import { CHECKS, expectedCount, checkDocClaims, annotationFor } from '../scripts/preflight-modes.mjs'
 
 test('#68 : catalogue — 45 contrôles, noms uniques, drapeaux explicites', () => {
   const names = CHECKS.map((c) => c.name)
@@ -70,4 +70,21 @@ test('#68 : checkDocClaims — lignes historiques ignorées, total faux détect�
   assert.equal(checkDocClaims({ rel: 'AGENTS.md', text: 'preflight 共 7 项检查', expectedFast: 40, expectedFull: 42 }).length, 1, 'total zh faux détecté')
   // Les autres comptages (UI, tests) ne sont pas des décomptes preflight.
   assert.deepEqual(checkDocClaims({ rel: 'README.md', text: '11 contrôles d\'interface sur 11', expectedFast: 40, expectedFull: 42 }), [], 'comptage UI non concerné')
+})
+
+test('annotationFor : échec → annotation GitHub lisible sans logs bruts', () => {
+  const line = annotationFor('单测 node --test', '1770/1774 通过，失败 4');
+  assert.ok(line.startsWith('::error title=preflight '), 'commande de workflow ::error:: : ' + line)
+  assert.ok(line.includes('单测 node --test'), 'le nom du contrôle est présent')
+  assert.ok(line.includes('1770/1774'), 'le détail est présent')
+  // Sauts de ligne aplatis (une annotation = une ligne), « % » échappé.
+  const multiline = annotationFor('X', 'a\nb\r\nc 100% ok')
+  assert.ok(!multiline.slice(9).includes(String.fromCharCode(10)), 'détail aplati sur une ligne')
+  assert.ok(multiline.includes('100%25'), '% échappé en %25')
+  // Détail null/undefined → annotation valide quand même.
+  assert.ok(annotationFor('Y', null).startsWith('::error title=preflight Y::'))
+  // Titre sans « : » ni « , » (les noms du catalogue n'en contiennent pas, mais
+  // le helper doit rester sûr si un nom dérive).
+  const colonTitle = annotationFor('A:B,C', 'd')
+  assert.ok(!colonTitle.slice(9, colonTitle.indexOf('::', 9)).includes(':'), 'titre assaini')
 })

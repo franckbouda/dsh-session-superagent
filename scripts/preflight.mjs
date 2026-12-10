@@ -6,7 +6,7 @@
 //   node scripts/preflight.mjs            全部检查（gh 不可用时冒烟自动 SKIP）
 //   node scripts/preflight.mjs --fast     跳过冒烟（不请求 GitHub、不建 worktree）
 import { execFileSync, spawnSync } from 'node:child_process'
-import { FAST_SKIPS, expectedCount, checkDocClaims } from './preflight-modes.mjs'
+import { FAST_SKIPS, expectedCount, checkDocClaims, annotationFor } from './preflight-modes.mjs'
 import { acquireGate } from './gate-lock.mjs'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -128,6 +128,22 @@ export function summarizeProfileCheck(out) {
 // 下面整段是 CLI 主体。为了不让 500 行的缩进变化淹掉真改动，这里只外包一层条件、不重排缩进。
 if (IS_MAIN) {
 
+// CI : un crash de preflight (plutôt qu'un contrôle en échec) doit aussi devenir
+// une annotation lisible — sinon les logs bruts (séquences d'échappement de
+// terminal) sont le seul indice et les outils de lecture les refusent. Sans ce
+// handler Node sort aussi 1 sur une exception non attrapée — même sémantique,
+// plus la visibilité.
+process.on('uncaughtException', (error) => {
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const stack = String((error && error.stack) || error)
+      .split(String.fromCharCode(10)).slice(0, 6).join(' | ')
+      .replace(/%/g, '%25').slice(0, 400)
+    console.log('::error title=preflight crash::' + stack)
+  }
+  console.error(error)
+  process.exit(1)
+})
+
 // 审核 T18 M2：整轮门禁**只持一把锁**。
 // 以前只有 2/39 项（audit-pack / regression-cases）自己抢锁，而 verify-gates 在 14 个路径上注入写入 ——
 // 两个会话同时跑门禁就是双向假红（「改坏后 code=1 / 还原后 code=1」）。
@@ -160,6 +176,11 @@ const record = (name, ok, detail = '', ms = null) => {
   rows.push({ name, ok, detail, ms })
   const tag = ok === 'skip' ? 'SKIP ' : ok ? 'PASS ' : 'FAIL '
   console.log(tag + name.padEnd(34) + detail + (ms === null ? '' : '  (' + (ms / 1000).toFixed(1) + 's)'))
+  // Visibilité CI : un échec devient aussi une annotation GitHub (lisible via
+  // l'API sans les logs bruts pleins de séquences d'échappement).
+  if (ok === false && process.env.GITHUB_ACTIONS === 'true') {
+    console.log(annotationFor(name, detail))
+  }
 }
 
 const CHILD_ENV = { ...process.env }
@@ -188,6 +209,10 @@ const tryRun = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: ROOT, encod
     const failed = out.split(String.fromCharCode(10)).filter((line) => /^(✖|not ok |  AssertionError|ℹ fail )/.test(line.trim()))
     console.log('--- 失败详情（最多 40 行）---')
     for (const line of failed.slice(0, 40)) console.log('  ' + line.trim())
+    // CI : les noms d'échec deviennent des annotations (lisibles via l'API).
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      for (const line of failed.slice(0, 10)) console.log(annotationFor('单测 échec', line.trim()))
+    }
     if (failed.length === 0) console.log('  （没解析到失败行，下面贴输出末尾 40 行）')
     if (failed.length === 0) for (const line of out.trim().split(String.fromCharCode(10)).slice(-40)) console.log('  ' + line)
     // 只列 not ok 标题看不到真正断言。再贴首个失败的完整上下文，CI 才能定位平台差异。

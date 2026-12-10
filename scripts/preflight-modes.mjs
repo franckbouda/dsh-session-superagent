@@ -96,6 +96,21 @@ export function expectedCount({ fast = true, profile = false, smokeHost = false,
 }
 
 /**
+ * Visibilité CI : transformer un contrôle en échec en annotation GitHub Actions
+ * (commande de workflow `::error::`). Les annotations sont lisibles via l'API
+ * (check-runs/{id}/annotations) sans parcourir les logs bruts — lesquels
+ * contiennent des séquences d'échappement de terminal que les outils de lecture
+ * refusent. Pure — testée.
+ *
+ * Format : `::error title=preflight <nom>::<détail>`. Le titre ne doit contenir
+ * ni « : » ni « , » ; le détail est aplati sur une ligne et le « % » échappé.
+ */
+export function annotationFor(name, detail) {
+  const flat = (s) => String(s == null ? '' : s).replace(/[%\r\n]+/g, (c) => (c === '%' ? '%25' : ' ')).replace(/[,=:]/g, ' ').trim().slice(0, 400)
+  return '::error title=preflight ' + flat(name) + '::' + flat(detail)
+}
+
+/**
  * #68 : assertions de décompte dans la documentation. Deux formes reconnues :
  * zh « preflight/门禁 … N 项 » et fr « N contrôles rapides|complets ». Les lignes
  * historiques (référence/旧版/…) sont ignorées — elles citent d'anciens totaux.
