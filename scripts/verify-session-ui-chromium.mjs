@@ -2,15 +2,15 @@
 // 真实 client.js + 安装版 React/primitives；宿主 slot/导航服务由本脚本仿真，API 全部是 loopback fixture。
 // 不进入真实 DSH Web GUI，不访问 GitHub，不改产品代码，不执行真实仓库写操作。
 // 运行：{ printf 三个 env prelude；cat 本文件； } | ego-browser nodejs
+// 不启动浏览器、只解析路径：node scripts/verify-session-ui-chromium.mjs --print-paths
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
-import { delimiter, dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const ELECTRON_EXE = 'DeepSeek Harness.exe'
 const SESSION_A = 'session-a'
 const SESSION_B = 'session-b'
 const GLOBAL_PANEL = 'session-superagent'
@@ -32,42 +32,12 @@ function resolveRepo(env, importUrl, cwd) {
   }
   return cwd
 }
-function scanInstallRoots(parents) {
-  const found = []
-  for (const parent of parents) {
-    let names = []
-    try { names = readdirSync(parent) } catch { continue }
-    for (const name of names) {
-      const root = join(parent, name)
-      const asar = join(root, 'resources', 'app.asar')
-      const electron = join(root, ELECTRON_EXE)
-      if (existsSync(asar) && existsSync(electron)) found.push({ root, asar, electron, mtimeMs: statSync(asar).mtimeMs })
-    }
-  }
-  return found
-}
-function resolveInstall(env) {
-  if (env.DSH_INSTALL_ROOT) {
-    const root = resolve(env.DSH_INSTALL_ROOT)
-    const asar = join(root, 'resources', 'app.asar')
-    const electron = join(root, ELECTRON_EXE)
-    if (!existsSync(asar) || !existsSync(electron)) fail('DSH_INSTALL_ROOT 缺 app.asar 或 Electron：' + root)
-    return { root, asar, electron, source: 'env:DSH_INSTALL_ROOT' }
-  }
-  const parents = []
-  if (env.DSH_INSTALL_SCAN) for (const part of env.DSH_INSTALL_SCAN.split(delimiter)) if (part.trim()) parents.push(resolve(part.trim()))
-  else {
-    if (env.DSH_HOME) parents.push(resolve(env.DSH_HOME, '..'))
-    if (env.DSH_PROFILE_DIR) parents.push(resolve(env.DSH_PROFILE_DIR, '..', '..', '..'))
-  }
-  const candidates = scanInstallRoots([...new Set(parents)]).sort((a, b) => b.mtimeMs - a.mtimeMs)
-  if (!candidates.length) fail('找不到 DSH 安装；请传 DSH_INSTALL_ROOT')
-  return { ...candidates[0], source: 'scan:mtime-latest' }
-}
-
 const REPO = resolveRepo(process.env, import.meta.url, process.cwd())
 if (!existsSync(join(REPO, 'client.js'))) fail('仓库根无效：' + REPO)
-const INSTALL = resolveInstall(process.env)
+// The absolute file URL also works when the harness is piped to ego-browser.
+const { resolveChromiumInstall } = await import(pathToFileURL(join(REPO, 'scripts', 'lib-chromium-install.mjs')).href)
+let INSTALL
+try { INSTALL = resolveChromiumInstall() } catch (error) { fail(error.message) }
 const ASAR = INSTALL.asar
 const FRONTEND = `${ASAR}/dsh/node_modules/@deepseek-ai/dsh-web-frontend`
 const THEME_CLIENT = `${ASAR}/dsh/node_modules/@deepseek-ai/dsh-client-ui-theme/lib/client.js`
@@ -75,6 +45,12 @@ const THEME_SRC_STYLES = `${ASAR}/dsh/node_modules/@deepseek-ai/dsh-client-ui-th
 const ARTIFACTS = process.env.DSH_SESSION_UI_ARTIFACTS
   ? resolve(process.env.DSH_SESSION_UI_ARTIFACTS)
   : join(REPO, 'tmp-artifacts', 'session-ui-interactive')
+if (process.argv.includes('--print-paths')) {
+  console.log(JSON.stringify({ repo: REPO, installRoot: INSTALL.root,
+    asar: ASAR, electron: INSTALL.electron, source: INSTALL.source,
+    frontend: FRONTEND, themeClient: THEME_CLIENT, artifacts: ARTIFACTS }, null, 2))
+  process.exit(0)
+}
 mkdirSync(ARTIFACTS, { recursive: true })
 
 const sha256 = (body) => createHash('sha256').update(body).digest('hex')
