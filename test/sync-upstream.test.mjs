@@ -107,7 +107,8 @@ test('DEFAULT_UPSTREAM_URL pointe vers le vrai amont', () => {
 // `git show HEAD:<chemin échappé>` échoue et le catch avale l'erreur
 // (strings: [] silencieusement). Les renommages vers un nom Unicode
 // perdaient en plus la comparaison fork (ancien chemin jamais essayé).
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { join } from 'node:path'
@@ -187,6 +188,56 @@ test('#56 : chemins Unicode/espaces — lecture réelle, renommage comparé sur 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('#125 : la source explicite prime et ne modifie pas le remote configuré', () => {
+  const root = tempDir('zhuli-sync-source-')
+  const fork = join(root, 'fork')
+  const configured = join(root, 'upstream configured')
+  const explicit = join(root, 'upstream explicit')
+  const empty = join(root, 'empty.git')
+  const script = fileURLToPath(new URL('../scripts/sync-upstream.mjs', import.meta.url))
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  mkdirSync(fork)
+  git(fork, 'init', '-q', '-b', 'main')
+  git(fork, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fork initial', '--allow-empty')
+  git(root, 'clone', '-q', fork, configured)
+  git(root, 'clone', '-q', fork, explicit)
+  git(root, 'init', '-q', '--bare', empty)
+  git(fork, 'remote', 'add', 'upstream', configured)
+  git(fork, 'fetch', '-q', 'upstream', 'main')
+  const originalRef = git(fork, 'rev-parse', 'refs/remotes/upstream/main')
+  const originalFetch = git(fork, 'rev-parse', 'FETCH_HEAD')
+  writeFileSync(join(explicit, 'from-explicit.js'), 'export const copy = "文案来自第二个仓库"\n')
+  git(explicit, 'add', 'from-explicit.js')
+  git(explicit, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'explicit only')
+  const expectedCommit = git(explicit, 'rev-parse', 'HEAD')
+  const run = (args, { url } = {}) => {
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    delete env.GITHUB_STEP_SUMMARY
+    delete env.UPSTREAM_URL
+    if (url) env.UPSTREAM_URL = url
+    return spawnSync(process.execPath, [script, '--branch', 'main', '--json', ...args], { cwd: fork, env, encoding: 'utf8' })
+  }
+  const explicitReport = run(['--upstream', explicit], { url: configured })
+  assert.equal(explicitReport.status, 0, explicitReport.stderr)
+  const report = JSON.parse(explicitReport.stdout)
+  assert.equal(report.behindBy, 1)
+  assert.deepEqual(report.commits.map(({ sha }) => sha), [git(fork, 'rev-parse', '--short', expectedCommit)])
+  assert.deepEqual(report.files.map(({ filename }) => filename), ['from-explicit.js'])
+  assert.equal(JSON.parse(run([], { url: explicit }).stdout).behindBy, 1, 'l’environnement prime sur le remote')
+  assert.equal(JSON.parse(run([]).stdout).behindBy, 0, 'le remote configuré reste la source par défaut')
+
+  const absent = run(['--upstream', empty])
+  assert.equal(absent.status, 1, absent.stderr)
+  assert.equal(absent.stdout, '', 'aucun rapport trompeur en cas de branche absente')
+  assert.match(absent.stderr, /branche.*main.*introuvable/i)
+  assert.equal(git(fork, 'remote', 'get-url', 'upstream'), configured)
+  assert.equal(git(fork, 'rev-parse', 'refs/remotes/upstream/main'), originalRef)
+  assert.equal(git(fork, 'rev-parse', 'FETCH_HEAD'), originalFetch)
+  const missingValue = run(['--upstream'], { url: configured })
+  assert.equal(missingValue.status, 1, missingValue.stdout)
+  assert.match(missingValue.stderr, /Valeur manquante pour --upstream/)
 })
 
 test("#56/incident-CI : détection de renommage forcée même si l'environnement git porte diff.renames=false", async () => {

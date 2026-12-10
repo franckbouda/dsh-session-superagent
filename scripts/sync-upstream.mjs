@@ -17,6 +17,7 @@
 //   node scripts/sync-upstream.mjs           → rapport lisible (stdout)
 //   node scripts/sync-upstream.mjs --json    → JSON structuré
 //   flags : --upstream <url> --branch <nom> ; env : UPSTREAM_URL / UPSTREAM_BRANCH
+//   Priorité de la source : --upstream, UPSTREAM_URL, remote upstream, URL par défaut.
 //   GITHUB_STEP_SUMMARY : le rapport y est aussi appendé (job summary Actions)
 //
 // Les fonctions pures (parseCompare / extractHardcodedStrings / markInFork /
@@ -168,26 +169,53 @@ export function renderReport(report) {
 // ---------------------------------------------------------------------------
 
 function git(args, cwd) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim()
+  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 }
 
 function flagValue(argv, flag, envValue, fallback) {
   const i = argv.indexOf(flag)
-  if (i >= 0 && argv[i + 1]) return String(argv[i + 1])
+  if (i >= 0) {
+    const value = String(argv[i + 1] ?? '')
+    if (!value.trim() || value.startsWith('--')) throw new Error('Valeur manquante pour ' + flag)
+    return value
+  }
   if (envValue) return String(envValue)
   return fallback
 }
 
+function fetchUpstreamTip(source, branch, cwd) {
+  const head = 'refs/heads/' + branch
+  try { git(['check-ref-format', head], cwd) } catch { throw new Error('Nom de branche amont invalide.') }
+  let line
+  try {
+    line = git(['ls-remote', '--exit-code', '--refs', '--', source, head], cwd)
+  } catch (error) {
+    if (error.status === 2) throw new Error('Branche « ' + branch + ' » introuvable dans l’amont sélectionné.')
+    throw new Error('Impossible de lire la branche « ' + branch + ' » ; vérifiez l’URL et les accès à l’amont.')
+  }
+  const [sha, observed] = line.split('\t')
+  if (observed !== head || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha)) {
+    throw new Error('Réponse inattendue pour la branche amont « ' + branch + ' ».')
+  }
+  // Comparer le commit annoncé par cette source, sans toucher à la configuration,
+  // aux références de suivi ni à FETCH_HEAD (qui peut appartenir à un autre fetch).
+  try {
+    git(['fetch', '--quiet', '--no-tags', '--no-prune', '--no-recurse-submodules',
+      '--no-write-fetch-head', '--refmap=', '--', source, sha], cwd)
+  } catch {
+    throw new Error('Impossible de récupérer le commit de « ' + branch + ' » depuis l’amont sélectionné.')
+  }
+  return sha
+}
+
 export async function runReport({ cwd = process.cwd(), argv = [] } = {}) {
   const asJson = argv.includes('--json')
-  const upstreamUrl = flagValue(argv, '--upstream', process.env.UPSTREAM_URL, DEFAULT_UPSTREAM_URL)
+  // L’argument (puis l’environnement) prime sur le remote local. Sans surcharge,
+  // conserver l’amont configuré par l’opérateur, sinon utiliser l’URL par défaut.
+  const override = flagValue(argv, '--upstream', process.env.UPSTREAM_URL, null)
+  const source = override ?? (git(['remote'], cwd).split('\n').includes('upstream') ? 'upstream' : DEFAULT_UPSTREAM_URL)
   const branch = flagValue(argv, '--branch', process.env.UPSTREAM_BRANCH, DEFAULT_UPSTREAM_BRANCH)
-
-  const remotes = git(['remote'], cwd).split('\n').map((s) => s.trim()).filter(Boolean)
-  if (!remotes.includes('upstream')) git(['remote', 'add', 'upstream', upstreamUrl], cwd)
-  git(['fetch', 'upstream', branch, '--quiet'], cwd)
-
-  const ref = 'upstream/' + branch
+  const ref = fetchUpstreamTip(source, branch, cwd)
   const behind = Number(git(['rev-list', '--count', 'HEAD..' + ref], cwd)) || 0
   const ahead = Number(git(['rev-list', '--count', ref + '..HEAD'], cwd)) || 0
   const commits = behind > 0
