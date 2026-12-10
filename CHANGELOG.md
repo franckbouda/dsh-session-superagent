@@ -3,6 +3,17 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.8] - 2026-12-10
+
+Lot correctifs GitLab MR + diagnostic CI (issues #22, #40 ; incident CI #56) :
+
+- **#40** : le statut de pipeline des MR GitLab est complété à la demande — la liste omet parfois `pipeline`/`head_pipeline` (constat échantillon public GitLab.com) ; `fetchGitlabMrPipeline` (détail GET …/merge_requests/:iid) rend **trois états distincts** : état connu (statut), sans pipeline (détail obtenu, champs à null), inconnu (détail illisible — jamais confondu avec « sans pipeline ») ; enrichissement **uniquement pour les MR qui vont produire un réveil**, budget de 5 détails par cycle (au repos → zéro appel ; échec → valeur de liste conservée, réveil jamais cassé) ; `mrStateLine` rend les trois états en zh+fr (流水线：失败/无流水线/未知 · Pipeline : en échec/sans pipeline/inconnu) ;
+- **#22** : la cible du fork résolue une fois (`REPO`, override `SUPERAGENT_RELEASE_REPO`) est désormais **affichée** — la sortie JSON de `release-gh.mjs` (mode à blanc compris) porte `repo` ; assertion de test avec le faux gh ;
+- **incident CI #56** : les tests `sync-upstream` committaient dans le dépôt cloné sans identité git — `git clone` ne copie pas la config locale ; sur les runners CI (pas d'identité dérivable) : « empty ident name not allowed » → identité `user.email/user.name` ajoutée dans upstream après clone ;
+- **incident CI #56 (suite)** : la détection de renommage est **forcée** (`-c diff.renames=true`) sur le diff de `runReport` — l'environnement git du runner peut la désactiver (`diff.renames=false` → renommage en D+A, comparaison sur l'ancien chemin jamais atteinte) ; rapport déterministe sur toutes les plateformes ; test de régression sous config globale factice ;
+- **diagnostic CI** : preflight émet des **annotations GitHub** (`::error::`) pour chaque contrôle en échec, chaque test en échec et chaque crash — lisibles via l'API sans les logs bruts (séquences d'échappement refusées par les outils de lecture) ; `annotationFor` pur testé ; bug d'indentation du filtre « 失败详情 » corrigé (les détails d'assertion n'étaient jamais capturés) — c'est cette annotation qui a permis d'identifier la cause CI ;
+- compteur de tests : 1778 (1777 réussis + 1 réservé Windows).
+
 ## [0.0.7] - 2026-12-10
 
 Lot correctifs forge, outbox, scripts et préflight (issues #23, #29, #34, #36, #38, #39, #48, #49, #56, #57, #68) :
