@@ -35,7 +35,7 @@ watch_doctor({repo:"organisation/projet"})
 
 La veille ordinaire se crée avec `watch_start`. Pour recevoir uniquement les nouveaux commentaires, ajoutez `onlyNewComments:true`. Pour suivre spécifiquement les échanges d’une PR ou d’une MR, utilisez `watch_pr_start` et consultez `watch_pr_status`. Le suivi des nouveaux commits de PR est disponible sur GitHub. Les objectifs, les titres et les commentaires enregistrés gardent leur langue d’origine.
 
-GitHub peut utiliser le compte connecté à `gh`. Une veille GitLab utilise le jeton du champ `gitlabToken` du serveur du plugin. Les références GitLab ci-dessus utilisent l’API de GitLab.com. Le formulaire d’identifiants du panneau propose GitHub et Gitee.
+GitHub peut utiliser le compte connecté à `gh`. Les références GitLab ci-dessus utilisent l’API de GitLab.com. Pour configurer une veille GitLab, ouvrez **Réglages → Identifiants** dans le panneau, renseignez **Jeton GitLab**, puis cliquez sur **Enregistrer les identifiants**. Un champ vide conserve le jeton déjà configuré, même si vous enregistrez un autre identifiant.
 
 ## Régler les réveils
 

@@ -133,8 +133,13 @@ if (existsSync(MANIFEST)) {
 // Sinon la comparaison à la référence est abandonnée silencieusement → exit 0 à tort :
 // un manifeste JSON incomplet/absent passait alors que la source était modifiée (drift
 // non détectée). On échoue explicitement plutôt que de masquer la dérive.
+// Intégration de #139 : un `entries` vide alors que des sources suivies existent, ou une
+// entrée sans empreinte texte, est structurellement incohérent — la dérive serait masquée.
 if (CHECK && (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)
-    || !manifest.entries || typeof manifest.entries !== 'object' || Array.isArray(manifest.entries))) {
+    || !manifest.entries || typeof manifest.entries !== 'object' || Array.isArray(manifest.entries)
+    || (sources.length > 0 && Object.keys(manifest.entries).length === 0)
+    || Object.values(manifest.entries).some((entry) => !entry || typeof entry !== 'object'
+      || Array.isArray(entry) || typeof entry.fp !== 'string'))) {
   console.error('ERREUR : manifeste i18n absent, illisible ou mal formé : ' + relative(ROOT, MANIFEST))
   console.error('       --check exige un manifeste valide — relancez : node scripts/i18n-coverage.mjs --write')
   process.exit(1)
