@@ -6,7 +6,7 @@
 //   node scripts/preflight.mjs            全部检查（gh 不可用时冒烟自动 SKIP）
 //   node scripts/preflight.mjs --fast     跳过冒烟（不请求 GitHub、不建 worktree）
 import { execFileSync, spawnSync } from 'node:child_process'
-import { FAST_SKIPS } from './preflight-modes.mjs'
+import { FAST_SKIPS, expectedCount, checkDocClaims } from './preflight-modes.mjs'
 import { acquireGate } from './gate-lock.mjs'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -662,57 +662,60 @@ if (SKIP_MAINTENANCE) {
   record('维护一致性', res.status === 0, res.status === 0 ? '版本/tag/CHANGELOG/徽章 对齐' : '不一致：' + bad.join('；'))
 }
 
-// ⑧ 文档里写死的「N 项检查」必须与本次真实项数一致
+// ⑧ 文档里写死的「N 项检查」必须与目录算出的项数一致（#68）
 //
 // 同源问题：文档里的数字会腐烂。`docs/真机验证清单.md` 曾长期写
 // 「期望 9 项全 PASS」（实际 40 项）—— 照着它做的人会以为有 31 项没跑。
 //
-// 这一项必须放在**最后**：它要数的是「本次一共跑了多少项」，
-// 包括它自己（所以期望值是 rows.length + 1）。
+// #68 : le décompte attendu se calcule depuis le **catalogue statique**
+// (CHECKS dans scripts/preflight-modes.mjs) + le mode + les omissions
+// d'environnement **explicites** — plus depuis les contrôles enregistrés à
+// l'exécution (rows.length) : leur présence dépendait du profil installé /
+// de l'événement PR / de --no-maintenance, et la même documentation recevait
+// des verdicts différents selon la machine (sonde #68 : --fast sans profil
+// rejetait le « 42 » documenté alors qu'avec profil il passait).
 //
-// 注意：不能在 audit-docs-all 里做这件事 —— preflight 会调那个脚本，
-// 反过来调就成循环依赖（实测会让「全库文档一致」整项 FAIL）。
+// Exception documentée : 冒烟 smoke:observe — sa condition (gh connecté +
+// hôte réel) est déterminée par l'exécution elle-même ; le gate l'observe
+// dans rows au lieu de la pré-calculer.
+//
+// Cette section doit rester en **dernier** : elle compte la totalité des
+// contrôles, elle-même comprise (d'où rows.length + 1 pour le contrôle
+// croisé). Et elle ne peut pas vivre dans audit-docs-all — préflight appelle
+// ce script, l'inverse créerait une dépendance circulaire.
 {
-  // **两种口径都要认**：`--fast` 跳过若干项，全量不跳。文档里写哪个都行，
-  // 只要等于其中之一。只认当前这次的项数会让「换个 mode 跑就红」——那是噪音不是信号。
-  const here = rows.length + 1
-  // 两个口径相差**固定一项**（全量多跑「门禁自检」这一条；SKIP 项不计入 rows）。
-  // 所以合法值 = {here, here±1}，与「这一次跑的是哪个模式」无关。
-  //
-  // 以前写的是 `modes.add(here - 1)` 加一个 saysFull 分支 —— 只有在 --fast 下才碰巧成立：
-  // 跑全量时 here=43，而那行写「全量 42 项」就判不出来（合法值算出 42/43/44）。
-  // 换 mode 就红的门禁是噪音，不是信号。
-  const modes = new Set([here - 1, here, here + 1])
-  const docs = ['docs/verification-dsh.fr.md', 'AGENTS.md', 'README.md']
+  const home = process.env.DSH_HOME || join(process.env.USERPROFILE || process.env.HOME || '', '.dsh')
+  const profileDir = join(home, 'profiles', 'desktop', 'node_modules', pkg.name)
+  const envFacts = {
+    profile: existsSync(profileDir),
+    pr: process.env.GITHUB_EVENT_NAME === 'pull_request',
+    maintenance: !SKIP_MAINTENANCE,
+    smokeHost: rows.some((row) => row.name === '冒烟 smoke:observe'),
+  }
+  const expectedFor = (fast) => expectedCount({ fast, ...envFacts })
+  const expected = expectedFor(FAST)
   const bad = []
+  // Contrôle croisé : le comptage à l'exécution doit matcher le catalogue —
+  // sinon le catalogue a dérivé de l'implémentation (contrôle ajouté/supprimé
+  // sans mettre CHECKS à jour) → « total réellement faux » côté catalogue.
+  const actual = rows.length + 1
+  if (actual !== expected) {
+    bad.push('dérive catalogue : ' + (FAST ? '--fast' : 'complet') + ' → ' + actual + "项 à l'exécution, catalogue " + expected + ' — mettre à jour CHECKS (scripts/preflight-modes.mjs)')
+  }
+  // Assertions documentaires : zh « N 项 » + fr « N contrôles rapides|complets »,
+  // lignes historiques ignorées. Les deux口径 de décompte (rapide/complet) sont
+  // reconnus — un total qui ne vaut aucun des deux est un total réellement faux.
+  const docs = ['docs/verification-dsh.fr.md', 'AGENTS.md', 'README.md']
   for (const rel of docs) {
     let text = ''
     try { text = readFileSync(join(ROOT, rel), 'utf8') } catch { continue }
-    // 直接匹配短语结构，而不是「行内提到 preflight 就扫全部数字」。
-    //
-    // 前几版踩过的三个坑，都由这个改法一并解决：
-    //   1. 「2 项不通过」「11 项 UI 静态审计」是别的计数 —— 只要它们不是
-    //      紧跟 preflight / 门禁，就不该判
-    //   2. 「共 1520 项」从中间截出 520 —— 加数字边界
-    //   3. 「早期文档写 9 项」是引用旧值 —— 跳过历史行
-    //
-    // 语法：preflight|门禁 ... N 项（中间最多 24 个字符，允许「共 **41** 项」这类修饰）
-    for (const line of text.split('\n')) {
-      if (/早期|历史|曾经|实测|旧版/.test(line)) continue
-      const saysFull = /全量|不带\s*--fast|完整/.test(line)
-      const ok = [here - 1, here, here + 1]
-      const re = /(?:preflight|门禁)[^\n]{0,24}?(?<![0-9])(\d{1,3})\s*项(?!数|目)/g
-      for (const m of line.matchAll(re)) {
-        const n = Number(m[1])
-        if (!ok.includes(n) && !modes.has(n)) {
-          bad.push(rel + ' 写「' + n + ' 项」→ 合法值 ' + [...new Set([...ok, here - 1, here])].sort((x, y) => x - y).join(' / '))
-        }
-      }
+    for (const problem of checkDocClaims({ rel, text, expectedFast: expectedFor(true), expectedFull: expectedFor(false) })) {
+      bad.push(problem)
     }
   }
   record('文档项数一致', bad.length === 0,
     bad.length === 0
-      ? '文档里的项数与实际一致（' + [...modes].sort((a, b) => a - b).join(' / ') + ' 项）'
+      ? '项数与目录一致（' + expected + ' 项，' + (FAST ? '快速' : '全量') + '模式；profil=' + envFacts.profile + ' pr=' + envFacts.pr + ' maintenance=' + envFacts.maintenance + '）'
       : bad.slice(0, 3).join('；'))
 }
 
