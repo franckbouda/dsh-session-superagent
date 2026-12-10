@@ -43,7 +43,7 @@ config:
 
 Rechargez l’hôte à votre convenance après une modification du serveur ou de sa configuration. Le français s’applique aux nouvelles réponses et aux prochains réveils. Les titres de tickets, les commentaires, les objectifs saisis et les étiquettes des dépôts conservent le texte de leurs auteurs. Vous pouvez régler `brandName` séparément si vous souhaitez un nom particulier dans la barre latérale.
 
-Pour GitHub, connectez le compte voulu avec `gh auth login` dans votre terminal, ou utilisez la configuration des identifiants du plugin. Pour Gitee et GitLab, utilisez le jeton du service concerné. Sur GitLab.com, le serveur du plugin accepte le champ `gitlabToken` sur sa route d’identifiants. Le panneau de cette version affiche les champs GitHub et Gitee. Conservez les secrets dans l’interface prévue ou le mécanisme de configuration de votre hôte.
+Pour GitHub, connectez le compte voulu avec `gh auth login` dans votre terminal, ou utilisez la configuration des identifiants du plugin. Pour Gitee et GitLab, utilisez le jeton du service concerné. Pour GitLab.com, ouvrez **Réglages → Identifiants** dans le panneau SuperAgent. Saisissez votre jeton personnel dans **Jeton GitLab**, puis cliquez sur **Enregistrer les identifiants**. Laissez le champ vide pour conserver le jeton déjà configuré, sans le remplacer ni le supprimer. Conservez les secrets dans l’interface prévue ou le mécanisme de configuration de votre hôte.
 
 ## 4. Enregistrer la veille
 

@@ -100,6 +100,7 @@ test('运行时：投影区分空与未知，提示词和两层准入可直接�
   const view = projectRuntime(createModularRuntimeState({}), { health: [] })
   assert.equal(view.records.total, 0)
   assert.equal(view.records.outbox.total, null)
+  assert.equal(view.draft, null)
   assert.equal(projectRuntime({ outbox: [] }, { health: [] }).records.outbox.total, 0)
   assert.equal(view.deployment.status, 'ready')
   assert.match(renderRuntimePrompt('resume', { ticketId: 't1', reason: 'continue' }, { locale: 'en' }), /Human resume requested for t1/)
@@ -109,6 +110,15 @@ test('运行时：投影区分空与未知，提示词和两层准入可直接�
   const decision = await evaluateAdmission({ candidate: {}, gate: () => 'reject', assessment: () => { assessments += 1; return 'accept' } })
   assert.equal(decision.disposition, 'reject')
   assert.equal(assessments, 0)
+})
+
+test('draft #92: runtime projects one draft without exposing the collection', () => {
+  const legacy = { base: { ticketId: 'legacy', body: '' }, value: { ticketId: 'legacy', body: 'old' }, revision: 7, phase: 'editing', dirty: true }
+  const latest = { base: { ticketId: 'new', body: '' }, value: { ticketId: 'new', body: '' }, revision: 1, phase: 'clean', dirty: false }
+  assert.deepEqual(projectRuntime({ draft: legacy }).draft, legacy)
+  const projected = projectRuntime({ draft: legacy, drafts: [latest] })
+  assert.deepEqual(projected.draft, latest)
+  assert.equal(Object.hasOwn(projected, 'drafts'), false)
 })
 
 test('运行时：inline/worker 切换结束旧派工并创建下一世代', async () => {
