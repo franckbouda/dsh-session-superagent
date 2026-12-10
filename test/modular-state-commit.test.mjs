@@ -18,7 +18,8 @@ test('模块化 CAS 在锁内基于最新快照提交，watcher 写入不回滚 
   assert.equal(first.writeError, undefined)
 
   const stale = mod.__test.readState()
-  const second = mod.__test.commitModularState(1, (disk) => ({ ...disk, outbox: { messages: { m1: { id: 'm1' } } } }))
+  const drafts = [{ base: { ticketId: 't1', body: '' }, value: { ticketId: 't1', body: 'draft' }, revision: 1, phase: 'editing', dirty: true }]
+  const second = mod.__test.commitModularState(1, (disk) => ({ ...disk, drafts, outbox: { messages: { m1: { id: 'm1' } } } }))
   assert.equal(second.modularVersion, 2)
   assert.deepEqual(Object.keys(second.tickets), ['t1'])
 
@@ -29,6 +30,7 @@ test('模块化 CAS 在锁内基于最新快照提交，watcher 写入不回滚 
   assert.equal(written.watchers['o/r#s'].enabled, false)
   const disk = mod.__test.readState()
   assert.equal(disk.modularVersion, 2)
+  assert.deepEqual(disk.drafts, drafts, 'a stale watcher snapshot must not overwrite ticket drafts')
   assert.equal(disk.watchers['o/r#s'].enabled, false)
 })
 
