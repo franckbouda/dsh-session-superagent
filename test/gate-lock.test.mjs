@@ -4,7 +4,8 @@
 // 审核 M4：**这些用例绝不能碰仓库根的生产锁** —— `preflight` 的第一项就是 `node --test`，
 // 并行跑两次时第二次会删掉第一次正持有的锁（等于把事故重演一遍）。所以每条用例都显式传临时目录。
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 
 import { tempDir } from './fixtures/tmpdir.mjs'
@@ -44,6 +45,108 @@ test('陈旧锁（持有者进程已死）能被自动清理', () => {
   release()
 })
 
+// 回拨目录 mtime，无需等真实的宽限期；让超时检查也不用真的睡眠。
+const backdate = (lockPath) => {
+  const past = new Date(Date.now() - 30_000)
+  utimesSync(lockPath, past, past)
+}
+const noWait = (t, lockPath) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => ++now)
+  return { quiet: true, timeoutMs: 0, lockPath }
+}
+
+test('超过宽限期的无主锁可被接管并释放', (t) => {
+  const lockPath = tmpLock()
+  mkdirSync(lockPath)
+  backdate(lockPath)
+
+  const release = acquireGate('recovered-ownerless', noWait(t, lockPath))
+  try {
+    const owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8'))
+    assert.equal(owner.pid, process.pid)
+    assert.equal(owner.name, 'recovered-ownerless')
+  } finally {
+    release()
+  }
+  assert.ok(!existsSync(lockPath))
+})
+
+test('宽限期内无 owner.json 的锁仍忙，不受 maxAgeMs 影响', (t) => {
+  const lockPath = tmpLock()
+  mkdirSync(lockPath)
+  const options = noWait(t, lockPath)
+
+  assert.throws(() => acquireGate('contender', { ...options, maxAgeMs: 0 }), { code: 'GATE_BUSY', owner: null })
+  assert.ok(existsSync(lockPath))
+  assert.ok(!existsSync(join(lockPath, 'owner.json')))
+})
+
+test('锁目录很旧，但有效的持锁者仍受保护', (t) => {
+  const lockPath = tmpLock()
+  const ownerPath = join(lockPath, 'owner.json')
+  const owner = { name: 'live', pid: process.pid, at: new Date().toISOString(), token: 'live-owner' }
+  mkdirSync(lockPath)
+  writeFileSync(ownerPath, JSON.stringify(owner))
+  backdate(lockPath)
+
+  assert.throws(() => acquireGate('contender', { ...noWait(t, lockPath), maxAgeMs: 10_000 }), { code: 'GATE_BUSY', owner })
+  assert.deepEqual(JSON.parse(readFileSync(ownerPath, 'utf8')), owner)
+})
+
+test('无主锁检查期间若被新目录替换，不拆新锁', (t) => {
+  const lockPath = tmpLock()
+  const ownerPath = join(lockPath, 'owner.json')
+  const displacedPath = join(lockPath, '..', 'old-lock')
+  mkdirSync(lockPath)
+  backdate(lockPath)
+
+  const read = fs.readFileSync
+  let replaced = false
+  const mock = t.mock.method(fs, 'readFileSync', (path, ...args) => {
+    try {
+      return read(path, ...args)
+    } catch (error) {
+      if (path === ownerPath && error.code === 'ENOENT' && !replaced) {
+        renameSync(lockPath, displacedPath)
+        mkdirSync(lockPath)
+        replaced = true
+      }
+      throw error
+    }
+  })
+  syncBuiltinESMExports()
+  try {
+    assert.throws(() => acquireGate('contender', noWait(t, lockPath)), { code: 'GATE_BUSY' })
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.ok(replaced)
+  assert.ok(existsSync(lockPath))
+  assert.ok(!existsSync(ownerPath))
+})
+
+test('检查陈旧持锁者时若锁被替换，不拆新锁', (t) => {
+  const lockPath = tmpLock()
+  const ownerPath = join(lockPath, 'owner.json')
+  const stalePid = process.pid === 1 ? 2 : 1
+  const liveOwner = { name: 'live', pid: process.pid, at: new Date().toISOString(), token: 'replacement' }
+  mkdirSync(lockPath)
+  writeFileSync(ownerPath, JSON.stringify({ ...liveOwner, pid: stalePid, token: 'stale' }))
+  const kill = process.kill
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid !== stalePid || signal !== 0) return kill(pid, signal)
+    renameSync(lockPath, join(lockPath, '..', 'old-lock'))
+    mkdirSync(lockPath)
+    writeFileSync(ownerPath, JSON.stringify(liveOwner))
+    throw Object.assign(new Error('stale process exited'), { code: 'ESRCH' })
+  })
+
+  assert.throws(() => acquireGate('contender', noWait(t, lockPath)), { code: 'GATE_BUSY' })
+  assert.deepEqual(JSON.parse(readFileSync(ownerPath, 'utf8')), liveOwner)
+})
+
 test('单测不许再碰生产锁（M4 回归）', () => {
   const src = readFileSync(new URL('./gate-lock.test.mjs', import.meta.url), 'utf8')
   assert.ok(!/rmSync\(\s*GATE_LOCK_PATH/.test(src), '不许删除生产锁路径 —— 那会拆掉别人的锁')
@@ -60,6 +163,21 @@ test('释放时只删自己的锁（旧进程醒来不许拆新持有者的锁�
   release()
   assert.ok(existsSync(lockPath), '不是自己的锁，不能删')
   rmSync(lockPath, { recursive: true, force: true })
+})
+
+test('旧释放函数不能拆掉同一进程新拿到的锁', () => {
+  const lockPath = tmpLock()
+  const options = { quiet: true, lockPath }
+  const releaseOld = acquireGate('old', options)
+  releaseOld()
+  const releaseNew = acquireGate('new', options)
+  try {
+    releaseOld()
+    const owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8'))
+    assert.equal(owner.name, 'new')
+  } finally {
+    releaseNew()
+  }
 })
 
 test('重入判据是 token，不是「固定名字的环境变量」（T18：export 一下就静默失效）', async () => {

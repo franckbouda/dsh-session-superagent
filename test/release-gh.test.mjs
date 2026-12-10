@@ -7,8 +7,8 @@
 // automatisation de publication croyait la release publiée alors qu'elle
 // n'existait pas.
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import test from 'node:test'
@@ -16,9 +16,17 @@ import test from 'node:test'
 const SCRIPT = new URL('../scripts/release-gh.mjs', import.meta.url).pathname
 const VERSION = '9.9.9'
 
-function fakeGh(opts) {
+function fakeCli(name, script) {
   return '#!/usr/bin/env node\n' + [
     'const args = process.argv.slice(2)',
+    'require("node:fs").appendFileSync("cli.log", JSON.stringify([' + JSON.stringify(name) + ', ...args]) + "\\n")',
+    ...script,
+    'console.error("Unexpected command", args); process.exit(1)',
+  ].join('\n')
+}
+
+function fakeGh(opts) {
+  return fakeCli('gh', [
     'const mode = ' + JSON.stringify(opts.ghMode || 'ok'),
     'const existing = ' + JSON.stringify(opts.existingReleases || []),
     'if (args[0] === "release" && args[1] === "list") {',
@@ -34,38 +42,41 @@ function fakeGh(opts) {
     '  if (mode === "deny-but-exists") { console.log(JSON.stringify({ tagName: args[2] })); process.exit(0) }',
     '  console.error("could not find the requested release"); process.exit(1)',
     '}',
-    'process.exit(0)',
-  ].join('\n')
+  ])
+}
+
+function fakeGit(opts) {
+  return fakeCli('git', [
+    'if (args[0] === "ls-remote" || args[0] === "push") process.exit(' + (opts.withOrigin === false ? '1' : '0') + ')',
+    'if (args[0] === "log") { console.log("a".repeat(40)); process.exit(0) }',
+    'if (args[0] === "tag") process.exit(0)',
+  ])
 }
 
 function setup(opts = {}) {
   const root = tempDir('relgh-')
   const repo = join(root, 'repo')
-  mkdirSync(repo, { recursive: true })
-  const git = (args, cwd = repo) => execFileSync('git', args, { cwd, encoding: 'utf8' })
-  git(['init', '-q', '-b', 'main'])
-  if (opts.withOrigin !== false) {
-    git(['init', '-q', '--bare', join(root, 'origin.git')])
-    git(['remote', 'add', 'origin', join(root, 'origin.git')])
-  }
-  git(['config', 'user.email', 'test@example.invalid'])
-  git(['config', 'user.name', 'test'])
-  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'x', version: VERSION }, null, 2))
-  writeFileSync(join(repo, 'CHANGELOG.md'), '## [' + VERSION + '] - 2026-12-09\n\n- corps de release\n')
-  git(['add', '-A'])
-  git(['commit', '-qm', 'init'])
+  mkdirSync(repo)
+  mkdirSync(join(repo, 'notes'))
+  const versions = opts.versions || [VERSION]
+  writeFileSync(join(repo, 'CHANGELOG.md'), versions.map(version => '## [' + version + ']\n\n- corps de release\n').join('\n'))
   const bin = join(root, 'bin')
   mkdirSync(bin)
+  symlinkSync(process.execPath, join(bin, 'node'))
+  writeFileSync(join(bin, 'git'), fakeGit(opts), { mode: 0o755 })
   writeFileSync(join(bin, 'gh'), fakeGh(opts), { mode: 0o755 })
   return { root, repo, bin }
 }
 
-function runScript(repo, bin) {
-  const res = spawnSync(process.execPath, [SCRIPT, '--latest'], {
+function runScript(repo, bin, args = ['--latest']) {
+  const res = spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd: repo,
     encoding: 'utf8',
-    env: { ...process.env, PATH: bin + ':' + process.env.PATH },
+    // Seuls Node et les deux CLI factices sont accessibles.
+    env: { PATH: bin, TMPDIR: join(repo, 'notes') },
   })
+  assert.ifError(res.error)
+  if (!res.stdout) return { status: res.status, stdout: res.stdout, stderr: res.stderr }
   // Le script imprime le JSON puis éventuellement une ligne « 新建 release: … ».
   const start = res.stdout.indexOf('{')
   let depth = 0
@@ -138,3 +149,55 @@ test('#23 : échec push tag → exit 1 + failedTags (T28 M3 préservé)', () => 
     assert.deepEqual(report.failedTags, ['v' + VERSION])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+function readCalls(repo) {
+  const log = join(repo, 'cli.log')
+  return existsSync(log) ? readFileSync(log, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line)) : []
+}
+
+for (const flag of ['--limit', '--max-create']) {
+  test('#135 : ' + flag + ' absent de valeur ou invalide → aucune commande', () => {
+    const invalidArgs = [
+      [flag],
+      [flag, '--latest'],
+      ...['', ' ', 'typo', '0', '-1', '0.5', '1.5', 'Infinity', '1e3', '0x10', '9007199254740992'].map(value => [flag, value]),
+      [flag + '=1'],
+      [flag, '1', flag, 'typo'],
+      ['--dry-run', flag, 'typo'],
+    ]
+    for (const args of invalidArgs) {
+      const { root, repo, bin } = setup()
+      try {
+        const result = runScript(repo, bin, args)
+        const invocation = JSON.stringify(args)
+        assert.equal(readCalls(repo).length, 0, invocation + ' ne doit appeler ni git ni gh')
+        assert.deepEqual(readdirSync(join(repo, 'notes')), [], invocation)
+        assert.equal(result.status, 1, invocation)
+        assert.equal(result.stdout, '', invocation)
+        assert.match(result.stderr, new RegExp(flag + '.*entier'), invocation)
+      } finally { rmSync(root, { recursive: true, force: true }) }
+    }
+  })
+}
+
+for (const { name, args, expected } of [
+  { name: '--limit coupe la fenêtre avant les créations', args: ['--limit', '2'], expected: ['v9.9.8'] },
+  { name: '--max-create ne compte pas les releases existantes', args: ['--max-create', '2'], expected: ['v9.9.8', 'v9.9.7'] },
+  { name: '--max-create reste dans la fenêtre de --limit', args: ['--limit', '2', '--max-create', '2'], expected: ['v9.9.8'] },
+  { name: 'sans les deux options, tout le changelog est parcouru', args: [], expected: ['v9.9.8', 'v9.9.7', 'v9.9.6'] },
+]) {
+  test('#135 : ' + name, () => {
+    const { root, repo, bin } = setup({ versions: [VERSION, '9.9.8', '9.9.7', '9.9.6'], existingReleases: ['v' + VERSION] })
+    try {
+      const { status, report } = runScript(repo, bin, args)
+      assert.equal(status, 0)
+      const created = readCalls(repo)
+        .filter(([cli, group, cmd]) => cli === 'gh' && group === 'release' && cmd === 'create')
+        .map(([, , , tag]) => tag)
+      assert.deepEqual(created, expected)
+      assert.equal(report.releases, expected.length)
+      assert.equal(report.skipped, 1)
+      assert.equal(report.tags, expected.length + 1)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+}

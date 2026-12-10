@@ -7,7 +7,9 @@
  *
  * 用法：
  *   node scripts/release-gh.mjs --latest      # 只处理 CHANGELOG 里最新那个版本（发版默认用这个）
- *   node scripts/release-gh.mjs               # 回填所有缺失的 tag + release（按批次慢慢来）
+ *   node scripts/release-gh.mjs               # 回填所有缺失的 tag + release（不限数量）
+ *   node scripts/release-gh.mjs --limit 40    # 只处理 CHANGELOG 里前 40 个版本
+ *   node scripts/release-gh.mjs --max-create 10 # 最多新建 10 个 Release（已存在的不算）
  *   node scripts/release-gh.mjs --tag-only    # 只补 tag
  *   node scripts/release-gh.mjs --dry-run     # 只打印将要做什么
  *
@@ -23,24 +25,30 @@ import { join } from 'node:path'
 // l'amont. Override possible via SUPERAGENT_RELEASE_REPO pour les clones hors fork.
 const REPO = process.env.SUPERAGENT_RELEASE_REPO || 'franckbouda/dsh-session-superagent'
 const LF = String.fromCharCode(10)
-const args = new Set(process.argv.slice(2))
-const DRY = args.has('--dry-run')
-const TAG_ONLY = args.has('--tag-only')
-const LATEST_ONLY = args.has('--latest')
-// --limit N：按 CHANGELOG 顺序只回填前 N 个（"之前的慢慢改"用这个，别一次造几百个 Release）
-// --max-create N：最多新建 N 个 Release（已存在的不算）——回填时用这个，别让「跳过」吃掉额度
-const MAX_CREATE = (() => {
-  const i = process.argv.indexOf('--max-create')
-  if (i < 0) return 0
-  const n = Number(process.argv[i + 1])
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
-})()
-const LIMIT = (() => {
-  const i = process.argv.indexOf('--limit')
-  if (i < 0) return 0
-  const n = Number(process.argv[i + 1])
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
-})()
+const args = process.argv.slice(2)
+const DRY = args.includes('--dry-run')
+const TAG_ONLY = args.includes('--tag-only')
+const LATEST_ONLY = args.includes('--latest')
+
+// #135 : seule l’absence de l’option signifie « sans limite ». Valider avant
+// tout appel à git ou gh, même en mode à blanc.
+function parseLimit(flag) {
+  let limit = null
+  for (const [i, arg] of args.entries()) {
+    if (arg !== flag && !arg.startsWith(flag + '=')) continue
+    const value = arg === flag ? args[i + 1] : undefined
+    const n = Number(value)
+    if (!/^[0-9]+$/.test(value ?? '') || !Number.isSafeInteger(n) || n < 1) {
+      console.error(`Usage : ${flag} N (N doit être un entier décimal positif, de 1 à ${Number.MAX_SAFE_INTEGER}).`)
+      process.exit(1)
+    }
+    // Conserver la première valeur, mais vérifier toutes les occurrences.
+    limit ??= n
+  }
+  return limit
+}
+const LIMIT = parseLimit('--limit')
+const MAX_CREATE = parseLimit('--max-create')
 
 const run = (cmd, argv) => execFileSync(cmd, argv, { encoding: 'utf8' })
 const quiet = (cmd, argv) => {
@@ -108,8 +116,8 @@ try {
 }
 
 const entries = readChangelog()
-const todo = LATEST_ONLY ? entries.slice(0, 1) : (LIMIT > 0 ? entries.slice(0, LIMIT) : entries)
-  // --max-create 与 --limit 可以叠加：先按 CHANGELOG 顺序取窗口，再在里面建到 N 个为止
+// --max-create 与 --limit 可以叠加：先按 CHANGELOG 顺序取窗口，再在里面建到 N 个为止
+const todo = LATEST_ONLY ? entries.slice(0, 1) : (LIMIT === null ? entries : entries.slice(0, LIMIT))
 const createdTags = []
 // 审核 T28 M3：推送失败的 tag 单独记账 —— 它们既不算「已存在」也不算「已创建」。
 const failedTags = []
@@ -121,7 +129,7 @@ const skipped = []
 const noCommit = []
 
 for (const entry of todo) {
-  if (MAX_CREATE > 0 && createdReleases.length >= MAX_CREATE) break
+  if (MAX_CREATE !== null && createdReleases.length >= MAX_CREATE) break
   const tag = 'v' + entry.version
 
   if (!existingTags.has(tag)) {

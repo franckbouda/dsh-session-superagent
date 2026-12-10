@@ -57,6 +57,10 @@ function makeReq(method, url, body, headers) {
     destroy() {},
   }
   queueMicrotask(() => {
+    if (body instanceof Error) {
+      for (const cb of handlers.error || []) cb(body)
+      return
+    }
     if (body !== undefined) for (const cb of handlers.data || []) cb(Buffer.from(body))
     for (const cb of handlers.end || []) cb()
   })
@@ -723,14 +727,15 @@ async function createSessionScopeFixture(label) {
       { id: 'outbox-b', ticketId: ticketB, channel: { type: 'ack', watcherId: watcherB, repo: 'acme/scope-b', number: '2', kind: 'issue' }, body: 'B-only-outbox', status: 'pending', attempts: 0, nextAt: at, createdAt: at, updatedAt: at },
     ],
   }))
-  const callLocal = async (method, path, body) => {
+  const callRaw = async (method, path, body) => {
     const route = localRoutes.get(path.split('?')[0])
     assert.ok(route, '路由不存在：' + path)
     const res = makeRes()
-    await route.handler(makeReq(method, path, body === undefined ? undefined : JSON.stringify(body)), res)
+    await route.handler(makeReq(method, path, body), res)
     return res
   }
-  return { mod, call: callLocal, acks, sessionA, sessionB, watcherA, watcherB, ticketA, ticketB }
+  const callLocal = (method, path, body) => callRaw(method, path, body === undefined ? undefined : JSON.stringify(body))
+  return { mod, call: callLocal, callRaw, acks, sessionA, sessionB, watcherA, watcherB, ticketA, ticketB }
 }
 
 test('两会话读隔离：watcher/Ticket/Outbox/事件/草稿由服务端过滤，显式全局入口保留', async () => {
@@ -776,6 +781,23 @@ test('两会话读隔离：watcher/Ticket/Outbox/事件/草稿由服务端过滤
   assert.equal((await f.call('GET', '/session-superagent/draft?sessionId=' + f.sessionB)).json().draft, null)
   assert.equal((await f.call('GET', '/session-superagent/draft')).json().draft, null)
   assert.equal((await f.call('GET', '/session-superagent/draft?scope=global')).json().draft.value.body, 'A-only-draft')
+})
+
+test('#137 : Outbox refuse un corps invalide avant toute livraison', async () => {
+  const f = await createSessionScopeFixture('outbox-body')
+  const path = '/session-superagent/outbox'
+  const before = f.mod.__test.readState()
+  for (const raw of ['{', '[]', 'null', 'true', '0', '"text"', undefined, new Error('test stream interrupted')]) {
+    const rejected = await f.callRaw('POST', path, raw)
+    assert.deepEqual(f.acks, [], 'aucun appel au fournisseur pour un corps invalide')
+    assert.deepEqual(f.mod.__test.readState(), before, 'le traitement ne doit pas modifier la boîte')
+    assert.equal(rejected.statusCode, 400, String(raw))
+    assert.equal(rejected.json().code, 'invalid_body')
+  }
+  const global = await f.call('POST', path, { scope: 'global' })
+  assert.equal(global.statusCode, 200, global.body)
+  assert.equal(global.json().sent, 2)
+  assert.deepEqual([...f.acks].sort(), ['acme/scope-a#1', 'acme/scope-b#2'])
 })
 
 test('跨会话写保护：watch/Ticket/草稿/Outbox 均 403 且状态不变', async () => {

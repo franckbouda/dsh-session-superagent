@@ -8,14 +8,16 @@
  *
  * 实现：用 `mkdirSync` 的原子性（EEXIST 即被占用）做锁，锁目录里写 pid 与起始时间。
  * - 持锁进程已死 → 视为陈旧锁，清掉重试；
- * - 超过 maxAgeMs 仍占着 → 也视为陈旧（防止 pid 复用导致的永久卡死）。
+ * - 超过 maxAgeMs 仍占着 → 也视为陈旧（防止 pid 复用导致的永久卡死）；
+ * - owner.json 尚未写入 → 给新目录留出宽限期；超期只清理空目录。
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const LOCK = join(ROOT, '.gate-lock')
+const OWNERLESS_GRACE_MS = 5_000
 
 /** 同步睡眠（不求人、不引依赖）。 */
 const sleepSync = (ms) => {
@@ -34,12 +36,28 @@ const alive = (pid) => {
   }
 }
 
-const readOwner = (lockPath = LOCK) => {
+const readOwner = (lockPath) => {
   try {
-    return JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8'))
+    const raw = readFileSync(join(lockPath, 'owner.json'), 'utf8')
+    return { owner: JSON.parse(raw), raw }
+  } catch (error) {
+    return { owner: null, missing: error?.code === 'ENOENT' }
+  }
+}
+
+const readLockDirectory = (lockPath) => {
+  try {
+    const stat = lstatSync(lockPath, { throwIfNoEntry: false })
+    return stat?.isDirectory() ? stat : null
   } catch {
     return null
   }
+}
+
+const unchangedDirectory = (lockPath, before) => {
+  const after = readLockDirectory(lockPath)
+  return before && after && before.dev === after.dev && before.ino === after.ino
+    && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs
 }
 
 /**
@@ -54,8 +72,8 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
   // 锁就**静默失效**（连目录都不建）。改成一次性 token：必须与盘上 owner.json 里的 token 一致才算重入。
   const inheritedToken = String(process.env.DSH_GATE_LOCK_TOKEN || '')
   if (inheritedToken) {
-    const owner = readOwner(lockPath)
-    if (owner && owner.token === inheritedToken) return () => {}
+    const { owner } = readOwner(lockPath)
+    if (owner?.token === inheritedToken) return () => {}
   }
   // maxAgeMs 只有 5 分钟：正经跑一遍门禁 <60 秒。pid 会被复用，光靠「进程还活着」判断不够 ——
   // 2026-11-05 真机：一次被 timeout 杀掉的门禁留下锁，下一个门禁对着一个复用了 pid 的进程白等 180 秒。
@@ -65,28 +83,38 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
     try {
       mkdirSync(lockPath)
       const token = String(process.pid) + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
-      process.env.DSH_GATE_LOCK_TOKEN = token
+      // 超过宽限期才恢复的进程，不能覆盖后来者已写入的 owner.json。
       writeFileSync(join(lockPath, 'owner.json'), JSON.stringify({
         name, pid: process.pid, at: new Date().toISOString(), cwd: process.cwd(), token,
-      }, null, 2))
+      }, null, 2), { flag: 'wx' })
+      process.env.DSH_GATE_LOCK_TOKEN = token
       if (waited && !quiet) console.log('（等到锁了：另一个门禁先跑完了）')
       return () => {
         if (process.env.DSH_GATE_LOCK_TOKEN === token) delete process.env.DSH_GATE_LOCK_TOKEN
         // 只删自己的锁：一个被挂起的旧进程醒来时，锁可能已经归别人了 ——
         // 无条件 rmSync 会把新持有者的锁拆掉（审核 W5）。
-        const owner = readOwner(lockPath)
-        if (owner && Number(owner.pid) !== process.pid) return
+        const directory = readLockDirectory(lockPath)
+        const { owner } = readOwner(lockPath)
+        if (owner?.token !== token || !unchangedDirectory(lockPath, directory)) return
         try { rmSync(lockPath, { recursive: true, force: true }) } catch { /* 尽力而为 */ }
       }
     } catch (error) {
       if (!error || error.code !== 'EEXIST') throw error
-      const owner = readOwner(lockPath)
-      const age = owner && owner.at ? Date.now() - Date.parse(owner.at) : 0
-      // 陈旧锁：持有者已死，或占得太久（pid 复用 / 挂起）
-      if ((owner && !alive(Number(owner.pid))) || (Number.isFinite(age) && age > maxAgeMs)) {
-        if (!quiet) console.log('清理陈旧锁：' + JSON.stringify(owner))
-        try { rmSync(lockPath, { recursive: true, force: true }) } catch { /* 下一轮再试 */ }
-        continue
+      const directory = readLockDirectory(lockPath)
+      const { owner, missing, raw } = readOwner(lockPath)
+      const now = Date.now()
+      const age = owner && owner.at ? now - Date.parse(owner.at) : 0
+      const staleOwner = owner && (!alive(Number(owner.pid)) || (Number.isFinite(age) && age > maxAgeMs))
+      const staleOwnerless = missing && directory && now - directory.mtimeMs >= OWNERLESS_GRACE_MS
+      // 删除前重新核对目录及持有者，尽量避免并发清理时拆掉已被替换的锁。
+      if ((staleOwnerless || (staleOwner && readOwner(lockPath).raw === raw)) && unchangedDirectory(lockPath, directory)) {
+        try {
+          // 无主锁只能按空目录删除；若此时已写入 owner.json，rmdirSync 会失败。
+          if (staleOwnerless) rmdirSync(lockPath)
+          else rmSync(lockPath, { recursive: true, force: true })
+          if (!quiet) console.log('清理陈旧锁：' + JSON.stringify(owner))
+          continue
+        } catch { /* 清理失败仍按正常等待与超时处理 */ }
       }
       if (Date.now() - started > timeoutMs) {
         // 用类型化的错误：只读检查可以选择「跳过」而不是「假红」

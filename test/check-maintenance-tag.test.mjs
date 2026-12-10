@@ -149,6 +149,29 @@ test('有 tag 且指向真 commit：两种环境都 PASS', () => {
   }
 })
 
+test('#136 : le guide impose le contrôle strict après le tag local et avant son envoi', () => {
+  const { repo, tag, head } = makeRepo({ withTag: false })
+  const git = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
+  const guide = readFileSync(join(ROOT, 'UPDATING.md'), 'utf8')
+  const sequence = guide.split('```sh\n')[1].split('```')[0].split('\n')
+  const index = (prefix) => sequence.findIndex((line) => line.startsWith(prefix))
+  const candidate = index('node scripts/preflight.mjs --no-maintenance')
+  const create = index('git tag "$tag"')
+  const strict = index('node scripts/check-maintenance.mjs')
+  const complete = index('node scripts/preflight.mjs ||')
+  const push = index('git push origin "$tag"')
+  assert.ok(candidate >= 0 && candidate < create && create < strict && strict < complete && complete < push)
+  assert.equal(git(['tag', '-l']), '')
+  const before = runScript(repo)
+  assert.equal(before.items[TAG_ITEM].ok, false, before.out)
+  git(['tag', tag])
+  assert.equal(git(['rev-parse', tag + '^{commit}']), head)
+  const checked = runScript(repo)
+  assert.equal(checked.code, 0, checked.out)
+  assert.equal(checked.items[TAG_ITEM].ok, true)
+  assert.equal(git(['remote']), '', 'le tag de la recette reste local')
+})
+
 test('有 tag 但解析不出 commit（悬空）：CI 也不许放过', () => {
   // 这是放宽判据最容易误伤的一条：pendingRelease 只在「没有 tag」时成立，
   // 有 tag 却指错，说明发布流程真的坏了，必须红。
