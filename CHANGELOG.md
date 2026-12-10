@@ -3,6 +3,18 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.14] - 2026-12-10
+
+Lot watch_doctor (issue #103) — séparer les dépôts hors quota des erreurs de scan :
+
+- **#103** : `classifyRepoScan` réservait `failed` à **tout** dépôt sans données de scan —
+  y compris ceux laissés **hors quota** (jamais interrogés, simple dépassement de limite),
+  ce qui invitait à enquêter sur un appel qui n'a jamais eu lieu. Le nouvel argument
+  `scanned` (le lot effectivement interrogé, `target`) permet de distinguer : un dépôt
+  **interrogé en erreur** → `failed` ; un dépôt **hors quota** → exclu de `failed` (déjà
+  compté par `truncated`). `scanned` omis → comportement antérieur (compatibilité).
+- compteur de tests : 1797 (1796 réussis + 1 réservé Windows).
+
 ## [0.0.13] - 2026-12-10
 
 Lot état/ETag (issues #111 + #109) :

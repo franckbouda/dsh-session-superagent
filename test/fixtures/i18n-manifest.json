@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-10T03:57:44.680Z",
+  "generatedAt": "2026-12-10T04:12:51.001Z",
   "sources": 4,
   "targets": 2,
   "coverage": 50,
   "entries": {
     "CHANGELOG.md": {
-      "fp": "7dee209613003867",
+      "fp": "0393fe292b3fec7b",
       "target": null,
       "targetFp": null
     },
