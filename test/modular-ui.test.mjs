@@ -280,9 +280,14 @@ function enabledButton(nodes, label) {
 }
 
 function prepareModularQueue(queue, lastIndex) {
-  if (lastIndex > 24 && queue[24] === undefined) queue[24] = 'all'
-  if (lastIndex > 25 && queue[25] === undefined) queue[25] = null
-  for (let index = 26; index < lastIndex; index += 1) {
+  // #29 : les slots racine du panneau principal occupent deskQueue().length
+  // entrées (gitlabToken ajouté en fin de file) ; les slots du sous-composant
+  // modular commencent juste après. Dérivé de la fixture, plus d'indices codés
+  // en dur qui écraseraient le dernier slot racine.
+  const root = deskQueue().length
+  if (lastIndex > root && queue[root] === undefined) queue[root] = 'all'
+  if (lastIndex > root + 1 && queue[root + 1] === undefined) queue[root + 1] = null
+  for (let index = root + 2; index < lastIndex; index += 1) {
     if (queue[index] === undefined) queue[index] = false
   }
 }

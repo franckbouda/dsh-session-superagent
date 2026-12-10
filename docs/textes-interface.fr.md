@@ -144,7 +144,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Réglages
 
-29 libellés.
+30 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -166,6 +166,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 1 : acme/widgets
 - gh CLI
 - Vérification en cours…
+- GitLab
 - Identifiants GitHub
 - Jeton du panneau (gh login n’est plus nécessaire)
 - Autorisations du jeton

@@ -142,7 +142,7 @@
 
 ## 设置（settings）
 
-`30` 条文字：
+`31` 条文字：
 
 - 主理鱼
 - 全局中枢 · 全部项目会话的 watcher、Ticket、执行、Outbox 与健康
@@ -164,6 +164,7 @@
 - 1 条：acme/widgets
 - gh CLI
 - 检测中…
+- GitLab
 - GitHub 凭证
 - 用面板 token（不再需要 gh login）
 - 权限范围
