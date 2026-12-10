@@ -678,6 +678,22 @@ test('仓库结构提示：关闭 Issues / 是 fork 都要提前说（否则守�
   assert.equal(repoStructureNote({ repo: 'me/r', fork: true, parent: 'up/r', hasIssues: true }), '')
 })
 
+test("#108 : avertissement « Issues désactivées » selon le type de veille — issues oui, PR non", () => {
+  // Veille d'issues sur un dépôt sans Issues → avertissement (comportement attendu).
+  assert.ok(repoStructureNote({ repo: "o/r", hasIssues: false, watchKind: "issue" }).includes("关闭了 Issues"),
+    "veille d'issues sans Issues → avertissement")
+  // watchKind absent (veille historique) → avertissement (compatibilité ascendante).
+  assert.ok(repoStructureNote({ repo: "o/r", hasIssues: false }).includes("关闭了 Issues"),
+    "watchKind absent → avertissement (compat)")
+  // Veille de PR sur un dépôt sans Issues → PAS d'avertissement : les PR passent par une
+  // requête distincte (l'option GitHub « Issues » ne les empêche pas).
+  assert.equal(repoStructureNote({ repo: "o/r", hasIssues: false, watchKind: "pr" }), "",
+    "veille de PR sans Issues → pas d'avertissement (PR suivies séparément)")
+  // Dépôt AVEC Issues → pas d'avertissement quel que soit le type.
+  assert.equal(repoStructureNote({ repo: "o/r", hasIssues: true, watchKind: "pr" }), "",
+    "dépôt avec Issues → pas d'avertissement")
+})
+
 test('仓库能力徽章：归档/禁用/无 Issues/fork/只读/私有', () => {
   assert.deepEqual(repoBadges(null), [])
   assert.deepEqual(repoBadges({ push: true, hasIssues: true }), [], '正常仓库不该有徽章')

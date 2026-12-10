@@ -3,6 +3,19 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.16] - 2026-12-10
+
+Lot watch_doctor (issue #108) — avertissement « Issues désactivées » adaptatif au type de veille :
+
+- **#108** : `repoStructureNote` (lib/gh-format.js) déclenchait l'avertissement « dépôt sans
+  Issues → aucun élément à suivre » **quel que soit** le type de veille. Or cette option GitHub
+  ne concerne que les issues — le suivi des **pull requests** passe par une requête distincte et
+  n'est pas bloqué. `precheckRepo` prend désormais un `watchKind` ('issue' par défaut) passé
+  aux 3 appels (Gitee/GitLab/GitHub) ; la route HTTP de création transmet `isPrWatch`. Pour une
+  veille de PR, l'avertissement n'est plus déclenché (veille d'issues : inchangé ; `watchKind`
+  absent : comportement antérieur). Tests : watch.test.mjs (1).
+- compteur de tests : 1800 (1799 réussis + 1 réservé Windows).
+
 ## [0.0.15] - 2026-12-10
 
 Lot watch_doctor (issue #102) — filtrer les veilles par forge avant la couverture GitHub :
