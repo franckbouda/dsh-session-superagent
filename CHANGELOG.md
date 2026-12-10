@@ -3,6 +3,13 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.10] - 2026-12-10
+
+Premier lot des constats d'audit (issue #137) :
+
+- **#137** : la route commande outbox (`POST /session-superagent/outbox`) exige désormais un **corps JSON valide** — `readBody` accepte une option `requireBody` (un corps vide n'est plus dévié vers `{}`), et la route refuse `400 invalid_body` sur corps absent ou non-objet (tableau). Auparavant un corps vide était accepté (default `{}`) puis flushé aveuglément. Les autres routes (`requireBody` défaut `false`) sont inchangées ;
+- compteur de tests : 1782 (1781 réussis + 1 réservé Windows).
+
 ## [0.0.9] - 2026-12-10
 
 Lot polling (issues #27, #31) — pagination et watermark du sondage :

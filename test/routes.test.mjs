@@ -2353,3 +2353,20 @@ test('POST /watch resume：离线开关生效，人工补跑也要挡住（revie
   else process.env.DSH_SUPERAGENT_NO_POLL = previousNoPoll
   await call('POST', '/session-superagent/watch', { action: 'delete', id })
 })
+
+// #137 : la route commande outbox exige un corps JSON valide — un corps vide
+// (ou non-objet) doit être refusé 400 invalid_body, pas dévié vers {} puis flushé.
+test('#137 : POST /outbox refuse un corps vide ou non-objet (400 invalid_body)', async () => {
+  const f = await createSessionScopeFixture('outbox-body')
+  // Corps absent (stream vide) → refusé, pas dévié vers {} + flush.
+  const empty = await f.call('POST', '/session-superagent/outbox', undefined)
+  assert.equal(empty.statusCode, 400, empty.body)
+  assert.equal(empty.json().code, 'invalid_body')
+  // Corps JSON non-objet (tableau) → refusé aussi (strict).
+  const arr = await f.call('POST', '/session-superagent/outbox', [])
+  assert.equal(arr.statusCode, 400, arr.body)
+  assert.equal(arr.json().code, 'invalid_body')
+  // Corps valide → le flush proceed (non-régression du chemin nominal).
+  const ok = await f.call('POST', '/session-superagent/outbox', { sessionId: f.sessionA })
+  assert.equal(ok.statusCode, 200, ok.body)
+})
