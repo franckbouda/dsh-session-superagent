@@ -3,10 +3,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './fixtures/tmpdir.mjs'
 
 const CLI = fileURLToPath(new URL('../packages/dsh-gate/bin/gate.mjs', import.meta.url))
 
@@ -15,8 +15,8 @@ function runGate(args, env) {
 }
 
 test('#119 : .superagent/gates.json en JSON invalide → la CLI sort en 2 avec diagnostic (texte et JSON)', () => {
-  const repo = mkdtempSync(join(tmpdir(), 'gate119-'))
-  const user = mkdtempSync(join(tmpdir(), 'gate119-user-'))
+  const repo = tempDir('gate119-')
+  const user = tempDir('gate119-user-')
   try {
     mkdirSync(join(repo, '.superagent'), { recursive: true })
     // JSON tronqué (accolade fermante manquante) → erreur de syntaxe au chargement.
@@ -36,8 +36,8 @@ test('#119 : .superagent/gates.json en JSON invalide → la CLI sort en 2 avec d
 })
 
 test('#119 : couches facultatives absentes (project et local) → comportement normal, pas de code 2', () => {
-  const repo = mkdtempSync(join(tmpdir(), 'gate119b-'))
-  const user = mkdtempSync(join(tmpdir(), 'gate119b-user-'))
+  const repo = tempDir('gate119b-')
+  const user = tempDir('gate119b-user-')
   try {
     // Aucun .superagent/gates.json ni gates.local.json ; config utilisateur isolée (absente).
     const body = join(repo, 'body.txt')
