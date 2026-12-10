@@ -133,6 +133,11 @@ test('#56 : chemins Unicode/espaces — lecture réelle, renommage comparé sur 
     git(['commit', '-qm', 'fork init'], fork)
 
     git(['clone', '-q', fork, upstream])
+    // Le clone ne copie PAS la config locale du fork — sans identité ici,
+    // `git commit` échoue sur les runners sans identité globale (« empty ident
+    // name not allowed » en CI ; masqué en local par le ~/.gitconfig du dev).
+    git(['config', 'user.email', 't@example.invalid'], upstream)
+    git(['config', 'user.name', 'test'], upstream)
     writeFileSync(join(upstream, '中文文件.js'), "const a = '你好世界上游'\n")
     git(['add', '-A'], upstream)
     git(['commit', '-qm', 'upstream modifie unicode'], upstream)
@@ -198,6 +203,9 @@ test("#56/incident-CI : détection de renommage forcée même si l'environnement
     git(['add', '-A'], fork)
     git(['commit', '-qm', 'fork init'], fork)
     git(['clone', '-q', fork, upstream])
+    // Identité dans upstream (le clone ne copie pas la config locale — cf. test #56).
+    git(['config', 'user.email', 't@example.invalid'], upstream)
+    git(['config', 'user.name', 'test'], upstream)
     git(['mv', 'with space.js', 'espace 中文.js'], upstream)
     git(['commit', '-qm', 'upstream renomme'], upstream)
     git(['remote', 'add', 'upstream', upstream], fork)
