@@ -18,6 +18,17 @@ Ce parcours distingue ce que vous voyez dans la session, ce que le serveur décl
 - Vérifiez un réveil depuis une issue, puis depuis une PR GitHub ou une MR GitLab. Une approbation GitLab représente l’état exposé par la forge. Le titre, les commentaires et les étiquettes affichés sont les données du dépôt.
 - Avec un compte de test autorisé, confirmez un élément et relisez son étiquette et son éventuel commentaire directement sur la forge. Relevez séparément le résultat de chaque service essayé.
 
+## Identifier l’installation utilisée par les bancs Chromium
+
+Sans lancer de navigateur, vérifiez l’archive et l’exécutable choisis par chacun des deux bancs :
+
+```sh
+node scripts/verify-panel-chromium.mjs --print-paths
+node scripts/verify-session-ui-chromium.mjs --print-paths
+```
+
+Pour imposer une installation, donnez à `DSH_INSTALL_ROOT` le chemin du dossier Windows ou du bundle `.app` macOS. Pour choisir les deux fichiers vous-même, renseignez ensemble `DSH_ASAR` et `DSH_ELECTRON` : ils priment sur le dossier. En recherche automatique, les bancs sélectionnent l’installation complète dont l’archive est la plus récente. Ce contrôle ne remplace pas l’essai interactif.
+
 ## En cas d’écart
 
 Si le panneau et la ligne de commande indiquent des versions différentes, identifiez le profil et l’instance qui servent réellement la page. Pour un réveil manquant, relevez la décision dans `watch_trace`, les heures actives, les limites, l’état de la session et la date du dernier sondage. Lors d’un signalement, donnez la langue, les versions et les étapes reproduites. [Guide d’installation](../SETUP.md)
