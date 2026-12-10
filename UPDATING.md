@@ -17,7 +17,9 @@ npm test
 # 2. Incrémenter la version et placer sa rubrique en tête de CHANGELOG.md.
 #    Incrémenter le correctif pour un bug, la mineure pour une capacité, la majeure pour un changement de comportement par défaut ou d’identifiant de ligne Cordis.
 #    Aligner package.json, SERVER_VERSION dans lib/index.js, CLIENT_VERSION dans client.js, le badge du README et le changelog.
-node scripts/check-maintenance.mjs
+#    Le tag n'existe pas encore à cette étape : --pending-release détente ③④ (tag manquant =
+#    état intermédiaire normal, pas un échec). Le contrôle COMPLET (tag requis) suit à l'étape 4.
+node scripts/check-maintenance.mjs --pending-release
 
 # 3. Exécuter tous les contrôles sur le candidat. Une PR utilise --no-maintenance jusqu’à la création du tag local.
 node scripts/preflight.mjs --no-maintenance
@@ -54,7 +56,7 @@ gh run list --repo franckbouda/dsh-session-superagent --workflow ci --branch mai
 
 Avant l’étape 4, un tag manquant dans le contrôle de maintenance local est attendu. Si le tag existe déjà, vérifiez le commit qu’il désigne avant de reprendre une publication interrompue. Pour l’étape 7, définissez `PLUGIN_INSTALL_DIR` sur le répertoire du paquet dans le profil que vous administrez. La synchronisation simple ajoute les fichiers manquants. L’option `--check` diagnostique les liens périmés et `--repair` les reconstruit. Le contrôle `check-profile-version.mjs` examine les profils déclarés sous `DSH_HOME` et son option `--fix` applique les corrections qu’il prend en charge.
 
-Le script historique `scripts/release-gh.mjs` a été conçu pour compléter les releases à partir de `CHANGELOG.md`. Sans option il parcourt l’historique, avec `--latest` il se limite à la dernière rubrique et avec `--dry-run` il simule les écritures. Dans cette révision son dépôt cible est `MYCF711/dsh-session-superagent`. Pour compléter une release du fork, sélectionnez son tag dans `git tag`, préparez ses notes et reprenez la commande `gh release create` ci-dessus en utilisant `--latest=false` pour une ancienne version.
+Le script historique `scripts/release-gh.mjs` a été conçu pour compléter les releases à partir de `CHANGELOG.md`. Sans option il parcourt l’historique, avec `--latest` il se limite à la dernière rubrique et avec `--dry-run` il simule les écritures. Depuis #70, son dépôt cible par défaut est le **fork** `franckbouda/dsh-session-superagent` — ce n'est plus le dépôt amont `MYCF711/dsh-session-superagent`. Pour un clone hors fork, surchargez la cible avec `SUPERAGENT_RELEASE_REPO=propriétaire/dépôt`. Le mode `--dry-run` affiche explicitement le dépôt et le tag choisis : vérifiez-y la cibleeffective avant toute écriture. Pour compléter une release du fork, sélectionnez son tag dans `git tag`, préparez ses notes et reprenez la commande `gh release create` ci-dessus en utilisant `--latest=false` pour une ancienne version.
 
 ## Publier le paquet avec GitHub Actions
 

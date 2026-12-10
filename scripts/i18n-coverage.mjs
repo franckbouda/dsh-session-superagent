@@ -129,6 +129,16 @@ let manifest = null
 if (existsSync(MANIFEST)) {
   try { manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) } catch { manifest = null }
 }
+// #131 : en mode --check, exiger un manifeste PRÉSENT, LISIBLE et de forme attendue.
+// Sinon la comparaison à la référence est abandonnée silencieusement → exit 0 à tort :
+// un manifeste JSON incomplet/absent passait alors que la source était modifiée (drift
+// non détectée). On échoue explicitement plutôt que de masquer la dérive.
+if (CHECK && (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)
+    || !manifest.entries || typeof manifest.entries !== 'object' || Array.isArray(manifest.entries))) {
+  console.error('ERREUR : manifeste i18n absent, illisible ou mal formé : ' + relative(ROOT, MANIFEST))
+  console.error('       --check exige un manifeste valide — relancez : node scripts/i18n-coverage.mjs --write')
+  process.exit(1)
+}
 if (manifest && manifest.entries) {
   for (const [src, old] of Object.entries(manifest.entries)) {
     const now = entries[src]
