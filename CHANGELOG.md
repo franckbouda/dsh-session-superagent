@@ -3,6 +3,24 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.7] - 2026-12-10
+
+Lot correctifs forge, outbox, scripts et préflight (issues #23, #29, #34, #36, #38, #39, #48, #49, #56, #57, #68) :
+
+- **#23** : `release-gh.mjs` sort en code 1 quand la création d'une release est refusée — `failedReleases[]` + revérification `gh release view` (une course résolue reste idempotente : skipped) ; la mention « cible le dépôt amont » d'AGENTS.md, périmée depuis #70, est corrigée ;
+- **#29** : champ « jeton GitLab » dans les identifiants du panneau — le serveur savait déjà recevoir `gitlabToken` sur POST /credentials, mais aucun moyen de le saisir n'existait côté client (état, payload si non vide, reset après sauvegarde, ligne d'état, champ mot de passe `glpat-…`) ;
+- **#34** : un arrêt explicite (`watch_stop`) sur une forge n'atteint que cette forge — les watchers des autres forges du même dépôt survivent ;
+- **#36** : sonde GitLab dédiée (`gitlabHealth` — `GET /api/v4/user` avec le jeton stocké, cache 5 min comme `ghHealth`) ; `/state` expose `gitlab` à côté de `gh` (états indépendants) ; `needsGh` ne couvre plus que GitHub — une session GitLab seule ne déclenche plus de spawn `gh --version` ; ligne « GitLab » tri-état dans les réglages ;
+- **#38** : le message de réveil transmis au worker et à la session cite la forge effective (GitHub/Gitee/GitLab) au lieu de GitHub par défaut ;
+- **#39** : `watch_start` sans `repo` infère la forge depuis `git remote -v` (`parseGitRemoteUrl` pur — HTTPS, scp-style SSH, ssh://, sous-groupes GitLab) ; un checkout GitLab/Gitee n'interroge plus github.com ; des remotes en désaccord produisent une erreur explicite listant les remotes ; `gh repo view` reste le repli (hôte inconnu) ;
+- **#48** : reprise automatique des envois dont le bail expire — le verrou `recovered` (posé au premier flush,sharing entre rechargements à chaud) est supprimé : `recover()` est idempotent et court à chaque flush sauf `recover: false` explicite ; `claim()` surface `leaseUntil` des têtes `sending` dans `nextAt` (reprise planifiable) ;
+- **#49** : `resume()` du scheduler préserve le poll manuel quand `bootDelayMs === 0` — le poll manuel part avant `start()`, sinon le boot poll occupe `inFlight` et avalait la reprise (résultat « in-flight », `poll({manual:false})` soumis au backoff) ;
+- **#56** : `sync-upstream.mjs` lit réellement les chemins Unicode/espaces — `git diff --name-status -z` + parser NUL (plus d'échappement octal de core.quotepath qui cassait `git show`), échecs de lecture amont visibles sur stderr, D sans lecture, renommages comparés sur les DEUX chemins (l'ancien côté fork) ;
+- **#57** : liens relatifs des guides vérifiés après pack — `scripts/pack-links.mjs` (`findBrokenLinks` pur, résout dans l'arbre du tarball) + contrôle post-pack dans audit-pack (0 lien cassé) ; le lien mort `gates/default.json` du README.fr.md du gate devient un code span (aligné README anglais) ; required += `docs/kb/README.md` + `docs/design-system.fr.md` ;
+- **#68** : décompte des contrôles du préflight calculé depuis leur définition — catalogue statique `CHECKS` (45 contrôles : 40 inconditionnels + 5 conditionnels à mode/omission explicites) + `expectedCount` pur ; le verdict ne dépend plus des contrôles enregistrés à l'exécution (profil/PR/maintenance) ; dérive catalogue détectée par contrôle croisé ; assertions documentaires zh « N 项 » + fr « N contrôles » vérifiées (historique ignoré) ;
+- suite positionnelle #29 : harnais de tests synchronisés avec le 25e slot (update-ui `hookIndexes` +3/+4, modular-ui `prepareModularQueue` dérivé, ui-l84 traceResult -4), déduplication de la copie zh (gate 整句文案不重复) et instantanés panneau régénérés ;
+- compteur de tests : 1774 (1773 réussis + 1 réservé Windows).
+
 ## [0.0.6] - 2026-12-09
 
 Lot correctifs connecteur GitLab + état des watchers (issues #25, #26, #32, #37, #43, #44, #45, #46, #47) :
