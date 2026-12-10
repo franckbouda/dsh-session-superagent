@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
 import { parseRepoSpec, defaultAckLabelFor } from '../lib/watch.js'
 
@@ -344,6 +345,107 @@ test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、�
     restore()
   }
 })
+
+for (const scenario of ['liste 200 non-tableau', 'seconde page 200 non-tableau', 'ligne MR sans IID', 'projet source 503', 'fermeture confirmée']) {
+  test('#100 : ' + scenario + ' — curseurs des MR GitLab', async (t) => {
+    t.after(useTempState('zhuli-gitlab-mr-prune-', '1'))
+    const id = 'pr:gitlab:acme/demo#' + sessionId
+    const entry = {
+      id, repo: 'acme/demo', provider: 'gitlab', sessionId, kind: 'pr', enabled: true,
+      seenComments: {}, watermarkVersion: 2, round: 0, obs: {},
+    }
+    mod.__test.writeState({ watchers: { [id]: entry } })
+
+    const mr = gitlabMrRaw({
+      source_project: undefined, target_project: undefined, source_project_id: 6, target_project_id: 5,
+    })
+    const respond = (body, status = 200, headers = {}) => ({
+      ok: status === 200, status, headers, text: async () => JSON.stringify(body),
+    })
+    let phase = 'initiale'
+    const requests = []
+    const fetchImpl = async (input) => {
+      const { pathname, searchParams } = new URL(input)
+      requests.push(pathname)
+      if (pathname === '/api/v4/projects/acme%2Fdemo/merge_requests') {
+        assert.equal(searchParams.get('state'), 'opened')
+        if (phase === 'fermeture confirmée') return respond([])
+        if (phase === 'liste 200 non-tableau') return respond({ message: 'Unexpected payload' })
+        if (phase === 'ligne MR sans IID') return respond([{ title: mr.title }])
+        if (phase === 'seconde page 200 non-tableau') {
+          return searchParams.get('page') === '1'
+            ? respond([{ ...mr, iid: 8, source_project_id: 5 }], 200, { 'x-next-page': '2' })
+            : respond({ message: 'Unexpected payload' })
+        }
+        return respond([mr])
+      }
+      if (pathname === '/api/v4/projects/6') {
+        return phase === 'projet source 503'
+          ? respond({ message: 'Temporarily unavailable' }, 503)
+          : respond({ path_with_namespace: 'forker/demo' })
+      }
+      if (pathname.endsWith('/7/notes')) {
+        return respond([{ id: 101, body: 'Already delivered', author: { username: 'alice' }, system: false }])
+      }
+      if (pathname.endsWith('/7/approvals')) return respond({ approved_by: [{ user: { username: 'bob' } }] })
+      throw new Error('Requête imprévue : ' + pathname)
+    }
+    const wakes = []
+    const wake = (_ctx, _sid, text, settled) => { wakes.push(text); settled({ ok: true }); return { ok: true } }
+    let polling
+    t.after(mod.__test.setManualPoller((ctx, current, every) => {
+      polling = mod.__test.pollPrOnce(ctx, current, every, null, { selfLogin: 'me', fetchImpl, wake }).then(() => current)
+      return polling
+    }))
+    const poll = async () => {
+      polling = null
+      const res = await call('POST', '/session-superagent/watch', { action: 'poll', id })
+      assert.equal(res.statusCode, 202, res.body)
+      assert.ok(polling, 'le poller doit être appelé')
+      const current = await polling
+      // Laisser le .finally de la route persister l'entrée avant la relecture.
+      await setImmediate()
+      return { current, stored: mod.__test.readState().watchers[id] }
+    }
+
+    const key = 'pr:7/comment'
+    const initial = (await poll()).stored
+    assert.equal(wakes.length, 1)
+    const cursor = initial.obs[key].delivered.cursor
+    assert.equal(cursor, 'p1:101:1:aaa1111')
+    assert.deepEqual(initial.seenComments, { 7: 101 })
+
+    phase = scenario
+    requests.length = 0
+    const { current, stored } = await poll()
+    if (scenario === 'fermeture confirmée') {
+      assert.equal(current.obs[key], undefined)
+      assert.equal(stored.obs[key], undefined, 'la fusion ne doit pas ressusciter le curseur purgé')
+      assert.deepEqual(stored.seenComments, {})
+      assert.equal(wakes.length, 1)
+      return
+    }
+    assert.equal(current.obs[key]?.delivered?.cursor, cursor, 'le cycle incomplet ne doit pas purger la ligne')
+    assert.deepEqual(current.seenComments, initial.seenComments)
+    assert.equal(stored.obs[key]?.delivered?.cursor, cursor)
+    assert.deepEqual(stored.seenComments, initial.seenComments)
+    assert.equal(wakes.length, 1)
+    assert.ok(!requests.some((path) => path.endsWith('/notes') || path.endsWith('/approvals')))
+    if (scenario === 'liste 200 non-tableau') assert.ok(stored.lastError)
+    else assert.equal(current.events?.at(-1)?.kind, 'defer', 'le cycle est signalé comme incomplet')
+    if (scenario === 'projet source 503') assert.ok(requests.includes('/api/v4/projects/6'))
+
+    phase = 'rétablie'
+    requests.length = 0
+    const recovered = (await poll()).stored
+    assert.ok(requests.some((path) => path.endsWith('/7/notes')))
+    assert.ok(requests.some((path) => path.endsWith('/7/approvals')))
+    assert.equal(recovered.lastError, null)
+    assert.equal(recovered.obs[key].delivered.cursor, cursor)
+    assert.deepEqual(recovered.seenComments, initial.seenComments)
+    assert.equal(wakes.length, 1, 'aucun rejeu des notes ou approbations déjà livrées après reprise')
+  })
+}
 
 test('pollPrOnce：GitLab MR 分支——approvals 失败（401）记错误、不推水位', async () => {
   const restore = useTempState('zhuli-gitlab-mr401-', '1')
