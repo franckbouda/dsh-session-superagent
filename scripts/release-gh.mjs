@@ -171,6 +171,10 @@ for (const entry of todo) {
 }
 
 console.log(JSON.stringify({
+  // #22 : la cible est résolue une fois (REPO = fork, override SUPERAGENT_RELEASE_REPO)
+  // et affichée — mode à blanc compris — pour que les lectures et la création
+  // utilisent la même cible, vérifiable avec des exécutables factices.
+  repo: REPO,
   dryRun: DRY,
   tagOnly: TAG_ONLY,
   tags: createdTags.length,

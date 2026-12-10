@@ -114,6 +114,8 @@ test('#23 : succès → releases:1, exit 0', () => {
     const { status, report } = runScript(repo, bin)
     assert.equal(status, 0)
     assert.equal(report.releases, 1)
+    // #22 : la cible résolue (fork) est affichée — vérifiable avec le faux gh.
+    assert.equal(report.repo, 'franckbouda/dsh-session-superagent')
     assert.deepEqual(report.failedReleases, undefined)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
