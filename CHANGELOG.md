@@ -3,6 +3,19 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.12] - 2026-12-10
+
+Lot polling GitLab MR (issue #117) — lire la note la plus récente au-delà de 1000 :
+
+- **#117** : `fetchGitlabMrComments` lit désormais les notes MR en **ordre descendant**
+  (`sort=desc`, latest first). Auparavant `sort=asc` + un plafond de 10 pages (1000 notes) :
+  au-delà de 1000 notes, la plus récente — celle qui déclenche le réveil — tombait au-delà
+  du plafond et n'était jamais lue ; l'appelant voyait « unchanged » et la note était perdue.
+  `desc` met les notes les plus récentes en page 1 ; la détection est indépendante de l'ordre
+  (`pickNewComments` filtre par id, le watermark prend le max). Une page en échec → `ok:false`
+  (le caller saute la MR et relit au cycle suivant — pas de perte silencieuse) ;
+- compteur de tests : 1786 (1785 réussis + 1 réservé Windows).
+
 ## [0.0.11] - 2026-12-10
 
 Lot polling (issue #101) — pagination des listes Gitee :

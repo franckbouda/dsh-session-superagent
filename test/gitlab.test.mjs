@@ -671,7 +671,7 @@ test('fetchGitlabMrComments：notes → PR 评论通道形状（系统注记过�
   assert.deepEqual(res.comments[0], { id: 101, author: 'alice', body: 'Hello', createdAt: '2026-12-08T00:00:00Z' })
   assert.match(requested[0], /merge_requests\/7\/notes/, 'MR 评论走 merge_requests 路径（issues 路径拿不到）')
   assert.match(requested[0], /activity_filter=only_comments/)
-  assert.match(requested[0], /sort=asc/, 'GitLab notes 默认 desc，必须显式 asc')
+  assert.match(requested[0], /sort=desc/, '#117 : latest first — les notes récentes doivent tomber en page 1')
 })
 
 test('fetchGitlabMrComments：缺 number 时报错且不发请求', async () => {
@@ -699,4 +699,36 @@ test('fetchGitlabMrApprovals：无人审批 → 空列表（合法）；401 → 
   const bad = await fetchGitlabMrApprovals({ repo: 'acme/demo', number: 7, fetchImpl: async () => ({ ok: false, status: 401, headers: {}, text: async () => '401 Unauthorized' }) })
   assert.equal(bad.ok, false)
   assert.equal(bad.status, 401, 'approvals 端点匿名也 401（与 notes/labels 相同）')
+})
+
+// #117 : plus de 1000 notes — sort=desc met la plus récente en page 1. Auparavant asc
+// + plafond 10 pages : la note déclencheuse (au-delà de la position 1000) n'était jamais
+// lue, l'appelant voyait « unchanged » et la note était perdue.
+test('#117 : >1000 notes en desc — la note la plus récente (1001) est lue en page 1', async () => {
+  const TOTAL = 1001
+  const fetchImpl = async (url) => {
+    const page = Number(new URL(url).searchParams.get('page'))
+    // GitLab renvoie en desc : page 1 = les 100 plus récentes (1001..902), page 2 = 901..802…
+    const start = TOTAL - (page - 1) * 100
+    const ids = []
+    for (let id = start; id > start - 100 && id >= 1; id -= 1) ids.push(id)
+    return okRes(ids.map((id) => gitlabNote({ id, system: false, author: { username: 'u' + id } })))
+  }
+  const res = await fetchGitlabMrComments({ repo: 'o/r', number: 7, fetchImpl })
+  assert.equal(res.ok, true)
+  assert.ok(res.comments.some((c) => c.id === 1001), 'la note 1001 (latest) doit être lue (desc → page 1)')
+  assert.equal(res.comments.length, 1000, 'plafond 10 pages × 100 conservé')
+  assert.equal(res.truncated, true, '1001 notes > plafond 1000 → truncated honnête')
+  // Détection (pickNewComments filtre par id, indépendant de l'ordre) : curseur à 1000 → seule 1001 est nouvelle.
+  assert.deepEqual(res.comments.filter((c) => c.id > 1000).map((c) => c.id), [1001], 'seule la note 1001 est nouvelle (curseur 1000)')
+})
+
+test('#117 : erreur de page intermédiaire → ok:false (watermark non avancé, relecture au cycle suivant)', async () => {
+  const fetchImpl = async (url) => {
+    const page = Number(new URL(url).searchParams.get('page'))
+    if (page === 1) return okRes(Array.from({ length: 100 }, (_, i) => gitlabNote({ id: 1001 - i, system: false, author: { username: 'u' } })))
+    return { ok: false, status: 503, headers: {}, text: async () => 'boom' }
+  }
+  const res = await fetchGitlabMrComments({ repo: 'o/r', number: 7, fetchImpl })
+  assert.equal(res.ok, false, 'échec page 2 → ok:false : le caller saute la MR et relit (pas de perte silencieuse)')
 })
