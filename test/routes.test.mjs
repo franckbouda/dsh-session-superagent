@@ -778,6 +778,103 @@ test('两会话读隔离：watcher/Ticket/Outbox/事件/草稿由服务端过滤
   assert.equal((await f.call('GET', '/session-superagent/draft?scope=global')).json().draft.value.body, 'A-only-draft')
 })
 
+for (const clearFirst of [false, true]) {
+  test('draft #92: session B can save after session A ' + (clearFirst ? 'clears' : 'saves'), async () => {
+    const f = await createSessionScopeFixture(clearFirst ? 'draft-after-clear' : 'draft-after-save')
+    const path = '/session-superagent/draft'
+    const post = (sessionId, ticketId, fields) => f.call('POST', path, { sessionId, ticketId, ...fields })
+    const getDraft = async (sessionId) => (await f.call('GET', path + '?sessionId=' + sessionId)).json().draft
+    const project = async (query) => (await f.call('GET', '/session-superagent/state' + query)).json().modular.draft
+
+    const aSaved = await post(f.sessionA, f.ticketA, { body: 'A-only-draft', revision: 0 })
+    assert.equal(aSaved.statusCode, 200, aSaved.body)
+    let aDraft = aSaved.json().draft
+    assert.equal(aDraft.revision, 1)
+    if (clearFirst) {
+      const aStale = await post(f.sessionA, f.ticketA, { body: 'Stale A', revision: 0 })
+      assert.equal(aStale.statusCode, 409, aStale.body)
+      assert.equal(aStale.json().currentRevision, 1)
+      const aCleared = await post(f.sessionA, f.ticketA, { clear: true, revision: 1 })
+      assert.equal(aCleared.statusCode, 200, aCleared.body)
+      aDraft = aCleared.json().draft
+      assert.equal(aDraft.revision, 2)
+      assert.equal(aDraft.dirty, false)
+    }
+
+    const bSaved = await post(f.sessionB, f.ticketB, { body: 'B-only-draft', revision: 0 })
+    assert.equal(bSaved.statusCode, 200, bSaved.body)
+    const bDraft = bSaved.json().draft
+    assert.equal(bDraft.revision, 1)
+    assert.equal(bDraft.value.body, 'B-only-draft')
+    assert.deepEqual(await getDraft(f.sessionA), aDraft)
+    assert.deepEqual(await getDraft(f.sessionB), bDraft)
+    assert.deepEqual(await project('?sessionId=' + f.sessionA), aDraft)
+    assert.deepEqual(await project('?sessionId=' + f.sessionB), bDraft)
+    assert.deepEqual(await project('?scope=global'), bDraft)
+    assert.deepEqual((await f.call('GET', path + '?scope=global')).json().draft, bDraft)
+    assert.equal(await project(''), null)
+    assert.equal((await f.call('GET', path)).json().draft, null)
+
+    const baseline = f.mod.__test.readState()
+    const refused = await post(f.sessionB, f.ticketA, { clear: true, revision: aDraft.revision })
+    assert.equal(refused.statusCode, 403, refused.body)
+    assert.equal(refused.json().code, 'cross_session_write')
+    const stale = await post(f.sessionB, f.ticketB, { clear: true, revision: 0 })
+    assert.equal(stale.statusCode, 409, stale.body)
+    assert.equal(stale.json().currentRevision, 1)
+    assert.equal(stale.json().expectedRevision, 0)
+    assert.deepEqual(f.mod.__test.readState(), baseline)
+
+    const bCleared = await post(f.sessionB, f.ticketB, { clear: true, revision: 1 })
+    assert.equal(bCleared.statusCode, 200, bCleared.body)
+    assert.deepEqual(bCleared.json().draft, {
+      base: { ticketId: f.ticketB, body: '' }, value: { ticketId: f.ticketB, body: '' },
+      revision: 2, phase: 'clean', dirty: false,
+    })
+    assert.deepEqual(await getDraft(f.sessionA), aDraft)
+    assert.deepEqual(await getDraft(f.sessionB), bCleared.json().draft)
+
+    const updates = await Promise.all([
+      post(f.sessionA, f.ticketA, { body: 'Updated A', revision: aDraft.revision }),
+      post(f.sessionB, f.ticketB, { body: 'Updated B', revision: bCleared.json().draft.revision }),
+    ])
+    assert.deepEqual(updates.map(r => r.statusCode), [200, 200])
+    assert.deepEqual(await getDraft(f.sessionA), updates[0].json().draft)
+    assert.deepEqual(await getDraft(f.sessionB), updates[1].json().draft)
+  })
+}
+
+test('draft #92: a persisted legacy draft keeps its body and revision', async () => {
+  const f = await createSessionScopeFixture('draft-legacy')
+  const legacy = {
+    base: { ticketId: f.ticketA, body: '' }, value: { ticketId: f.ticketA, body: 'Legacy A' },
+    revision: 7, phase: 'editing', dirty: true,
+  }
+  const seeded = f.mod.__test.commitModularState(f.mod.__test.readState().modularVersion, (disk) => ({ ...disk, draft: legacy }))
+  assert.equal(seeded.writeError, undefined)
+
+  const aPath = '/session-superagent/draft?sessionId=' + f.sessionA
+  const bPath = '/session-superagent/draft?sessionId=' + f.sessionB
+  assert.deepEqual((await f.call('GET', aPath)).json(), { draft: legacy })
+  assert.deepEqual((await f.call('GET', bPath)).json(), { draft: null })
+  assert.deepEqual((await f.call('GET', '/session-superagent/draft?scope=global')).json(), { draft: legacy })
+
+  const bSaved = await f.call('POST', bPath, { ticketId: f.ticketB, revision: 0, body: 'New B' })
+  assert.equal(bSaved.statusCode, 200, bSaved.body)
+  assert.deepEqual((await f.call('GET', aPath)).json(), { draft: legacy })
+  assert.deepEqual((await f.call('GET', '/session-superagent/state?sessionId=' + f.sessionA)).json().modular.draft, legacy)
+
+  const staleA = await f.call('POST', aPath, { ticketId: f.ticketA, revision: 0, body: 'Stale A' })
+  assert.equal(staleA.statusCode, 409, staleA.body)
+  assert.equal(staleA.json().currentRevision, 7)
+  const savedA = await f.call('POST', aPath, { ticketId: f.ticketA, revision: 7, body: 'Updated legacy A' })
+  assert.equal(savedA.statusCode, 200, savedA.body)
+  assert.deepEqual(savedA.json().draft, { ...legacy, value: { ticketId: f.ticketA, body: 'Updated legacy A' }, revision: 8 })
+  assert.deepEqual((await f.call('GET', aPath)).json(), savedA.json())
+  assert.deepEqual((await f.call('GET', bPath)).json(), bSaved.json())
+  assert.deepEqual((await f.call('GET', '/session-superagent/draft?scope=global')).json(), savedA.json())
+})
+
 test('跨会话写保护：watch/Ticket/草稿/Outbox 均 403 且状态不变', async () => {
   const f = await createSessionScopeFixture('write')
   const saved = await f.call('POST', '/session-superagent/draft', {
