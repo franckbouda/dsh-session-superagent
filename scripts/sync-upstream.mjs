@@ -98,7 +98,7 @@ export function markInFork(strings, forkSource) {
 }
 
 /** Rapport structuré (JSON du mode --json + base du rendu). */
-export function buildReport({ behindBy = 0, aheadBy = 0, commits = [], fileReports = [] } = {}) {
+export function buildReport({ behindBy = 0, aheadBy = 0, commits = [], fileReports = [], error = null } = {}) {
   const files = Array.isArray(fileReports) ? fileReports : []
   let totalStrings = 0
   let translatable = 0
@@ -112,6 +112,7 @@ export function buildReport({ behindBy = 0, aheadBy = 0, commits = [], fileRepor
     aheadBy: Number(aheadBy) || 0,
     commits: Array.isArray(commits) ? commits : [],
     files,
+    error: error || null,
     summary: {
       filesChanged: files.length,
       hardcodedStrings: totalStrings,
@@ -124,6 +125,13 @@ export function buildReport({ behindBy = 0, aheadBy = 0, commits = [], fileRepor
 export function renderReport(report) {
   const r = report && typeof report === 'object' ? report : {}
   const lines = ['## Rapport de sync amont (issue #6)', '']
+  // #125 : une erreur amont (branche/repo absente) est signalée AVANT tout « rien à syncer »
+  // (sinon un --upstream illisible produisait un faux « zéro retard » sur le mauvais dépôt).
+  if (r.error) {
+    lines.push('**Erreur amont** : ' + String(r.error))
+    lines.push('')
+    return lines.join('\n')
+  }
   const behind = Number(r.behindBy) || 0
   const ahead = Number(r.aheadBy) || 0
   lines.push('- Fork en retard sur l’amont : **' + behind + ' commit(s)**')
@@ -183,11 +191,25 @@ export async function runReport({ cwd = process.cwd(), argv = [] } = {}) {
   const upstreamUrl = flagValue(argv, '--upstream', process.env.UPSTREAM_URL, DEFAULT_UPSTREAM_URL)
   const branch = flagValue(argv, '--branch', process.env.UPSTREAM_BRANCH, DEFAULT_UPSTREAM_BRANCH)
 
-  const remotes = git(['remote'], cwd).split('\n').map((s) => s.trim()).filter(Boolean)
-  if (!remotes.includes('upstream')) git(['remote', 'add', 'upstream', upstreamUrl], cwd)
-  git(['fetch', 'upstream', branch, '--quiet'], cwd)
-
-  const ref = 'upstream/' + branch
+  // #125 : --upstream explicité (argv OU env) → comparer CETTE url, pas le remote
+  // « upstream » préexistant (qui peut pointer un autre dépôt → « zéro retard » trompeur
+  // sur le mauvais dépôt). Une branche/repo absente est signalée clairement.
+  const explicitUpstream = argv.includes('--upstream') || Boolean(process.env.UPSTREAM_URL)
+  let ref
+  if (explicitUpstream) {
+    try {
+      git(['fetch', upstreamUrl, branch, '--quiet'], cwd)
+    } catch (error) {
+      const msg = String((error && error.message) || error).split('\n')[0].slice(0, 200)
+      return buildReport({ error: 'amont illisible (' + upstreamUrl + ' @ ' + branch + ') : ' + msg })
+    }
+    ref = 'FETCH_HEAD'
+  } else {
+    const remotes = git(['remote'], cwd).split('\n').map((s) => s.trim()).filter(Boolean)
+    if (!remotes.includes('upstream')) git(['remote', 'add', 'upstream', upstreamUrl], cwd)
+    git(['fetch', 'upstream', branch, '--quiet'], cwd)
+    ref = 'upstream/' + branch
+  }
   const behind = Number(git(['rev-list', '--count', 'HEAD..' + ref], cwd)) || 0
   const ahead = Number(git(['rev-list', '--count', ref + '..HEAD'], cwd)) || 0
   const commits = behind > 0
