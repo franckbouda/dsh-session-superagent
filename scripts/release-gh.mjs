@@ -29,17 +29,31 @@ const TAG_ONLY = args.has('--tag-only')
 const LATEST_ONLY = args.has('--latest')
 // --limit N：按 CHANGELOG 顺序只回填前 N 个（"之前的慢慢改"用这个，别一次造几百个 Release）
 // --max-create N：最多新建 N 个 Release（已存在的不算）——回填时用这个，别让「跳过」吃掉额度
+// #135 : une option de limite PRÉSENTE mais à la valeur absente, non numérique ou < 1 doit
+// être REFUSÉE avant toute écriture — pas assimilée à « aucune limite » (`--limit abc`
+// sélectionnait tout l'historique, --max-create abc la même convention). Omettre l'option
+// (i < 0) reste « pas de limite ».
 const MAX_CREATE = (() => {
   const i = process.argv.indexOf('--max-create')
   if (i < 0) return 0
-  const n = Number(process.argv[i + 1])
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+  const raw = process.argv[i + 1]
+  const n = Number(raw)
+  if (raw === undefined || !Number.isFinite(n) || n < 1) {
+    console.error('--max-create : entier ≥ 1 attendu (reçu : ' + JSON.stringify(raw === undefined ? '' : raw) + ') — arrêt avant toute écriture.')
+    process.exit(2)
+  }
+  return Math.floor(n)
 })()
 const LIMIT = (() => {
   const i = process.argv.indexOf('--limit')
   if (i < 0) return 0
-  const n = Number(process.argv[i + 1])
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+  const raw = process.argv[i + 1]
+  const n = Number(raw)
+  if (raw === undefined || !Number.isFinite(n) || n < 1) {
+    console.error('--limit : entier ≥ 1 attendu (reçu : ' + JSON.stringify(raw === undefined ? '' : raw) + ') — arrêt avant toute écriture.')
+    process.exit(2)
+  }
+  return Math.floor(n)
 })()
 
 const run = (cmd, argv) => execFileSync(cmd, argv, { encoding: 'utf8' })
@@ -196,5 +210,13 @@ if (failedTags.length > 0) {
 }
 if (failedReleases.length > 0) {
   console.error('création de ' + failedReleases.length + ' release(s) échouée(s)：' + failedReleases.join(' '))
+  process.exitCode = 1
+}
+// #123 : une version du champ de traitement sans commit rattachable (commitFor vide — la
+// version nen existe dans aucun commit de package.json) ne peut pas être livrée. noCommit
+// était seulement journalisé dans le JSON ; la commande finissait en exit 0 alors quil
+// fallait un code non nul (sinon une automatisation croit la version livrée).
+if (noCommit.length > 0) {
+  console.error('version(s) sans commit rattachable, non livrée(s) : ' + noCommit.join(' '))
   process.exitCode = 1
 }

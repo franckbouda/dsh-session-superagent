@@ -60,8 +60,8 @@ function setup(opts = {}) {
   return { root, repo, bin }
 }
 
-function runScript(repo, bin) {
-  const res = spawnSync(process.execPath, [SCRIPT, '--latest'], {
+function runScript(repo, bin, args = ['--latest']) {
+  const res = spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd: repo,
     encoding: 'utf8',
     env: { ...process.env, PATH: bin + ':' + process.env.PATH },
@@ -136,5 +136,44 @@ test('#23 : échec push tag → exit 1 + failedTags (T28 M3 préservé)', () => 
     const { status, report } = runScript(repo, bin)
     assert.equal(status, 1, 'un tag non poussé doit sortir en code 1')
     assert.deepEqual(report.failedTags, ['v' + VERSION])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('#135 : --limit/--max-create à valeur invalide → refus avant toute écriture (exit ≠ 0)', () => {
+  const run = (args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env } })
+  // Valeur mal saisie → refus (au lieu d'être assimilée à « aucune limite » qui traitait tout).
+  const badLimit = run(['--limit', 'abc'])
+  assert.equal(badLimit.status, 2, '--limit abc doit sortir en code 2')
+  assert.match(badLimit.stderr, /--limit/, '--limit abc : message explicite sur la valeur attendue')
+  const badMax = run(['--max-create', 'abc'])
+  assert.equal(badMax.status, 2, '--max-create abc doit sortir en code 2')
+  // Valeur < 1 → refus (0 nest pas une limite valide ; omettre loption = pas de limite).
+  assert.equal(run(['--limit', '0']).status, 2, '--limit 0 doit être refusé')
+  assert.equal(run(['--max-create', '-3']).status, 2, '--max-create -3 doit être refusé')
+  // Option présente sans valeur → refus.
+  assert.equal(run(['--limit']).status, 2, '--limit sans valeur doit être refusé')
+})
+
+test('#123 : version sans commit rattachable → exit ≠ 0 + noCommit journalisé', () => {
+  const root = tempDir('relgh-123-')
+  const repo = join(root, 'repo')
+  mkdirSync(repo, { recursive: true })
+  const git = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' })
+  git(['init', '-q', '-b', 'main'])
+  git(['config', 'user.email', 'test@example.invalid'])
+  git(['config', 'user.name', 'test'])
+  // package.json à 8.8.8 ; changelog en tête à 9.9.9 → commitFor(9.9.9) ne trouve aucun commit.
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'x', version: '8.8.8' }, null, 2))
+  writeFileSync(join(repo, 'CHANGELOG.md'), '## [9.9.9] - 2026-12-09\n\n- corps de release\n')
+  git(['add', '-A'])
+  git(['commit', '-qm', 'init'])
+  const bin = join(root, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), fakeGh({}), { mode: 0o755 })
+  try {
+    const { status, report } = runScript(repo, bin, ['--latest', '--tag-only'])
+    assert.notEqual(status, 0, 'version sans commit rattachable → exit ≠ 0 (pas un exit 0 trompeur)')
+    assert.deepEqual(report.noCommit, ['9.9.9'], 'noCommit=[9.9.9] journalisé dans le rapport')
+    assert.equal(report.tags, 0, 'aucun tag livré')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
