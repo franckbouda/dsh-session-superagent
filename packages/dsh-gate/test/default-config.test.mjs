@@ -15,18 +15,18 @@ import { tempDir } from '../test-support/helpers.mjs'
 const raw = JSON.parse(readFileSync(new URL('../gates/default.json', import.meta.url), 'utf8'))
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
-test('默认规则 JSON 可解析，包名 / 版本 / bin 一致', () => {
+test('Le JSON des règles par défaut est valide ; le nom, la version et le champ bin du paquet concordent', () => {
   assert.equal(raw.version, 1)
   assert.equal(raw.name, 'default')
   assert.equal(pkg.name, '@mycf711/dsh-gate')
   assert.equal(pkg.version, '0.1.5')
   assert.equal(pkg.bin['dsh-gate'], 'bin/gate.mjs')
-  assert.ok(pkg.files.includes('gates/'), 'files 必须包含 gates/')
-  assert.ok(pkg.files.includes('lib/'), 'files 必须包含 lib/')
-  assert.ok(pkg.files.includes('bin/'), 'files 必须包含 bin/')
+  assert.ok(pkg.files.includes('gates/'), 'files doit inclure gates/')
+  assert.ok(pkg.files.includes('lib/'), 'files doit inclure lib/')
+  assert.ok(pkg.files.includes('bin/'), 'files doit inclure bin/')
 })
 
-test('默认规则恰好 10 条，id 唯一且全部通过 validateConfig', () => {
+test('Les règles par défaut sont au nombre de 10, ont des id uniques et passent toutes validateConfig', () => {
   assert.equal(raw.rules.length, 10)
   assert.equal(new Set(raw.rules.map((rule) => rule.id)).size, 10)
   const checked = validateConfig(raw)
@@ -34,19 +34,19 @@ test('默认规则恰好 10 条，id 唯一且全部通过 validateConfig', () =
   assert.equal(checked.config.rules.length, 10)
 })
 
-test('默认规则覆盖全部五个触发器', () => {
+test('Les règles par défaut couvrent les cinq déclencheurs', () => {
   const triggers = new Set(raw.rules.flatMap((rule) => rule.triggers))
   assert.deepEqual([...triggers].sort(), [...TRIGGERS].sort())
 })
 
-test('语义复审默认关闭，模式为 warn', () => {
+test('La relecture sémantique est désactivée par défaut, en mode warn', () => {
   assert.equal(raw.semantic.enabled, false)
   assert.equal(raw.semantic.mode, 'warn')
   assert.ok(raw.semantic.baseURL.startsWith('http://'))
   assert.ok(raw.semantic.model.length > 0)
 })
 
-test('10 条默认规则都真的能命中（不是僵尸规则）', () => {
+test('Chacune des 10 règles par défaut détecte effectivement un cas à bloquer', () => {
   const samples = {
     secret: 'ghp_' + 'a'.repeat(30),
     'abs-path': '见 D:\\主工作区\\x.js',
@@ -61,19 +61,19 @@ test('10 条默认规则都真的能命中（不是僵尸规则）', () => {
   }
   for (const [id, text] of Object.entries(samples)) {
     const result = lintText(text, raw, { trigger: 'issue.reply', current: 15 })
-    assert.ok(result.hits.some((hit) => hit.id === id), id + ' 没有命中：' + text)
-    assert.equal(result.ok, false, id + ' 应该阻断：' + text)
+    assert.ok(result.hits.some((hit) => hit.id === id), id + ' : aucune détection pour le texte suivant : ' + text)
+    assert.equal(result.ok, false, id + ' : la règle aurait dû bloquer ce texte : ' + text)
   }
 })
 
-test('普通 URL 不会被误判成本机路径或内部编号', () => {
+test('Les URL ordinaires ne sont pas prises pour des chemins locaux ni des identifiants internes', () => {
   const text = '参考 https://example.com/a/b 与 http://127.0.0.1:3425/v1/models。'
   const result = lintText(text, raw, { trigger: 'issue.reply', current: 15 })
   assert.deepEqual(result.hits, [])
   assert.equal(result.ok, true)
 })
 
-test('空仓库 + 空用户目录时只加载默认层', () => {
+test('Seule la couche par défaut est chargée lorsque le dépôt et le répertoire utilisateur sont vides', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   const loaded = loadGateConfig({ repo, home, env: {} })
@@ -83,7 +83,7 @@ test('空仓库 + 空用户目录时只加载默认层', () => {
   assert.equal(loaded.sources[0].path, DEFAULT_GATE_PATH)
 })
 
-test('normalizeConfig 静默丢弃非法规则，但保留合法规则', () => {
+test('normalizeConfig écarte silencieusement les règles invalides et conserve les règles valides', () => {
   const config = normalizeConfig({
     name: ' custom ',
     rules: [
@@ -100,7 +100,7 @@ test('normalizeConfig 静默丢弃非法规则，但保留合法规则', () => {
   assert.equal(config.semantic, undefined)
 })
 
-test('规则不写 triggers 时默认只作用于回复类触发器', () => {
+test('Une règle sans triggers ne s’applique par défaut qu’aux déclencheurs de réponse', () => {
   const config = {
     version: 1,
     rules: [{ id: 'custom', label: '自定义', type: 'contains', value: '禁止词', message: '命中' }],
@@ -109,7 +109,7 @@ test('规则不写 triggers 时默认只作用于回复类触发器', () => {
   assert.equal(lintText('这里有禁止词', config, { trigger: 'merge' }).ok, true)
 })
 
-test('坏规则不会退化成「全拦」', () => {
+test('Des règles invalides ne provoquent pas un blocage systématique', () => {
   const config = normalizeConfig({
     rules: [
       { id: 'empty-contains', type: 'contains', value: '', triggers: ['issue.reply'] },
@@ -121,6 +121,6 @@ test('坏规则不会退化成「全拦」', () => {
   assert.equal(lintText('随便写点什么', config, { trigger: 'issue.reply' }).ok, true)
 })
 
-test('默认规则路径指向包内 gates/default.json', () => {
+test('Le chemin des règles par défaut pointe vers gates/default.json dans le paquet', () => {
   assert.ok(DEFAULT_GATE_PATH.endsWith(join('gates', 'default.json')))
 })

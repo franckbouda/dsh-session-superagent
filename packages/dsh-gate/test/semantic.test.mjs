@@ -27,7 +27,7 @@ const chatReply = (content) => async () => ({
   json: async () => ({ choices: [{ message: { content } }] }),
 })
 
-test('normalizeSemanticConfig：undefined 不产生配置，false 表示关闭', () => {
+test('normalizeSemanticConfig : undefined ne produit pas de configuration, false désactive la revue', () => {
   assert.equal(normalizeSemanticConfig(undefined), undefined)
   assert.equal(normalizeSemanticConfig(null), undefined)
   assert.deepEqual(normalizeSemanticConfig(false), { enabled: false })
@@ -35,7 +35,7 @@ test('normalizeSemanticConfig：undefined 不产生配置，false 表示关闭',
   assert.equal(normalizeSemanticConfig([]), undefined)
 })
 
-test('normalizeSemanticConfig：只保留用户写了的字段', () => {
+test('normalizeSemanticConfig : ne conserve que les champs fournis par l’utilisateur', () => {
   assert.deepEqual(normalizeSemanticConfig({}), {})
   assert.deepEqual(normalizeSemanticConfig({ mode: 'block' }), { mode: 'block' })
   assert.deepEqual(normalizeSemanticConfig({ mode: 'nope' }), { mode: 'warn' })
@@ -44,7 +44,7 @@ test('normalizeSemanticConfig：只保留用户写了的字段', () => {
   assert.deepEqual(normalizeSemanticConfig(false), { enabled: false })
 })
 
-test('resolveSemanticConfig：补全默认值', () => {
+test('resolveSemanticConfig : complète la configuration avec les valeurs par défaut', () => {
   const resolved = resolveSemanticConfig({})
   assert.equal(resolved.enabled, false)
   assert.equal(resolved.mode, 'warn')
@@ -54,7 +54,7 @@ test('resolveSemanticConfig：补全默认值', () => {
   assert.equal(resolveSemanticConfig(undefined), undefined)
 })
 
-test('parseSemanticReply：裸 JSON / 围栏 / 前后夹带说明', () => {
+test('parseSemanticReply : accepte le JSON seul, en bloc de code ou entouré d’explications', () => {
   assert.deepEqual(parseSemanticReply('{"pass":true}'), { pass: true })
   assert.deepEqual(parseSemanticReply('```json\n{"pass":false,"issues":[]}\n```'), { pass: false, issues: [] })
   assert.deepEqual(parseSemanticReply('模型说：{"pass":true} 以上。'), { pass: true })
@@ -63,7 +63,7 @@ test('parseSemanticReply：裸 JSON / 围栏 / 前后夹带说明', () => {
   assert.equal(parseSemanticReply('[1,2]'), null)
 })
 
-test('未开启时跳过，不调用模型', async () => {
+test('Quand la revue est désactivée, elle est ignorée et le modèle n’est pas sollicité', async () => {
   let calls = 0
   const result = await semanticReview('正文', config({ enabled: false }), {
     trigger: 'merge',
@@ -76,7 +76,7 @@ test('未开启时跳过，不调用模型', async () => {
   assert.equal(calls, 0)
 })
 
-test('issue.reply 即使开启也跳过；只有 merge / release 生效', async () => {
+test('Même activée, la revue est ignorée pour issue.reply et ne s’applique qu’à merge et release', async () => {
   let calls = 0
   const fetchImpl = async () => {
     calls += 1
@@ -84,17 +84,17 @@ test('issue.reply 即使开启也跳过；只有 merge / release 生效', async 
   }
   for (const trigger of ['issue.reply', 'pr.reply', 'pr.handle']) {
     const result = await semanticReview('正文', config(), { trigger, fetchImpl })
-    assert.equal(result.skipped, true, trigger + ' 应该跳过')
+    assert.equal(result.skipped, true, trigger + ' : la revue doit être ignorée')
   }
   assert.equal(calls, 0)
   for (const trigger of ['merge', 'release']) {
     const result = await semanticReview('正文', config(), { trigger, fetchImpl })
-    assert.equal(result.skipped, false, trigger + ' 应该执行')
+    assert.equal(result.skipped, false, trigger + ' : la revue doit être exécutée')
   }
   assert.equal(calls, 2)
 })
 
-test('没有配置模型时跳过并给 warning，不发请求', async () => {
+test('Sans modèle configuré, la revue est ignorée et renseigne warning sans envoyer de requête', async () => {
   let calls = 0
   const result = await semanticReview('正文', config({ model: '' }), {
     trigger: 'merge',
@@ -109,7 +109,7 @@ test('没有配置模型时跳过并给 warning，不发请求', async () => {
   assert.equal(calls, 0)
 })
 
-test('空回复不调用模型：warn 放行、block 阻断', async () => {
+test('Une réponse vide ne sollicite pas le modèle : warn laisse passer, block bloque', async () => {
   let calls = 0
   const fetchImpl = async () => {
     calls += 1
@@ -126,7 +126,7 @@ test('空回复不调用模型：warn 放行、block 阻断', async () => {
   assert.equal(calls, 0)
 })
 
-test('模型 pass:true 时不产生命中', async () => {
+test('Un verdict pass:true du modèle ne produit aucune correspondance', async () => {
   const result = await semanticReview('正文', config(), {
     trigger: 'merge',
     fetchImpl: chatReply('{"pass":true,"issues":[{"rule":"scope","reason":"不该出现"}]}'),
@@ -137,7 +137,7 @@ test('模型 pass:true 时不产生命中', async () => {
   assert.equal(result.model, 'test-model')
 })
 
-test('warn 模式：语义问题只告警，不阻断', async () => {
+test('Mode warn : un problème sémantique produit un avertissement sans bloquer', async () => {
   const result = await semanticReview('正文', config({ mode: 'warn' }), {
     trigger: 'merge',
     fetchImpl: chatReply('{"pass":false,"issues":[{"rule":"scope","reason":"答非所问"}]}'),
@@ -149,7 +149,7 @@ test('warn 模式：语义问题只告警，不阻断', async () => {
   assert.equal(result.hits[0].message, '答非所问')
 })
 
-test('block 模式：语义问题算 error 并阻断', async () => {
+test('Mode block : un problème sémantique est classé error et bloque la réponse', async () => {
   const result = await semanticReview('正文', config({ mode: 'block' }), {
     trigger: 'release',
     fetchImpl: chatReply('{"pass":false,"issues":[{"rule":"evidence","reason":"没有验证证据"}]}'),
@@ -158,7 +158,7 @@ test('block 模式：语义问题算 error 并阻断', async () => {
   assert.equal(result.hits[0].severity, 'error')
 })
 
-test('模型返回不是合法 JSON：放行 + warning', async () => {
+test('Si le modèle renvoie du JSON invalide, la revue laisse passer et renseigne warning', async () => {
   const result = await semanticReview('正文', config(), {
     trigger: 'merge',
     fetchImpl: chatReply('我觉得可以通过'),
@@ -168,7 +168,7 @@ test('模型返回不是合法 JSON：放行 + warning', async () => {
   assert.match(result.warning, /不是合法 JSON/)
 })
 
-test('模型不可用：放行 + warning，且错误信息已脱敏', async () => {
+test('Si le modèle est indisponible, la revue laisse passer et masque les secrets dans warning', async () => {
   const result = await semanticReview('正文', config(), {
     trigger: 'merge',
     fetchImpl: async () => {
@@ -182,7 +182,7 @@ test('模型不可用：放行 + warning，且错误信息已脱敏', async () =
   assert.ok(result.warning.includes('***'))
 })
 
-test('发往模型的正文先脱敏', async () => {
+test('Les secrets sont masqués dans le texte avant son envoi au modèle', async () => {
   let captured = null
   const fetchImpl = async (url, init) => {
     captured = { url, body: JSON.parse(init.body) }
@@ -197,9 +197,9 @@ test('发往模型的正文先脱敏', async () => {
   assert.ok(body.includes('***'))
 })
 
-test('超时：放行 + warning', async () => {
+test('Si le délai est dépassé, la revue laisse passer et renseigne warning', async () => {
   const fetchImpl = (url, init) => new Promise((resolve, reject) => {
-    assert.ok(init.signal, '必须传 AbortSignal')
+    assert.ok(init.signal, 'Un AbortSignal doit être fourni')
     init.signal.addEventListener('abort', () => reject(new Error('aborted')))
   })
   const result = await semanticReview('正文', config({ timeoutMs: 100 }), { trigger: 'merge', fetchImpl })
@@ -207,7 +207,7 @@ test('超时：放行 + warning', async () => {
   assert.match(result.warning, /语义复审不可用/)
 })
 
-test('HTTP 非 2xx：放行 + warning', async () => {
+test('Si le statut HTTP n’est pas dans la plage 2xx, la revue laisse passer et renseigne warning', async () => {
   const result = await semanticReview('正文', config(), {
     trigger: 'merge',
     fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({}) }),
@@ -216,7 +216,7 @@ test('HTTP 非 2xx：放行 + warning', async () => {
   assert.match(result.warning, /502/)
 })
 
-test('optimizePrompt：返回模型文本并 trim', async () => {
+test('optimizePrompt : renvoie le texte du modèle sans blancs en début ni en fin (trim)', async () => {
   const text = await optimizePrompt('旧提示词', {
     baseURL: 'http://gateway.test/v1',
     model: 'm',
@@ -225,7 +225,7 @@ test('optimizePrompt：返回模型文本并 trim', async () => {
   assert.equal(text, '优化后的提示词')
 })
 
-test('optimizePrompt：空返回 / 缺配置都抛错', async () => {
+test('optimizePrompt : lève une erreur si le modèle répond par un texte vide ou si la configuration est incomplète', async () => {
   await assert.rejects(
     () => optimizePrompt('旧', { baseURL: 'http://x', model: 'm', fetchImpl: chatReply('   ') }),
     /模型返回空内容/,
@@ -234,7 +234,7 @@ test('optimizePrompt：空返回 / 缺配置都抛错', async () => {
   await assert.rejects(() => optimizePrompt('旧', { baseURL: 'http://x', fetchImpl: chatReply('x') }), /缺少 model/)
 })
 
-test('listModels：映射 id / label 并过滤空 id', async () => {
+test('listModels : renseigne id et label et filtre les modèles dont id est vide', async () => {
   const models = await listModels({
     baseURL: 'http://gateway.test/v1/',
     fetchImpl: async (url) => {
@@ -258,7 +258,7 @@ test('listModels：映射 id / label 并过滤空 id', async () => {
   ])
 })
 
-test('listModels：缺 baseURL 或非 2xx 抛错', async () => {
+test('listModels : lève une erreur si baseURL manque ou si le statut HTTP n’est pas dans la plage 2xx', async () => {
   await assert.rejects(() => listModels({}), /缺少 baseURL/)
   await assert.rejects(
     () => listModels({ baseURL: 'http://x', fetchImpl: async () => ({ ok: false, status: 500 }) }),

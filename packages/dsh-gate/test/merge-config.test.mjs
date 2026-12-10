@@ -14,7 +14,7 @@ const rule = (id, extra = {}) => ({
   ...extra,
 })
 
-test('四层合并：default → user → project → local，同 id 覆盖、不同 id 追加', () => {
+test('Fusion des quatre couches : default → user → project → local ; les règles de même id sont remplacées, les autres ajoutées', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(home, '.dsh', 'state', 'session-superagent', 'gates.json'), {
@@ -41,7 +41,7 @@ test('四层合并：default → user → project → local，同 id 覆盖、�
   const loaded = loadGateConfig({ repo, home, env: {} })
   assert.deepEqual(loaded.sources.map((source) => source.name), ['default', 'user', 'project', 'local'])
   assert.equal(loaded.config.name, 'local')
-  // 10 条默认 - secret 被覆盖 + user-only / project-only / local-only = 13
+  // 10 règles par défaut (dont secret, remplacée) + user-only / project-only / local-only = 13 règles.
   assert.equal(loaded.config.rules.length, 13)
   assert.equal(loaded.config.rules.filter((item) => item.id === 'secret').length, 1)
   const secret = loaded.config.rules.find((item) => item.id === 'secret')
@@ -49,12 +49,12 @@ test('四层合并：default → user → project → local，同 id 覆盖、�
   assert.equal(secret.type, 'contains')
   assert.deepEqual(secret.triggers, ['issue.reply'])
   for (const id of ['user-only', 'project-only', 'local-only']) {
-    assert.ok(loaded.config.rules.some((item) => item.id === id), id + ' 应该被追加')
+    assert.ok(loaded.config.rules.some((item) => item.id === id), id + ' : la règle aurait dû être ajoutée')
   }
   assert.deepEqual(loaded.errors, [])
 })
 
-test('用户层可以开启语义复审并选择模型', () => {
+test('La couche utilisateur peut activer la relecture sémantique et choisir le modèle', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(home, '.dsh', 'state', 'session-superagent', 'gates.json'), {
@@ -68,7 +68,7 @@ test('用户层可以开启语义复审并选择模型', () => {
   assert.equal(loaded.config.semantic.baseURL, 'http://user.example/v1')
 })
 
-test('项目层尝试开启语义复审会被忽略并记录错误', () => {
+test('Une demande d’activation de la relecture sémantique dans la couche projet est ignorée et signalée comme erreur', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(home, '.dsh', 'state', 'session-superagent', 'gates.json'), {
@@ -83,13 +83,13 @@ test('项目层尝试开启语义复审会被忽略并记录错误', () => {
   })
   const loaded = loadGateConfig({ repo, home, env: {} })
   assert.equal(loaded.config.semantic.enabled, true)
-  // 项目层不能替用户换模型
+  // La couche projet ne peut pas changer le modèle choisi par l’utilisateur.
   assert.equal(loaded.config.semantic.model, 'user-model')
   assert.equal(loaded.config.semantic.baseURL, 'http://user.example/v1')
   assert.ok(loaded.errors.some((item) => item.layer === 'project' && /只能关闭语义复审/.test(item.error)))
 })
 
-test('项目层可以关闭用户层开启的语义复审', () => {
+test('La couche projet peut désactiver la relecture sémantique activée dans la couche utilisateur', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(home, '.dsh', 'state', 'session-superagent', 'gates.json'), {
@@ -107,7 +107,7 @@ test('项目层可以关闭用户层开启的语义复审', () => {
   assert.ok(!loaded.errors.some((item) => item.layer === 'project'))
 })
 
-test('本地层同样只能关闭语义复审', () => {
+test('La couche locale peut elle aussi désactiver la relecture sémantique, mais pas l’activer', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(repo, '.superagent', 'gates.local.json'), {
@@ -121,7 +121,7 @@ test('本地层同样只能关闭语义复审', () => {
   assert.ok(loaded.errors.some((item) => item.layer === 'local' && /只能关闭语义复审/.test(item.error)))
 })
 
-test('extends:false 替换之前所有层', () => {
+test('extends:false remplace toutes les couches précédentes', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(repo, '.superagent', 'gates.json'), {
@@ -135,7 +135,7 @@ test('extends:false 替换之前所有层', () => {
   assert.deepEqual(loaded.config.rules.map((item) => item.id), ['only'])
 })
 
-test('extends:"none" 与 false 等价', () => {
+test('extends:"none" équivaut à false', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(repo, '.superagent', 'gates.json'), {
@@ -147,7 +147,7 @@ test('extends:"none" 与 false 等价', () => {
   assert.deepEqual(loaded.config.rules.map((item) => item.id), ['only'])
 })
 
-test('extends 相对路径：以该文件为基再追加本层规则', () => {
+test('Un chemin relatif dans extends charge le fichier comme base puis ajoute les règles de la couche courante', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(repo, '.superagent', 'base.json'), {
@@ -166,7 +166,7 @@ test('extends 相对路径：以该文件为基再追加本层规则', () => {
   assert.ok(!loaded.errors.some((item) => item.layer === 'project'))
 })
 
-test('extends 对象：以内联对象为基', () => {
+test('Un objet incorporé dans extends sert de base', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(repo, '.superagent', 'gates.json'), {
@@ -179,7 +179,7 @@ test('extends 对象：以内联对象为基', () => {
   assert.ok(loaded.config.rules.some((item) => item.id === 'own-rule'))
 })
 
-test('extends 循环被记录，且不阻断其他规则', () => {
+test('Un cycle dans extends est signalé sans bloquer les autres règles', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(repo, '.superagent', 'a.json'), {
@@ -198,11 +198,11 @@ test('extends 循环被记录，且不阻断其他规则', () => {
   const loaded = loadGateConfig({ repo, home, env: {} })
   assert.ok(loaded.errors.some((item) => /循环/.test(item.error)))
   for (const id of ['a-rule', 'b-rule', 'c-rule']) {
-    assert.ok(loaded.config.rules.some((item) => item.id === id), id + ' 应该保留')
+    assert.ok(loaded.config.rules.some((item) => item.id === id), id + ' : la règle aurait dû être conservée')
   }
 })
 
-test('extends 目标不存在：记录错误，本层规则仍然生效', () => {
+test('Une cible introuvable dans extends est signalée sans désactiver les règles de la couche courante', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeJsonFile(join(repo, '.superagent', 'gates.json'), {
@@ -215,7 +215,7 @@ test('extends 目标不存在：记录错误，本层规则仍然生效', () => 
   assert.ok(loaded.config.rules.some((item) => item.id === 'own-rule'))
 })
 
-test('坏 JSON 层被跳过，其他层照常生效', () => {
+test('Une couche dont le JSON est invalide est ignorée sans empêcher l’application des autres couches', () => {
   const home = tempDir('gate-home-')
   const repo = tempDir('gate-repo-')
   writeTextFile(join(repo, '.superagent', 'gates.json'), '{ broken json')
@@ -230,7 +230,7 @@ test('坏 JSON 层被跳过，其他层照常生效', () => {
   assert.ok(loaded.config.rules.some((item) => item.id === 'local-only'))
 })
 
-test('mergeConfig：同 id 覆盖、不同 id 追加、保持首次出现顺序', () => {
+test('mergeConfig remplace les règles de même id, ajoute les autres et préserve l’ordre de première apparition', () => {
   const base = {
     name: 'base',
     rules: [rule('rule-a'), rule('rule-b')],
@@ -249,7 +249,7 @@ test('mergeConfig：同 id 覆盖、不同 id 追加、保持首次出现顺序'
   assert.equal(merged.semantic.model, 'override-model')
 })
 
-test('mergeConfig：只写 mode 的语义配置保留上层 baseURL / model', () => {
+test('mergeConfig conserve les champs baseURL et model hérités quand seul mode est redéfini', () => {
   const base = {
     name: 'base',
     rules: [],
@@ -262,21 +262,21 @@ test('mergeConfig：只写 mode 的语义配置保留上层 baseURL / model', ()
   assert.equal(merged.semantic.model, 'base-model')
 })
 
-test('mergeConfig：override 不写 semantic 时保留 base 的语义配置', () => {
+test('mergeConfig conserve la configuration sémantique de base si override ne fournit pas semantic', () => {
   const base = { name: 'base', rules: [], semantic: { enabled: true, model: 'base-model', prompt: 'base-prompt' } }
   const merged = mergeConfig(base, { name: 'next', rules: [rule('rule-a')] })
   assert.equal(merged.semantic.enabled, true)
   assert.equal(merged.semantic.model, 'base-model')
 })
 
-test('mergeConfig：semantic:false 只关闭，不丢其他字段', () => {
+test('mergeConfig : semantic:false désactive la relecture sémantique sans perdre les autres champs', () => {
   const base = { name: 'base', rules: [], semantic: { enabled: true, model: 'base-model', prompt: 'base-prompt' } }
   const merged = mergeConfig(base, { rules: [], semantic: false })
   assert.equal(merged.semantic.enabled, false)
   assert.equal(merged.semantic.model, 'base-model')
 })
 
-test('mergeConfig：空配置不改变 base', () => {
+test('mergeConfig laisse la base intacte si la configuration ajoutée est vide', () => {
   const base = { name: 'base', rules: [rule('rule-a')], semantic: { enabled: true, model: 'm', prompt: 'p' } }
   const merged = mergeConfig(base, {})
   assert.deepEqual(merged.rules.map((item) => item.id), ['rule-a'])

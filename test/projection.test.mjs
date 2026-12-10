@@ -8,7 +8,7 @@ const NOW = Date.parse('2026-11-21T12:00:00.000Z')
 const AT = new Date(NOW - 1000).toISOString()
 const rec = (key, cursor) => ({ key, cursor, item: { key } })
 
-test('投影房：同一 obs + 当前条目得到统一 fresh/retry/handled 计数', () => {
+test('Projection des veilles : observations et éléments courants produisent des compteurs cohérents pour fresh, retry et handled', () => {
   let state = createWatermarkState({ id: 'o/r#s', repo: 'o/r' })
   state = observe(state, 'issue:1', 'old', { round: 1 })
   state = observe(state, 'issue:2', 'b', { round: 2 })
@@ -26,10 +26,10 @@ test('投影房：同一 obs + 当前条目得到统一 fresh/retry/handled 计�
   assert.equal(view.candidateCount, 2)
   assert.equal(view.lastDeliveryAt, AT)
   assert.equal(view.lastHandledAt, AT)
-  assert.deepEqual(state, before, '投影不得修改输入')
+  assert.deepEqual(state, before, 'La projection ne doit pas modifier les données d’entrée')
 })
 
-test('投影房：paused/error/deferred/running 是互斥状态', () => {
+test('Projection des veilles : paused, error, deferred et running sont mutuellement exclusifs', () => {
   const cases = [
     [{ enabled: false }, 'paused'],
     [{ enabled: true, lastError: 'bad' }, 'error'],
@@ -41,7 +41,7 @@ test('投影房：paused/error/deferred/running 是互斥状态', () => {
   }
 })
 
-test('投影房：v1 老守也能只读投影，pending 不需要先迁移', () => {
+test('Projection des veilles : lire une veille v1 sans migrer pending au préalable', () => {
   const view = projectWatcher({
     repo: 'o/r', seen: { 1: 'old' }, pending: { 1: { tries: 1, at: AT } }, enabled: true,
   }, { now: NOW })
@@ -50,15 +50,15 @@ test('投影房：v1 老守也能只读投影，pending 不需要先迁移', () 
   assert.equal(view.legacyCount, 1)
 })
 
-test('投影房：返回冻结视图，调用方不能回写状态', () => {
+test('Projection des veilles : la vue gelée ne permet pas de modifier l’état', () => {
   const view = projectWatcher(createWatermarkState({ repo: 'o/r' }))
   assert.equal(Object.isFrozen(view), true)
   assert.equal(Object.isFrozen(view.budget), true)
   assert.throws(() => { view.status = 'error' }, TypeError)
-  assert.equal('obs' in view, false, '内部可写状态表不暴露给面板')
+  assert.equal('obs' in view, false, 'La table d’état interne modifiable ne doit pas être exposée au panneau')
 })
 
-test('投影房：多条守的状态计数严格分区，总数一致', () => {
+test('Projection des veilles : chaque veille compte dans un seul état et la somme correspond au total', () => {
   const views = projectWatchers({ watchers: {
     a: { enabled: false, obs: {} },
     b: { enabled: true, lastError: 'bad', obs: {} },
@@ -70,14 +70,14 @@ test('投影房：多条守的状态计数严格分区，总数一致', () => {
   assert.deepEqual(counts, { paused: 1, error: 1, deferred: 1, running: 1 })
 })
 
-test('投影房：能力清单原样只读暴露，缺字段安全', () => {
+test('Projection des veilles : exposer les capacités en lecture seule et tolérer les champs absents', () => {
   const view = projectWatcher(null, { capabilities: ['issues'] })
   assert.equal(view.repo, null)
   assert.deepEqual(view.capabilities, ['issues'])
-  assert.equal(view.candidateCount, null, '尚未拉取时计数未知，不能伪装成 0 条新动态')
+  assert.equal(view.candidateCount, null, 'Avant la première lecture, le nombre de nouveaux éléments est inconnu, pas nul')
 })
 
-test('投影房：显式 items=[] 才是 0 条，未传 items 是未知', () => {
+test('Projection des veilles : items=[] signifie zéro élément et un champ items absent signifie inconnu', () => {
   const entry = createWatermarkState({ repo: 'o/r' })
   const unknown = projectWatcher(entry)
   const empty = projectWatcher(entry, { items: [] })

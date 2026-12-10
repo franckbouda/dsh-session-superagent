@@ -36,7 +36,7 @@ function bodyFile(repo, text) {
   return path
 }
 
-test('CLI：干净回复 exit 0，输出 PASS', () => {
+test('CLI : une réponse conforme renvoie le code 0 et affiche PASS', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, '已修复：更新 lib/gate.js 并补测试，0.10.2 可验证。')
   const result = runCli(['--trigger', 'issue.reply', '--body-file', file, '--current', '15', '--repo', repo])
@@ -46,7 +46,7 @@ test('CLI：干净回复 exit 0，输出 PASS', () => {
   assert.equal(result.stderr, '')
 })
 
-test('CLI：含 token exit 1，命中 secret', () => {
+test('CLI : la détection d’un jeton par la règle secret entraîne le code 1', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, 'token=ghp_' + 'a'.repeat(30))
   const result = runCli(['--trigger', 'issue.reply', '--body-file', file, '--current', '15', '--repo', repo])
@@ -55,7 +55,7 @@ test('CLI：含 token exit 1，命中 secret', () => {
   assert.match(result.stdout, /\[error\] secret/)
 })
 
-test('CLI：含本机绝对路径 exit 1，命中 abs-path', () => {
+test('CLI : la détection d’un chemin absolu local par abs-path entraîne le code 1', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, '见 D:\\主工作区\\x.js')
   const result = runCli(['--trigger', 'issue.reply', '--body-file', file, '--current', '15', '--repo', repo])
@@ -63,7 +63,7 @@ test('CLI：含本机绝对路径 exit 1，命中 abs-path', () => {
   assert.match(result.stdout, /\[error\] abs-path/)
 })
 
-test('CLI：引用其它 #编号 exit 1，命中 foreign-ref', () => {
+test('CLI : une référence à un autre numéro déclenche foreign-ref et entraîne le code 1', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, '另见 #13。')
   const result = runCli(['--trigger', 'issue.reply', '--body-file', file, '--current', '15', '--repo', repo])
@@ -71,21 +71,21 @@ test('CLI：引用其它 #编号 exit 1，命中 foreign-ref', () => {
   assert.match(result.stdout, /\[error\] foreign-ref/)
 })
 
-test('CLI：只引用当前编号 exit 0', () => {
+test('CLI : renvoie le code 0 si seul le numéro courant est cité', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, '本 issue #15 已修复。')
   const result = runCli(['--trigger', 'issue.reply', '--body-file', file, '--current', '15', '--repo', repo])
   assert.equal(result.code, 0)
 })
 
-test('CLI：不传 --current 时 foreign-ref 跳过', () => {
+test('CLI : sans --current, la règle foreign-ref est ignorée', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, '另见 #13。')
   const result = runCli(['--trigger', 'issue.reply', '--body-file', file, '--repo', repo])
   assert.equal(result.code, 0)
 })
 
-test('CLI：--json 输出结构化结果', () => {
+test('CLI : --json produit un résultat structuré', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, 'token=ghp_' + 'a'.repeat(30))
   const result = runCli(['--trigger', 'issue.reply', '--body-file', file, '--json', '--repo', repo])
@@ -98,7 +98,7 @@ test('CLI：--json 输出结构化结果', () => {
   assert.deepEqual(parsed.semantic, { skipped: true })
 })
 
-test('CLI：stdin（--body-file -）', () => {
+test('CLI : --body-file - lit le texte sur l’entrée standard', () => {
   const repo = tempDir('gate-cli-repo-')
   const result = runCli(['--trigger', 'issue.reply', '--body-file', '-', '--current', '15', '--repo', repo], {
     input: '另见 #13。',
@@ -107,7 +107,7 @@ test('CLI：stdin（--body-file -）', () => {
   assert.match(result.stdout, /foreign-ref/)
 })
 
-test('CLI：缺 --trigger / 未知 trigger / 缺参数值 都是 exit 2', () => {
+test('CLI : renvoie le code 2 si --trigger est absent, si le déclencheur est inconnu ou si une valeur manque', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, '正文')
 
@@ -124,7 +124,7 @@ test('CLI：缺 --trigger / 未知 trigger / 缺参数值 都是 exit 2', () => 
   assert.match(noValue.stderr, /需要一个值/)
 })
 
-test('CLI：正文文件不存在 / --current 非法 都是 exit 2', () => {
+test('CLI : si le fichier de texte est absent ou --current invalide, le code de sortie est 2', () => {
   const repo = tempDir('gate-cli-repo-')
   const missing = runCli(['--trigger', 'issue.reply', '--body-file', join(repo, 'nope.md'), '--repo', repo])
   assert.equal(missing.code, 2)
@@ -136,7 +136,7 @@ test('CLI：正文文件不存在 / --current 非法 都是 exit 2', () => {
   assert.match(badCurrent.stderr, /--current 必须是数字编号/)
 })
 
-test('CLI：项目 .superagent/gates.json 覆盖默认规则', () => {
+test('CLI : le fichier .superagent/gates.json du projet prévaut sur les règles par défaut', () => {
   const repo = tempDir('gate-cli-repo-')
   writeJsonFile(join(repo, '.superagent', 'gates.json'), {
     version: 1,
@@ -158,7 +158,7 @@ test('CLI：项目 .superagent/gates.json 覆盖默认规则', () => {
   assert.match(result.stdout, /no-banana/)
 })
 
-test('CLI：--config 直接使用一份配置', () => {
+test('CLI : --config utilise directement le fichier de configuration indiqué', () => {
   const repo = tempDir('gate-cli-repo-')
   const configPath = join(repo, 'gate-config.json')
   writeJsonFile(configPath, {
@@ -180,7 +180,7 @@ test('CLI：--config 直接使用一份配置', () => {
   assert.match(result.stdout, /only-this/)
 })
 
-test('CLI：--semantic 在语义复审关闭时安全跳过', () => {
+test('CLI : --semantic ne lance pas la revue sémantique si elle est désactivée', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, '合并说明：无凭证。')
   const result = runCli(['--trigger', 'merge', '--body-file', file, '--semantic', '--json', '--repo', repo])
@@ -190,19 +190,19 @@ test('CLI：--semantic 在语义复审关闭时安全跳过', () => {
   assert.equal(parsed.semantic.skipped, true)
 })
 
-test('CLI：--help exit 0 并打印用法', () => {
+test('CLI : --help affiche l’aide et renvoie le code 0', () => {
   const result = runCli(['--help'])
   assert.equal(result.code, 0)
   assert.match(result.stdout, /用法: dsh-gate/)
   assert.match(result.stdout, /退出码: 0 通过 \| 1 未通过 \| 2 用法或配置错误/)
 })
 
-// ------------------------------------------------------------ 规则启停（enabled）
+// ------------------------------------------------------------ Activation et désactivation des règles (enabled)
 //
-// 冻结契约：enabled 缺省 true；enabled:false 真停用；后层完整规则 + enabled:true 复启；
-// 只写 { id, enabled } 缺 type 判非法（exit 2）；硬门禁失败时不请求模型。
+// Contrat figé : enabled vaut true par défaut ; enabled:false désactive la règle ; une règle complète portant enabled:true à un niveau ultérieur la réactive.
+// Une règle limitée à { id, enabled } sans type est invalide (code de sortie 2) ; si les contrôles déterministes échouent, le modèle n’est pas sollicité.
 
-// 语义复审要真的请求模型，所以这里用异步 spawn（spawnSync 会卡住同进程的本地桩服务器）。
+// La revue sémantique envoie ici une requête au serveur simulé : spawn est asynchrone, car spawnSync bloquerait ce serveur local dans le même processus.
 function runCliAsync(args, { cwd = PACKAGE_ROOT, input } = {}) {
   return new Promise((resolvePromise) => {
     const home = tempDir('gate-cli-home-')
@@ -236,7 +236,7 @@ const bananaRule = (extra = {}) => ({
   ...extra,
 })
 
-test('CLI：enabled:false 的规则不命中，exit 0', () => {
+test('CLI : une règle avec enabled:false ne se déclenche pas et le code de sortie est 0', () => {
   const repo = tempDir('gate-cli-repo-')
   const configPath = join(repo, 'gate-config.json')
   writeJsonFile(configPath, { version: 1, rules: [bananaRule({ enabled: false })] })
@@ -244,10 +244,10 @@ test('CLI：enabled:false 的规则不命中，exit 0', () => {
   const result = runCli(['--trigger', 'issue.reply', '--body-file', file, '--config', configPath, '--repo', repo])
   assert.equal(result.code, 0)
   assert.match(result.stdout, /^PASS issue\.reply/)
-  assert.ok(!result.stdout.includes('no-banana'), '停用的规则不该出现在输出里')
+  assert.ok(!result.stdout.includes('no-banana'), 'La règle désactivée ne doit pas figurer dans la sortie')
 })
 
-test('CLI：项目层停用、本地层完整规则复启（四层真实合并）', () => {
+test('CLI : lors de la fusion des quatre niveaux, une règle complète au niveau local réactive la règle désactivée au niveau du projet', () => {
   const repo = tempDir('gate-cli-repo-')
   const file = bodyFile(repo, '我要 banana')
   writeJsonFile(join(repo, '.superagent', 'gates.json'), {
@@ -265,11 +265,11 @@ test('CLI：项目层停用、本地层完整规则复启（四层真实合并�
     rules: [bananaRule({ enabled: true })],
   })
   const reenabled = runCli(['--trigger', 'issue.reply', '--body-file', file, '--repo', repo])
-  assert.equal(reenabled.code, 1, '本地层 enabled:true 必须复启')
+  assert.equal(reenabled.code, 1, 'enabled:true au niveau local doit réactiver la règle')
   assert.match(reenabled.stdout, /\[error\] no-banana/)
 })
 
-test('CLI：只写 { id, enabled } 缺 type → exit 2（不许静默变回停用）', () => {
+test('CLI : une règle limitée à { id, enabled } sans type entraîne le code 2, pas une désactivation silencieuse', () => {
   const repo = tempDir('gate-cli-repo-')
   const configPath = join(repo, 'gate-config.json')
   writeJsonFile(configPath, { version: 1, rules: [{ id: 'secret', enabled: true }] })
@@ -280,7 +280,7 @@ test('CLI：只写 { id, enabled } 缺 type → exit 2（不许静默变回停�
   assert.match(result.stderr, /完整规则/)
 })
 
-test('CLI：enabled 非布尔 → exit 2（配置非法）', () => {
+test('CLI : un enabled non booléen invalide la configuration et entraîne le code 2', () => {
   const repo = tempDir('gate-cli-repo-')
   const configPath = join(repo, 'gate-config.json')
   writeJsonFile(configPath, { version: 1, rules: [bananaRule({ enabled: 'false' })] })
@@ -290,7 +290,7 @@ test('CLI：enabled 非布尔 → exit 2（配置非法）', () => {
   assert.match(result.stderr, /enabled 必须是布尔值/)
 })
 
-test('CLI：硬门禁失败时不请求模型（本地模型桩计数）', async () => {
+test('CLI : un échec des contrôles déterministes ne sollicite pas le modèle (appels comptés par un serveur local simulé)', async () => {
   const requests = []
   const server = createServer((req, res) => {
     let body = ''
@@ -324,7 +324,7 @@ test('CLI：硬门禁失败时不请求模型（本地模型桩计数）', async
       '--trigger', 'merge', '--body-file', dirtyFile, '--semantic', '--json', '--config', configPath, '--repo', repo,
     ])
     assert.equal(dirty.code, 1)
-    assert.equal(requests.length, 0, '硬门禁已经不过，就不该再花一次模型调用')
+    assert.equal(requests.length, 0, 'Le modèle ne doit pas être sollicité après un échec des contrôles déterministes')
     const dirtyJson = JSON.parse(dirty.stdout)
     assert.equal(dirtyJson.ok, false)
     assert.equal(dirtyJson.semantic.skipped, true)
@@ -334,7 +334,7 @@ test('CLI：硬门禁失败时不请求模型（本地模型桩计数）', async
       '--trigger', 'merge', '--body-file', cleanFile, '--semantic', '--json', '--config', configPath, '--repo', repo,
     ])
     assert.equal(clean.code, 0)
-    assert.equal(requests.length, 1, '干净回复才请求语义复审')
+    assert.equal(requests.length, 1, 'Seule une réponse conforme doit déclencher la revue sémantique')
     const cleanJson = JSON.parse(clean.stdout)
     assert.equal(cleanJson.ok, true)
     assert.equal(cleanJson.semantic.skipped, false)
@@ -344,7 +344,7 @@ test('CLI：硬门禁失败时不请求模型（本地模型桩计数）', async
   }
 })
 
-test('French help, argument errors and locale precedence from the executable', () => {
+test('CLI : l’exécutable affiche l’aide et les erreurs d’arguments en français et respecte la priorité des paramètres régionaux', () => {
   const env = { DSH_GATE_LOCALE: 'fr_CA.UTF-8', LC_ALL: 'zh' }
   const help = runCli(['-h'], { env })
   assert.equal(help.code, 0)
@@ -366,7 +366,7 @@ test('French help, argument errors and locale precedence from the executable', (
   }
 })
 
-test('French reports translate only inherited built-in rules and keep JSON receipts byte-identical', () => {
+test('CLI : seuls les textes des règles intégrées héritées sont traduits dans le rapport français ; les reçus JSON restent identiques octet pour octet', () => {
   const repo = tempDir('gate-cli-fr-')
   const args = ['--trigger', 'issue.reply', '--current', '11', '--body-file', '-', '--repo', repo]
   const opts = { input: '#12' }
@@ -377,7 +377,7 @@ test('French reports translate only inherited built-in rules and keep JSON recei
   assert.doesNotMatch(fr.stdout, /[\p{Script=Han}]/u)
   assert.equal(runCli([...args, '--locale=fr', '--json'], opts).stdout, runCli([...args, '--json'], opts).stdout)
   assert.equal(runCli([...args, '--locale=fr'], { input: 'Texte.' }).stdout, 'PASS issue.reply  aucune règle déclenchée\n')
-  // An explicitly authored label can intentionally equal the bundled wording.
+  // Un libellé fourni explicitement peut reprendre à dessein le libellé intégré.
   const rule = { id: 'foreign-ref', type: 'contains', value: '#12', label: '只引用当前 issue/PR', message: '用户 {0} $&', severity: 'warn' }
   const shared = join(repo, 'shared.json')
   writeJsonFile(shared, { rules: [rule] })
@@ -389,7 +389,7 @@ test('French reports translate only inherited built-in rules and keep JSON recei
   }
 })
 
-test('French configuration, file and native semantic diagnostics stay separate from JSON', () => {
+test('CLI : traduit en français les diagnostics de configuration, de lecture de fichier et ceux intégrés à la revue sémantique, sans modifier le JSON', () => {
   const repo = tempDir('gate-cli-fr-errors-')
   const path = join(repo, '配置.json')
   const args = ['--locale=fr', '--trigger', 'merge', '--body-file', '-', '--config', path]

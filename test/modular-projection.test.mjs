@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { tempDir, assertTempStateDir } from './fixtures/tmpdir.mjs'
 
-test('模块化投影解包 Thread/Outbox，显式空集合不是未知', async () => {
+test('Projection modulaire : extraire les collections d’abonnements et de la boîte d’envoi, sans confondre vide et inconnu', async () => {
   const dir = tempDir('zhuli-modular-projection-')
   process.env.DSH_SUPERAGENT_STATE = dir
   process.env.DSH_SUPERAGENT_NO_POLL = '1'

@@ -58,7 +58,7 @@ function fullState() {
   }
 }
 
-test('records：统一投影 Ticket/订阅/Assignment/Outbox，冻结且不修改输入', () => {
+test('Vue des tickets : projeter tickets, abonnements, affectations et boîte d’envoi sans modifier les données d’entrée', () => {
   const state = fullState()
   const before = structuredClone(state)
   const view = projectRecords(state)
@@ -76,8 +76,8 @@ test('records：统一投影 Ticket/订阅/Assignment/Outbox，冻结且不修�
   assert.equal(view.outbox.total, 2)
   assert.deepEqual(view.outbox.counts, { pending: 1, sending: 0, sent: 1, failed: 0, gone: 0 })
 
-  assert.deepEqual(state, before, '投影不得修改输入')
-  assert.deepEqual(projectRecords(state), view, '同一状态的重复投影一致')
+  assert.deepEqual(state, before, 'La projection ne doit pas modifier les données d’entrée')
+  assert.deepEqual(projectRecords(state), view, 'Projeter deux fois le même état doit donner le même résultat')
   assert.notStrictEqual(view.records[1].history, state.tickets[1].history)
   assert.notStrictEqual(view.outbox.records[0].channel, state.outbox[0].channel)
   assert.equal(Object.isFrozen(view), true)
@@ -89,11 +89,11 @@ test('records：统一投影 Ticket/订阅/Assignment/Outbox，冻结且不修�
 
   state.tickets[1].history[0].detail = 'changed later'
   state.outbox[0].channel.repo = 'changed/later'
-  assert.equal(view.records[1].history[0].detail, 'worker', '后续源状态变化不得穿透只读投影')
+  assert.equal(view.records[1].history[0].detail, 'worker', 'Une modification ultérieure de l’état source ne doit pas altérer la projection en lecture seule')
   assert.equal(view.outbox.records[0].channel.repo, 'o/r')
 })
 
-test('records：缺省集合为未知 null，显式空集合及其计数为 0', () => {
+test('Vue des tickets : une collection absente est inconnue ; une collection explicitement vide a un total nul', () => {
   const unknown = projectRecords({})
   assert.equal(unknown.records, null)
   assert.equal(unknown.total, null)
@@ -122,7 +122,7 @@ test('records：缺省集合为未知 null，显式空集合及其计数为 0', 
   assert.ok(Object.values(empty.outbox.counts).every((count) => count === 0))
 })
 
-test('execution：定位当前 Ticket/Assignment，并汇总执行计数', () => {
+test('Vue de l’exécution : retrouver le ticket et son affectation et agréger les compteurs', () => {
   const state = fullState()
   const view = projectExecution(state)
   assert.equal(view.current.id, 't2')
@@ -144,7 +144,7 @@ test('execution：定位当前 Ticket/Assignment，并汇总执行计数', () =>
   assert.equal(overridden.maxWorkers, 8)
 })
 
-test('execution：不会把当前 Ticket 关联到另一个默认 Assignment', () => {
+test('Vue de l’exécution : ne pas associer le ticket courant à une autre affectation par défaut', () => {
   const state = fullState()
   state.tickets[1].assignmentId = 'missing-assignment'
   delete state.currentAssignmentId
@@ -153,7 +153,7 @@ test('execution：不会把当前 Ticket 关联到另一个默认 Assignment', (
   assert.equal(view.assignment, null)
 })
 
-test('records：兼容直接传 Ticket[] 时，不把同数组误作其他集合', () => {
+test('Vue des tickets : accepter un tableau de tickets sans l’utiliser pour les autres collections', () => {
   const view = projectRecords([ticket('t1', 'open')])
   assert.equal(view.total, 1)
   assert.equal(view.records[0].id, 't1')
@@ -162,7 +162,7 @@ test('records：兼容直接传 Ticket[] 时，不把同数组误作其他集合
   assert.equal(view.outbox.records, null)
 })
 
-test('execution：缺省不是空执行，显式空集合才是全部 0', () => {
+test('Vue de l’exécution : seuls des ensembles explicitement vides donnent des compteurs à zéro', () => {
   const unknown = projectExecution({})
   assert.equal(unknown.current, null)
   assert.equal(unknown.assignment, null)
@@ -183,7 +183,7 @@ test('execution：缺省不是空执行，显式空集合才是全部 0', () => 
   assert.equal(empty.outbox.total, 0)
 })
 
-test('deployment：健康优先级、部署问题与嵌套值均为冻结只读摘要', () => {
+test('Vue du déploiement : résumer les états de santé par priorité et les problèmes dans une vue gelée, y compris les valeurs imbriquées', () => {
   const state = {
     setup: { machine: { stateDir: '/state' } },
     health: {
@@ -212,7 +212,7 @@ test('deployment：健康优先级、部署问题与嵌套值均为冻结只读�
   assert.equal(Object.isFrozen(setupFailure.problem.values), true)
 })
 
-test('deployment：未知健康与明确无健康项严格区分，未知项不伪装 ready', () => {
+test('Vue du déploiement : distinguer un état de santé inconnu d’une liste de contrôles vide, sans annoncer ready à tort', () => {
   const unknown = projectDeployment({})
   assert.equal(unknown.status, 'unknown')
   assert.equal(unknown.health, null)
@@ -230,7 +230,7 @@ test('deployment：未知健康与明确无健康项严格区分，未知项不�
   assert.equal(incomplete.counts.ready, 0)
 })
 
-test('单条 Ticket：history 缺省与空 history 的计数含义不同', () => {
+test('Ticket isolé : distinguer le compteur d’un historique absent de celui d’un historique explicitement vide', () => {
   const unknown = projectTicketRecord(ticket('t', 'open', { history: undefined, resumeCount: undefined }))
   const empty = projectTicketRecord(ticket('t', 'open'))
   assert.equal(unknown.history, null)
