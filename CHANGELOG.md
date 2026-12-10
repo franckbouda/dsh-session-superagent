@@ -3,6 +3,23 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.13] - 2026-12-10
+
+Lot état/ETag (issues #111 + #109) :
+
+- **#111** : l'ETag de `/state` est désormais **stable à état d'alerte constant**. L'âge
+  relatif des tickets陈旧 (`sinceMs`/`reason` de `scanStaleTickets`, qui augmentent à chaque
+  milliseconde) entrait dans l'empreinte → 200/200 au lieu de 200/304. Le nouvel helper
+  `computeStateETag` fige l'empreinte sur l'état stable de l'alerte (ticketId/status/kind) :
+  le hash ne bouge qu'au **franchissement du seuil** (transition d'alerte) ou sur une **vraie
+  mutation**. Le corps servi garde `sinceMs`/`reason` pour l'affichage.
+- **#109** : `readState` valide la **structure** avant `migrateState` — un `watchers.json`
+  contenant `null` ou un tableau (JSON valide mais état invalide) était normalisé en état vide,
+  masquant une sauvegarde valide ; il récupère désormais le `​.bak`. Et la **rotation** de
+  `writeState` ne copie en `​.bak` que si la structure du principal est conforme (avant : seul
+  `JSON.parse` était vérifié — `null`/`[]` écrasait la bonne sauvegarde).
+- compteur de tests : 1794 (1793 réussis + 1 réservé Windows).
+
 ## [0.0.12] - 2026-12-10
 
 Lot polling GitLab MR (issue #117) — lire la note la plus récente au-delà de 1000 :
