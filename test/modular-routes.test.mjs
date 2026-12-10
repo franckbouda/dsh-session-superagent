@@ -165,6 +165,153 @@ test('worker pause/resume-processing 持久化并反映到 /state', async () => 
   assert.equal(state.json().modular.execution.paused, false)
 })
 
+test('worker #110: a stopped assignment never hands its queued prompt to its replacement', async (t) => {
+  const entry = { provider: 'fake', repo: 'o/worker-generation', sessionId: agent.id, workdir: dir, executionMode: 'worker' }
+  const item = { number: 1, title: 'Lifecycle', body: 'old issue body', updated_at: '2026-11-22T00:00:00Z' }
+  const prompts = []
+  const cancels = []
+  ctx.sessionController = {
+    async resolveAgent() {
+      return { agent: {
+        status: 'idle',
+        followup(message) { prompts.push(message.content[0].text) },
+        cancel(reason) { cancels.push(reason.reason) },
+      } }
+    },
+  }
+  t.after(() => { delete ctx.sessionController })
+
+  await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
+  const queued = await mod.__test.deliverWorkerItem(ctx, entry, item, 'prompt for assignment A')
+  assert.equal(queued.status, 'queued')
+  const ticketId = 'ticket:fake:o/worker-generation#1'
+  const assignmentA = mod.__test.readState().tickets[ticketId].assignmentId
+  assert.deepEqual(prompts, [])
+
+  const stopped = await call('/session-superagent/tickets', 'POST', { action: 'stop', ticketId })
+  assert.equal(stopped.status, 200)
+  assert.deepEqual(cancels, ['human-stop'])
+  await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume', ticketId, body: 'prompt for assignment B' })
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.json()))
+  assert.notEqual(resumed.json().assignment.id, assignmentA)
+  assert.equal(resumed.json().assignment.sessionId, stopped.json().assignment.sessionId)
+  assert.equal(prompts.length, 1)
+  assert.match(prompts[0], /prompt for assignment B/)
+  const messages = mod.__test.readState().outbox.filter((message) => message.ticketId === ticketId)
+  assert.deepEqual(messages.map((message) => [message.channel.assignmentId, message.status]), [
+    [assignmentA, 'gone'],
+    [resumed.json().assignment.id, 'sent'],
+  ])
+})
+
+test('worker #110: processing pause preserves the same assignment and its pending message', async (t) => {
+  const { entry, ticket, assignment } = await recordTicket('o/worker-pause-only', 'worker')
+  const prompts = []
+  ctx.sessionController = { async resolveAgent() {
+    return { agent: { status: 'idle', followup(message) { prompts.push(message.content[0].text) } } }
+  } }
+  t.after(() => { delete ctx.sessionController })
+
+  await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
+  const queued = await mod.__test.deliverWorkerItem(ctx, entry, { number: 1, updated_at: '2026-11-23T00:00:00Z' }, 'pause only')
+  assert.equal(queued.status, 'queued')
+  const paused = await call('/session-superagent/outbox', 'POST', { ticketId: ticket.id })
+  assert.equal(paused.json().sent, 0)
+  assert.deepEqual(prompts, [])
+  const pending = mod.__test.readState().outbox.find((message) => message.ticketId === ticket.id)
+  assert.equal(pending.status, 'pending')
+  assert.equal(pending.attempts, 0)
+  assert.equal(pending.channel.assignmentId, assignment.id)
+
+  await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  const flushed = await call('/session-superagent/outbox', 'POST', { ticketId: ticket.id })
+  assert.equal(flushed.json().sent, 1)
+  assert.deepEqual(prompts, ['pause only'])
+  assert.equal(mod.__test.readState().tickets[ticket.id].assignmentId, assignment.id)
+})
+
+test('worker #110: legacy rows with an ambiguous generation are not adopted by a replacement', async (t) => {
+  const { ticket, assignment } = await recordTicket('o/worker-legacy-generation', 'worker')
+  const { ticket: firstTicket } = await recordTicket('o/worker-legacy-first', 'worker')
+  const prompts = []
+  ctx.sessionController = { async resolveAgent() {
+    return { agent: { status: 'idle', cancel() {}, followup(message) { prompts.push(message.content[0].text) } } }
+  } }
+  t.after(() => { delete ctx.sessionController })
+
+  // Simulate outbox rows written before assignmentId existed, including a retry at the head.
+  const state = mod.__test.readState()
+  const at = new Date().toISOString()
+  const legacy = (ticketId, body) => ({
+    id: 'legacy:' + ticketId, ticketId, channel: { type: 'worker' }, body,
+    status: 'pending', attempts: 0, createdAt: at, updatedAt: at, nextAt: at,
+  })
+  const written = mod.__test.commitModularState(state.modularVersion, (disk) => ({
+    ...disk, outbox: [...disk.outbox,
+      legacy(firstTicket.id, 'unambiguous first assignment'),
+      { ...legacy(ticket.id, 'ambiguous legacy prompt'), status: 'failed', attempts: 1, nextAt: '2099-01-01T00:00:00Z' },
+    ],
+  }))
+  assert.equal(written.writeError, undefined)
+  await call('/session-superagent/outbox', 'POST', { ticketId: firstTicket.id })
+  const stopped = await call('/session-superagent/tickets', 'POST', { action: 'stop', ticketId: ticket.id })
+  assert.equal(stopped.status, 200)
+  const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume', ticketId: ticket.id, body: 'replacement prompt' })
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.json()))
+  assert.notEqual(resumed.json().assignment.id, assignment.id)
+  assert.equal(prompts.length, 2)
+  assert.equal(prompts[0], 'unambiguous first assignment')
+  assert.match(prompts[1], /replacement prompt/)
+  const discarded = mod.__test.readState().outbox.find((message) => message.id === 'legacy:' + ticket.id)
+  assert.equal(discarded.status, 'gone')
+  assert.match(discarded.lastError, /no provable assignment/)
+})
+
+for (const stop of [false, true]) {
+  test(`worker #110: pause ${stop ? 'with a replacement' : 'without a stop'} while resolving a claimed prompt`, async (t) => {
+    const { entry, ticket, assignment } = await recordTicket('o/worker-in-flight-' + stop, 'worker')
+    const entered = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    const prompts = []
+    let resolves = 0
+    ctx.sessionController = { async resolveAgent(sessionId) {
+      assert.equal(sessionId, assignment.sessionId)
+      if (++resolves === 2) { // start() resolved; prompt() is awaiting its own host handle.
+        entered.resolve()
+        await release.promise
+      }
+      return { agent: { status: 'idle', cancel() {}, followup(message) { prompts.push(message.content[0].text) } } }
+    } }
+    t.after(() => { delete ctx.sessionController })
+
+    const inFlight = mod.__test.deliverWorkerItem(ctx, entry, { number: 1, updated_at: '2026-11-23T00:00:00Z' }, 'claimed original prompt')
+    // Fail rather than wait forever if the host is never reached.
+    await Promise.race([entered.promise, inFlight.then(() => assert.fail('expected a claimed send'))])
+    try {
+      assert.equal(mod.__test.readState().outbox.find((message) => message.ticketId === ticket.id).status, 'sending')
+      await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
+      if (stop) {
+        const stopped = await call('/session-superagent/tickets', 'POST', { action: 'stop', ticketId: ticket.id })
+        assert.equal(stopped.status, 200)
+        const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume', ticketId: ticket.id, body: 'claimed replacement prompt' })
+        assert.equal(resumed.status, 202)
+        assert.notEqual(resumed.json().assignment.id, assignment.id)
+      }
+    } finally {
+      release.resolve()
+      await inFlight
+    }
+    assert.deepEqual(prompts, [])
+    assert.equal(mod.__test.readState().outbox.find((message) => message.ticketId === ticket.id).status, stop ? 'gone' : 'pending')
+    await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+    const flushed = await call('/session-superagent/outbox', 'POST', { ticketId: ticket.id })
+    assert.equal(flushed.json().sent, 1)
+    assert.equal(prompts.length, 1)
+    assert.match(prompts[0], stop ? /claimed replacement prompt/ : /^claimed original prompt$/)
+  })
+}
+
 test('模块化写路由拒绝跨站请求', async () => {
   const res = await call('/session-superagent/outbox', 'POST', {}, 'https://evil.example')
   assert.equal(res.status, 403)
