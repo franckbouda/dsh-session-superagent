@@ -99,7 +99,7 @@ function fakeLastComment(info) {
   const calls = []
   const fn = async (repo, items) => {
     calls.push(items.map((item) => item.number))
-    if (info) items[0].lastComment = { login: 'me', at: '2026-12-01T01:00:00Z', self: info.self, images: [] }
+    if (info) items[0].lastComment = { login: info.self ? 'me' : 'peer', at: info.at || '2026-12-01T01:00:00Z', self: info.self, images: [] }
   }
   fn.calls = calls
   return fn
@@ -112,7 +112,7 @@ test('已 ack 后我们自己又回评：不唤醒（这就是「被自己的评
   // ack 那一刻：comments=2
   const before = issue(9, { comments: 2 })
   // 现在：我们又回了一评 → comments=3，最后一条作者是本人
-  const after = issue(9, { comments: 3 })
+  const after = issue(9, { comments: 3, updated_at: '2026-12-01T01:00:00Z' })
   const entry = makeEntry('o/echo1#s1', {
     obs: { 'issue:9': handledRow(issueCursor(before, { ackLabel: DEFAULT_ACK_LABEL })) },
   })
@@ -127,6 +127,39 @@ test('已 ack 后我们自己又回评：不唤醒（这就是「被自己的评
   assert.equal(lastComment.calls.length, 1, '应该查一次最后一条评论')
   assert.equal(entry.filterCounts['已 ack'], 1, '仍然要记账')
 })
+
+const oldSelf = { self: true, at: '2026-11-30T23:00:00Z' }
+const renamed = { title: 'Nouveau titre' }
+const metadataChanges = [
+  ['renommage, dernier commentaire personnel', {}, renamed, oldSelf],
+  ['renommage, dernier commentaire tiers', {}, renamed, { ...oldSelf, self: false }],
+  ['réouverture, dernier commentaire personnel', { state: 'closed', state_reason: 'completed' }, { state: 'open', state_reason: 'reopened' }, oldSelf],
+  ['renommage et nouveau commentaire personnel au même poll', {}, { ...renamed, comments: 3 }, { self: true }],
+]
+for (const [index, [name, previous, changes, lastComment]] of metadataChanges.entries()) {
+  test('#99 en observation : ' + name, async () => {
+    const ctx = makeCtx()
+    apply(ctx)
+    const before = issue(9, { comments: 2, ...previous })
+    const after = { ...before, ...changes, updated_at: '2026-12-01T01:00:00Z' }
+    const ackedCursor = issueCursor(before, { ackLabel: DEFAULT_ACK_LABEL })
+    const entry = makeEntry('o/echo-observe-' + index + '#s1', {
+      observe: true,
+      round: 2,
+      obs: { 'issue:9': handledRow(ackedCursor) },
+    })
+    const sent = []
+
+    await __test.pollWithItems(ctx, entry, 60000, parsed([after]), null, {
+      wake: captureWake(sent), fetchLastComments: fakeLastComment(lastComment),
+    })
+
+    assert.equal(entry.deferReason, 'observe', 'La modification indépendante doit être détectée')
+    assert.deepEqual(entry.history.map(({ reason, numbers }) => ({ reason, numbers })), [{ reason: 'observe', numbers: [9] }])
+    assert.equal(entry.obs['issue:9'].cursor, issueCursor(after, { ackLabel: DEFAULT_ACK_LABEL }))
+    assert.deepEqual(sent, [])
+  })
+}
 
 test('反向：对方回评时照常唤醒（不能被守卫吞掉）', async () => {
   const sent = []

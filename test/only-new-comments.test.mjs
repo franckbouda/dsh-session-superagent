@@ -114,6 +114,20 @@ test('onlyNewComments：push 或改标签只更新 updated_at 时不唤醒', asy
   assert.equal(entry.cursor, BASE)
 })
 
+test('#99 onlyNewComments : renommer une issue ne rend pas son dernier commentaire nouveau', async () => {
+  const entry = makeEntry(1, { watermarkVersion: 2, round: 0, obs: {} })
+  const item = makeItem(1, { comments: 1, updated_at: OLD })
+  const deps = githubDeps({ discussion: [OLD] })
+  await poll(entry, [item], deps)
+  assert.equal(entry.deferReason, 'observe', 'Le commentaire établit le curseur initial')
+  const round = entry.round
+
+  await poll(entry, [{ ...item, title: 'Nouveau titre', updated_at: PUSH }], deps)
+
+  assert.equal(entry.deferReason, null)
+  assert.equal(entry.round, round)
+})
+
 test('onlyNewComments：旧 discussion comment 不唤醒', async () => {
   const entry = makeEntry(1, { seen: { 1: OLD }, cursor: BASE })
   await poll(entry, [makeItem()], githubDeps({ discussion: [OLD] }))
