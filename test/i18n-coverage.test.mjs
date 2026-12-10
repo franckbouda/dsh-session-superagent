@@ -51,6 +51,42 @@ test('#55 : source modifiée après manifeste → DRIFT', () => {
   assert.match(c.stdout, /source modifiée/)
 })
 
+test('#131 : --check refuse une référence manquante, illisible ou incomplète', () => {
+  const root = makeRoot({ 'doc.md': OK_ZH, 'doc.fr.md': OK_FR })
+  const path = join(root, 'test/fixtures/i18n-manifest.json')
+  assert.equal(run(root, ['--write']).status, 0)
+  const original = JSON.parse(readFileSync(path, 'utf8'))
+  writeFileSync(join(root, 'doc.md'), OK_ZH + '\nUne modification sans mise à jour du manifeste.\n')
+  rmSync(path)
+  const missing = run(root, ['--check'])
+  assert.equal(missing.status, 1, missing.stdout + missing.stderr)
+  assert.match(missing.stderr, /manifeste.*absent/i)
+
+  const invalid = [
+    ['{', /JSON invalide/i],
+    ['{}', /structure/i],
+    [JSON.stringify({ ...original, entries: [] }), /structure/i],
+    [JSON.stringify({ ...original, entries: {} }), /structure/i],
+    [JSON.stringify({ ...original, entries: { 'doc.md': { ...original.entries['doc.md'], fp: null } } }), /structure/i],
+  ]
+  for (const [content, diagnostic] of invalid) {
+    writeFileSync(path, content)
+    const result = run(root, ['--check'])
+    assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.match(result.stderr, diagnostic)
+    assert.equal(readFileSync(path, 'utf8'), content, '--check ne réécrit pas la référence')
+  }
+})
+
+test('#131 : --write permet de reconstruire explicitement un manifeste corrompu', () => {
+  const root = makeRoot({ 'doc.md': OK_ZH, 'doc.fr.md': OK_FR, 'test/fixtures/i18n-manifest.json': '{' })
+  const w = run(root, ['--write'])
+  assert.equal(w.status, 0, w.stdout + w.stderr)
+  const c = run(root, ['--check'])
+  assert.equal(c.status, 0, c.stdout + c.stderr)
+  assert.match(c.stdout, /dérive : 0/)
+})
+
 test('#55 : cible supprimée → texte manquant DRIFT', () => {
   const root = makeRoot({ 'doc.md': OK_ZH, 'doc.fr.md': OK_FR })
   run(root, ['--write'])

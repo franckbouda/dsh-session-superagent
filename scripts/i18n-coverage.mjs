@@ -14,7 +14,7 @@
 //   - source sans cible (nouveau fichier non traduit) -> WARN + % couverture (pas fatal).
 //
 // Usage : node scripts/i18n-coverage.mjs [--check] [--write] [--root dir]
-//   --check : exit 1 si dérive (gate PR) ; --write : régénère le manifeste après traduction.
+//   --check : exit 1 si dérive ou si la référence est inutilisable ; --write : régénère le manifeste après traduction.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
@@ -125,11 +125,47 @@ for (const src of sources) {
   }
 }
 
-let manifest = null
-if (existsSync(MANIFEST)) {
-  try { manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) } catch { manifest = null }
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const isFingerprint = (value) => typeof value === 'string' && /^[a-f0-9]{16}$/.test(value)
+const percentage = (sources, targets) => sources ? Math.round((targets / sources) * 1000) / 10 : 0
+
+function validManifest(value) {
+  if (!isRecord(value) || !isRecord(value.entries) || typeof value.generatedAt !== 'string'
+    || !Number.isFinite(Date.parse(value.generatedAt))) return false
+  const rows = Object.entries(value.entries)
+  let translated = 0
+  for (const [source, row] of rows) {
+    if (!source || !isRecord(row) || !isFingerprint(row.fp)) return false
+    if (row.target === null) {
+      if (row.targetFp !== null) return false
+    } else {
+      if (typeof row.target !== 'string' || row.target.length === 0 || !isFingerprint(row.targetFp)
+        || (row.parity !== 'ok' && !(typeof row.parity === 'string' && row.parity.startsWith('broken:')))) return false
+      translated += 1
+    }
+  }
+  return value.sources === rows.length && value.targets === translated
+    && value.coverage === percentage(rows.length, translated)
 }
-if (manifest && manifest.entries) {
+
+function loadManifest() {
+  let raw
+  try { raw = readFileSync(MANIFEST, 'utf8') } catch (error) {
+    return { error: error?.code === 'ENOENT' ? 'manifeste absent' : 'manifeste illisible' }
+  }
+  let value
+  try { value = JSON.parse(raw) } catch { return { error: 'JSON invalide' } }
+  return validManifest(value) ? { value } : { error: 'structure de manifeste invalide' }
+}
+
+const baseline = loadManifest()
+if (CHECK && !baseline.value) {
+  console.error('FAIL manifeste i18n (' + relative(ROOT, MANIFEST) + ') : ' + baseline.error
+    + ' ; utilisez --write explicitement après vérification des traductions.')
+  process.exit(1)
+}
+const manifest = baseline.value
+if (manifest) {
   for (const [src, old] of Object.entries(manifest.entries)) {
     const now = entries[src]
     if (!now) {
@@ -141,7 +177,7 @@ if (manifest && manifest.entries) {
   }
 }
 
-const coverage = sources.length ? Math.round((targets / sources.length) * 1000) / 10 : 0
+const coverage = percentage(sources.length, targets)
 console.log('couverture française : ' + targets + '/' + sources.length + ' sources avec traduction (' + coverage + ' %)')
 for (const w of warns.slice(0, 12)) console.log('WARN ' + w)
 if (warns.length > 12) console.log('WARN … +' + (warns.length - 12) + ' autres sources non traduites')
