@@ -17,6 +17,7 @@ const mod = await import('../lib/index.js?modular-routes=' + Date.now())
 const routes = new Map()
 const tools = []
 const followupCalls = []
+const ackFixtures = new Map()
 const agent = { id: 'session-a', status: 'idle', followup(message) { followupCalls.push(message) } }
 const ctx = {
   tools: { register(tool) { tools.push(tool) } },
@@ -28,7 +29,8 @@ mod.apply(ctx, { providers: [{
   name: 'fake', capabilities: () => ['issues', 'ack'],
   list: async () => ({ ok: true, items: [] }), keyOf: (item) => String(item.number),
   cursorOf: (item) => String(item.updated_at || ''), compareCursor: (left, right) => left === right,
-  acknowledge: async ({ number }) => ({ ok: true, cursor: 'fake:' + number }),
+  acknowledge: async (request) => ackFixtures.get(request.repo)?.(request)
+    ?? { ok: true, cursor: 'fake:' + request.number },
 }] })
 
 async function call(path, method = 'GET', body = null, origin = '') {
@@ -317,10 +319,10 @@ test('模块化写路由拒绝跨站请求', async () => {
   assert.equal(res.status, 403)
 })
 
-async function recordTicket(repo, executionMode) {
+async function recordTicket(repo, executionMode, number = 1) {
   const entry = { provider: 'fake', repo, sessionId: agent.id, workdir: dir, executionMode }
   const { ticket, assignment } = await mod.__test.recordRuntimeDelivery(entry, {
-    number: 1, title: 'Lifecycle', updated_at: '2026-11-22T00:00:00Z',
+    number, title: 'Lifecycle', updated_at: '2026-11-22T00:00:00Z',
   })
   return { entry, ticket, assignment }
 }
@@ -335,6 +337,115 @@ function assertTicketState(ticket, status, reason = null) {
   assert.equal(subscription.endReason, reason)
   return state
 }
+
+async function ackBatchFixture(t, name, modes, dispatch) {
+  const repo = 'o/ack-batch-' + name
+  const id = repo + '#' + agent.id
+  const tickets = []
+  for (const [index, mode] of modes.entries()) {
+    const { ticket } = await recordTicket(repo, mode, index + 1)
+    tickets.push(ticket)
+  }
+  const entry = {
+    id, repo, sessionId: agent.id, provider: 'fake', enabled: true, intervalSec: 60,
+    createdAt: new Date().toISOString(), watermarkVersion: 2, round: 1,
+    obs: Object.fromEntries(tickets.map((_, index) => {
+      const number = index + 1
+      const cursor = 'fixture:delivered:' + number
+      return ['issue:' + number, { cursor, round: 1, delivered: { cursor, round: 1 } }]
+    })),
+    pending: Object.fromEntries(tickets.map((_, index) => [String(index + 1), { at: new Date().toISOString() }])),
+  }
+  const saved = mod.__test.writeState({ watchers: { [id]: entry } })
+  assert.equal(saved.writeError, undefined)
+  ackFixtures.set(repo, dispatch)
+  t.after(() => ackFixtures.delete(repo))
+  const ack = tools.find(tool => tool.name === 'watch_ack')
+  return { id, tickets, run: async numbers => JSON.parse(await ack.execute({ repo, numbers, note: 'Bilan de recette', format: 'json' })) }
+}
+
+const ackRows = state => Array.isArray(state.outbox) ? state.outbox : state.outbox?.outbox || []
+
+test('#96 : une erreur distante n’annule pas le premier acquittement ; la reprise cible le reste', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-10T12:00:00Z') })
+  const sent = []
+  let firstAtSecondSend
+  let refuseSecond = true
+  const { id, tickets, run } = await ackBatchFixture(t, 'remote-failure', ['inline', 'inline', 'inline'], ({ number }) => {
+    sent.push(number)
+    if (number === '2' && refuseSecond) {
+      firstAtSecondSend = mod.__test.readState()
+      return { ok: false, stage: 'label', error: 'HTTP 503' }
+    }
+    return { ok: true, cursor: 'fixture:handled:' + number }
+  })
+  const result = await run('1,2,3')
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.acked, ['1'])
+  assert.equal(result.failed.number, '2')
+  assert.equal(result.failed.phase, 'label')
+  assert.deepEqual(sent, ['1', '2'])
+  assert.equal(firstAtSecondSend.tickets[tickets[0].id].status, 'ended', 'le premier ticket est clôturé avant le deuxième appel')
+  assert.equal(firstAtSecondSend.watchers[id].obs['issue:1'].handled.cursor, 'fixture:handled:1')
+  const partial = assertTicketState(tickets[0], 'ended', 'completed')
+  assertTicketState(tickets[1], 'assigned')
+  assertTicketState(tickets[2], 'assigned')
+  const watcher = partial.watchers[id]
+  assert.equal(watcher.acked['1'].note, 'Bilan de recette')
+  assert.deepEqual(Object.keys(watcher.pending).sort(), ['2', '3'])
+  assert.equal(watcher.obs['issue:2'].handled, null)
+  assert.deepEqual(ackRows(partial).filter(row => tickets.some(ticket => ticket.id === row.ticketId)).map(row => row.status), ['sent', 'failed'])
+
+  refuseSecond = false
+  t.mock.timers.tick(6_000)
+  const unresolved = ['1', '2', '3'].filter(number => !result.acked.includes(number))
+  const resumed = await run(unresolved.join(','))
+  assert.equal(resumed.ok, true, JSON.stringify(resumed))
+  assert.deepEqual(resumed.acked, ['2', '3'])
+  assert.deepEqual(sent, ['1', '2', '2', '3'], 'ne pas rejouer le succès déjà confirmé')
+  const final = assertTicketState(tickets[2], 'ended', 'completed')
+  assertTicketState(tickets[1], 'ended', 'completed')
+  assert.deepEqual(final.tickets[tickets[0].id], partial.tickets[tickets[0].id])
+  assert.deepEqual(final.watchers[id].obs['issue:1'], partial.watchers[id].obs['issue:1'])
+  assert.deepEqual(final.watchers[id].lastAcked.numbers, ['2', '3'])
+})
+
+test('#96 : une clôture locale en échec ne masque pas un succès précédent', async (t) => {
+  const sent = []
+  const { id, tickets, run } = await ackBatchFixture(t, 'local-failure', ['inline', 'worker', 'inline'], ({ number }) => {
+    sent.push(number)
+    return { ok: true, cursor: 'fixture:handled:' + number }
+  })
+  let canCancel = false
+  ctx.sessionController = {
+    async resolveAgent() {
+      return { agent: { cancel() { if (!canCancel) throw new Error('test : annulation refusée') } } }
+    },
+  }
+  t.after(() => { delete ctx.sessionController })
+  const result = await run('1,2,3')
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.acked, ['1'])
+  assert.equal(result.failed.number, '2')
+  assert.equal(result.failed.phase, 'local')
+  assert.deepEqual(sent, ['1', '2'])
+  const partial = assertTicketState(tickets[0], 'ended', 'completed')
+  assertTicketState(tickets[1], 'assigned')
+  assertTicketState(tickets[2], 'assigned')
+  assert.equal(partial.watchers[id].obs['issue:2'].handled, null)
+  assert.ok(partial.watchers[id].pending['2'])
+  const sentSecond = ackRows(partial).find(row => row.ticketId === tickets[1].id)
+  assert.equal(sentSecond.status, 'sent', 'la forge a bien confirmé le deuxième envoi')
+
+  canCancel = true
+  const resumed = await run('2,3')
+  assert.equal(resumed.ok, true, JSON.stringify(resumed))
+  assert.deepEqual(resumed.acked, ['2', '3'])
+  const final = assertTicketState(tickets[1], 'ended', 'completed')
+  assert.deepEqual(ackRows(final).filter(row => row.ticketId === tickets[1].id), [sentSecond], 'le deuxième envoi confirmé est réutilisé')
+  assert.deepEqual(final.watchers[id].obs['issue:1'], partial.watchers[id].obs['issue:1'])
+  assert.deepEqual(sent, ['1', '2', '2', '3'], 'seuls la relecture du numéro 2 et le numéro 3 sont nécessaires')
+})
 
 for (const [assignedMode, watcherMode] of [['worker', 'inline'], ['inline', 'worker']]) {
   test(`ACK #112: ${assignedMode} → ${watcherMode} follows the persisted assignment`, async (t) => {
