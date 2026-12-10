@@ -24,7 +24,7 @@ const ctx = {
 mod.apply(ctx)
 
 async function call(path, method = 'GET', body = null, origin = '') {
-  const handler = routes.get(path)
+  const handler = routes.get(path.split('?')[0])
   assert.equal(typeof handler, 'function', path)
   const req = new EventEmitter()
   req.method = method
@@ -87,7 +87,9 @@ test('watch_start 显式 executionMode=worker 才创建 worker 守，默认仍 i
 })
 
 test('draft 旧 revision 409，成功保存推进 revision 且不被旧标签页覆盖', async () => {
-  const revision = mod.__test.readState().draft ? mod.__test.readState().draft.revision : 0
+  const before = await call('/session-superagent/draft?scope=global')
+  assert.equal(before.status, 200)
+  const revision = before.json().draft?.revision ?? 0
   const first = await call('/session-superagent/draft', 'POST', { ticketId: 'ticket:github:o/r#1', body: 'client-A', revision })
   assert.equal(first.status, 200)
   assert.equal(first.json().draft.revision, revision + 1)
