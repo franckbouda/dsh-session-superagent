@@ -201,7 +201,12 @@ export async function runReport({ cwd = process.cwd(), argv = [] } = {}) {
   // sortent bruts, NUL-terminés, au lieu d'être échappés en octal (ce qui
   // cassait `git show HEAD:<chemin échappé>` → « path does not exist » avalé
   // en silence, strings: [] trompeusement « propre »).
-  const nameStatus = behind > 0 ? git(['diff', '--name-status', '-z', 'HEAD...' + ref], cwd) : ''
+  // #56/incident-CI : la détection de renommage est FORCÉE — l'environnement git
+  // du runner peut porter diff.renames=false (observé en CI : le renommage sortait
+  // en D+A, la comparaison sur l'ancien chemin — ci-dessous — n'était jamais atteinte
+  // et le rapport cachait le contenu que le fork possède déjà). `-c` prime sur la
+  // config d'environnement : rapport identique sur toutes les plateformes.
+  const nameStatus = behind > 0 ? git(['-c', 'diff.renames=true', 'diff', '--name-status', '-z', 'HEAD...' + ref], cwd) : ''
   const fileReports = []
   // Format -z : champs NUL-terminés ; une entrée R/C occupe deux chemins
   // (ancien, nouveau), les autres un seul.

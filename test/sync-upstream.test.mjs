@@ -183,3 +183,42 @@ test('#56 : chemins Unicode/espaces — lecture réelle, renommage comparé sur 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("#56/incident-CI : détection de renommage forcée même si l'environnement git porte diff.renames=false", async () => {
+  const root = tempDir('syncup-renames-')
+  const fork = join(root, 'fork')
+  const upstream = join(root, 'upstream')
+  const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+  try {
+    mkdirSync(fork, { recursive: true })
+    git(['init', '-q', '-b', 'main'], fork)
+    git(['config', 'user.email', 't@example.invalid'], fork)
+    git(['config', 'user.name', 'test'], fork)
+    writeFileSync(join(fork, 'with space.js'), "const b = '文案 espace fork'\n")
+    git(['add', '-A'], fork)
+    git(['commit', '-qm', 'fork init'], fork)
+    git(['clone', '-q', fork, upstream])
+    git(['mv', 'with space.js', 'espace 中文.js'], upstream)
+    git(['commit', '-qm', 'upstream renomme'], upstream)
+    git(['remote', 'add', 'upstream', upstream], fork)
+
+    // Environnement CI simulé : config globale diff.renames=false.
+    const fakeGlobal = join(root, 'gitconfig-noren')
+    writeFileSync(fakeGlobal, '[diff]\n\trenames = false\n')
+    const prev = process.env.GIT_CONFIG_GLOBAL
+    process.env.GIT_CONFIG_GLOBAL = fakeGlobal
+    try {
+      const report = await runReport({ cwd: fork, argv: ['--upstream', upstream, '--branch', 'main'] })
+      const renamed = report.files.find((f) => f.filename === 'espace 中文.js')
+      assert.ok(renamed, 'le renommage doit remonter au rapport')
+      assert.match(renamed.status, /^R/, 'détection forcée : R même avec diff.renames=false (régression CI)')
+      assert.deepEqual(renamed.strings.map((s) => s.text), ['文案 espace fork'])
+      assert.equal(renamed.strings[0].inFork, true, 'le fork a le contenu sous lANCIEN chemin')
+    } finally {
+      if (prev === undefined) delete process.env.GIT_CONFIG_GLOBAL
+      else process.env.GIT_CONFIG_GLOBAL = prev
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
