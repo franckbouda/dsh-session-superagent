@@ -3,6 +3,18 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.15] - 2026-12-10
+
+Lot watch_doctor (issue #102) — filtrer les veilles par forge avant la couverture GitHub :
+
+- **#102** : `summarizeWatched` (lib/repo-scan.js) ne comptait que les veilles Gitee comme
+  à exclure — une veille **GitLab** sur `owner/one` faisait donc croire le dépôt GitHub
+  homonyme « déjà surveillé » et omissait son issue externe. Le scan watch_doctor
+  (`gh api graphql`) est GitHub-spécifique : `summarizeWatched` exclut désormais Gitee
+  **et GitLab**. Les anciennes veilles GitHub **sans champ provider** continuent de compter
+  (compatibilité). Tests : repo-scan-quota.test.mjs (2).
+- compteur de tests : 1799 (1798 réussis + 1 réservé Windows).
+
 ## [0.0.14] - 2026-12-10
 
 Lot watch_doctor (issue #103) — séparer les dépôts hors quota des erreurs de scan :
