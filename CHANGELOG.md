@@ -3,6 +3,198 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.23] - 2026-12-10
+
+Lot dsh-gate (issue #118) — un refus sémantique du modèle sans détail est honoré en mode bloquant
+
+- **#118** : `semanticReview` (packages/dsh-gate/lib/semantic.js) calculait `ok` depuis `parsed.pass`, mais ne produisait des `hits` que depuis `parsed.issues`. Un modèle répondant `pass=false` avec une **liste d'issues vide** renvoyait donc `{ ok:false, hits:[] }` : comme le verdict global (`createGate().check()` comme la CLI dsh-gate) est calculé **sur les hits**, le refus était silencieusement avalé → `ok=true`. Désormais un refus sans issue détaillée produit un **diagnostic générique** (`semantic-refusal`) : refus conservé en mode `block` (exit 1), simple avertissement en mode `warn`.
+- tests : packages/dsh-gate/test/semantic.test.mjs (+2 : refus sans issue → ok=false + diagnostic en block ; mode warn → ok=true + diagnostic) ; test/gates.test.mjs (+1 : createGate().check() conserve le refus).
+- compteur de tests : 1833 (1832 réussis + 1 réservé Windows).
+## [0.0.22] - 2026-12-10
+
+Lot dsh-gate (issue #119) — la CLI signale une couche de configuration en JSON invalide
+
+- **#119** : la CLI dsh-gate (`packages/dsh-gate/bin/gate.mjs`) ne vérifiait jamais les erreurs
+  de couche retournées par `loadGateConfig` : un `.superagent/gates.json` projet en JSON invalide
+  faisait charger une config de repli → la CLI sortait **0** avec `ok=true`, sans diagnostic.
+  Désormais une couche **trouvée** (fichier présent) mais illisible ou en JSON invalide échoue en
+  **2** (le code documenté) avec un diagnostic — propagé dans la sortie texte (stderr) ET la sortie
+  JSON (`{ ok:false, code:2, error }`). Une couche **facultative absente** (gates.local.json, etc.)
+  conserve son comportement normal.
+- tests : test/gate-cli.test.mjs (+2 : JSON invalide → 2 en texte et JSON ; couches absentes → normal).
+- compteur de tests : 1829 (1828 réussis + 1 réservé Windows).
+
+## [0.0.21] - 2026-12-10
+
+Lot autodiagnostic (issue #121) — détection d’un module d’exécution manquant dans le paquet
+
+- **#121** : l’autodiagnostic du paquet (`bin/check.mjs`) ne vérifiait que l’**existence** de
+  5 fichiers (`NEEDED`). Supprimer `lib/body.js` cassait l’import de `lib/index.js` (le plugin ne
+  se monte plus) mais l’autodiagnostic sortait **0** en annonçant une installation complète.
+  Désormais une vérification ①b effectue un **import réel** de `lib/index.js` (sans démarrer DSH) :
+  si un module de la chaîne est absent ou cassé, l’autodiagnostic échoue (exit 1) et nomme le
+  module. 2 entrées catalogue françaises ajoutées (server-copy.js). Tests :
+  check-module.test.mjs (+2 : paquet complet + hôte éteint → 0 ; module manquant → 1) ; le
+  compteur CLI de server-fr.test.mjs ajusté (2 → 3 OK, la vérif ①b ajoute une ligne OK).
+- compteur de tests : 1825 (1824 réussis + 1 réservé Windows).
+
+## [0.0.20] - 2026-12-10
+
+Lot forges (issue #105) — approbations GitLab en échec : les notes (canal disponible) restent livrées
+
+- **#105** : dans `pollPrOnce` (lib/index.js), quand la requête des **approbations** d’une MR
+  GitLab échouait (503), le code faisait `continue` → **tout le MR était avalé**, y compris les
+  notes déjà lues (200) : le cycle signalait `unchanged` et la note était ignorée. Désormais les
+  deux canaux sont traités **indépendamment** : sur échec des approbations, `reviews` est vidé
+  (le curseur `reviewId` est **conservé** — `max(seen.reviewId, latestReviewId([])) = seen.reviewId`),
+  l’erreur est notée sans `bumpFailure`, et le MR **est traité quand même** → la note (canal
+  disponible) est livrée. À la reprise (approbations 200), la nouvelle approbation est livrée
+  sans re-livrer la note déjà vue (pas de double notification). Trois overrides deps
+  (`listGitlabMrPs`/`fetchGitlabMrComments`/`fetchGitlabMrApprovals`) rendent les canaux
+  mockables dans les tests. Tests : pr-followup.test.mjs (1 : note livrée malgré 503 + curseur
+  conservé, pas de double notif, reprise sans re-livraison).
+- compteur de tests : 1821 (1820 réussis + 1 réservé Windows).
+
+## [0.0.19] - 2026-12-10
+
+Lot forges (issue #104) — recherche de labels Gitee paginée fiable, partagée entre diagnostic et création :
+
+- **#104** : `ensureGiteeLabel` (lib/gitee.js) lisait au maximum 5 pages (500 labels) puis
+  créait **aveuglément** — un label en position 501+ était jugé « absent » → POST refusé par la
+  forge (il existe déjà). Et `giteeLabels` (diagnostic doctor) ne lisait que la 1re page → faux
+  « label absent » sur les dépôts à >100 labels. Désormais une recherche paginée **fiable et
+  partagée** (`listGiteeAllLabels`, plafond 50 pages = 5000 labels, épuisement confirmé par page
+  partielle) : `ensureGiteeLabel` ne crée **plus après une recherche incomplète**
+  (`list-incomplete`), traite le 409 en succès idempotent, et `giteeLabels` expose `truncated`.
+  Miroir du fix GitLab #37 déjà en place. Tests : gitee.test.mjs (5 : label en page 6, absence
+  confirmée, interruption d une recherche, plafond → list-incomplete, giteeLabels truncated).
+- compteur de tests : 1818 (1817 réussis + 1 réservé Windows).
+
+## [0.0.18] - 2026-12-10
+
+Lot veilles (issue #106) — prochaine plage de veille calculée à l'heure locale malgré le changement d'heure :
+
+- **#106** : `msUntilActiveWindow` (lib/watch.js) calculait la prochaine ouverture par une
+  différence de minutes naïve (`segment.start - curMin`) ajoutée en millisecondes réelles.
+  Aux changements d'heure (printemps/hiver) cette différence ne correspond plus au temps réel :
+  à 23h00 le 28 mars 2026 (Europe/Paris), une fenêtre 08h00-08h30 était reprogrammée à **09h00**
+  locale le lendemain (la journée de 23h du passage à l'heure d'été décalait l'ouverture d'une
+  heure → fenêtre entière ratée). Calcul désormais via l'arithmétique **Date locale**
+  (`new Date(année, mois, jour ± 1, h, mi)`) : l'écart `target - now` est le temps réel
+  jusqu'à HH:MM locale de la date cible, le DST étant normalisé par JS. Couvre heure d'été,
+  heure d'hiver, fenêtre courte et fenêtre à cheval sur minuit. Tests : watch-active-hours-dst.test.mjs (4).
+- compteur de tests : 1813 (1812 réussis + 1 réservé Windows).
+
+## [0.0.17] - 2026-12-10
+
+Lot veilles (issue #115) — préserver intervalSec à la mise à jour :
+
+- **#115** : la route HTTP `POST /watch` calculait `intervalSec` depuis `body.intervalSec || 60`
+  **sans distinguer création et mise à jour**. Une écriture portant un seul autre champ (comme le
+  panneau qui ne renvoie que l'objectif modifié) omettant `intervalSec` le **réinitialisait à 60**,
+  multipliant par dix la fréquence de poll. Le défaut (60) ne sintroduit plus quà la création ; à
+  la mise à jour, `body.intervalSec` omis → **préserver** la valeur existante (`body.intervalSec
+  !== undefined` détecte « fourni » vs « omis », une maj explicite à 30 reste respected). La réponse
+  reflète désormais la valeur réellement persistée. Le tool `watch_start` préservait déjà.
+- compteur de tests : 1803 (1802 réussis + 1 réservé Windows).
+
+## [0.0.16] - 2026-12-10
+
+Lot watch_doctor (issue #108) — avertissement « Issues désactivées » adaptatif au type de veille :
+
+- **#108** : `repoStructureNote` (lib/gh-format.js) déclenchait l'avertissement « dépôt sans
+  Issues → aucun élément à suivre » **quel que soit** le type de veille. Or cette option GitHub
+  ne concerne que les issues — le suivi des **pull requests** passe par une requête distincte et
+  n'est pas bloqué. `precheckRepo` prend désormais un `watchKind` ('issue' par défaut) passé
+  aux 3 appels (Gitee/GitLab/GitHub) ; la route HTTP de création transmet `isPrWatch`. Pour une
+  veille de PR, l'avertissement n'est plus déclenché (veille d'issues : inchangé ; `watchKind`
+  absent : comportement antérieur). Tests : watch.test.mjs (1).
+- compteur de tests : 1800 (1799 réussis + 1 réservé Windows).
+
+## [0.0.15] - 2026-12-10
+
+Lot watch_doctor (issue #102) — filtrer les veilles par forge avant la couverture GitHub :
+
+- **#102** : `summarizeWatched` (lib/repo-scan.js) ne comptait que les veilles Gitee comme
+  à exclure — une veille **GitLab** sur `owner/one` faisait donc croire le dépôt GitHub
+  homonyme « déjà surveillé » et omissait son issue externe. Le scan watch_doctor
+  (`gh api graphql`) est GitHub-spécifique : `summarizeWatched` exclut désormais Gitee
+  **et GitLab**. Les anciennes veilles GitHub **sans champ provider** continuent de compter
+  (compatibilité). Tests : repo-scan-quota.test.mjs (2).
+- compteur de tests : 1799 (1798 réussis + 1 réservé Windows).
+
+## [0.0.14] - 2026-12-10
+
+Lot watch_doctor (issue #103) — séparer les dépôts hors quota des erreurs de scan :
+
+- **#103** : `classifyRepoScan` réservait `failed` à **tout** dépôt sans données de scan —
+  y compris ceux laissés **hors quota** (jamais interrogés, simple dépassement de limite),
+  ce qui invitait à enquêter sur un appel qui n'a jamais eu lieu. Le nouvel argument
+  `scanned` (le lot effectivement interrogé, `target`) permet de distinguer : un dépôt
+  **interrogé en erreur** → `failed` ; un dépôt **hors quota** → exclu de `failed` (déjà
+  compté par `truncated`). `scanned` omis → comportement antérieur (compatibilité).
+- compteur de tests : 1797 (1796 réussis + 1 réservé Windows).
+
+## [0.0.13] - 2026-12-10
+
+Lot état/ETag (issues #111 + #109) :
+
+- **#111** : l'ETag de `/state` est désormais **stable à état d'alerte constant**. L'âge
+  relatif des tickets陈旧 (`sinceMs`/`reason` de `scanStaleTickets`, qui augmentent à chaque
+  milliseconde) entrait dans l'empreinte → 200/200 au lieu de 200/304. Le nouvel helper
+  `computeStateETag` fige l'empreinte sur l'état stable de l'alerte (ticketId/status/kind) :
+  le hash ne bouge qu'au **franchissement du seuil** (transition d'alerte) ou sur une **vraie
+  mutation**. Le corps servi garde `sinceMs`/`reason` pour l'affichage.
+- **#109** : `readState` valide la **structure** avant `migrateState` — un `watchers.json`
+  contenant `null` ou un tableau (JSON valide mais état invalide) était normalisé en état vide,
+  masquant une sauvegarde valide ; il récupère désormais le `​.bak`. Et la **rotation** de
+  `writeState` ne copie en `​.bak` que si la structure du principal est conforme (avant : seul
+  `JSON.parse` était vérifié — `null`/`[]` écrasait la bonne sauvegarde).
+- compteur de tests : 1794 (1793 réussis + 1 réservé Windows).
+
+## [0.0.12] - 2026-12-10
+
+Lot polling GitLab MR (issue #117) — lire la note la plus récente au-delà de 1000 :
+
+- **#117** : `fetchGitlabMrComments` lit désormais les notes MR en **ordre descendant**
+  (`sort=desc`, latest first). Auparavant `sort=asc` + un plafond de 10 pages (1000 notes) :
+  au-delà de 1000 notes, la plus récente — celle qui déclenche le réveil — tombait au-delà
+  du plafond et n'était jamais lue ; l'appelant voyait « unchanged » et la note était perdue.
+  `desc` met les notes les plus récentes en page 1 ; la détection est indépendante de l'ordre
+  (`pickNewComments` filtre par id, le watermark prend le max). Une page en échec → `ok:false`
+  (le caller saute la MR et relit au cycle suivant — pas de perte silencieuse) ;
+- compteur de tests : 1786 (1785 réussis + 1 réservé Windows).
+
+## [0.0.11] - 2026-12-10
+
+Lot polling (issue #101) — pagination des listes Gitee :
+
+- **#101** : `listGiteeItems` pagine désormais les DEUX listes (issues + pulls) au-delà
+  de la première page, borné par `maxPages` (défaut 5). Auparavant une seule page était
+  lue + `truncated` dès qu'elle était pleine — un dépôt avec exactement `perPage` issues
+  bloquait la veille « nouveaux commentaires uniquement » (page pleine → truncated à
+  chaque cycle → watermark jamais avancé → les deux mêmes requêtes répétées sans
+  progresser, aucune observation enregistrée). Désormais une page pleine ne signifie plus
+  « tronqué » : on vérifie qu'il reste une page (19/20/21 issues couverts) ; échec d'une
+  page intermédiaire → `truncated` (lot incomplet — le caller préserve le curseur, motif
+  G3, renforcé par le watermark `lastConsumedAt` de #31) ;
+- compteur de tests : 1784 (1783 réussis + 1 réservé Windows).
+
+## [0.0.10] - 2026-12-10
+
+Premier lot des constats d'audit (issue #137) :
+
+- **#137** : la route commande outbox (`POST /session-superagent/outbox`) exige désormais un **corps JSON valide** — `readBody` accepte une option `requireBody` (un corps vide n'est plus dévié vers `{}`), et la route refuse `400 invalid_body` sur corps absent ou non-objet (tableau). Auparavant un corps vide était accepté (default `{}`) puis flushé aveuglément. Les autres routes (`requireBody` défaut `false`) sont inchangées ;
+- compteur de tests : 1782 (1781 réussis + 1 réservé Windows).
+
+## [0.0.9] - 2026-12-10
+
+Lot polling (issues #27, #31) — pagination et watermark du sondage :
+
+- **#27** : les issues GitHub sont paginées avant de valider un cycle de veille — `parseGhInclude` expose `nextPage` (en-tête Link rel="next") ; `paginateGhIssues` (fonction testable, `runPage` injectable) boucle jusqu'à 3 pages et fusionne les corps ; `per_page` 20 → 100 (plafond de l'endpoint) ; lot incomplet (échec d'une page ou borne atteinte avec lien suivant) → `deferReason='truncated'`, ETag et curseurs préservés (motif G3), relecture au cycle suivant. Auparavant une rafale > 20 (ou des PR intercalées) rendait les issues page 2+ invisibles et l'ETag validait un lot partiel ;
+- **#31** : Gitee et GitLab distinguent l'horodatage de **tentative** (`lastPoll`, affichage/santé) du watermark **consommé** (`lastConsumedAt`, avancé uniquement sur lot complet ok && !truncated) ; `sinceIso` dérive de `lastConsumedAt` (repli `lastPoll` — migration transparente) ; `lastConsumedAt` persisté (`POLL_RESULT_FIELDS`). Auparavant `lastPoll` avançait inconditionnellement — une panne > recouvrement faisait glisser la fenêtre et perdre les événements, et la troncature contredisait son commentaire « ne pas avancer le水位 » ;
+- compteur de tests : 1781 (1780 réussis + 1 réservé Windows).
+
 ## [0.0.8] - 2026-12-10
 
 Lot correctifs GitLab MR + diagnostic CI (issues #22, #40 ; incident CI #56) :

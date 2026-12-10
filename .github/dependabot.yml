@@ -1,5 +1,10 @@
-# Just rely on GitHub Actions: This project has zero runtime dependencies (both dependencies and devDependencies are empty),
-# but the versions of actions will quietly fall behind (actions/checkout@v4 is already at v7, and nobody will proactively tell you).
+# GitHub Actions + npm (#128). Le manifeste déclare désormais des dépendances npm :
+# runtime — @deepseek-ai/schemastery et @mycf711/dsh-gate — et dev — acorn et semver —,
+# avec le workspace local packages/dsh-gate et deux fichiers de verrouillage
+# (package-lock.json, que la CI installe via npm ci, et pnpm-lock.yaml). L'ancien
+# commentaire limitait le suivi aux GitHub Actions en prétendant une absence totale de
+# dépendances — ce n'est plus le cas : le suivi github-actions seul ne proposait aucune
+# mise à jour des paquets npm.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -10,4 +15,16 @@ updates:
       prefix: ci
     groups:
       actions:
+        patterns: ['*']
+  # #128 : suivi des dépendances npm de la racine. @mycf711/dsh-gate est aussi un
+  # workspace local (packages/dsh-gate, lié depuis la racine) ; les paquets registre
+  # (@deepseek-ai/schemastery, acorn, semver) sont suivis pour mise à jour.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+    groups:
+      npm:
         patterns: ['*']

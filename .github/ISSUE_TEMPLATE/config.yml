@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Installer et mettre à jour le plugin
-    url: https://github.com/franckbouda/dsh-session-superagent/blob/main/SETUP.fr.md
+    url: https://github.com/franckbouda/dsh-session-superagent/blob/main/SETUP.md
     about: Choisir le profil, activer le français et vérifier le premier réveil.
   - name: Vérifier une installation dans DSH
     url: https://github.com/franckbouda/dsh-session-superagent/blob/main/docs/verification-dsh.fr.md

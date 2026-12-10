@@ -12,7 +12,7 @@
 Pour activer le français, ajoutez `locale: fr` à la configuration de l’extension `session-superagent`. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.md) · [中文说明](https://github.com/MYCF711/dsh-session-superagent)
 
 <p align="center">
-  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.8-green.svg" alt="Version du fork"></a>
+  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.23-green.svg" alt="Version du fork"></a>
   <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="Version publiée sur npm"></a>
   <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="Licence MIT">
 </p>
@@ -166,7 +166,7 @@ gitlab:groupe/sous-groupe/projet     # Sous-groupe
 https://gitlab.com/groupe/projet     # URL GitLab.com acceptée
 ```
 
-Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limiter la période avec `updated_after` et relit la liste sans requête conditionnelle par ETag. Pour lire les notes et les étiquettes, configurez un jeton d’accès personnel, y compris pour un dépôt public. L’essai amont du 7 décembre 2026 a obtenu HTTP 401 en accès anonyme sur ces opérations. Le serveur du plugin accepte le champ `gitlabToken` sur sa route d’identifiants. Le formulaire de cette version affiche les champs GitHub et Gitee.
+Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limiter la période avec `updated_after` et relit la liste sans requête conditionnelle par ETag. Pour lire les notes et les étiquettes, configurez un jeton d’accès personnel, y compris pour un dépôt public. L’essai amont du 7 décembre 2026 a obtenu HTTP 401 en accès anonyme sur ces opérations. Dans le panneau SuperAgent, ouvrez **Réglages → Identifiants**, renseignez **Jeton GitLab**, puis cliquez sur **Enregistrer les identifiants**. Laisser le champ vide conserve le jeton déjà configuré ; cela ne l’efface pas et ne configure pas de nouveau jeton.
 
 `watch_pr_start` suit les commentaires et les approbations des demandes de fusion GitLab. Le réveil peut indiquer l’état du pipeline et la possibilité de fusion. Le suivi des nouveaux commits reste désactivé sur GitLab car la liste des demandes de fusion ne permet pas d’en identifier l’auteur de façon fiable.
 
@@ -201,7 +201,7 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 ## Vérification
 
-La suite du projet comporte 1780 tests unitaires. Les résultats suivants sont ceux consignés pour les versions amont 2.0.0 et 2.0.1. Le contrôle des frontières couvrait 20 modules et l’audit d’interface 11 critères. Le contrôle préalable isolé a enregistré 41 réussites et trois vérifications ignorées comme prévu. Le profil de test présentait zéro écart. L’instance sans interface a vérifié le démarrage, la reprise des intervalles et l’enregistrement des outils.
+La suite du projet comporte 1861 tests unitaires. Les résultats suivants sont ceux consignés pour les versions amont 2.0.0 et 2.0.1. Le contrôle des frontières couvrait 20 modules et l’audit d’interface 11 critères. Le contrôle préalable isolé a enregistré 41 réussites et trois vérifications ignorées comme prévu. Le profil de test présentait zéro écart. L’instance sans interface a vérifié le démarrage, la reprise des intervalles et l’enregistrement des outils.
 
 Les 18 scénarios Chromium de la nouvelle navigation ont couvert le retrait de l’ancienne vue centrale, l’isolation des sessions, le choix d’une session cible, le clavier, les deux thèmes et la largeur de 700 pixels. Deux revues indépendantes ont couvert 25 requêtes et dix catégories d’écritures intersessions. Les quatre points de revue de l’interface ont été clos. Le journal amont consigne ensuite la validation par l’utilisateur, l’intégration dans la branche principale et la publication du tag, de la release et du paquet npm de cette série. Pour reproduire les contrôles sur votre installation, suivez le [parcours de vérification](docs/verification-dsh.fr.md).
 

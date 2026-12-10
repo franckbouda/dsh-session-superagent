@@ -148,6 +148,16 @@ test('createGate 回退实现可直接用：不注入 ctx.get(\'gate\') 时就�
   assert.ok(dirty.hits.some((hit) => hit.id === 'foreign-ref'))
 })
 
+test('#118 : createGate().check() conserve le refus modèle sans issue en mode block', async () => {
+  const gate = createGate({
+    config: { version: 1, rules: [], semantic: { enabled: true, mode: 'block', baseURL: 'http://x', model: 'm' } },
+    semanticOptions: { fetchImpl: async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '{"pass":false,"issues":[]}' } }] }) }) },
+  })
+  const result = await gate.check({ trigger: 'merge', text: 'texte' })
+  assert.equal(result.ok, false, 'le refus modèle doit faire échouer le verdict global')
+  assert.ok(result.hits.some((h) => h.id === 'semantic-refusal'), 'un diagnostic générique doit accompagner le refus')
+})
+
 test('兼容层读到的默认规则文件真实存在', () => {
   assert.ok(existsSync(compat.DEFAULT_GATE_PATH), '包内 gates/default.json 必须随包发布：' + compat.DEFAULT_GATE_PATH)
 })

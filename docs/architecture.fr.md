@@ -169,7 +169,7 @@ Les contrôles déterministes s’exécutent en premier. Leur accord autorise un
 | Sources et instructions | `lib/rooms/source-registry.js`, `lib/rooms/skill-pack.js` | `test/source-registry.test.mjs`, `test/skill-pack.test.mjs` | `data-provider` |
 | Projections et brouillons | `lib/rooms/ticket-projection.js`, `lib/rooms/draft.js` | Tests du même nom | Aucune |
 | Instructions et langues | `lib/rooms/prompt-config.js`, `lib/rooms/i18n.js` | Tests du même nom | Aucune |
-| Coordination de l’exécution | `lib/rooms/modular-runtime.js` | `test/modular-runtime.test.mjs` | Tickets, abonnements, affectations, admission, projections et instructions |
+| Coordination de l’exécution | `lib/rooms/modular-runtime.js` | `test/modular-runtime.test.mjs` | Tickets, abonnements, affectations, admission, projections, brouillons et instructions |
 | Adaptation de la boîte d’envoi à l’hôte | `lib/rooms/modular-outbox-host.js` | `test/modular-outbox-host.test.mjs` | `outbox` |
 
 ### Recette
@@ -188,3 +188,10 @@ La page du plugin à gauche donne une vue globale. Le volet droit suit le projet
 Le serveur filtre la vue par `sessionId` et contrôle le périmètre des écritures. Une écriture intersession interdite reçoit HTTP 403. La destination de réveil et le propriétaire du suivi répondent à deux responsabilités distinctes. [Routage par le Hub](hub.fr.md)
 
 Pour une modification du moteur, vérifiez l’assemblage, l’idempotence de la livraison, la reprise après rechargement et l’isolement des écritures avant d’étendre un module. [Vérifications dans DSH](verification-dsh.fr.md)
+
+### Contrat HTTP des brouillons
+
+- `GET /session-superagent/draft` renvoie `{ draft }` et `GET /session-superagent/state` expose le même objet dans `modular.draft`. Avec `sessionId`, il s’agit du dernier brouillon écrit parmi les tickets de la session ; avec `scope=global`, du dernier brouillon écrit toutes sessions confondues. Sans portée explicite ou sans brouillon correspondant, la valeur est `null`.
+- `POST /session-superagent/draft` cible uniquement le `ticketId` fourni. Un nouveau brouillon démarre à la révision `0`. Chaque écriture réussie l’incrémente et renvoie `{ draft }` ; `clear: true` conserve le ticket et la nouvelle révision avec un contenu vide. Une révision obsolète renvoie HTTP 409 avec `currentRevision` et `expectedRevision`, sans modifier le brouillon.
+- Un POST ciblé par `sessionId` exige un ticket appartenant à cette session (404 si absent, 403 `cross_session_write` s’il est hors périmètre). Les écritures globales existantes, explicites ou sans `sessionId`, restent disponibles au panneau global.
+- Au chargement, l’ancien `state.draft` reste lisible pour son ticket avec sa révision. Sa prochaine écriture le remplace dans le nouveau stockage par ticket, sans affecter les autres brouillons. La projection publique reste un seul objet (`base`, `value`, `revision`, `phase`, `dirty`) ou `null` ; elle n’expose pas la collection interne.

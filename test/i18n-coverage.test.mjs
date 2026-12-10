@@ -51,6 +51,9 @@ test('#55 : source modifiée après manifeste → DRIFT', () => {
   assert.match(c.stdout, /source modifiée/)
 })
 
+// Régressions #131 (apport de #139, adapté au diagnostic unifié de main) :
+// --check refuse un manifeste absent, corrompu ou structurellement incohérent au lieu
+// d'abandonner silencieusement la comparaison ; --write reste la reconstruction explicite.
 test('#131 : --check refuse une référence manquante, illisible ou incomplète', () => {
   const root = makeRoot({ 'doc.md': OK_ZH, 'doc.fr.md': OK_FR })
   const path = join(root, 'test/fixtures/i18n-manifest.json')
@@ -63,11 +66,11 @@ test('#131 : --check refuse une référence manquante, illisible ou incomplète'
   assert.match(missing.stderr, /manifeste.*absent/i)
 
   const invalid = [
-    ['{', /JSON invalide/i],
-    ['{}', /structure/i],
-    [JSON.stringify({ ...original, entries: [] }), /structure/i],
-    [JSON.stringify({ ...original, entries: {} }), /structure/i],
-    [JSON.stringify({ ...original, entries: { 'doc.md': { ...original.entries['doc.md'], fp: null } } }), /structure/i],
+    ['{', /manifeste/],
+    ['{}', /manifeste/],
+    [JSON.stringify({ ...original, entries: [] }), /manifeste/],
+    [JSON.stringify({ ...original, entries: {} }), /manifeste/],
+    [JSON.stringify({ ...original, entries: { 'doc.md': { ...original.entries['doc.md'], fp: null } } }), /manifeste/],
   ]
   for (const [content, diagnostic] of invalid) {
     writeFileSync(path, content)

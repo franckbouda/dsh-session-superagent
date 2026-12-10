@@ -6,16 +6,20 @@
  * 2026-11-05 真机事故：`client.js` 里永久留下 `ZZ_DUP` 两行、`package.json` 的 `files` 少了两项、
  * `README.md` 的单测数变成 `9999`。当时看到的现象是「改坏后 code=0 / 还原后 code=1」这种反号。
  *
- * 实现：用 `mkdirSync` 的原子性（EEXIST 即被占用）做锁，锁目录里写 pid 与起始时间。
+ * 实现：用 `mkdirSync` 的原子性（EEXIST 即被占用）做锁，锁目录里写 pid、起始时间与进程身份。
  * - 持锁进程已死 → 视为陈旧锁，清掉重试；
- * - 超过 maxAgeMs 仍占着 → 也视为陈旧（防止 pid 复用导致的永久卡死）。
+ * - pid 被别的进程复用（/proc starttime 对不上）→ 视为陈旧锁，清掉重试；
+ * - 持锁进程还活着 → 绝不按年龄抢锁（#132：preflight 可跑 10 分钟，年龄不能证明该接管）。
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const LOCK = join(ROOT, '.gate-lock')
+// #133 : période de grâce pour l'initialisation d'un verrou (mkdir → owner.json). Un
+// répertoire plus vieux sans propriétaire est un orphelin à récupérer.
+const INIT_GRACE_MS = 30 * 1000
 
 /** 同步睡眠（不求人、不引依赖）。 */
 const sleepSync = (ms) => {
@@ -43,6 +47,24 @@ const readOwner = (lockPath = LOCK) => {
 }
 
 /**
+ * #132 : identité « instance » d'un processus, pour distinguer un pid réutilisé d'un
+ * propriétaire légitime. Linux : /proc/<pid>/stat, champ 22 (starttime, en ticks depuis le
+ * boot) — stable pour toute la vie du processus, donc deux processus successifs partageant
+ * un pid ont des valeurs différentes. Hors Linux (macOS/Windows) /proc est absent → null :
+ * réutilisation non prouvable, et le verrou vivant est respecté (dégradation sûre).
+ */
+const procStart = (pid) => {
+  try {
+    const stat = readFileSync('/proc/' + pid + '/stat', 'utf8')
+    // Le champ 2 (comm) peut contenir espaces et parenthèses : on compte après la dernière
+    // ')' ; starttime (champ 22) est l'index 19 après l'état.
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] || null
+  } catch {
+    return null
+  }
+}
+
+/**
  * 拿锁。拿不到就等（默认最多等 120 秒），超时抛错（调用方会红，这是对的：
  * 说明另一个门禁跑了超过两分钟，需要人看一眼）。
  */
@@ -57,8 +79,10 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
     const owner = readOwner(lockPath)
     if (owner && owner.token === inheritedToken) return () => {}
   }
-  // maxAgeMs 只有 5 分钟：正经跑一遍门禁 <60 秒。pid 会被复用，光靠「进程还活着」判断不够 ——
-  // 2026-11-05 真机：一次被 timeout 杀掉的门禁留下锁，下一个门禁对着一个复用了 pid 的进程白等 180 秒。
+  // #132 : maxAgeMs ne sert PLUS à reprendre un verrou VIVANT : l'âge ne prouve pas que le
+  // propriétaire est mort ni que son pid a été réutilisé (preflight peut durer 10 min). Le
+  // paramètre reste accepté pour compatibilité d'API ; la reprise repose sur le propriétaire
+  // mort ou un pid réutilisé prouvé (identité /proc starttime), plus sur un simple délai.
   const started = Date.now()
   let waited = false
   for (;;) {
@@ -68,6 +92,7 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
       process.env.DSH_GATE_LOCK_TOKEN = token
       writeFileSync(join(lockPath, 'owner.json'), JSON.stringify({
         name, pid: process.pid, at: new Date().toISOString(), cwd: process.cwd(), token,
+        start: procStart(process.pid), // #132 : identité /proc starttime (null hors Linux)
       }, null, 2))
       if (waited && !quiet) console.log('（等到锁了：另一个门禁先跑完了）')
       return () => {
@@ -81,9 +106,26 @@ export function acquireGate(name = 'mutate', { timeoutMs = 240000, maxAgeMs = 5 
     } catch (error) {
       if (!error || error.code !== 'EEXIST') throw error
       const owner = readOwner(lockPath)
-      const age = owner && owner.at ? Date.now() - Date.parse(owner.at) : 0
-      // 陈旧锁：持有者已死，或占得太久（pid 复用 / 挂起）
-      if ((owner && !alive(Number(owner.pid))) || (Number.isFinite(age) && age > maxAgeMs)) {
+      const ownerAlive = owner ? alive(Number(owner.pid)) : false
+      // #132 : pid réutilisé — vivant mais plus le processus qui a pris le verrou. Prouvé via
+      // l'identité /proc starttime ; non prouvable hors Linux → verrou vivant respecté.
+      let reused = false
+      if (owner && ownerAlive && owner.start) {
+        const nowStart = procStart(Number(owner.pid))
+        reused = Boolean(nowStart) && nowStart !== owner.start
+      }
+      // #133 : répertoire de verrou SANS owner.json — création interrompue entre mkdirSync et
+      // l'écriture du propriétaire. readOwner renvoie null, l'âge reste 0 → un orphelin vieux de
+      // minutes passait pour «initialisation en cours» → GATE_BUSY à tort. Récent = grâce
+      // (INIT_GRACE_MS, on attend) ; ancien = orphelin (créateur mort) → on récupère.
+      let orphan = false
+      if (!owner) {
+        try { orphan = Date.now() - statSync(lockPath).mtimeMs > INIT_GRACE_MS } catch { /* disparu entre-temps */ }
+      }
+      // #132 : un verrou VIVANT n'est plus repris sur l'âge seul. On ne le reprend que si le
+      // propriétaire est mort, ou si son pid a été réutilisé (identité /proc starttime), ou si
+      // c'est un orphelin ancien (#133). Un contrôle long et vivant est respecté, quelle qu'en soit la durée.
+      if ((!owner && orphan) || (owner && (!ownerAlive || reused))) {
         if (!quiet) console.log('清理陈旧锁：' + JSON.stringify(owner))
         try { rmSync(lockPath, { recursive: true, force: true }) } catch { /* 下一轮再试 */ }
         continue

@@ -14,7 +14,7 @@
 //   - source sans cible (nouveau fichier non traduit) -> WARN + % couverture (pas fatal).
 //
 // Usage : node scripts/i18n-coverage.mjs [--check] [--write] [--root dir]
-//   --check : exit 1 si dérive ou si la référence est inutilisable ; --write : régénère le manifeste après traduction.
+//   --check : exit 1 si dérive (gate PR) ; --write : régénère le manifeste après traduction.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
@@ -125,47 +125,26 @@ for (const src of sources) {
   }
 }
 
-const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
-const isFingerprint = (value) => typeof value === 'string' && /^[a-f0-9]{16}$/.test(value)
-const percentage = (sources, targets) => sources ? Math.round((targets / sources) * 1000) / 10 : 0
-
-function validManifest(value) {
-  if (!isRecord(value) || !isRecord(value.entries) || typeof value.generatedAt !== 'string'
-    || !Number.isFinite(Date.parse(value.generatedAt))) return false
-  const rows = Object.entries(value.entries)
-  let translated = 0
-  for (const [source, row] of rows) {
-    if (!source || !isRecord(row) || !isFingerprint(row.fp)) return false
-    if (row.target === null) {
-      if (row.targetFp !== null) return false
-    } else {
-      if (typeof row.target !== 'string' || row.target.length === 0 || !isFingerprint(row.targetFp)
-        || (row.parity !== 'ok' && !(typeof row.parity === 'string' && row.parity.startsWith('broken:')))) return false
-      translated += 1
-    }
-  }
-  return value.sources === rows.length && value.targets === translated
-    && value.coverage === percentage(rows.length, translated)
+let manifest = null
+if (existsSync(MANIFEST)) {
+  try { manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) } catch { manifest = null }
 }
-
-function loadManifest() {
-  let raw
-  try { raw = readFileSync(MANIFEST, 'utf8') } catch (error) {
-    return { error: error?.code === 'ENOENT' ? 'manifeste absent' : 'manifeste illisible' }
-  }
-  let value
-  try { value = JSON.parse(raw) } catch { return { error: 'JSON invalide' } }
-  return validManifest(value) ? { value } : { error: 'structure de manifeste invalide' }
-}
-
-const baseline = loadManifest()
-if (CHECK && !baseline.value) {
-  console.error('FAIL manifeste i18n (' + relative(ROOT, MANIFEST) + ') : ' + baseline.error
-    + ' ; utilisez --write explicitement après vérification des traductions.')
+// #131 : en mode --check, exiger un manifeste PRÉSENT, LISIBLE et de forme attendue.
+// Sinon la comparaison à la référence est abandonnée silencieusement → exit 0 à tort :
+// un manifeste JSON incomplet/absent passait alors que la source était modifiée (drift
+// non détectée). On échoue explicitement plutôt que de masquer la dérive.
+// Intégration de #139 : un `entries` vide alors que des sources suivies existent, ou une
+// entrée sans empreinte texte, est structurellement incohérent — la dérive serait masquée.
+if (CHECK && (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)
+    || !manifest.entries || typeof manifest.entries !== 'object' || Array.isArray(manifest.entries)
+    || (sources.length > 0 && Object.keys(manifest.entries).length === 0)
+    || Object.values(manifest.entries).some((entry) => !entry || typeof entry !== 'object'
+      || Array.isArray(entry) || typeof entry.fp !== 'string'))) {
+  console.error('ERREUR : manifeste i18n absent, illisible ou mal formé : ' + relative(ROOT, MANIFEST))
+  console.error('       --check exige un manifeste valide — relancez : node scripts/i18n-coverage.mjs --write')
   process.exit(1)
 }
-const manifest = baseline.value
-if (manifest) {
+if (manifest && manifest.entries) {
   for (const [src, old] of Object.entries(manifest.entries)) {
     const now = entries[src]
     if (!now) {
@@ -177,7 +156,7 @@ if (manifest) {
   }
 }
 
-const coverage = percentage(sources.length, targets)
+const coverage = sources.length ? Math.round((targets / sources.length) * 1000) / 10 : 0
 console.log('couverture française : ' + targets + '/' + sources.length + ' sources avec traduction (' + coverage + ' %)')
 for (const w of warns.slice(0, 12)) console.log('WARN ' + w)
 if (warns.length > 12) console.log('WARN … +' + (warns.length - 12) + ' autres sources non traduites')

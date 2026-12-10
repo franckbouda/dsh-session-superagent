@@ -19,6 +19,12 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 const JSON_OUT = process.argv.includes('--json')
+// #136 : mode « publication en attente » pour un candidat LOCAL non tagué. Avant la fusion
+// (tag pas encore créé), `--pending-release` applique la même détente ③④ qu'en CI : le tag
+// manquant est un état intermédiaire normal, pas un échec. Les autres contrôles (version,
+// CHANGELOG, badge, MAINTENANCE) restent exigés. Le contrôle COMPLET (③④ stricts) se fait
+// après la création du tag (étape 4 de UPDATING.md).
+const PENDING_RELEASE = process.argv.includes('--pending-release')
 const run = (cmd, argv) => {
   try { return execFileSync(cmd, argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (error) { return String(error.stdout || '').trim() }
 }
@@ -60,8 +66,8 @@ const hasRemote = remoteTags.some((line) => line.trim().endsWith('refs/tags/' + 
 //   · 无 tag + CI=true  → 两条都 PASS（合并到 main 后、打 tag 之前的正常中间态）
 //   · 无 tag + 非 CI    → 两条都 FAIL（本地不能假装发布成功）
 const isCI = process.env.CI === 'true' || process.env.CI === '1'
-const pendingRelease = !tags.has(tag) && isCI
-const PENDING_REASON = 'tag 还没打（CI 上是发布前的正常中间态；发布后会打）'
+const pendingRelease = !tags.has(tag) && (isCI || PENDING_RELEASE)
+const PENDING_REASON = 'tag 还没打（CI 或 --pending-release 上是发布前的正常中间态；发布后会打）'
 
 // 防「放宽之后失明」—— 这条是放宽判据的**配套挡板**，不是第二条放宽。
 //
@@ -145,17 +151,31 @@ check(
   const doc = 'MAINTENANCE.md'
   try {
     const text = readFileSync(doc, 'utf8')
-    const line = text.split('\n').find((l) => l.includes('当前版本')) || ''
-    // 这一行里出现的所有 x.y.z 都必须等于当前版本（v 前缀允许）
-    const seen = new Set([...line.matchAll(/v?(\d+\.\d+\.\d+)/g)].map((m) => m[1]))
-    const stale = [...seen].filter((v) => v !== version)
-    results.push({
-      name: '文档版本行',
-      ok: stale.length === 0,
-      detail: stale.length === 0
-        ? 'MAINTENANCE.md 的当前版本行只说 ' + version
-        : 'MAINTENANCE.md 那一行还提到 ' + stale.join(' / ') + '（当前是 ' + version + '）',
-    })
+    // #124 : le fork tient MAINTENANCE.md en français (« Version de référence »), l'amont en
+    // chinois (« 当前版本 »). L'ancien contrôle ne cherchait que le libellé chinois et, faute de
+    // correspondance, passait (vert) même avec une version française absurde (9.9.9). On lit la
+    // ligne de référence (fr ou zh) et on ÉCHOUE si elle est absente. La version npm PUBLIÉE (qui
+    // peut être en retard pendant la propagation) n'est plus exigée égale : seule la version de
+    // RÉFÉRENCE doit correspondre à package.json.
+    const line = text.split('\n').find((l) => l.includes('Version de référence') || l.includes('当前版本'))
+    if (!line) {
+      results.push({
+        name: '文档版本行',
+        ok: false,
+        detail: 'MAINTENANCE.md : aucune ligne « Version de référence » / « 当前版本 » — champ de référence absent',
+      })
+    } else {
+      // Version de référence = premier x.y.z de la ligne (préfixe v autorisé).
+      const m = line.match(/v?(\d+\.\d+\.\d+)/)
+      const ref = m ? m[1] : null
+      results.push({
+        name: '文档版本行',
+        ok: ref === version,
+        detail: ref === version
+          ? 'MAINTENANCE.md : version de référence ' + ref + ' = package.json'
+          : 'MAINTENANCE.md : version de référence ' + (ref || '(introuvable)') + ' ≠ package.json ' + version,
+      })
+    }
   } catch {
     results.push({ name: '文档版本行', ok: true, detail: '没有 MAINTENANCE.md，跳过' })
   }

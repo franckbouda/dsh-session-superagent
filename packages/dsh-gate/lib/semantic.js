@@ -204,10 +204,18 @@ export async function semanticReview(text, config, { trigger = 'merge', current,
     }
     const severity = semantic.mode === 'block' ? 'error' : 'warn'
     const issues = parsed.pass === true ? [] : Array.isArray(parsed.issues) ? parsed.issues : []
+    const hits = issues.map((issue) => semanticHit(issue, severity, fr))
+    // #118 : un refus du modèle (pass=false) sans AUCUNE issue détaillée doit quand même produire
+    // un diagnostic générique. Sinon hits reste vide et le verdict global — calculé sur les hits
+    // dans createGate().check() (lib/index.js) comme dans la CLI dsh-gate (bin/gate.mjs) —
+    // repasserait à ok=true en mode block : le refus serait silencieusement avalé.
+    if (parsed.pass === false && hits.length === 0) {
+      hits.push(semanticHit({ rule: 'refusal', reason: '' }, severity, fr))
+    }
     return {
       skipped: false,
       ok: parsed.pass === true || semantic.mode !== 'block',
-      hits: issues.map((issue) => semanticHit(issue, severity, fr)),
+      hits,
       model: semantic.model,
     }
   } catch (error) {

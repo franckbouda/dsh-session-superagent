@@ -29,17 +29,31 @@ const TAG_ONLY = args.has('--tag-only')
 const LATEST_ONLY = args.has('--latest')
 // --limit N：按 CHANGELOG 顺序只回填前 N 个（"之前的慢慢改"用这个，别一次造几百个 Release）
 // --max-create N：最多新建 N 个 Release（已存在的不算）——回填时用这个，别让「跳过」吃掉额度
+// #135 : une option de limite PRÉSENTE mais à la valeur absente, non numérique ou < 1 doit
+// être REFUSÉE avant toute écriture — pas assimilée à « aucune limite » (`--limit abc`
+// sélectionnait tout l'historique, --max-create abc la même convention). Omettre l'option
+// (i < 0) reste « pas de limite ».
 const MAX_CREATE = (() => {
   const i = process.argv.indexOf('--max-create')
   if (i < 0) return 0
-  const n = Number(process.argv[i + 1])
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+  const raw = process.argv[i + 1]
+  const n = Number(raw)
+  if (raw === undefined || !Number.isFinite(n) || n < 1) {
+    console.error('--max-create : entier ≥ 1 attendu (reçu : ' + JSON.stringify(raw === undefined ? '' : raw) + ') — arrêt avant toute écriture.')
+    process.exit(2)
+  }
+  return Math.floor(n)
 })()
 const LIMIT = (() => {
   const i = process.argv.indexOf('--limit')
   if (i < 0) return 0
-  const n = Number(process.argv[i + 1])
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+  const raw = process.argv[i + 1]
+  const n = Number(raw)
+  if (raw === undefined || !Number.isFinite(n) || n < 1) {
+    console.error('--limit : entier ≥ 1 attendu (reçu : ' + JSON.stringify(raw === undefined ? '' : raw) + ') — arrêt avant toute écriture.')
+    process.exit(2)
+  }
+  return Math.floor(n)
 })()
 
 const run = (cmd, argv) => execFileSync(cmd, argv, { encoding: 'utf8' })
@@ -87,13 +101,15 @@ function commitFor(version) {
 
 // 审核 T22 B2：以前只看**本地** tag（`git tag -l`）—— 换一台机器或 clone 浅一点，
 // 就会以为「没有 tag」，于是去重复建已经存在的 Release（或漏掉远端有、本地没有的）。
-// 以**远端**为准，本地取并集。
-const existingTags = new Set(quiet('git', ['tag', '-l']).trim().split(LF).filter(Boolean))
+// #122 : « publié » = tag SUR LE DISTANT (T22 B2 préservé) ; un tag local absent du distant
+// est poussé au lieu d'être skip à tort (reprise après push échoué).
+const localTags = new Set(quiet('git', ['tag', '-l']).trim().split(LF).filter(Boolean))
+const remoteTags = new Set()
 try {
   const remote = quiet('git', ['ls-remote', '--tags', 'origin'])
   for (const line of remote.trim().split(LF)) {
     const name = String(line.split('refs/tags/')[1] || '').replace(/\^\{\}$/, '')
-    if (name) existingTags.add(name)
+    if (name) remoteTags.add(name)
   }
 } catch (error) {
   console.error('读不到远端 tag（离线？）：', String(error.message || error).split(LF)[0])
@@ -124,15 +140,29 @@ for (const entry of todo) {
   if (MAX_CREATE > 0 && createdReleases.length >= MAX_CREATE) break
   const tag = 'v' + entry.version
 
-  if (!existingTags.has(tag)) {
+  // #122 : « publié » = tag SUR LE DISTANT. Un tag local seul nest pas publié — il faut le
+  // pousser vers le distant (reprise après un premier push échoué, clone partiel).
+  if (!remoteTags.has(tag)) {
     const sha = commitFor(entry.version)
     if (!sha) { noCommit.push(entry.version); continue }
     if (!DRY) {
-      run('git', ['tag', tag, sha])
+      if (localTags.has(tag)) {
+        // #122 : le tag existe déjà en LOCAL (reprise) — ne pas le recréer. Vérifier son
+        // identité : sil pointe un autre commit que commitFor(version), divergence de cible
+        // → la signaler et NE PAS pousser le mauvais commit.
+        const localSha = quiet('git', ['rev-parse', '--verify', tag + '^{commit}']).trim()
+        if (localSha && localSha !== sha) {
+          console.error('divergence de cible : ' + tag + ' local ' + localSha.slice(0, 8) + ' ≠ commit attendu ' + sha.slice(0, 8) + ' — tag non poussé')
+          failedTags.push(tag)
+          continue
+        }
+      } else {
+        run('git', ['tag', tag, sha])
+      }
       // 只推新建的这一个：`git push --tags` 会把历史遗留 tag 一起推，
       // 远端已有同名不同 sha 的会整批 reject（v0.2.0 就这样挡过一次）。
       //
-      // 审核 T28 M3：以前推送失败只打一行日志，然后**照样** existingTags.add + createdTags.push ——
+      // 审核 T28 M3：以前推送失败只打一行日志，然后**照样** remoteTags.add + createdTags.push ——
       // 报告里写「已创建」，而远端其实没有这个 tag，用户 checkout 会落到错版本。
       try { run('git', ['push', 'origin', tag]) } catch (error) {
         console.error('tag 推送失败', tag, String(error.stderr || '').slice(0, 200))
@@ -140,7 +170,7 @@ for (const entry of todo) {
         continue // 不记账：既不算「已存在」，也不算「已创建」
       }
     }
-    existingTags.add(tag)
+    remoteTags.add(tag)
     createdTags.push(tag)
   }
   if (TAG_ONLY) continue
@@ -196,5 +226,13 @@ if (failedTags.length > 0) {
 }
 if (failedReleases.length > 0) {
   console.error('création de ' + failedReleases.length + ' release(s) échouée(s)：' + failedReleases.join(' '))
+  process.exitCode = 1
+}
+// #123 : une version du champ de traitement sans commit rattachable (commitFor vide — la
+// version nen existe dans aucun commit de package.json) ne peut pas être livrée. noCommit
+// était seulement journalisé dans le JSON ; la commande finissait en exit 0 alors quil
+// fallait un code non nul (sinon une automatisation croit la version livrée).
+if (noCommit.length > 0) {
+  console.error('version(s) sans commit rattachable, non livrée(s) : ' + noCommit.join(' '))
   process.exitCode = 1
 }
