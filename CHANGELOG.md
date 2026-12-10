@@ -3,6 +3,23 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.20] - 2026-12-10
+
+Lot forges (issue #105) — approbations GitLab en échec : les notes (canal disponible) restent livrées
+
+- **#105** : dans `pollPrOnce` (lib/index.js), quand la requête des **approbations** d’une MR
+  GitLab échouait (503), le code faisait `continue` → **tout le MR était avalé**, y compris les
+  notes déjà lues (200) : le cycle signalait `unchanged` et la note était ignorée. Désormais les
+  deux canaux sont traités **indépendamment** : sur échec des approbations, `reviews` est vidé
+  (le curseur `reviewId` est **conservé** — `max(seen.reviewId, latestReviewId([])) = seen.reviewId`),
+  l’erreur est notée sans `bumpFailure`, et le MR **est traité quand même** → la note (canal
+  disponible) est livrée. À la reprise (approbations 200), la nouvelle approbation est livrée
+  sans re-livrer la note déjà vue (pas de double notification). Trois overrides deps
+  (`listGitlabMrPs`/`fetchGitlabMrComments`/`fetchGitlabMrApprovals`) rendent les canaux
+  mockables dans les tests. Tests : pr-followup.test.mjs (1 : note livrée malgré 503 + curseur
+  conservé, pas de double notif, reprise sans re-livraison).
+- compteur de tests : 1821 (1820 réussis + 1 réservé Windows).
+
 ## [0.0.19] - 2026-12-10
 
 Lot forges (issue #104) — recherche de labels Gitee paginée fiable, partagée entre diagnostic et création :
