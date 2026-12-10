@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
 import { parseRepoSpec, defaultAckLabelFor } from '../lib/watch.js'
 
@@ -345,6 +346,107 @@ test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、�
   }
 })
 
+for (const scenario of ['liste 200 non-tableau', 'seconde page 200 non-tableau', 'ligne MR sans IID', 'projet source 503', 'fermeture confirmée']) {
+  test('#100 : ' + scenario + ' — curseurs des MR GitLab', async (t) => {
+    t.after(useTempState('zhuli-gitlab-mr-prune-', '1'))
+    const id = 'pr:gitlab:acme/demo#' + sessionId
+    const entry = {
+      id, repo: 'acme/demo', provider: 'gitlab', sessionId, kind: 'pr', enabled: true,
+      seenComments: {}, watermarkVersion: 2, round: 0, obs: {},
+    }
+    mod.__test.writeState({ watchers: { [id]: entry } })
+
+    const mr = gitlabMrRaw({
+      source_project: undefined, target_project: undefined, source_project_id: 6, target_project_id: 5,
+    })
+    const respond = (body, status = 200, headers = {}) => ({
+      ok: status === 200, status, headers, text: async () => JSON.stringify(body),
+    })
+    let phase = 'initiale'
+    const requests = []
+    const fetchImpl = async (input) => {
+      const { pathname, searchParams } = new URL(input)
+      requests.push(pathname)
+      if (pathname === '/api/v4/projects/acme%2Fdemo/merge_requests') {
+        assert.equal(searchParams.get('state'), 'opened')
+        if (phase === 'fermeture confirmée') return respond([])
+        if (phase === 'liste 200 non-tableau') return respond({ message: 'Unexpected payload' })
+        if (phase === 'ligne MR sans IID') return respond([{ title: mr.title }])
+        if (phase === 'seconde page 200 non-tableau') {
+          return searchParams.get('page') === '1'
+            ? respond([{ ...mr, iid: 8, source_project_id: 5 }], 200, { 'x-next-page': '2' })
+            : respond({ message: 'Unexpected payload' })
+        }
+        return respond([mr])
+      }
+      if (pathname === '/api/v4/projects/6') {
+        return phase === 'projet source 503'
+          ? respond({ message: 'Temporarily unavailable' }, 503)
+          : respond({ path_with_namespace: 'forker/demo' })
+      }
+      if (pathname.endsWith('/7/notes')) {
+        return respond([{ id: 101, body: 'Already delivered', author: { username: 'alice' }, system: false }])
+      }
+      if (pathname.endsWith('/7/approvals')) return respond({ approved_by: [{ user: { username: 'bob' } }] })
+      throw new Error('Requête imprévue : ' + pathname)
+    }
+    const wakes = []
+    const wake = (_ctx, _sid, text, settled) => { wakes.push(text); settled({ ok: true }); return { ok: true } }
+    let polling
+    t.after(mod.__test.setManualPoller((ctx, current, every) => {
+      polling = mod.__test.pollPrOnce(ctx, current, every, null, { selfLogin: 'me', fetchImpl, wake }).then(() => current)
+      return polling
+    }))
+    const poll = async () => {
+      polling = null
+      const res = await call('POST', '/session-superagent/watch', { action: 'poll', id })
+      assert.equal(res.statusCode, 202, res.body)
+      assert.ok(polling, 'le poller doit être appelé')
+      const current = await polling
+      // Laisser le .finally de la route persister l'entrée avant la relecture.
+      await setImmediate()
+      return { current, stored: mod.__test.readState().watchers[id] }
+    }
+
+    const key = 'pr:7/comment'
+    const initial = (await poll()).stored
+    assert.equal(wakes.length, 1)
+    const cursor = initial.obs[key].delivered.cursor
+    assert.equal(cursor, 'p1:101:1:aaa1111')
+    assert.deepEqual(initial.seenComments, { 7: 101 })
+
+    phase = scenario
+    requests.length = 0
+    const { current, stored } = await poll()
+    if (scenario === 'fermeture confirmée') {
+      assert.equal(current.obs[key], undefined)
+      assert.equal(stored.obs[key], undefined, 'la fusion ne doit pas ressusciter le curseur purgé')
+      assert.deepEqual(stored.seenComments, {})
+      assert.equal(wakes.length, 1)
+      return
+    }
+    assert.equal(current.obs[key]?.delivered?.cursor, cursor, 'le cycle incomplet ne doit pas purger la ligne')
+    assert.deepEqual(current.seenComments, initial.seenComments)
+    assert.equal(stored.obs[key]?.delivered?.cursor, cursor)
+    assert.deepEqual(stored.seenComments, initial.seenComments)
+    assert.equal(wakes.length, 1)
+    assert.ok(!requests.some((path) => path.endsWith('/notes') || path.endsWith('/approvals')))
+    if (scenario === 'liste 200 non-tableau') assert.ok(stored.lastError)
+    else assert.equal(current.events?.at(-1)?.kind, 'defer', 'le cycle est signalé comme incomplet')
+    if (scenario === 'projet source 503') assert.ok(requests.includes('/api/v4/projects/6'))
+
+    phase = 'rétablie'
+    requests.length = 0
+    const recovered = (await poll()).stored
+    assert.ok(requests.some((path) => path.endsWith('/7/notes')))
+    assert.ok(requests.some((path) => path.endsWith('/7/approvals')))
+    assert.equal(recovered.lastError, null)
+    assert.equal(recovered.obs[key].delivered.cursor, cursor)
+    assert.deepEqual(recovered.seenComments, initial.seenComments)
+    assert.equal(wakes.length, 1, 'aucun rejeu des notes ou approbations déjà livrées après reprise')
+  })
+}
+
 test('pollPrOnce：GitLab MR 分支——approvals 失败（401）记错误、不推水位', async () => {
   const restore = useTempState('zhuli-gitlab-mr401-', '1')
   const wakeCalls = []
@@ -434,6 +536,62 @@ test('pollOnce：GitLab 分支——空列表「未变化」、401 标 needsReau
     assert.ok(!obsEntry.lastWake, 'observe 守不该产生真实唤醒')
     // 注意：observe 档在 splitBatch/fetchLastComments **之前**就短路返回（轻量记录），
     // 所以这里不断言 notes 探针 —— 那条路径由下面的 fetchLastComments 直测覆盖。
+  } finally {
+    globalThis.fetch = originalFetch
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// #31 : watermark consommé (lastConsumedAt) vs horodatage de tentative (lastPoll)
+// ---------------------------------------------------------------------------
+
+test("pollOnce #31 : GitLab — le watermark n'avance que sur lot complet ; un échec ne fait pas glisser la fenêtre", async () => {
+  const restore = useTempState('zhuli-gitlab-watermark-', '1')
+  const originalFetch = globalThis.fetch
+  const requested = []
+  let issueStatus = 200
+  let issueBody = '[]'
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    requested.push(url)
+    const pathname = new URL(url).pathname
+    if (/^\/api\/v4\/projects\/([^/]+)\/issues$/.test(pathname)) {
+      return { ok: issueStatus < 400, status: issueStatus, text: async () => issueBody }
+    }
+    if (pathname.includes('/notes')) return { ok: true, status: 200, text: async () => '[]' }
+    if (pathname === '/api/v4/user') return { ok: true, status: 200, text: async () => '{"username":"testbot"}' }
+    return { ok: false, status: 404, text: async () => '{}' }
+  }
+  try {
+    writeGitlabSecret()
+    await start.execute({ repo: 'gitlab:acme/demo' })
+    const entry = mod.__test.readState().watchers['gitlab:acme/demo#' + sessionId]
+
+    // ① Lot complet (vide) → lastConsumedAt (watermark consommé) est posé.
+    issueStatus = 200; issueBody = '[]'
+    await mod.__test.pollOnce(ctx, entry, 60000, null)
+    const consumed = entry.lastConsumedAt
+    assert.ok(consumed, 'lot complet → lastConsumedAt posé')
+    assert.ok(entry.lastPoll, 'lastPoll (tentative) également posé')
+
+    // ② Échec (500) → lastPoll avance (tentative) mais lastConsumedAt reste figé.
+    await new Promise((r) => setTimeout(r, 5))
+    issueStatus = 500; issueBody = '{}'
+    await mod.__test.pollOnce(ctx, entry, 60000, null)
+    assert.equal(entry.lastConsumedAt, consumed, 'échec → watermark figé (la fenêtre ne glisse pas)')
+    assert.notEqual(entry.lastPoll, consumed, 'échec → lastPoll (tentative) avance quand même')
+
+    // ③ Cycle suivant (succès) → updated_after dérivé du watermark figé, pas de lastPoll.
+    //    Avec l'ancien bug (watermark = lastPoll), ce since aurait été lastPoll − 30 min
+    //    (glissé pendant la panne) et les événements du début de panne auraient été perdus.
+    issueStatus = 200; issueBody = '[]'
+    await mod.__test.pollOnce(ctx, entry, 60000, null)
+    const withSince = requested.filter((u) => u.includes('/issues?') && u.includes('updated_after')).pop()
+    assert.ok(withSince, 'le cycle suivant porte updated_after (watermark connu)')
+    const sinceParam = new URL(withSince).searchParams.get('updated_after')
+    const expected = new Date(Date.parse(consumed) - 30 * 60 * 1000).toISOString()
+    assert.equal(sinceParam, expected, "updated_after = lastConsumedAt − 30 min (fenêtre non glissée pendant la panne)")
   } finally {
     globalThis.fetch = originalFetch
     restore()

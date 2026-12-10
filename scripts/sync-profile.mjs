@@ -154,6 +154,9 @@ if (!existsSync(DEST)) {
 
 const drift = { missing: [], broken: [], stale: [], gate: [] }
 let linked = 0
+// #120 : on suit les échecs de réparation pour faire échouer --repair (sinon un élément non
+// rétabli passait inaperçu : --repair sortait 0 puis --check détectait la dérive en 1).
+let repairFailed = 0
 
 for (const rel of presentTargets) {
   const src = join(ROOT, rel)
@@ -163,6 +166,7 @@ for (const rel of presentTargets) {
     if (!CHECK && !REPO_BLOCKED) {
       mkdirSync(dirname(dst), { recursive: true })
       try { linkSync(src, dst); linked += 1; console.log('linked   ' + rel) } catch (error) {
+        repairFailed += 1
         console.log('link 失败：' + rel + ' — ' + (error && error.message))
       }
     }
@@ -172,12 +176,19 @@ for (const rel of presentTargets) {
   if (same) continue
   drift.broken.push(rel)
   if (REPAIR && !CHECK && !REPO_BLOCKED) {
+    // #120 : préparer le remplacement AVANT d'écarter l'original — lien temporaire
+    // puis rename atomique. Si le lien échoue (ex. dst est un répertoire), l'original
+    // n'est pas détruit et l'échec est compté (--repair sortira 1).
+    const tmp = dst + '.repair-tmp'
     try {
-      unlinkSync(dst)
-      linkSync(src, dst)
+      linkSync(src, tmp)
+      try { unlinkSync(dst) } catch {}
+      renameSync(tmp, dst)
       linked += 1
       console.log('relinked ' + rel + '（原来断了）')
     } catch (error) {
+      repairFailed += 1
+      try { unlinkSync(tmp) } catch {}
       console.log('重建失败：' + rel + ' — ' + (error && error.message))
     }
   } else {
@@ -263,6 +274,7 @@ if (!gateDirMissing) {
         linked += 1
         console.log('copied   ' + gateRel)
       } catch (error) {
+        repairFailed += 1
         console.log('复制失败：' + gateRel + ' — ' + (error && error.message))
       }
     }
@@ -277,6 +289,7 @@ if (!gateDirMissing) {
         console.log('recopied ' + gateRel + '（内容不一致：' + changed.slice(0, 6).join(', ') +
           (changed.length > 6 ? ' 等 ' + changed.length + ' 处' : '') + '）')
       } catch (error) {
+        repairFailed += 1
         console.log('强制同步失败：' + gateRel + ' — ' + (error && error.message))
       }
     } else {
@@ -300,7 +313,7 @@ if (!libDirMissing) {
       if (!existsSync(join(ROOT, 'lib', name))) {
         drift.stale.push('lib/' + name)
         if (REPAIR && !CHECK && !REPO_BLOCKED) {
-          try { unlinkSync(join(destLibDir, name)); console.log('pruned   lib/' + name) } catch {}
+          try { unlinkSync(join(destLibDir, name)); console.log('pruned   lib/' + name) } catch { repairFailed += 1 }
         } else {
           console.log('陈旧     lib/' + name + '（仓库已删除，profile 里还在）')
         }
@@ -359,5 +372,12 @@ console.log('相对 import 全部可解析 ✓')
 
 if (CHECK && drifted > 0) {
   console.error('profile 与仓库不一致（跑 --repair 修）')
+  process.exit(1)
+}
+
+// #120 : --repair doit ÉCHOUER si un élément n'a pas pu être rétabli (sinon le profil garde
+// la dérive sans que l'appelant s'en aperçoive — --check redécouvrira l'écart plus tard).
+if (REPAIR && repairFailed > 0) {
+  console.error('réparation incomplète : ' + repairFailed + ' élément(s) non rétabli(s) — profil encore en dérive')
   process.exit(1)
 }

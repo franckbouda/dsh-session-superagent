@@ -230,3 +230,61 @@ test("#56/incident-CI : détection de renommage forcée même si l'environnement
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+// ── #125 : --upstream explicite respecté même si un remote « upstream » existe ──────────
+test('#125 : --upstream explicite vers un second dépôt SANS la branche → erreur claire (pas « zéro retard »)', async () => {
+  const root = tempDir('syncup125-')
+  const fork = join(root, 'fork')
+  const repoA = join(root, 'repoA')   // remote « upstream » préexistant (le fork y est à jour)
+  const repoB = join(root, 'repoB')   // second dépôt local, SANS la branche « main »
+  const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+  const initRepo = (cwd) => { mkdirSync(cwd, { recursive: true }); git(['init', '-q', '-b', 'main'], cwd); git(['config', 'user.email', 't@example.invalid'], cwd); git(['config', 'user.name', 'test'], cwd) }
+  try {
+    initRepo(fork)
+    writeFileSync(join(fork, 'a.js'), 'x')
+    git(['add', '-A'], fork)
+    git(['commit', '-qm', 'fork'], fork)
+    // repoA : clone du fork → le fork est à jour avec repoA (zéro retard vs repoA).
+    git(['clone', '-q', fork, repoA])
+    git(['config', 'user.email', 't@example.invalid'], repoA)
+    git(['config', 'user.name', 'test'], repoA)
+    git(['remote', 'add', 'upstream', repoA], fork)   // remote « upstream » préexistant → repoA
+    // repoB : second dépôt local vide (git init, aucun commit → pas de branche « main »).
+    initRepo(repoB)
+    // SANS le fix : --upstream ignoré → comparaison vs repoA → « zéro retard » trompeur.
+    // AVEC le fix : --upstream explicite → repoB, sans branche main → erreur claire.
+    const report = await runReport({ cwd: fork, argv: ['--upstream', repoB, '--branch', 'main'] })
+    assert.ok(report.error, 'branche absente sur le --upstream explicite → report.error renseigné (pas un faux « zéro retard »)')
+    assert.ok(String(report.error).length > 0, 'le message erreur est non vide')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('#125 : --upstream explicite vers un dépôt AVEC la branche (différent du remote « upstream ») → la comparaison utilise cette url', async () => {
+  const root = tempDir('syncup125b-')
+  const fork = join(root, 'fork')
+  const repoA = join(root, 'repoA')   // remote « upstream » préexistant (fork à jour → 0 retard)
+  const repoB = join(root, 'repoB')   // second dépôt, 1 commit en AVANCE du fork
+  const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+  const initRepo = (cwd) => { mkdirSync(cwd, { recursive: true }); git(['init', '-q', '-b', 'main'], cwd); git(['config', 'user.email', 't@example.invalid'], cwd); git(['config', 'user.name', 'test'], cwd) }
+  try {
+    initRepo(fork)
+    writeFileSync(join(fork, 'a.js'), 'x')
+    git(['add', '-A'], fork)
+    git(['commit', '-qm', 'fork'], fork)
+    git(['clone', '-q', fork, repoA])
+    git(['config', 'user.email', 't@example.invalid'], repoA)
+    git(['config', 'user.name', 'test'], repoA)
+    git(['remote', 'add', 'upstream', repoA], fork)
+    // repoB : clone du fork + 1 commit → repoB en avance (le fork est en retard vs repoB).
+    git(['clone', '-q', fork, repoB])
+    git(['config', 'user.email', 't@example.invalid'], repoB)
+    git(['config', 'user.name', 'test'], repoB)
+    writeFileSync(join(repoB, 'b.js'), 'y')
+    git(['add', '-A'], repoB)
+    git(['commit', '-qm', 'repoB avance'], repoB)
+    // SANS le fix : --upstream ignoré → comparaison vs repoA → behind 0. AVEC le fix → repoB → behind 1.
+    const report = await runReport({ cwd: fork, argv: ['--upstream', repoB, '--branch', 'main'] })
+    assert.equal(report.behindBy, 1, 'la comparaison utilise repoB (--upstream explicite), pas repoA → 1 commit de retard')
+    assert.equal(report.error, null, 'pas erreur (repoB a la branche main)')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

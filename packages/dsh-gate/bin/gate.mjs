@@ -8,7 +8,7 @@
  *   node bin/gate.mjs --trigger issue.reply --body-file draft.md --current 15
  *   printf '正文' | node bin/gate.mjs --trigger pr.reply --body-file - --current 15 --json
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   DEFAULT_GATE_PATH,
@@ -220,6 +220,18 @@ async function main(argv) {
   } else {
     const repo = resolve(options.repo)
     const loaded = loadGateConfig({ repo })
+    // #119 : une couche trouvée (fichier présent) mais illisible ou en JSON invalide doit
+    // échouer en 2 avec un diagnostic (texte ET sortie JSON) ; une couche facultative
+    // absente (fichier introuvable) conserve le comportement normal.
+    const bad = loaded.errors.filter((e) => e && existsSync(e.path))
+    if (bad.length > 0) {
+      const first = bad[0]
+      const message = fr
+        ? 'Couche de configuration « ' + first.layer + ' » (' + first.path + ') : ' + first.error
+        : '配置层「' + first.layer + '」（' + first.path + '）：' + first.error
+      if (options.json) console.log(JSON.stringify({ ok: false, code: 2, error: message }, null, 2))
+      throw new UsageError(message)
+    }
     config = loaded.config
     if (fr) {
       const scopes = Object.fromEntries(loaded.sources.map(({ name }) => [name, readGateScope(name, { repo })]))

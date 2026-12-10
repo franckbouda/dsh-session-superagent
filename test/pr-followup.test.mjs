@@ -474,3 +474,44 @@ test('Le suivi GitHub transmet en français le commentaire original, les consign
   assert.deepEqual(mod.__test.wakeSourceFacts(text, 'github'), { repo: 'o/r', cause: 'pr', channel: 'github' })
   assert.equal(parsePrCursor(entry.obs['pr:8/comment'].delivered.cursor).commentId, 22)
 })
+
+// ── #105 : approbations GitLab en échec → les notes (canal disponible) restent livrées ──────────
+test('#105 : approbations en échec (503) → notes livrées + curseur approbations conservé + reprise sans double notif', async () => {
+  const wake = fakeWake()
+  const entry = entryOf({ provider: 'gitlab' })
+  // MR d'un fork (headRepo ≠ baseRepo). Une note nouvelle d'autrui (id 5).
+  const mr = { number: 7, headOid: 'aaa1111', headAuthor: 'alice', headRepo: 'alice/r', baseRepo: 'o/r' }
+  const depsGitlab = {
+    selfLogin: 'me',
+    wake,
+    listGitlabMrPs: async () => ({ ok: true, prs: [mr], truncated: false }),
+    fetchGitlabMrComments: async () => ({ ok: true, comments: [comment(5, 'alice')] }),
+    fetchGitlabMrApprovals: async () => ({ ok: false, status: 503, error: 'service indisponible' }),
+  }
+
+  // Cycle 1 — souscription : la note est livrée MALGRÉ le 503 des approbations (le bug d'origine
+  // faisait `continue` → tout le MR était avalé, « unchanged », note ignorée).
+  await mod.__test.pollPrOnce({}, entry, 300_000, null, depsGitlab)
+  assert.equal(wake.calls.length, 1, 'la note (canal disponible) est livrée malgré le 503 des approbations')
+  const row = entry.obs['pr:7/comment']
+  assert.ok(row, 'la ligne obs du MR est écrite')
+  const c1 = parsePrCursor(row.delivered.cursor)
+  assert.equal(c1.commentId, 5, 'le curseur notes a avancé (note livrée)')
+  assert.equal(c1.reviewId, 0, 'le curseur du canal approbations en erreur est conservé (reviewId non avancé)')
+
+  // Cycle 2 — même état (note déjà vue, approbations toujours 503) → PAS de double notification.
+  await mod.__test.pollPrOnce({}, entry, 300_000, null, depsGitlab)
+  assert.equal(wake.calls.length, 1, 'pas de double notification : la note déjà livrée ne repasse pas')
+
+  // Cycle 3 — les approbations reviennent (200, 1 approbation de bob) → la reprise livre la
+  // nouvelle approbation SANS re-livrer la note déjà vue.
+  depsGitlab.fetchGitlabMrApprovals = async () => ({
+    ok: true,
+    approvals: [{ id: 1, author: 'bob', state: 'APPROVED', submittedAt: '', inlineCount: 0 }],
+  })
+  await mod.__test.pollPrOnce({}, entry, 300_000, null, depsGitlab)
+  assert.equal(wake.calls.length, 2, 'la reprise livre la nouvelle approbation')
+  const c3 = parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor)
+  assert.equal(c3.reviewId, 1, 'le curseur approbations a avancé à la reprise')
+  assert.equal(c3.commentId, 5, 'le curseur notes reste à 5 (note non re-livrée)')
+})

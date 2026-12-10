@@ -60,8 +60,8 @@ function setup(opts = {}) {
   return { root, repo, bin }
 }
 
-function runScript(repo, bin) {
-  const res = spawnSync(process.execPath, [SCRIPT, '--latest'], {
+function runScript(repo, bin, args = ['--latest']) {
+  const res = spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd: repo,
     encoding: 'utf8',
     env: { ...process.env, PATH: bin + ':' + process.env.PATH },
@@ -136,5 +136,82 @@ test('#23 : échec push tag → exit 1 + failedTags (T28 M3 préservé)', () => 
     const { status, report } = runScript(repo, bin)
     assert.equal(status, 1, 'un tag non poussé doit sortir en code 1')
     assert.deepEqual(report.failedTags, ['v' + VERSION])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('#135 : --limit/--max-create à valeur invalide → refus avant toute écriture (exit ≠ 0)', () => {
+  const run = (args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env } })
+  // Valeur mal saisie → refus (au lieu d'être assimilée à « aucune limite » qui traitait tout).
+  const badLimit = run(['--limit', 'abc'])
+  assert.equal(badLimit.status, 2, '--limit abc doit sortir en code 2')
+  assert.match(badLimit.stderr, /--limit/, '--limit abc : message explicite sur la valeur attendue')
+  const badMax = run(['--max-create', 'abc'])
+  assert.equal(badMax.status, 2, '--max-create abc doit sortir en code 2')
+  // Valeur < 1 → refus (0 nest pas une limite valide ; omettre loption = pas de limite).
+  assert.equal(run(['--limit', '0']).status, 2, '--limit 0 doit être refusé')
+  assert.equal(run(['--max-create', '-3']).status, 2, '--max-create -3 doit être refusé')
+  // Option présente sans valeur → refus.
+  assert.equal(run(['--limit']).status, 2, '--limit sans valeur doit être refusé')
+})
+
+test('#123 : version sans commit rattachable → exit ≠ 0 + noCommit journalisé', () => {
+  const root = tempDir('relgh-123-')
+  const repo = join(root, 'repo')
+  mkdirSync(repo, { recursive: true })
+  const git = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' })
+  git(['init', '-q', '-b', 'main'])
+  git(['config', 'user.email', 'test@example.invalid'])
+  git(['config', 'user.name', 'test'])
+  // package.json à 8.8.8 ; changelog en tête à 9.9.9 → commitFor(9.9.9) ne trouve aucun commit.
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'x', version: '8.8.8' }, null, 2))
+  writeFileSync(join(repo, 'CHANGELOG.md'), '## [9.9.9] - 2026-12-09\n\n- corps de release\n')
+  git(['add', '-A'])
+  git(['commit', '-qm', 'init'])
+  const bin = join(root, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), fakeGh({}), { mode: 0o755 })
+  try {
+    const { status, report } = runScript(repo, bin, ['--latest', '--tag-only'])
+    assert.notEqual(status, 0, 'version sans commit rattachable → exit ≠ 0 (pas un exit 0 trompeur)')
+    assert.deepEqual(report.noCommit, ['9.9.9'], 'noCommit=[9.9.9] journalisé dans le rapport')
+    assert.equal(report.tags, 0, 'aucun tag livré')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('#122 : tag local absent du distant → poussé (pas skip), 2e appel idempotent', () => {
+  const { root, repo, bin } = setup({})
+  try {
+    // Créer le tag v9.9.9 en LOCAL sans le pousser (reprise après un premier push échoué).
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
+    execFileSync('git', ['tag', 'v' + VERSION, head], { cwd: repo, encoding: 'utf8' })
+    // 1er appel : tag local, PAS sur le distant → doit être POUSSÉ (pas skip avec exit 0).
+    const first = runScript(repo, bin, ['--latest', '--tag-only'])
+    assert.equal(first.status, 0, 'tag local poussé → exit 0')
+    assert.deepEqual(first.report.tags, 1, 'le tag local absent du distant est poussé (tags:1)')
+    const remote1 = execFileSync('git', ['ls-remote', '--tags', 'origin'], { cwd: repo, encoding: 'utf8' })
+    assert.ok(remote1.includes('refs/tags/v' + VERSION), 'la référence distante v' + VERSION + ' existe après le push')
+    // 2e appel : tag désormais sur le distant → skip (idempotence, pas de recréation).
+    const second = runScript(repo, bin, ['--latest', '--tag-only'])
+    assert.equal(second.status, 0, '2e appel idempotent → exit 0')
+    assert.equal(second.report.tags, 0, '2e appel : tag déjà sur le distant → pas recreé (tags:0)')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('#122 : divergence de cible (tag local sur un autre commit) → signalée, non poussée', () => {
+  const { root, repo, bin } = setup({})
+  try {
+    // 2e commit (sans toucher package.json) → commitFor(9.9.9) reste le commit initial.
+    writeFileSync(join(repo, 'README.md'), 'divergent\n')
+    execFileSync('git', ['add', '-A'], { cwd: repo, encoding: 'utf8' })
+    execFileSync('git', ['commit', '-qm', 'second'], { cwd: repo, encoding: 'utf8' })
+    const head2 = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
+    // Tag local v9.9.9 sur le 2e commit (PAS celui que résout commitFor) → divergence.
+    execFileSync('git', ['tag', 'v' + VERSION, head2], { cwd: repo, encoding: 'utf8' })
+    const r = runScript(repo, bin, ['--latest', '--tag-only'])
+    assert.notEqual(r.status, 0, 'divergence de cible → exit ≠ 0')
+    assert.deepEqual(r.report.failedTags, ['v' + VERSION], 'divergence journalisée dans failedTags')
+    assert.match(r.stderr, /divergence de cible/, 'la divergence est signalée sur stderr')
+    const remote = execFileSync('git', ['ls-remote', '--tags', 'origin'], { cwd: repo, encoding: 'utf8' })
+    assert.ok(!remote.includes('refs/tags/v' + VERSION), 'le tag divergent nest PAS poussé sur le distant')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

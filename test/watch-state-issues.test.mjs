@@ -320,3 +320,80 @@ test('#47 : l\'écriture minimale respecte la pause ; l\'instantané complet la 
   assert.equal(final.watchers['a/one#s'].enabled, false, 'l\'ajout minimal de B respecte la pause de A')
   assert.ok(final.watchers['b/two#s'], 'B présent')
 })
+
+// ---- #109 : structure invalide (null / tableau) → récupérer la sauvegarde, pas d'état vide ----
+
+test('#109 : principal null + sauvegarde valide → restauration (pas treating as empty state)', async () => {
+  const dir = tempDir('zhuli-null-main-')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  const mod = await import('../lib/index.js?null-main=' + Date.now())
+  const { readState: rs, writeState: ws } = mod.__test
+
+  const state = rs()
+  state.watchers['n/n#s'] = { id: 'n/n#s', repo: 'n/n', sessionId: 's', intervalSec: 60, enabled: true }
+  ws(state)
+  ws(rs()) // deuxième écriture : la première devient .bak (valide, avec la veille)
+  assert.ok(existsSync(join(dir, 'watchers.json.bak')), 'sauvegarde produite')
+
+  writeFileSync(join(dir, 'watchers.json'), 'null')
+  const recovered = rs()
+  assert.ok(recovered.watchers && recovered.watchers['n/n#s'],
+    'principal null : restaurer depuis .bak (migrateState ne doit pas le normaliser en état vide)')
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('#109 : principal tableau vide + sauvegarde valide → restauration', async () => {
+  const dir = tempDir('zhuli-array-main-')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  const mod = await import('../lib/index.js?array-main=' + Date.now())
+  const { readState: rs, writeState: ws } = mod.__test
+
+  const state = rs()
+  state.watchers['a/a#s'] = { id: 'a/a#s', repo: 'a/a', sessionId: 's', intervalSec: 60, enabled: true }
+  ws(state)
+  ws(rs())
+  writeFileSync(join(dir, 'watchers.json'), '[]')
+  const recovered = rs()
+  assert.ok(recovered.watchers && recovered.watchers['a/a#s'],
+    'principal [] : restaurer depuis .bak (un tableau nest pas un état conforme)')
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('#109 : objet conforme → utilisé tel quel (pas de restauration depuis .bak)', async () => {
+  const dir = tempDir('zhuli-valid-main-')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  const mod = await import('../lib/index.js?valid-main=' + Date.now())
+  const { readState: rs, writeState: ws } = mod.__test
+
+  const s1 = rs()
+  s1.watchers['main/m#s'] = { id: 'main/m#s', repo: 'main/m', sessionId: 's', intervalSec: 60, enabled: true }
+  ws(s1) // principal = main/m#s ; .bak bootstrappé = main/m#s
+  // Écraser .bak avec UNE AUTRE veille pour distinguer principal et sauvegarde
+  writeFileSync(join(dir, 'watchers.json.bak'), JSON.stringify({
+    watchers: { 'bak/b#s': { id: 'bak/b#s', repo: 'bak/b', sessionId: 's', intervalSec: 60, enabled: true } },
+  }))
+
+  const loaded = rs()
+  assert.ok(loaded.watchers['main/m#s'], 'objet conforme : le principal est utilisé')
+  assert.ok(!loaded.watchers['bak/b#s'], "le .bak n'écrase pas le principal valide")
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('#109 : rotation — un principal null/[] ne doit pas écraser la bonne sauvegarde', async () => {
+  const dir = tempDir('zhuli-rot-')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  const mod = await import('../lib/index.js?rot-main=' + Date.now())
+  const { readState: rs, writeState: ws } = mod.__test
+
+  const state = rs()
+  state.watchers['r/t#s'] = { id: 'r/t#s', repo: 'r/t', sessionId: 's', intervalSec: 60, enabled: true }
+  ws(state) // .bak bootstrappé = state (avec la veille)
+  const snapshot = rs() // état valide capturé AVANT de corrompre le principal
+  writeFileSync(join(dir, 'watchers.json'), 'null') // principal invalide
+
+  ws(snapshot) // écriture : la rotation lit le principal "null" → doit SAUTER la copie
+  const bak = JSON.parse(readFileSync(join(dir, 'watchers.json.bak'), 'utf8'))
+  assert.ok(bak.watchers && bak.watchers['r/t#s'],
+    'la bonne sauvegarde est préservée (pas écrasée par le principal null)')
+  rmSync(dir, { recursive: true, force: true })
+})

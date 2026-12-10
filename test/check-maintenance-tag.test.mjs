@@ -78,11 +78,11 @@ function makeRepo({ withTag = true, danglingTag = false, shallow = false } = {})
 }
 
 /** 跑真实脚本，返回 { code, out, items } —— items 按名字取 ok，避免只靠整串匹配。 */
-function runScript(repo, env = {}) {
+function runScript(repo, env = {}, args = []) {
   const finalEnv = { ...process.env, ...env }
   for (const key of ['CI']) if (!(key in env)) delete finalEnv[key]
   try {
-    const out = execFileSync(process.execPath, [join(SCRIPT_REL)], {
+    const out = execFileSync(process.execPath, [join(SCRIPT_REL), ...args], {
       cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: finalEnv,
     })
     return { code: 0, out, items: parse(out) }
@@ -127,6 +127,41 @@ test('无 tag + 非 CI：③④ 都 FAIL —— 本地严格性一点没退', ()
   assert.equal(r.items[SHA_ITEM].ok, false, '④ 必须 FAIL：' + JSON.stringify(r.items[SHA_ITEM]))
   // 失败文案要给出下一步动作，不能只说「缺了」
   assert.match(r.items[TAG_ITEM].detail, /release-gh/, '要说清怎么修：' + r.items[TAG_ITEM].detail)
+})
+
+test("#136 : --pending-release en local détend ③④ pour un candidat non tagué", () => {
+  const { repo } = makeRepo({ withTag: false })
+  // Sans le drapeau (local) : ③ rouge (piné par le test « 无 tag + 非 CI » ci-dessus).
+  const strict = runScript(repo)
+  assert.equal(strict.items[TAG_ITEM].ok, false, "sans drapeau : tag manquant → ③ rouge")
+  // Avec --pending-release : même détente comme en CI (état intermédiaire « tag pas encore créé »).
+  const r = runScript(repo, {}, ['--pending-release'])
+  assert.equal(r.code, 0, "--pending-release en local sans tag doit passer : " + r.out)
+  assert.equal(r.items[TAG_ITEM].ok, true, "③ doit PASS avec --pending-release")
+  assert.equal(r.items[SHA_ITEM].ok, true, "④ doit PASS avec --pending-release")
+  assert.match(r.items[TAG_ITEM].detail, /中间态/, "③ doit signaler l'état intermédiaire")
+  assert.doesNotMatch(r.out, /FAIL /, "le drapeau ne doit pas masquer un autre FAIL")
+})
+
+test("#124 : ⑦ lit la ligne de référence française/chinoise, échoue si absente ou incohérente", () => {
+  const { repo, version } = makeRepo({ withTag: true })
+  const MAINT = join(repo, 'MAINTENANCE.md')
+  // Ligne française correcte (le fork) → ⑦ PASS.
+  writeFileSync(MAINT, '| Version de référence | ' + version + ' pour ce registre |\n')
+  let r = runScript(repo)
+  assert.equal(r.items['文档版本行'].ok, true, 'ligne française correcte → ⑦ PASS')
+  // Version française absurde → ⑦ FAIL (le bug #124 : avant, libellé chinois absent → vert).
+  writeFileSync(MAINT, '| Version de référence | 9.9.9 pour ce registre |\n')
+  r = runScript(repo)
+  assert.equal(r.items['文档版本行'].ok, false, 'version française incohérente → ⑦ FAIL')
+  // Ligne chinoise correcte (amont) → ⑦ PASS.
+  writeFileSync(MAINT, '| 当前版本 | ' + version + ' |\n')
+  r = runScript(repo)
+  assert.equal(r.items['文档版本行'].ok, true, 'ligne chinoise correcte → ⑦ PASS')
+  // Aucune ligne de référence → ⑦ FAIL (champ absent, au lieu du saut silencieux d avant).
+  writeFileSync(MAINT, '| Autre chose | rien |\n')
+  r = runScript(repo)
+  assert.equal(r.items['文档版本行'].ok, false, 'ligne de référence absente → ⑦ FAIL')
 })
 
 test('CI=1 与 CI=true 等价（Actions 之外的写法也不能漏）', () => {

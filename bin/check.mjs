@@ -38,6 +38,16 @@ const missing = NEEDED.filter((rel) => !existsSync(join(ROOT, rel)))
 if (missing.length > 0) fail(say`安装副本缺文件：${missing.join('、')}（重装一次）`)
 else ok(say`安装副本完整（${NEEDED.length} 个必需文件都在）`)
 
+// ①b 运行模块可加载吗？—— 真正 import lib/index.js（不启动 DSH）。#121。
+// 2026-11-01 事故：删掉 lib/body.js → lib/index.js import 失败 → 插件整体挂不上，但旧自检
+// 只查 5 个文件的存在性 → 假绿（退出 0，却报安装完整）。真正的 import 才是忠实的检验。
+try {
+  await import(new URL('../lib/index.js', import.meta.url).href)
+  ok(say`运行模块可加载（lib/index.js 及其导入链均可解析）`)
+} catch (error) {
+  fail(say`运行模块缺失或损坏：${String((error && error.message) || error).slice(0, 140)}（重装一次）`)
+}
+
 let version = '?'
 let packageName = ''
 try {
