@@ -16,7 +16,7 @@ importers:
         version: 3.19.0
       '@mycf711/dsh-gate':
         specifier: 0.1.5
-        version: 0.1.5
+        version: link:packages/dsh-gate
     devDependencies:
       acorn:
         specifier: 8.19.0
@@ -47,11 +47,6 @@ packages:
   '@deepseek-ai/schemastery@3.19.0':
     resolution: {integrity: sha512-bDXoYQa7ghAhmdYD5VPlzKxEzJV/aKkz5l4V5h1u06z8GAPN1ROewSjvR9WiXhpa52E9fng8lpH5QdCRIQgnyQ==}
 
-  '@mycf711/dsh-gate@0.1.5':
-    resolution: {integrity: sha512-eWmb7D/juumuq/KsukV8OwD9P95HdOOK7MBqe1Nj+oDRP2pZU3uWv3Xwi2lj2VzQb2dA/PpZgTf7Ym2/d0zeTw==}
-    engines: {node: '>=22.19.0'}
-    hasBin: true
-
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
@@ -78,8 +73,6 @@ snapshots:
     dependencies:
       '@deepseek-ai/cosmokit': 1.9.0
       '@standard-schema/spec': 1.1.0
-
-  '@mycf711/dsh-gate@0.1.5': {}
 
   '@standard-schema/spec@1.1.0': {}
 
