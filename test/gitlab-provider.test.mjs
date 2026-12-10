@@ -441,6 +441,62 @@ test('pollOnce：GitLab 分支——空列表「未变化」、401 标 needsReau
 })
 
 // ---------------------------------------------------------------------------
+// #31 : watermark consommé (lastConsumedAt) vs horodatage de tentative (lastPoll)
+// ---------------------------------------------------------------------------
+
+test("pollOnce #31 : GitLab — le watermark n'avance que sur lot complet ; un échec ne fait pas glisser la fenêtre", async () => {
+  const restore = useTempState('zhuli-gitlab-watermark-', '1')
+  const originalFetch = globalThis.fetch
+  const requested = []
+  let issueStatus = 200
+  let issueBody = '[]'
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    requested.push(url)
+    const pathname = new URL(url).pathname
+    if (/^\/api\/v4\/projects\/([^/]+)\/issues$/.test(pathname)) {
+      return { ok: issueStatus < 400, status: issueStatus, text: async () => issueBody }
+    }
+    if (pathname.includes('/notes')) return { ok: true, status: 200, text: async () => '[]' }
+    if (pathname === '/api/v4/user') return { ok: true, status: 200, text: async () => '{"username":"testbot"}' }
+    return { ok: false, status: 404, text: async () => '{}' }
+  }
+  try {
+    writeGitlabSecret()
+    await start.execute({ repo: 'gitlab:acme/demo' })
+    const entry = mod.__test.readState().watchers['gitlab:acme/demo#' + sessionId]
+
+    // ① Lot complet (vide) → lastConsumedAt (watermark consommé) est posé.
+    issueStatus = 200; issueBody = '[]'
+    await mod.__test.pollOnce(ctx, entry, 60000, null)
+    const consumed = entry.lastConsumedAt
+    assert.ok(consumed, 'lot complet → lastConsumedAt posé')
+    assert.ok(entry.lastPoll, 'lastPoll (tentative) également posé')
+
+    // ② Échec (500) → lastPoll avance (tentative) mais lastConsumedAt reste figé.
+    await new Promise((r) => setTimeout(r, 5))
+    issueStatus = 500; issueBody = '{}'
+    await mod.__test.pollOnce(ctx, entry, 60000, null)
+    assert.equal(entry.lastConsumedAt, consumed, 'échec → watermark figé (la fenêtre ne glisse pas)')
+    assert.notEqual(entry.lastPoll, consumed, 'échec → lastPoll (tentative) avance quand même')
+
+    // ③ Cycle suivant (succès) → updated_after dérivé du watermark figé, pas de lastPoll.
+    //    Avec l'ancien bug (watermark = lastPoll), ce since aurait été lastPoll − 30 min
+    //    (glissé pendant la panne) et les événements du début de panne auraient été perdus.
+    issueStatus = 200; issueBody = '[]'
+    await mod.__test.pollOnce(ctx, entry, 60000, null)
+    const withSince = requested.filter((u) => u.includes('/issues?') && u.includes('updated_after')).pop()
+    assert.ok(withSince, 'le cycle suivant porte updated_after (watermark connu)')
+    const sinceParam = new URL(withSince).searchParams.get('updated_after')
+    const expected = new Date(Date.parse(consumed) - 30 * 60 * 1000).toISOString()
+    assert.equal(sinceParam, expected, "updated_after = lastConsumedAt − 30 min (fenêtre non glissée pendant la panne)")
+  } finally {
+    globalThis.fetch = originalFetch
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
 // fetchLastComments 的 GitLab 分支：逐条 notes + self 判定用 GitLab 登录名
 // ---------------------------------------------------------------------------
 
