@@ -101,13 +101,15 @@ function commitFor(version) {
 
 // 审核 T22 B2：以前只看**本地** tag（`git tag -l`）—— 换一台机器或 clone 浅一点，
 // 就会以为「没有 tag」，于是去重复建已经存在的 Release（或漏掉远端有、本地没有的）。
-// 以**远端**为准，本地取并集。
-const existingTags = new Set(quiet('git', ['tag', '-l']).trim().split(LF).filter(Boolean))
+// #122 : « publié » = tag SUR LE DISTANT (T22 B2 préservé) ; un tag local absent du distant
+// est poussé au lieu d'être skip à tort (reprise après push échoué).
+const localTags = new Set(quiet('git', ['tag', '-l']).trim().split(LF).filter(Boolean))
+const remoteTags = new Set()
 try {
   const remote = quiet('git', ['ls-remote', '--tags', 'origin'])
   for (const line of remote.trim().split(LF)) {
     const name = String(line.split('refs/tags/')[1] || '').replace(/\^\{\}$/, '')
-    if (name) existingTags.add(name)
+    if (name) remoteTags.add(name)
   }
 } catch (error) {
   console.error('读不到远端 tag（离线？）：', String(error.message || error).split(LF)[0])
@@ -138,15 +140,29 @@ for (const entry of todo) {
   if (MAX_CREATE > 0 && createdReleases.length >= MAX_CREATE) break
   const tag = 'v' + entry.version
 
-  if (!existingTags.has(tag)) {
+  // #122 : « publié » = tag SUR LE DISTANT. Un tag local seul nest pas publié — il faut le
+  // pousser vers le distant (reprise après un premier push échoué, clone partiel).
+  if (!remoteTags.has(tag)) {
     const sha = commitFor(entry.version)
     if (!sha) { noCommit.push(entry.version); continue }
     if (!DRY) {
-      run('git', ['tag', tag, sha])
+      if (localTags.has(tag)) {
+        // #122 : le tag existe déjà en LOCAL (reprise) — ne pas le recréer. Vérifier son
+        // identité : sil pointe un autre commit que commitFor(version), divergence de cible
+        // → la signaler et NE PAS pousser le mauvais commit.
+        const localSha = quiet('git', ['rev-parse', '--verify', tag + '^{commit}']).trim()
+        if (localSha && localSha !== sha) {
+          console.error('divergence de cible : ' + tag + ' local ' + localSha.slice(0, 8) + ' ≠ commit attendu ' + sha.slice(0, 8) + ' — tag non poussé')
+          failedTags.push(tag)
+          continue
+        }
+      } else {
+        run('git', ['tag', tag, sha])
+      }
       // 只推新建的这一个：`git push --tags` 会把历史遗留 tag 一起推，
       // 远端已有同名不同 sha 的会整批 reject（v0.2.0 就这样挡过一次）。
       //
-      // 审核 T28 M3：以前推送失败只打一行日志，然后**照样** existingTags.add + createdTags.push ——
+      // 审核 T28 M3：以前推送失败只打一行日志，然后**照样** remoteTags.add + createdTags.push ——
       // 报告里写「已创建」，而远端其实没有这个 tag，用户 checkout 会落到错版本。
       try { run('git', ['push', 'origin', tag]) } catch (error) {
         console.error('tag 推送失败', tag, String(error.stderr || '').slice(0, 200))
@@ -154,7 +170,7 @@ for (const entry of todo) {
         continue // 不记账：既不算「已存在」，也不算「已创建」
       }
     }
-    existingTags.add(tag)
+    remoteTags.add(tag)
     createdTags.push(tag)
   }
   if (TAG_ONLY) continue
