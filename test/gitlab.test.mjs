@@ -13,7 +13,7 @@ import {
   listGitlabItems, fetchGitlabLastComment, fetchGitlabItemComments, addGitlabComment, addGitlabLabel,
   gitlabWhoami, gitlabRepo, getGitlabItem, mapGitlabRepoAccess,
   DEFAULT_ACK_LABEL_GITLAB, isValidGitlabLabel, suggestGitlabLabel, ensureGitlabLabel, gitlabHasLabel, gitlabLabels,
-  listGitlabMrPs, fetchGitlabMrComments, fetchGitlabMrApprovals,
+  listGitlabMrPs, fetchGitlabMrComments, fetchGitlabMrApprovals, fetchGitlabMrPipeline,
 } from '../lib/gitlab.js'
 
 // 真机形状（gitlab-com/www-gitlab-com issue 35366，2026-12-07 实测）
@@ -614,6 +614,46 @@ test('listGitlabMrPs：work_in_progress 老字段也算草稿；首页失败返�
   const bad = await listGitlabMrPs({ repo: 'acme/demo', fetchImpl: async () => ({ ok: false, status: 401, headers: {}, text: async () => '401 Unauthorized' }) })
   assert.equal(bad.ok, false)
   assert.equal(bad.status, 401)
+})
+
+test('fetchGitlabMrPipeline：#40 — détail → trois états distincts (connu / sans pipeline / inconnu)', async () => {
+  // État connu : head_pipeline avec statut.
+  const withPipeline = await fetchGitlabMrPipeline({
+    repo: 'acme/demo', number: 7,
+    fetchImpl: okFetch({ iid: 7, head_pipeline: { id: 77, status: 'running' }, pipeline: null }),
+  })
+  assert.deepEqual(withPipeline, { ok: true, pipelineStatus: 'running', noPipeline: false })
+  // Repli sur `pipeline` quand head_pipeline est null (forme ancienne).
+  const legacy = await fetchGitlabMrPipeline({
+    repo: 'acme/demo', number: 7,
+    fetchImpl: okFetch({ iid: 7, head_pipeline: null, pipeline: { id: 5, status: 'success' } }),
+  })
+  assert.deepEqual(legacy, { ok: true, pipelineStatus: 'success', noPipeline: false })
+  // Détail obtenu, aucun pipeline (champs à null) → « sans pipeline » confirmé.
+  const none = await fetchGitlabMrPipeline({
+    repo: 'acme/demo', number: 7,
+    fetchImpl: okFetch({ iid: 7, head_pipeline: null, pipeline: null }),
+  })
+  assert.deepEqual(none, { ok: true, pipelineStatus: null, noPipeline: true })
+  // Détail illisible (404) → « inconnu » (jamais confondu avec « sans pipeline »).
+  const failed = await fetchGitlabMrPipeline({
+    repo: 'acme/demo', number: 7,
+    fetchImpl: async () => ({ ok: false, status: 404, headers: {}, text: async () => '404 MR Not Found' }),
+  })
+  assert.deepEqual(failed, { ok: false, pipelineStatus: null, noPipeline: false })
+  // Numéro invalide → inconnu, zéro appel au repos.
+  let calls = 0
+  const invalid = await fetchGitlabMrPipeline({ repo: 'acme/demo', number: 'x', fetchImpl: async () => { calls += 1; return okFetch({}) } })
+  assert.equal(invalid.ok, false)
+  assert.equal(calls, 0, 'numéro invalide → aucun appel')
+  // Forme de l'URL : détail d'une MR (pas la liste).
+  const seen = []
+  await fetchGitlabMrPipeline({
+    repo: 'acme/demo', number: 7, token: 'glpat-x',
+    fetchImpl: async (url, init) => { seen.push({ url, init }); return okFetch({ iid: 7, head_pipeline: null, pipeline: null }) },
+  })
+  assert.ok(seen[0].url.includes('/projects/acme%2Fdemo/merge_requests/7'), 'URL détail : ' + seen[0].url)
+  assert.equal(seen[0].init.headers['private-token'], 'glpat-x')
 })
 
 test('fetchGitlabMrComments：notes → PR 评论通道形状（系统注记过滤、URL 带 MR 路径与 only_comments）', async () => {

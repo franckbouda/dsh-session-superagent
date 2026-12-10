@@ -183,6 +183,26 @@ test('cas inversé : buildMrWakeText — locale inconnue retombe sur zh ; GitLab
   assert.ok(!noState.includes('État du MR'), 'idem fr')
 })
 
+test('buildMrWakeText #40 : trois états pipeline distincts — connu / sans pipeline / inconnu (zh+fr)', () => {
+  // État connu (liste ou détail enrichi).
+  const known = buildMrWakeText(mrOpts({ locale: 'fr', mrState: { pipelineStatus: 'success', mergeStatus: 'can_be_merged' } }))
+  assert.match(known, /Pipeline : réussie/)
+  // Détail obtenu, aucun pipeline → « sans pipeline » (confirmé, pas « inconnu »).
+  const none = buildMrWakeText(mrOpts({ locale: 'fr', mrState: { pipelineNone: true, mergeStatus: 'can_be_merged' } }))
+  assert.match(none, /Pipeline : sans pipeline/)
+  // Omission de la liste sans enrichissement (ou détail illisible) → « inconnu ».
+  const unknown = buildMrWakeText(mrOpts({ locale: 'fr', mrState: { mergeStatus: 'can_be_merged' } }))
+  assert.match(unknown, /Pipeline : inconnu/)
+  // zh : les trois états aussi.
+  assert.match(buildMrWakeText(mrOpts({ mrState: { pipelineStatus: 'failed' } })), /流水线：失败/)
+  assert.match(buildMrWakeText(mrOpts({ mrState: { pipelineNone: true } })), /流水线：无流水线/)
+  assert.match(buildMrWakeText(mrOpts({ mrState: {} })), /流水线：未知/)
+  // Les trois états sont mutuellement distincts (le point de #40).
+  assert.notEqual(known, none)
+  assert.notEqual(none, unknown)
+  assert.notEqual(known, unknown)
+})
+
 test('Fusion de deux notifications de revue sans ticket et motifs de sélection localisés', () => {
   const pr = buildPrWakeText(mrOpts({ locale: 'fr', goal: 'Objectif personnalisé' }))
   const mr = buildMrWakeText(mrOpts({ locale: 'fr', base: 'g/s/projet' }))
