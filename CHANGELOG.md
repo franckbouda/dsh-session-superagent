@@ -3,6 +3,20 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.22] - 2026-12-10
+
+Lot dsh-gate (issue #119) — la CLI signale une couche de configuration en JSON invalide
+
+- **#119** : la CLI dsh-gate (`packages/dsh-gate/bin/gate.mjs`) ne vérifiait jamais les erreurs
+  de couche retournées par `loadGateConfig` : un `.superagent/gates.json` projet en JSON invalide
+  faisait charger une config de repli → la CLI sortait **0** avec `ok=true`, sans diagnostic.
+  Désormais une couche **trouvée** (fichier présent) mais illisible ou en JSON invalide échoue en
+  **2** (le code documenté) avec un diagnostic — propagé dans la sortie texte (stderr) ET la sortie
+  JSON (`{ ok:false, code:2, error }`). Une couche **facultative absente** (gates.local.json, etc.)
+  conserve son comportement normal.
+- tests : test/gate-cli.test.mjs (+2 : JSON invalide → 2 en texte et JSON ; couches absentes → normal).
+- compteur de tests : 1829 (1828 réussis + 1 réservé Windows).
+
 ## [0.0.21] - 2026-12-10
 
 Lot autodiagnostic (issue #121) — détection d’un module d’exécution manquant dans le paquet
