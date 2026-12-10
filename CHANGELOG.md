@@ -3,6 +3,19 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.17] - 2026-12-10
+
+Lot veilles (issue #115) — préserver intervalSec à la mise à jour :
+
+- **#115** : la route HTTP `POST /watch` calculait `intervalSec` depuis `body.intervalSec || 60`
+  **sans distinguer création et mise à jour**. Une écriture portant un seul autre champ (comme le
+  panneau qui ne renvoie que l'objectif modifié) omettant `intervalSec` le **réinitialisait à 60**,
+  multipliant par dix la fréquence de poll. Le défaut (60) ne sintroduit plus quà la création ; à
+  la mise à jour, `body.intervalSec` omis → **préserver** la valeur existante (`body.intervalSec
+  !== undefined` détecte « fourni » vs « omis », une maj explicite à 30 reste respected). La réponse
+  reflète désormais la valeur réellement persistée. Le tool `watch_start` préservait déjà.
+- compteur de tests : 1803 (1802 réussis + 1 réservé Windows).
+
 ## [0.0.16] - 2026-12-10
 
 Lot watch_doctor (issue #108) — avertissement « Issues désactivées » adaptatif au type de veille :
