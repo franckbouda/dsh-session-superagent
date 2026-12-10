@@ -3,6 +3,20 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.21] - 2026-12-10
+
+Lot autodiagnostic (issue #121) — détection d’un module d’exécution manquant dans le paquet
+
+- **#121** : l’autodiagnostic du paquet (`bin/check.mjs`) ne vérifiait que l’**existence** de
+  5 fichiers (`NEEDED`). Supprimer `lib/body.js` cassait l’import de `lib/index.js` (le plugin ne
+  se monte plus) mais l’autodiagnostic sortait **0** en annonçant une installation complète.
+  Désormais une vérification ①b effectue un **import réel** de `lib/index.js` (sans démarrer DSH) :
+  si un module de la chaîne est absent ou cassé, l’autodiagnostic échoue (exit 1) et nomme le
+  module. 2 entrées catalogue françaises ajoutées (server-copy.js). Tests :
+  check-module.test.mjs (+2 : paquet complet + hôte éteint → 0 ; module manquant → 1) ; le
+  compteur CLI de server-fr.test.mjs ajusté (2 → 3 OK, la vérif ①b ajoute une ligne OK).
+- compteur de tests : 1825 (1824 réussis + 1 réservé Windows).
+
 ## [0.0.20] - 2026-12-10
 
 Lot forges (issue #105) — approbations GitLab en échec : les notes (canal disponible) restent livrées

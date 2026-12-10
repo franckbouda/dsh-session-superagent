@@ -115,7 +115,7 @@ test('CLI language precedence and counters use the missing-state and failed-prob
   const result = spawnSync(process.execPath, [...args, '--locale', 'fr-CA'], { encoding: 'utf8', env })
   assert.equal(result.status, 0)
   assert.match(result.stdout, /Aucun répertoire d’état/)
-  assert.match(result.stdout, /Autodiagnostic réussi\. Contrôles réussis : 2\. Avertissements : 2\./)
+  assert.match(result.stdout, /Autodiagnostic réussi\. Contrôles réussis : 3\. Avertissements : 2\./)
   assert.doesNotMatch(result.stdout, /[\p{Script=Han}]/u)
   const zh = spawnSync(process.execPath, args, { encoding: 'utf8', env })
   assert.equal(zh.status, 0)
