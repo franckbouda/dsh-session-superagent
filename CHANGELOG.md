@@ -3,6 +3,21 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.19] - 2026-12-10
+
+Lot forges (issue #104) — recherche de labels Gitee paginée fiable, partagée entre diagnostic et création :
+
+- **#104** : `ensureGiteeLabel` (lib/gitee.js) lisait au maximum 5 pages (500 labels) puis
+  créait **aveuglément** — un label en position 501+ était jugé « absent » → POST refusé par la
+  forge (il existe déjà). Et `giteeLabels` (diagnostic doctor) ne lisait que la 1re page → faux
+  « label absent » sur les dépôts à >100 labels. Désormais une recherche paginée **fiable et
+  partagée** (`listGiteeAllLabels`, plafond 50 pages = 5000 labels, épuisement confirmé par page
+  partielle) : `ensureGiteeLabel` ne crée **plus après une recherche incomplète**
+  (`list-incomplete`), traite le 409 en succès idempotent, et `giteeLabels` expose `truncated`.
+  Miroir du fix GitLab #37 déjà en place. Tests : gitee.test.mjs (5 : label en page 6, absence
+  confirmée, interruption d une recherche, plafond → list-incomplete, giteeLabels truncated).
+- compteur de tests : 1818 (1817 réussis + 1 réservé Windows).
+
 ## [0.0.18] - 2026-12-10
 
 Lot veilles (issue #106) — prochaine plage de veille calculée à l'heure locale malgré le changement d'heure :

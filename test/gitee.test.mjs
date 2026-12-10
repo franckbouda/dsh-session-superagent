@@ -563,3 +563,97 @@ test('#101 : échec en deuxième page → truncated (le caller préserve le curs
   assert.equal(out.ok, true, 'la page 1 est utile : ok même si la page 2 échoue')
   assert.equal(out.truncated, true, 'échec page 2 → lot incomplet → truncated (curseur préservé)')
 })
+
+// ---- #104 : recherche de labels paginee fiable (partagee entre diagnostic et creation) ----
+// Extraction de la page par indexOf+parseInt (pas de regex) ; mocks en guillemets simples
+// + concatenation (pas de backtick/interpolation) ; label ASCII valide pour isValidGiteeLabel.
+function mkLabelFetch(labelName, labelPage, failPage) {
+  return async (url, init) => {
+    if (init && init.method === 'POST') return { ok: true, status: 201, text: async () => '{}' }
+    const u = String(url)
+    const query = u.slice(u.indexOf('?') + 1)
+    const pageParam = query.split('&').find((p) => p.startsWith('page=')) || ''
+    const page = Number(pageParam.slice(5)) || 1
+    if (failPage && page === failPage) return { ok: false, status: 503, text: async () => 'unavailable' }
+    let items
+    if (page < labelPage) items = Array.from({ length: 100 }, (_, i) => ({ name: 'filler-' + page + '-' + i }))
+    else if (page === labelPage) items = [{ name: labelName }, { name: 'tail-a' }, { name: 'tail-b' }]
+    else items = []
+    return { ok: true, status: 200, text: async () => JSON.stringify(items) }
+  }
+}
+
+test("#104 : label en page 6 (au-dela de l'ancien plafond de 5 pages) -> trouve, pas de POST", async () => {
+  const { ensureGiteeLabel } = giteeModule
+  let posts = 0
+  const inner = mkLabelFetch('ack-label-104', 6, 0)
+  const f = async (url, init) => { if (init && init.method === 'POST') posts += 1; return inner(url, init) }
+  const res = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: 'ack-label-104', fetchImpl: f })
+  assert.deepEqual(res, { ok: true, created: false, reason: 'already-exists' }, 'trouve en page 6 -> already-exists')
+  assert.equal(posts, 0, 'label deja existant -> aucun POST')
+})
+
+test("#104 : absence confirmee (page partielle sans le label) -> creation POST", async () => {
+  const { ensureGiteeLabel } = giteeModule
+  let posts = 0
+  // Pages 1-2 pleines (100), page 3 partielle (50, sans le label) -> recherche complete -> creation.
+  const f = async (url, init) => {
+    if (init && init.method === 'POST') { posts += 1; return { ok: true, status: 201, text: async () => '{}' } }
+    const u = String(url)
+    const query = u.slice(u.indexOf('?') + 1)
+    const pageParam = query.split('&').find((p) => p.startsWith('page=')) || ''
+    const page = Number(pageParam.slice(5)) || 1
+    let items
+    if (page < 3) items = Array.from({ length: 100 }, (_, i) => ({ name: 'filler-' + page + '-' + i }))
+    else if (page === 3) items = Array.from({ length: 50 }, (_, i) => ({ name: 'tail-' + i }))
+    else items = []
+    return { ok: true, status: 200, text: async () => JSON.stringify(items) }
+  }
+  const res = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: 'nouveau-label', fetchImpl: f })
+  assert.deepEqual(res, { ok: true, created: true, reason: 'created' }, 'absence confirmee -> creation')
+  assert.equal(posts, 1, 'un seul POST (la creation)')
+})
+
+test("#104 : interruption d'une recherche (page en echec) -> list-failed, aucun POST", async () => {
+  const { ensureGiteeLabel } = giteeModule
+  let posts = 0
+  const f = async (url, init) => {
+    if (init && init.method === 'POST') { posts += 1; return { ok: true, status: 201, text: async () => '{}' } }
+    const u = String(url)
+    const query = u.slice(u.indexOf('?') + 1)
+    const pageParam = query.split('&').find((p) => p.startsWith('page=')) || ''
+    const page = Number(pageParam.slice(5)) || 1
+    if (page === 2) return { ok: false, status: 503, text: async () => 'unavailable' }
+    return { ok: true, status: 200, text: async () => JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ name: 'f-' + page + '-' + i }))) }
+  }
+  const res = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: 'ack-label-104', fetchImpl: f })
+  assert.equal(res.ok, false)
+  assert.equal(res.reason, 'list-failed', 'recherche interrompue -> list-failed')
+  assert.equal(posts, 0, 'recherche echouee -> aucun POST')
+})
+
+test("#104 : plafond atteint sans epuisement confirme -> list-incomplete, aucun POST", async () => {
+  const { ensureGiteeLabel } = giteeModule
+  let posts = 0
+  // Toutes les pages sont pleines (100) : le plafond (GITEE_LABEL_MAX_PAGES) est atteint
+  // sans page partielle -> recherche INCOMPLETE -> aucune creation (exigence #104).
+  const f = async (url, init) => {
+    if (init && init.method === 'POST') { posts += 1; return { ok: true, status: 201, text: async () => '{}' } }
+    return { ok: true, status: 200, text: async () => JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ name: 'cap-' + i }))) }
+  }
+  const res = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: 'jamais-present', fetchImpl: f })
+  assert.equal(res.ok, false)
+  assert.equal(res.reason, 'list-incomplete', 'plafond sans epuisement -> list-incomplete')
+  assert.equal(posts, 0, 'recherche incomplete -> aucun POST (exigence #104)')
+})
+
+test("#104 : giteeLabels (diagnostic) trouve un label en page 6 + truncated au plafond", async () => {
+  const { giteeLabels, giteeHasLabel } = giteeModule
+  const found = await giteeLabels({ repo: 'o/r', token: 't', fetchImpl: mkLabelFetch('ack-label-104', 6, 0) })
+  assert.equal(found.ok, true)
+  assert.equal(found.truncated, false, 'epuisement confirme -> truncated false')
+  assert.equal(giteeHasLabel(found.data, 'ack-label-104'), true, 'label de la page 6 present dans le listing')
+  const cap = async () => ({ ok: true, status: 200, text: async () => JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ name: 'c-' + i }))) })
+  const resCap = await giteeLabels({ repo: 'o/r', token: 't', fetchImpl: cap })
+  assert.equal(resCap.truncated, true, 'plafond atteint sans epuisement -> truncated true')
+})
