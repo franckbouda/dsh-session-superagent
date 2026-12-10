@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { join } from 'node:path'
 import { tempDir, assertTempStateDir } from './fixtures/tmpdir.mjs'
 
 const dir = tempDir('zhuli-modular-routes-')
@@ -21,10 +24,15 @@ const ctx = {
   agents: { currentInitiator: () => agent, get: () => agent },
   get: () => null, on() {}, effect: (fn) => fn(), inject: () => {},
 }
-mod.apply(ctx)
+mod.apply(ctx, { providers: [{
+  name: 'fake', capabilities: () => ['issues', 'ack'],
+  list: async () => ({ ok: true, items: [] }), keyOf: (item) => String(item.number),
+  cursorOf: (item) => String(item.updated_at || ''), compareCursor: (left, right) => left === right,
+  acknowledge: async ({ number }) => ({ ok: true, cursor: 'fake:' + number }),
+}] })
 
 async function call(path, method = 'GET', body = null, origin = '') {
-  const handler = routes.get(path)
+  const handler = routes.get(path.split('?')[0])
   assert.equal(typeof handler, 'function', path)
   const req = new EventEmitter()
   req.method = method
@@ -87,7 +95,9 @@ test('watch_start 显式 executionMode=worker 才创建 worker 守，默认仍 i
 })
 
 test('draft 旧 revision 409，成功保存推进 revision 且不被旧标签页覆盖', async () => {
-  const revision = mod.__test.readState().draft ? mod.__test.readState().draft.revision : 0
+  const before = await call('/session-superagent/draft?scope=global')
+  assert.equal(before.status, 200)
+  const revision = before.json().draft?.revision ?? 0
   const first = await call('/session-superagent/draft', 'POST', { ticketId: 'ticket:github:o/r#1', body: 'client-A', revision })
   assert.equal(first.status, 200)
   assert.equal(first.json().draft.revision, revision + 1)
@@ -158,4 +168,140 @@ test('worker pause/resume-processing 持久化并反映到 /state', async () => 
 test('模块化写路由拒绝跨站请求', async () => {
   const res = await call('/session-superagent/outbox', 'POST', {}, 'https://evil.example')
   assert.equal(res.status, 403)
+})
+
+async function recordTicket(repo, executionMode) {
+  const entry = { provider: 'fake', repo, sessionId: agent.id, workdir: dir, executionMode }
+  const { ticket, assignment } = await mod.__test.recordRuntimeDelivery(entry, {
+    number: 1, title: 'Lifecycle', updated_at: '2026-11-22T00:00:00Z',
+  })
+  return { entry, ticket, assignment }
+}
+
+function assertTicketState(ticket, status, reason = null) {
+  const state = mod.__test.readState()
+  assert.equal(state.tickets[ticket.id].status, status)
+  assert.equal(state.tickets[ticket.id].endReason, reason)
+  assert.equal(state.assignments[ticket.assignmentId].status, status)
+  const subscription = state.subscriptions.subscriptions[ticket.threadKey]
+  assert.equal(subscription.ticketStatus, status)
+  assert.equal(subscription.endReason, reason)
+  return state
+}
+
+for (const [assignedMode, watcherMode] of [['worker', 'inline'], ['inline', 'worker']]) {
+  test(`ACK #112: ${assignedMode} → ${watcherMode} follows the persisted assignment`, async (t) => {
+    const repo = 'o/ack-' + assignedMode
+    const { entry, ticket, assignment } = await recordTicket(repo, assignedMode)
+    const id = repo + '#' + agent.id
+    const saved = mod.__test.writeState({ watchers: { [id]: { ...entry, id, enabled: true, intervalSec: 60, executionMode: watcherMode } } })
+    assert.equal(saved.writeError, undefined)
+    assert.equal(saved.watchers[id].executionMode, watcherMode)
+    assert.equal(assignment.sessionId, assignedMode === 'worker' ? 'worker-' + ticket.id : agent.id)
+    const resolves = []
+    const cancels = []
+    ctx.sessionController = {
+      async resolveAgent(sessionId) {
+        resolves.push(sessionId)
+        if (assignedMode === 'inline') return { error: { code: 'session/not-found', message: 'no worker was created' } }
+        return { agent: { cancel: (reason) => cancels.push(reason.reason) } }
+      },
+    }
+    t.after(() => { delete ctx.sessionController })
+
+    const ack = tools.find((tool) => tool.name === 'watch_ack')
+    const result = JSON.parse(await ack.execute({ repo, number: 1, format: 'json' }))
+    assert.deepEqual(resolves, assignedMode === 'worker' ? [assignment.sessionId] : [])
+    assert.deepEqual(cancels, assignedMode === 'worker' ? ['completed'] : [])
+    assert.equal(result.ok, true, JSON.stringify(result))
+    assert.deepEqual(result.acked, ['1'])
+    assertTicketState(ticket, 'ended', 'completed')
+  })
+}
+
+test('Stop #113: retrying a real CAS conflict cancels the worker only once', async (t) => {
+  const { ticket, assignment } = await recordTicket('o/cas-stop', 'worker')
+  const version = mod.__test.readState().modularVersion
+  const cancels = []
+  ctx.sessionController = {
+    async resolveAgent(sessionId) {
+      assert.equal(sessionId, assignment.sessionId)
+      return { agent: { cancel(reason) {
+        cancels.push(reason.reason)
+        if (cancels.length === 1) {
+          // Commit another modular change while stop is awaiting the host port.
+          const written = mod.__test.commitModularState(version, (disk) => ({ ...disk, executorPaused: true }))
+          assert.equal(written.modularVersion, version + 1)
+          assert.equal(written.writeError, undefined)
+        }
+      } } }
+    },
+  }
+  t.after(() => { delete ctx.sessionController })
+
+  const stop = { action: 'stop', ticketId: ticket.id, eventId: 'stop-cas' }
+  const result = await call('/session-superagent/tickets', 'POST', stop)
+  assert.equal(result.status, 200, JSON.stringify(result.json()))
+  assert.equal(result.json().ticket.status, 'ended')
+  assert.equal(result.json().assignment.status, 'ended')
+  const state = assertTicketState(ticket, 'ended', 'human-stop')
+  assert.equal(state.modularVersion, version + 2)
+  assert.equal(state.executorPaused, true)
+  assert.deepEqual(cancels, ['human-stop'])
+
+  const repeated = await call('/session-superagent/tickets', 'POST', stop)
+  assert.equal(repeated.status, 200, JSON.stringify(repeated.json()))
+  assert.deepEqual(cancels, ['human-stop'])
+})
+
+test('Stop #113: a cancellation error leaves the assignment active and can be retried', async (t) => {
+  const { ticket } = await recordTicket('o/error-stop', 'worker')
+  let cancels = 0
+  ctx.sessionController = {
+    async resolveAgent() {
+      return { agent: { cancel() {
+        cancels++
+        if (cancels === 1) throw new Error('test worker cancellation failed')
+      } } }
+    },
+  }
+  t.after(() => { delete ctx.sessionController })
+
+  const stop = { action: 'stop', ticketId: ticket.id }
+  const failed = await call('/session-superagent/tickets', 'POST', stop)
+  assert.equal(failed.status, 409)
+  assert.equal(failed.json().error, 'test worker cancellation failed')
+  assert.equal(cancels, 1)
+  assertTicketState(ticket, 'assigned')
+
+  const retried = await call('/session-superagent/tickets', 'POST', stop)
+  assert.equal(retried.status, 200, JSON.stringify(retried.json()))
+  assert.equal(cancels, 2)
+  assertTicketState(ticket, 'ended', 'human-stop')
+})
+
+test('Stop #113: reports a failed commit rather than claiming the ticket ended', async (t) => {
+  const { ticket } = await recordTicket('o/write-error-stop', 'worker')
+  const version = mod.__test.readState().modularVersion
+  let cancels = 0
+  ctx.sessionController = {
+    async resolveAgent() { return { agent: { cancel() { cancels++ } } } },
+  }
+  t.after(() => { delete ctx.sessionController })
+
+  const writeFile = fs.writeFileSync
+  const stub = t.mock.method(fs, 'writeFileSync', (path, ...args) => {
+    if (typeof path === 'string' && path.startsWith(join(dir, 'watchers.json.')) && path.endsWith('.tmp')) {
+      throw new Error('test state write failed')
+    }
+    return writeFile(path, ...args)
+  })
+  syncBuiltinESMExports()
+  t.after(() => { stub.mock.restore(); syncBuiltinESMExports() })
+
+  const result = await call('/session-superagent/tickets', 'POST', { action: 'stop', ticketId: ticket.id })
+  assert.equal(result.status, 409)
+  assert.equal(result.json().error, 'test state write failed')
+  assert.equal(cancels, 1)
+  assert.equal(assertTicketState(ticket, 'assigned').modularVersion, version)
 })
