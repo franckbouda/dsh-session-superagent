@@ -265,3 +265,23 @@ test('listModels：缺 baseURL 或非 2xx 抛错', async () => {
     /HTTP 500/,
   )
 })
+
+test('#118 : refus modèle sans issue détaillée → diagnostic générique + ok=false en mode block', async () => {
+  const cfg = config({ mode: 'block' })
+  const fetchImpl = chatReply('{"pass":false,"issues":[]}')
+  const result = await semanticReview('texte', cfg, { trigger: 'merge', fetchImpl })
+  assert.equal(result.ok, false, 'le refus doit être conservé en mode block')
+  assert.equal(result.skipped, false)
+  assert.ok(result.hits.length >= 1, 'un diagnostic générique doit être fourni')
+  assert.equal(result.hits[0].id, 'semantic-refusal')
+  assert.equal(result.hits[0].severity, 'error')
+})
+
+test('#118 : refus modèle sans issue → mode warn ne bloque pas mais garde un diagnostic', async () => {
+  const cfg = config({ mode: 'warn' })
+  const fetchImpl = chatReply('{"pass":false,"issues":[]}')
+  const result = await semanticReview('texte', cfg, { trigger: 'merge', fetchImpl })
+  assert.equal(result.ok, true, 'le mode warn ne bloque pas')
+  assert.ok(result.hits.length >= 1)
+  assert.equal(result.hits[0].severity, 'warn')
+})

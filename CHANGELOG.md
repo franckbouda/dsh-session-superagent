@@ -3,6 +3,13 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.23] - 2026-12-10
+
+Lot dsh-gate (issue #118) — un refus sémantique du modèle sans détail est honoré en mode bloquant
+
+- **#118** : `semanticReview` (packages/dsh-gate/lib/semantic.js) calculait `ok` depuis `parsed.pass`, mais ne produisait des `hits` que depuis `parsed.issues`. Un modèle répondant `pass=false` avec une **liste d'issues vide** renvoyait donc `{ ok:false, hits:[] }` : comme le verdict global (`createGate().check()` comme la CLI dsh-gate) est calculé **sur les hits**, le refus était silencieusement avalé → `ok=true`. Désormais un refus sans issue détaillée produit un **diagnostic générique** (`semantic-refusal`) : refus conservé en mode `block` (exit 1), simple avertissement en mode `warn`.
+- tests : packages/dsh-gate/test/semantic.test.mjs (+2 : refus sans issue → ok=false + diagnostic en block ; mode warn → ok=true + diagnostic) ; test/gates.test.mjs (+1 : createGate().check() conserve le refus).
+- compteur de tests : 1833 (1832 réussis + 1 réservé Windows).
 ## [0.0.22] - 2026-12-10
 
 Lot dsh-gate (issue #119) — la CLI signale une couche de configuration en JSON invalide
