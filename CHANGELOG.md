@@ -3,6 +3,21 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.11] - 2026-12-10
+
+Lot polling (issue #101) — pagination des listes Gitee :
+
+- **#101** : `listGiteeItems` pagine désormais les DEUX listes (issues + pulls) au-delà
+  de la première page, borné par `maxPages` (défaut 5). Auparavant une seule page était
+  lue + `truncated` dès qu'elle était pleine — un dépôt avec exactement `perPage` issues
+  bloquait la veille « nouveaux commentaires uniquement » (page pleine → truncated à
+  chaque cycle → watermark jamais avancé → les deux mêmes requêtes répétées sans
+  progresser, aucune observation enregistrée). Désormais une page pleine ne signifie plus
+  « tronqué » : on vérifie qu'il reste une page (19/20/21 issues couverts) ; échec d'une
+  page intermédiaire → `truncated` (lot incomplet — le caller préserve le curseur, motif
+  G3, renforcé par le watermark `lastConsumedAt` de #31) ;
+- compteur de tests : 1784 (1783 réussis + 1 réservé Windows).
+
 ## [0.0.10] - 2026-12-10
 
 Premier lot des constats d'audit (issue #137) :

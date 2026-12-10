@@ -520,3 +520,46 @@ test('listGiteePrs：没有编号的条目跳过（别收成 number=0 的脏 PR�
   assert.equal(out.prs.length, 1)
   assert.equal(out.prs[0].number, 14, '字符串编号也能收，统一成数字')
 })
+
+// #101 : pagination des DEUX listes Gitee — une page pleine ne bloque plus la veille.
+// Bug d'origine : une seule page lue + truncated dès qu'elle est pleine → un dépôt avec
+// exactement perPage issues bloquait la veille « nouveaux commentaires » (truncated à
+// chaque cycle, watermark jamais avancé, les deux mêmes requêtes répétées sans progresser).
+test('#101 : 19/20/21 issues — paginé, plus de truncated faux sur page pleine', async () => {
+  const mk = (issuePages) => async (url) => {
+    const u = new URL(url)
+    const page = Number(u.searchParams.get('page') || 1)
+    const data = u.pathname.includes('/pulls') ? [] : (issuePages[page - 1] || [])
+    return { ok: true, status: 200, text: async () => JSON.stringify(data) }
+  }
+  const items = (n) => Array.from({ length: n }, (_, i) => ({ number: i + 1, state: 'open', updated_at: '2026-11-01T00:00:00Z' }))
+
+  // 19 (< perPage 20) : une page suffit, pas de troncature.
+  const a = await listGiteeItems({ repo: 'o/r', perPage: 20, fetchImpl: mk([items(19)]) })
+  assert.equal(a.truncated, false)
+  assert.equal(a.items.length, 19)
+
+  // 20 (= perPage) : LE bug #101 — avant, page pleine → truncated → veille bloquée.
+  // Maintenant : page 2 vide → complétude confirmée → pas de troncature, les 20 sont lus.
+  const b = await listGiteeItems({ repo: 'o/r', perPage: 20, fetchImpl: mk([items(20), items(0)]) })
+  assert.equal(b.truncated, false, '20 issues = page pleine + page 2 vide → complet, pas tronqué')
+  assert.equal(b.items.length, 20)
+
+  // 21 (> perPage) : page 2 (1 issue) → complet, 21 éléments lus.
+  const c = await listGiteeItems({ repo: 'o/r', perPage: 20, fetchImpl: mk([items(20), items(1)]) })
+  assert.equal(c.truncated, false)
+  assert.equal(c.items.length, 21)
+})
+
+test('#101 : échec en deuxième page → truncated (le caller préserve le curseur, G3)', async () => {
+  const fetchImpl = async (url) => {
+    const u = new URL(url)
+    const page = Number(u.searchParams.get('page') || 1)
+    if (u.pathname.includes('/pulls')) return { ok: true, status: 200, text: async () => '[]' }
+    if (page === 1) return { ok: true, status: 200, text: async () => JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ number: i + 1, state: 'open', updated_at: '2026-11-01T00:00:00Z' }))) }
+    return { ok: false, status: 503, text: async () => 'boom' }
+  }
+  const out = await listGiteeItems({ repo: 'o/r', perPage: 20, fetchImpl })
+  assert.equal(out.ok, true, 'la page 1 est utile : ok même si la page 2 échoue')
+  assert.equal(out.truncated, true, 'échec page 2 → lot incomplet → truncated (curseur préservé)')
+})
