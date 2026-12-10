@@ -1,5 +1,4 @@
-# Just rely on GitHub Actions: This project has zero runtime dependencies (both dependencies and devDependencies are empty),
-# but the versions of actions will quietly fall behind (actions/checkout@v4 is already at v7, and nobody will proactively tell you).
+# Suivre les actions et les dépendances npm externes à la racine.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -11,3 +10,10 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Versionnée dans packages/dsh-gate, pas depuis le registre npm.
+      - dependency-name: '@mycf711/dsh-gate'

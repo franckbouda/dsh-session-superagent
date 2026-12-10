@@ -48,6 +48,40 @@ for (const file of files) {
   }
 }
 
+// Les liens d’assistance sont des URL littérales sur une seule ligne dans ce YAML.
+// Pour les fichiers du fork sur main, vérifier le candidat local plutôt que le réseau.
+const contactConfig = '.github/ISSUE_TEMPLATE/config.yml'
+const mainDocPrefix = '/franckbouda/dsh-session-superagent/blob/main/'
+const contactProblems = []
+let contactCount = 0
+try {
+  const config = readFileSync(join(ROOT, contactConfig), 'utf8')
+  for (const [, value] of config.matchAll(/^[ \t]+(?:-[ \t]+)?url:[ \t]*(.*)$/gm)) {
+    contactCount += 1
+    const literal = value.match(/^(?:"([^"]+)"|'([^']+)'|([^\s"']+))(?:[ \t]+#.*)?$/)
+    const link = literal?.[1] ?? literal?.[2] ?? literal?.[3]
+    try {
+      const url = new URL(link)
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error('URL HTTPS attendue')
+      if (url.hostname === 'github.com' && url.pathname.startsWith(mainDocPrefix)) {
+        const path = decodeURIComponent(url.pathname.slice(mainDocPrefix.length))
+        if (!path || path.split(/[\\/]/).some((part) => !part || part === '.' || part === '..')
+          || !statSync(join(ROOT, path), { throwIfNoEntry: false })?.isFile()) throw new Error('fichier local introuvable')
+      }
+    } catch (error) {
+      contactProblems.push((link || value) + ' (' + error.message + ')')
+    }
+  }
+  if (contactCount === 0) contactProblems.push('aucune URL d’assistance à vérifier')
+} catch (error) {
+  contactProblems.push('configuration illisible (' + error.code + ')')
+}
+if (contactProblems.length) {
+  for (const problem of contactProblems) console.log('FAIL ' + contactConfig + ' → ' + problem)
+} else {
+  console.log('PASS Liens d’assistance (' + contactCount + ')')
+}
+
 // L’index français est la seule entrée de la base de connaissances.
 const kbDir = join(ROOT, 'docs', 'kb')
 const index = readFileSync(join(kbDir, 'README.md'), 'utf8')
@@ -113,4 +147,4 @@ if (indexProblems.length > 0) {
 } else {
   console.log('PASS Index de la base de connaissances (' + kbArticles.size + ' fiches dans ' + sections.size + ' rubriques)')
 }
-if (problems.length > 0 || indexProblems.length > 0) process.exitCode = 1
+if (problems.length > 0 || contactProblems.length > 0 || indexProblems.length > 0) process.exitCode = 1
