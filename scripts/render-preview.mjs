@@ -247,9 +247,20 @@ function render(node) {
   const parts = []
   if (props.className) parts.push(attr('class', props.className))
   if (props.style) parts.push(attr('style', styleToCss(props.style)))
+  // #129 : 标识与 label/champ  association —— htmlFor 在 HTML 里叫 for，控件的 id 决定关联是否成立。
+  if (props.id !== undefined && props.id !== false) parts.push(attr('id', props.id))
+  if (props.htmlFor !== undefined && props.htmlFor !== false) parts.push(attr('for', props.htmlFor))
+  if (props.name !== undefined && props.name !== false) parts.push(attr('name', props.name))
+  // #129 : data-* / aria-* 是枚举属性，全部序列化 —— data-scope 标记会话上下文，
+  // aria-labelledby / aria-controls / aria-describedby / aria-live 等保留状态。
+  // 以前是固定白名单，没列到的属性（尤其 data-scope）被静默丢弃，
+  // 于是「会话右栏专属 CSS」在预览里永远不生效。
+  for (const key of Object.keys(props)) {
+    if (/^(data-|aria-)/.test(key) && props[key] !== undefined && props[key] !== false) parts.push(attr(key, props[key]))
+  }
   // svg 的 width/height/viewBox 必须在白名单里：否则图标拿不到尺寸，量出来的按钮高 28px、内容 89px
   // （T2 出图时发现的工装缺陷 —— 面板没问题，是预览工具把它画坏了）
-  for (const key of ['data-tone', 'data-state', 'data-open', 'data-stage', 'role', 'title', 'aria-label', 'aria-current', 'aria-selected', 'aria-pressed', 'aria-expanded', 'aria-checked', 'aria-modal', 'aria-hidden', 'type', 'placeholder', 'value', 'disabled', 'width', 'height', 'viewBox', 'fill', 'stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'd', 'x', 'y', 'rx', 'ry', 'cx', 'cy', 'r', 'points', 'transform', 'xmlns']) {
+  for (const key of ['role', 'title', 'type', 'placeholder', 'value', 'disabled', 'width', 'height', 'viewBox', 'fill', 'stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'd', 'x', 'y', 'rx', 'ry', 'cx', 'cy', 'r', 'points', 'transform', 'xmlns']) {
     if (props[key] !== undefined && props[key] !== false) parts.push(attr(key, props[key]))
   }
   if (keyIsVoid(tag)) return '<' + tag + parts.join('') + '>'
@@ -509,7 +520,10 @@ const sessionSectionsForTheme = sessionShown.map((scenario) => {
   hookQueue = scenario.hooks
   hookIndex = 0
   const tree = SessionDesk({ sessionId: 's1' })
-  return '<h2 class="preview-title">' + scenario.name + '</h2>' + '<div class="preview-frame">' + render(tree) + '</div>'
+  // #129 : le volet de session est un cadre à part — il reprend sa largeur réelle
+  // (520 px en bureau, 350 px en mode étroit, d'après le banc de session du dépôt)
+  // pour que ses sélecteurs CSS dédiés s'appliquent enfin dans l'aperçu.
+  return '<h2 class="preview-title">' + scenario.name + '</h2>' + '<div class="preview-frame preview-frame--session">' + render(tree) + '</div>'
 }).join('')
 
 const headerSection = (() => {
@@ -555,6 +569,11 @@ const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板
   + (process.argv.includes('--mobile') ? '.preview-frame{width:600px !important}' : '')
   + '.preview-frame{width:900px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l3);'
   + 'border-radius:12px;min-height:120px;max-height:820px;overflow:auto;color:var(--dsw-alias-label-primary)}'
+  // #129 : largeur réelle du volet de session — 520 px en bureau (banc de session : minmax(0,520px)) ;
+  // en mode étroit le banc passe à 50vw, soit 350 px à 700 px de viewport. La règle sans !important
+  // suit .preview-frame ; la règle mobile suit la règle 600px !important et gagne à l'ordre source.
+  + '.preview-frame--session{width:520px}'
+  + (process.argv.includes('--mobile') ? '.preview-frame--session{width:350px !important}' : '')
   + '.dt-page{height:auto!important;max-height:none!important}'
   + '.preview-popover svg{width:20px;height:20px;display:block}'
   + '.preview-popover button{height:20px}'
@@ -576,6 +595,12 @@ const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板
     ? (process.argv.includes('--dark') ? themePopover(sample('深色主题', 'Thème sombre'), darkTokens) : themePopover(sample('浅色主题', 'Thème clair'), lightTokens) + themePopover(sample('深色主题', 'Thème sombre'), darkTokens))
     : (process.argv.includes('--dark') ? themeBlock(sample('深色主题', 'Thème sombre'), darkTokens) : themeBlock(sample('浅色主题', 'Thème clair'), lightTokens) + themeBlock(sample('深色主题', 'Thème sombre'), darkTokens)))
 
-writeFileSync(outArg, html)
+// #129 : chaque cadre reçoit un identifiant distinct (preview-frame-N), attribué dans l'ordre
+// du document — les deux thèmes partagent le même fichier, les identifiants restent donc uniques.
+// Les outils de mesure ciblent ainsi un cadre précis sans deviner sa position.
+let frameSerial = 0
+const identifiedHtml = html.replace(/<div class="preview-frame/g, () => '<div id="preview-frame-' + (++frameSerial) + '" class="preview-frame')
+
+writeFileSync(outArg, identifiedHtml)
 console.log(sample('已写出：', 'Fichier généré : ') + outArg)
-console.log(sample('字节：', 'Taille en octets : ') + Buffer.byteLength(html))
+console.log(sample('字节：', 'Taille en octets : ') + Buffer.byteLength(identifiedHtml))
