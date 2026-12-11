@@ -5760,24 +5760,33 @@ test('门禁 StrictMode 双挂载：cleanup 后 effect 重跑要复位 alive（U
   assert.deepEqual(panel.violations(), [])
 })
 
-test('门禁作用域：接官方 SegmentedControl，缺导出回退也有方向键/Home/End/跳过 disabled（Q2-F4）', () => {
+test('门禁作用域：单选分段一律本地 radio group（issue 157），方向键/Home/End/跳过 disabled 保留', () => {
   const options = [
     { value: 'default', label: '默认（只读）' },
     { value: 'user', label: '我的', disabled: true },
     { value: 'project', label: '项目' },
   ]
 
-  // 有官方导出：原样委托，id/options/value/label/disabled 全转发（缺导出才允许回退）。
+  // issue 157 : le SegmentedControl de l'hôte expose des onglets (role=tab) avec aria-controls
+  // vers un panneau absent du document. Un choix qui sélectionne une valeur de formulaire est
+  // un choix unique — la primitive appropriée est un groupe radio nommé. La délégation est
+  // donc supprimée : même avec primitives.SegmentedControl, la sémantique radio locale
+  // (radiogroup/radio, arrêt Tab roving, focus suivant la sélection) s'applique.
   const host = loadFallbackA11y({ primitives: { SegmentedControl: 'host-segmented' } })
-  const delegated = host.internals.SegmentedControl({
+  const hostMounted = host.mount(host.internals.SegmentedControl, {
     id: 'gate-scope', options, value: 'default', label: '门禁作用域', disabled: true, onChange() {},
   })
-  assert.equal(delegated.type, 'host-segmented', '有 primitives.SegmentedControl 时必须委托官方组件')
-  assert.equal(delegated.props.id, 'gate-scope')
-  assert.equal(delegated.props.value, 'default')
-  assert.equal(delegated.props.label, '门禁作用域')
-  assert.equal(delegated.props.disabled, true)
-  assert.equal(delegated.props.options, options)
+  const hostNodes = hostMounted.render()
+  assert.ok(hostNodes.every((node) => node.type !== 'host-segmented'),
+    'issue 157 : la délégation au primitif hôte est supprimée')
+  const hostGroup = hostNodes.find((node) => node.props && node.props.role === 'radiogroup')
+  assert.ok(hostGroup, 'issue 157 : un choix unique de formulaire reste un groupe radio nommé')
+  assert.equal(hostGroup.props.id, 'gate-scope')
+  assert.equal(hostGroup.props['aria-label'], '门禁作用域')
+  const hostRadios = hostNodes.filter((node) => node.props && node.props.role === 'radio')
+  assert.deepEqual(hostRadios.map((node) => node.props['aria-checked']), [true, false, false])
+  assert.deepEqual(hostRadios.map((node) => node.props.tabIndex), [0, -1, -1],
+    'issue 157 : un seul arrêt Tab même avec un primitif hôte présent')
 
   // 缺导出：本地回退也要有官方同款键盘行为与 radios 语义。
   const fallback = loadFallbackA11y()

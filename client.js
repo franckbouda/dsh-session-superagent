@@ -435,7 +435,6 @@ window.__ModuleLoader__.load({
     let hostInput = null
     let hostSwitch = null
     let hostSegmentedTabs = null
-    let hostSegmentedControl = null
     let hostTag = null
     let hostStateDot = null
     let hostPill = null
@@ -454,8 +453,9 @@ window.__ModuleLoader__.load({
       hostSwitch = primitives.Switch || null
       // SegmentedTabs 同样独立探测：缺导出时完整保留下方 SegTabs，不影响其它原语。
       hostSegmentedTabs = primitives.SegmentedTabs || null
-      // SegmentedControl 与 SegmentedTabs 是两个导出：缺导出时回退本地单选分段（方向键/Home/End 同语义）。
-      hostSegmentedControl = primitives.SegmentedControl || null
+      // issue 157 : SegmentedControl n'est volontairement PAS délégué à l'hôte — son
+      // composant expose des onglets avec aria-controls vers un panneau absent ; un choix
+      // unique de formulaire doit employer la sémantique radio locale (voir SegmentedControl).
       // Tag 与 StateDot 各自独立探测：任何一个缺导出都只回退自己，不影响另一个或其它原语。
       hostTag = primitives.Tag || null
       hostStateDot = primitives.StateDot || null
@@ -476,7 +476,6 @@ window.__ModuleLoader__.load({
       hostInput = null
       hostSwitch = null
       hostSegmentedTabs = null
-      hostSegmentedControl = null
       hostTag = null
       hostStateDot = null
       hostPill = null
@@ -1270,13 +1269,13 @@ window.__ModuleLoader__.load({
       }, children)
     }
 
-    /** 官方 SegmentedControl：单选分段（与 SegTabs 的页签语义不同，用于表单内的互斥选择）。 */
+    /** SegmentedControl : choix unique d'un formulaire — groupe radio nommé (issue 157).
+     * Le SegmentedControl de l'hôte expose des onglets (role=tab) avec aria-controls vers un
+     * panneau absent du document ; un contrôle qui sélectionne une valeur de formulaire doit
+     * employer la primitive d'un choix unique. La délégation est donc supprimée : la
+     * sémantique radio locale s'applique toujours, hôte fourni ou non. */
     function SegmentedControl({ id, options, value, onChange, label, disabled }) {
-      // 官方组件自带方向键 / Home / End / 跳过 disabled / roving tab stop；这里只转发受控 props。
-      if (hostSegmentedControl) {
-        return h(hostSegmentedControl, { id, options, value, onChange, label, disabled })
-      }
-      // 老宿主完整保留本地实现 —— 键盘行为与官方对齐，不再只靠鼠标。
+      // 键盘行为与官方对齐：方向键 / Home / End / 跳过 disabled / roving tab stop。
       const buttons = useRef({})
       const enabled = options.filter((option) => !(disabled || option.disabled))
       const hasValue = options.some((option) => option.value === value)

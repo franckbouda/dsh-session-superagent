@@ -116,7 +116,10 @@ function loadClient(options = {}) {
   }
   if (options.capturePill) {
     const before = source
-    source = source.replace('    /** 官方 SegmentedControl', '    window.__PillForTest = Pill\n    /** 官方 SegmentedControl')
+    // issue 157 : le commentaire d'en-tête de SegmentedControl a changé (plus de délégation
+    // à l'hôte — choix unique de formulaire = groupe radio nommé). L'ancre suit le nouveau
+    // en-tête ; elle doit rester une insertion AVANT le commentaire, pas une copie du composant.
+    source = source.replace('    /** SegmentedControl : choix unique', '    window.__PillForTest = Pill\n    /** SegmentedControl : choix unique')
     assert.notEqual(source, before, '必须捕获真实 Pill，不能测试手写复制品')
   }
   if (options.captureCollapsibleList) {

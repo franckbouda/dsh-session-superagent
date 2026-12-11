@@ -369,3 +369,46 @@ test('L84c issue 156 : consignes permanentes et aria-describedby avant puis apr�
     assert.notEqual(afterInput.props.value, text(afterHelp))
   }
 })
+
+// ── issue 157 : « Type de suivi » sélectionne une valeur du formulaire — c'est un choix
+// unique, pas des onglets. Sur le banc (sans primitif hôte), le contrat est : groupe radio
+// nommé, un seul arrêt Tab (roving tabindex), sélection au clic, focus qui suit les flèches,
+// et surtout aucun aria-controls (la cible n'existe pas dans le document).
+
+test('L84c issue 157 : « Type de suivi » est un groupe radio nommé — un seul arrêt Tab, sans aria-controls', () => {
+  for (const kind of ['add', 'edit']) {
+    const current = scenario(kind)
+    const tree = current.render()
+    const root = formRoot(tree)
+    const group = one(root, (node) => node.props.role === 'radiogroup' && node.props['aria-label'] === '监控类型',
+      'Type de suivi doit être exposé comme un groupe radio nommé')
+    const radios = all(group, (node) => node.props.role === 'radio')
+    assert.equal(radios.length, 2, 'le groupe doit porter exactement les deux choix')
+    assert.deepEqual(radios.map((node) => node.props.tabIndex), [0, -1],
+      'issue 157 : un seul arrêt Tab — le tabindex roving ne reste que sur l’élément sélectionné')
+    assert.deepEqual(radios.map((node) => node.props['aria-checked']), [true, false],
+      'watchKind=issue doit être sélectionné par défaut')
+    assert.equal(all(group, (node) => 'aria-controls' in node.props).length, 0,
+      'issue 157 : aucun aria-controls — le contrôle choisit une valeur, il ne pointe pas vers un panneau')
+    // Sélection au clic : le choix écrit watchKind dans le brouillon.
+    current.client.resetStateCalls()
+    radios[1].props.onClick()
+    assert.ok(current.client.stateCalls().some((call) => call.next && call.next.watchKind === 'pr'),
+      'cliquer le second choix doit écrire watchKind=pr')
+    // Clavier : la flèche change la valeur et déplace le focus vers le nouvellement sélectionné
+    // (sinon le focus tombe hors du groupe quand l’ancien sélectionné passe à tabindex=-1).
+    const fresh = scenario(kind)
+    const freshGroup = one(formRoot(fresh.render()), (node) => node.props.role === 'radiogroup'
+      && node.props['aria-label'] === '监控类型')
+    const freshRadios = all(freshGroup, (node) => node.props.role === 'radio')
+    const focused = []
+    for (const radio of freshRadios) {
+      radio.props.ref({ focus: () => focused.push(radio.props['aria-checked'] === true ? 'selected' : 'other') })
+    }
+    fresh.client.resetStateCalls()
+    freshGroup.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+    assert.ok(fresh.client.stateCalls().some((call) => call.next && call.next.watchKind === 'pr'),
+      'ArrowRight doit sélectionner l’élément suivant')
+    assert.deepEqual(focused, ['other'], 'le focus doit suivre la sélection')
+  }
+})
