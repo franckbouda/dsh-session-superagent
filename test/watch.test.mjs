@@ -3047,6 +3047,48 @@ test('pollPrOnce：Gitee 列表拿满一页（可能截断）时不剪水位（A
   })
 })
 
+test('pollPrOnce：GraphQL 部分响应（errors + nodes=[null]）不剪水位， reprise 不重报历史（#58）', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-graphql-partial')
+    const wake = fakeWake({ ok: true })
+    // 已有水位：PR#7 读到评论 14（投影形状，无 obs 行 —— v2 的合法状态；
+    // pollPrOnce 开头的 migrateV1Watermark 会把它迁成 legacy obs 行）。
+    const entry = prEntry({ seenComments: { 7: 14 } })
+    // 第 1 轮：issue #58 的精确载荷 —— errors 非空 + nodes=[null] + hasNextPage=false。
+    // 第 2 轮：完整响应，仍然只有评论 14（已读过）。
+    let round = 0
+    const restCalls = []
+    const ghRun = async (file, args) => {
+      const joined = (args || []).join(' ')
+      const rest = joined.match(/repos\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)\/comments/)
+      if (rest) {
+        // 只有首次同步（seenId=0）才走 REST 全量：这一轮被调到，说明水位被剪过了。
+        restCalls.push(Number(rest[3]))
+        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'alice' }, body: '旧评论', created_at: '2026-11-13T00:00:00Z' }]) }
+      }
+      round += 1
+      const payload = round === 1
+        ? { errors: [{ message: 'Could not resolve to a PullRequest.' }], data: { search: { nodes: [null], pageInfo: { hasNextPage: false } } } }
+        : { data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
+            number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+            headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+            comments: { nodes: [{ databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' }] },
+          }] } } }
+      return { code: 0, stderr: '', stdout: JSON.stringify(payload) }
+    }
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    // 部分响应：「本轮不剪水位」的纪律必须同样覆盖 GraphQL errors（GitLab truncated 已有）。
+    assert.equal(entry.seenComments[7], 14, 'GraphQL 部分响应时 PR#7 的水位必须保留（否则 reprise 按 seenId=0 重报旧评论）')
+    assert.ok((entry.events || []).some((event) => event.kind === 'defer'), '部分响应的一轮要记 defer 事件（本轮不剪水位）')
+    assert.equal(wake.calls.length, 0, '部分响应没有可用列表，不该唤醒')
+    // 第 2 轮：完整响应，评论 14 已读过 → 不唤醒、不再走首次同步的 REST 全量。
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(wake.calls.length, 0, 'reprise 时历史评论不得触发唤醒')
+    assert.deepEqual(restCalls, [], '水位保留 → 不得重走首次同步的 REST 全量翻页')
+    assert.equal(entry.seenComments[7], 14, '水位保持在 14')
+  })
+})
+
 test('watch_pr_status：只返回本会话的 PR 守，不抖出别的会话（B8）', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-status-session')
