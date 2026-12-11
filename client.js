@@ -1826,6 +1826,7 @@ window.__ModuleLoader__.load({
       zh: {
         tab: '房间', records: 'Ticket records', execution: '当前执行', health: '部署与健康', outbox: 'Outbox', draft: '草稿',
         unknown: '未知', none: '无', yes: '是', no: '否', all: '全部', filterEmpty: '当前筛选没有 Ticket。',
+        searchPlaceholder: '搜索仓库 / 编号 / 标题', clearSearch: '清空搜索',
         total: '总数', open: '待接单', assigned: '执行中', waiting: '等待', ended: '已结束',
         currentTicket: '当前 Ticket', assignment: 'Assignment', session: '会话', running: '运行中', queued: '排队',
         active: '活跃 Ticket', maxWorkers: 'worker 上限', paused: '已暂停', status: '状态', stateDir: '状态目录', problem: '问题',
@@ -1858,6 +1859,7 @@ window.__ModuleLoader__.load({
       en: {
         tab: 'Rooms', records: 'Ticket records', execution: 'Current execution', health: 'Deployment & health', outbox: 'Outbox', draft: 'Draft',
         unknown: 'Unknown', none: 'None', yes: 'Yes', no: 'No', all: 'All', filterEmpty: 'No Tickets match this filter.',
+        searchPlaceholder: 'Search by repo, number, or title', clearSearch: 'Clear search',
         total: 'Total', open: 'Open', assigned: 'Assigned', waiting: 'Waiting', ended: 'Ended',
         currentTicket: 'Current Ticket', assignment: 'Assignment', session: 'Session', running: 'Running', queued: 'Queued',
         active: 'Active Tickets', maxWorkers: 'Worker limit', paused: 'Paused', status: 'Status', stateDir: 'State directory', problem: 'Problem',
@@ -1891,6 +1893,7 @@ window.__ModuleLoader__.load({
       fr: {
         tab: 'Salles', records: 'Liste des tickets', execution: 'Exécution en cours', health: 'Déploiement et état des services', outbox: 'Boîte d’envoi', draft: 'Brouillon',
         unknown: 'Inconnu', none: 'Aucun', yes: 'Oui', no: 'Non', all: 'Tous', filterEmpty: 'Aucun ticket ne correspond à ce filtre.',
+        searchPlaceholder: 'Rechercher par dépôt, numéro ou titre', clearSearch: 'Effacer la recherche',
         total: 'Total', open: 'À prendre', assigned: 'En cours', waiting: 'En attente', ended: 'Terminé',
         currentTicket: 'Ticket actuel', assignment: 'Attribution', session: 'Session', running: 'En cours', queued: 'En attente',
         active: 'Tickets actifs', maxWorkers: 'Nombre maximal d’exécutants', paused: 'En pause', status: 'État', stateDir: 'Répertoire d’état', problem: 'Problème',
@@ -2045,7 +2048,7 @@ window.__ModuleLoader__.load({
           }, copy.clear)))
     }
 
-    function ModularView({ data, actions, onAction, onOpenSession }) {
+    function ModularView({ data, actions, onAction, onOpenSession, search = '', onSearch, onClearSearch, pane = false }) {
       const source = data && typeof data === 'object' ? data : {}
       const records = source.records && typeof source.records === 'object' ? source.records : {}
       const execution = source.execution && typeof source.execution === 'object' ? source.execution : {}
@@ -2079,7 +2082,32 @@ window.__ModuleLoader__.load({
       const [ticketFilter, setTicketFilter] = useState('all')
       const [selectedTicketId, setSelectedTicketId] = useState(null)
       const selectedTicket = ticketRows.find((record) => record && record.id === selectedTicketId) || null
-      const visibleTickets = ticketFilter === 'all' ? ticketRows : ticketRows.filter((record) => record && record.status === ticketFilter)
+      // Issue 146 : la recherche du panneau s'applique aussi ici — titre, dépôt et numéro,
+      // combinée avec le filtre de statut. Le dépôt et le numéro sont extraits de
+      // l'identifiant interne (ticket:forge:owner/repo#NN) tant que la projection ne les
+      // porte pas directement ; le titre viendra avec la projection (issue 147).
+      const needle = String(search || '').trim().toLowerCase()
+      const ticketRepoOf = (record) => {
+        const explicit = String((record && record.repo) || '')
+        if (explicit) return explicit.toLowerCase()
+        const match = /^ticket:[^:]+:(.+)#\d+$/.exec(String((record && record.id) || ''))
+        return match ? match[1].toLowerCase() : ''
+      }
+      const ticketNumberOf = (record) => {
+        const explicit = (record && record.number)
+        if (explicit !== undefined && explicit !== null && explicit !== '') return String(explicit)
+        const match = /#(\d+)$/.exec(String((record && record.id) || ''))
+        return match ? match[1] : ''
+      }
+      const matchesSearch = (record) => !needle
+        || String((record && record.title) || '').toLowerCase().includes(needle)
+        || ticketRepoOf(record).includes(needle)
+        || (ticketNumberOf(record) !== '' && ticketNumberOf(record).includes(needle.replace(/^#/, '')))
+      const visibleTickets = ticketRows.filter((record) => {
+        if (!record) return false
+        if (ticketFilter !== 'all' && record.status !== ticketFilter) return false
+        return matchesSearch(record)
+      })
       // 陈旧优先于原状态：卡了 3 小时的 running 比「正在跑」更该被看见。
       // 文案直接复用服务端算好的 reason，前端不重新组织措辞（避免两处说法不一致）。
       const stageProps = (status, ticketId) => {
@@ -2108,11 +2136,26 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'dt-column' },
         h(Section, { title: copy.records, count: modularCount(records.total, copy) },
+          // Issue 146 : dans le volet de session la barre d'outils globale est masquée —
+          // la recherche de Salles vit dans la vue elle-même, avec le filtre d'état juste
+          // en dessous. Échap efface la saisie sans toucher au statut.
+          pane ? h('div', { className: 'sa-modular-search', style: { margin: '0 0 8px' } },
+            h(Input, {
+              value: String(search || ''),
+              placeholder: copy.searchPlaceholder,
+              'aria-label': copy.searchPlaceholder,
+              onChange: (e) => { if (onSearch) onSearch(e.target.value) },
+              onKeyDown: (e) => { if (e && e.key === 'Escape' && onClearSearch) onClearSearch() },
+            })) : null,
           h('div', { className: 'dt-filters', role: 'group', 'aria-label': copy.records }, ['all', 'open', 'assigned', 'waiting', 'ended'].map((key) =>
             h(Pill, {
               key, active: ticketFilter === key, 'aria-label': copy[key], 'aria-pressed': ticketFilter === key,
               onClick: () => { setTicketFilter(key); setSelectedTicketId(null) },
             }, copy[key] + ' ' + (key === 'all' ? modularCount(records.total, copy) : modularCount(records.counts && records.counts[key], copy))))),
+          // Issue 146 : moyen d'effacer la saisie quand la recherche est active — le filtre
+          // de statut n'est pas touché (les deux filtres se combinent, ils s'effacent séparément).
+          needle && onClearSearch ? h('div', { className: 'dt-actions', style: { margin: '8px 0 0' } },
+            h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': copy.clearSearch, onClick: () => onClearSearch() }, copy.clearSearch)) : null,
           selectedTicket ? h('div', { className: 'dt-column' },
             h('div', { className: 'dt-page-head' },
               h(Btn, { variant: 'ghost', size: 'sm', icon: h(Icon, { name: 'chevron-left' }), 'aria-label': copy.back, onClick: () => setSelectedTicketId(null) }, copy.back),
@@ -5923,6 +5966,10 @@ window.__ModuleLoader__.load({
           id: 'sa-main-panel-modular', role: 'tabpanel', 'aria-labelledby': 'sa-main-tab-modular', className: 'dt-tabpanel',
         }, h(ModularView, {
           data: modular, actions: modularActions, onAction: props.onModularAction,
+          // Issue 146 : la recherche du panneau (état partagé avec la barre d'outils) s'applique
+          // aux tickets de Salles ; dans le volet de session la vue porte sa propre recherche.
+          search, onSearch: setSearch, onClearSearch: () => setSearch(''),
+          pane: scope === 'session',
           onOpenSession: (props.onOpenSession || hostOpenSession) ? (id) => run(() => (props.onOpenSession || hostOpenSession)(id), uiText('已打开 Session', 'Session ouverte')) : null,
         })) : null,
         glossary && glossary.type === 'watcher-draft' ? h(ConfirmDialog, {
