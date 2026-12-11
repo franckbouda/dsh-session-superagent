@@ -3,6 +3,23 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.24] - 2026-12-11
+
+Correctifs post-audit + priorité de locale (#52)
+
+- **#52** : la locale du panneau n'est plus écrasée par un « zh » implicite. `createModularRuntimeState` n'écrit plus de locale dans l'état persisté (le défaut du schéma, indissociable d'une configuration absente une fois cordis appliqué, épinglait « zh » dès le premier ticket du moteur) et `buildModularProjection` n'affirme « fr » que pour une préférence explicite de configuration ; la locale stockée n'est plus une source. Priorité documentée : **configuration explicite (« fr ») > locale hôte/navigateur > repli « zh »**. Côté client, seul un « fr » serveur explicite écrase la locale navigateur. 10 cas de régression dédiés (`test/issue-52-locale-priority.test.mjs`). PR #177 (merge `496374c`).
+- **#96** : chaque acquittement réussi est persisté avant de continuer (`b077379`).
+- **#99** : les changements d'issue sont préservés pendant le filtrage des commentaires propres (`df1ad56`).
+- **#92** : un brouillon séparé par ticket est persisté (`2b543f4`).
+- **#110** : les prompts worker en file sont liés à leur attribution (`b7f8b55`).
+- **#112/#113** : la complétion worker est préservée à travers les changements de mode et les reprises (`12d289a`).
+- **GitLab** : les curseurs de MR sont préservés après une lecture incomplète (`17b2138`).
+- **#98** : la résolution de l'installation Chromium DSH est partagée entre les bancs (`5c4d555`).
+- **#132** : un verrou VIVANT n'est plus repris sur l'âge seul (`a69a0ac`).
+- **#130** : le workspace `dsh-gate` est lié au lieu d'être résolu depuis le registre (`6ab9c8b`).
+- **i18n / tests** : suite #55 restaurée avec les régressions #131 (`659c98d`) ; suites dsh-gate et projections traduites en français — premier lot de #164 (`199fbce`) ; suivi des mises à jour npm et guides validés (`6274d03`) ; baseline i18n exigée (`2100bb0`).
+- compteur de tests : 1881 (1879 réussis + 2 ignorés).
+
 ## [0.0.23] - 2026-12-10
 
 Lot dsh-gate (issue #118) — un refus sémantique du modèle sans détail est honoré en mode bloquant
