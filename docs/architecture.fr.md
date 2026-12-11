@@ -122,9 +122,16 @@ Le chemin par défaut présenté dans la fiche est `~/.dsh/state/session-superag
   "updatedAt": "ISO",
   "endedAt": null,
   "endReason": null,
+  "title": null,
   "history": [{ "at": "ISO", "type": "created|assigned|waiting|ended|resumed", "detail": "" }]
 }
 ```
+
+Le titre de la forge (`title`) voyage avec le ticket : il est masqué à l'entrée (secrets
+reconnus), conservé par les transitions et rafraîchi au poll quand la forge le change —
+sans événement d'histoire. Les tickets antérieurs à ce champ ont `title: null` : le
+panneau leur garde un repère lisible (dépôt#numéro, puis repère ordinal) et l'identifiant
+interne reste disponible pour le diagnostic.
 
 La reprise demande un événement humain explicite. L’attribution d’un commentaire à un fil et la reprise de son exécution résultent de deux décisions distinctes.
 

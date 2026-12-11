@@ -1158,9 +1158,10 @@ test('Issue 146 : recherche de Salles avec primitive DSH simulée puis en repli'
 test('Issue 146 : un rafraîchissement des données ne ferme pas la fiche ouverte', () => {
   const tickets = sallesTickets()
   const { client, nodes } = renderSalles('fr', '', { tickets })
-  // Ouvrir la fiche du ticket #42 (clic sur son bouton).
-  const open = nodes.find((node) => node.type === 'button' && node.props?.className === 'dt-open'
-    && String(nodeText(node)).includes('acme/widgets#42'))
+  // Ouvrir la fiche du ticket #42 (clic sur son bouton). Issue 147 : le texte du bouton
+  // est le titre — l'identifiant interne reste disponible via l'attribut title (diagnostic).
+  const open = nodes.find((node) => node.type === 'button' && String(node.props?.className || '').split(' ').includes('dt-open')
+    && String(node.props?.title || '').includes('acme/widgets#42'))
   assert.ok(open, "le bouton d'ouverture du ticket doit exister")
   open.props.onClick()
   // La sélection est suivie par id interne — pas par le titre ni par la position.
@@ -1174,6 +1175,63 @@ test('Issue 146 : un rafraîchissement des données ne ferme pas la fiche ouvert
   const refreshText = flatText(refreshNodes)
   assert.ok(refreshText.includes('Retour à la liste des tickets'), 'la fiche ouverte doit rester affichée après rafraîchissement')
   assert.ok(refreshText.includes('ticket:github:acme/widgets#42'), "l'identifiant interne reste disponible dans la fiche (diagnostic)")
+})
+
+// ── Issue 147 : le titre de la forge est le libellé principal d'un ticket ─────────
+//
+// Les boutons exposaient l'identifiant technique ticket:github:…#NN comme texte et
+// comme nom accessible. Le titre de la forge (masqué côté serveur) s'affiche d'abord,
+// accompagné du dépôt et du numéro ; l'identifiant interne reste disponible pour le
+// diagnostic ; les anciens tickets sans titre gardent un repère lisible.
+test('Issue 147 : le titre de la forge est le libellé principal dans la liste', () => {
+  const tickets = [
+    ticket('ticket:github:acme/widgets#42', 'open', { title: 'Corriger le panneau étroit' }),
+    ticket('ticket:gitlab:groupe/projet#12', 'assigned', { title: 'Revue de code' }),
+  ]
+  const { nodes } = renderSalles('fr', '', { tickets })
+  const list = ticketListText(nodes)
+  assert.ok(list.includes('Corriger le panneau étroit'), 'le titre doit être affiché')
+  assert.ok(list.includes('Revue de code'), 'le titre doit être affiché')
+  assert.ok(list.includes('acme/widgets#42'), 'le dépôt + numéro doivent accompagner le titre')
+  assert.ok(list.includes('groupe/projet#12'), 'le dépôt + numéro doivent accompagner le titre')
+  // Le texte du bouton n'est plus l'identifiant technique ; celui-ci reste en title.
+  const openButtons = nodes.filter((n) => n.type === 'button' && String(n.props?.className || '').split(' ').includes('dt-open'))
+  assert.equal(openButtons.length, 2)
+  assert.ok(!openButtons.some((n) => nodeText(n).startsWith('ticket:')), 'le texte du bouton doit être le titre, pas l’identifiant technique')
+  assert.ok(openButtons.every((n) => String(n.props.title || '').startsWith('ticket:')), 'l’identifiant interne reste disponible pour le diagnostic')
+  // Nom accessible : titre + référence — les homonymes restent distinguables.
+  const names = openButtons.map((n) => n.props['aria-label'])
+  assert.ok(names.some((name) => name.includes('Corriger le panneau étroit') && name.includes('acme/widgets#42')), 'le nom accessible associe titre et référence')
+})
+
+test('Issue 147 : les anciens tickets sans titre gardent un repère lisible', () => {
+  // Référence exploitable dans l'identifiant → repère dépôt#numéro.
+  const parseable = [ticket('ticket:github:acme/widgets#7', 'open')]
+  const listA = ticketListText(renderSalles('fr', '', { tickets: parseable }).nodes)
+  assert.ok(listA.includes('acme/widgets#7'), 'repère dépôt#numéro pour les anciens tickets')
+  // Ni titre ni référence exploitable → repère ordinal dans la liste.
+  const opaque = [ticket('legacy-ticket-x', 'open'), ticket('legacy-ticket-y', 'open')]
+  const listB = ticketListText(renderSalles('fr', '', { tickets: opaque }).nodes)
+  assert.ok(listB.includes('Ticket 1'), 'repère ordinal 1')
+  assert.ok(listB.includes('Ticket 2'), 'repère ordinal 2')
+})
+
+test('Issue 147 : le détail affiche le titre, le dépôt, le numéro et l’identifiant interne', () => {
+  const tickets = [ticket('ticket:github:acme/widgets#42', 'open', { title: 'Corriger le panneau étroit' })]
+  const { client, nodes } = renderSalles('fr', '', { tickets })
+  const open = nodes.find((n) => n.type === 'button' && String(n.props?.className || '').split(' ').includes('dt-open'))
+  assert.ok(open, 'le bouton d’ouverture doit exister')
+  open.props.onClick()
+  const selection = client.stateCalls().find((call) => call.index === FILTER_SLOT() + 1)
+  assert.ok(selection, 'la sélection doit être enregistrée')
+  const refreshed = renderSalles('fr', '', { tickets })
+  refreshed.queue[FILTER_SLOT() + 1] = selection.next
+  const detailNodes = walk(refreshed.client.render(registered(refreshed.client, 'main', GLOBAL_PANEL_ID), refreshed.queue, { sessionId: 'session-a' }))
+  const text = flatText(detailNodes)
+  assert.ok(text.includes('Corriger le panneau étroit'), 'le titre d’abord dans le détail')
+  assert.ok(text.includes('Dépôt') && text.includes('acme/widgets'), 'le dépôt dans le détail')
+  assert.ok(text.includes('Numéro'), 'le numéro dans le détail')
+  assert.ok(text.includes('Identifiant interne') && text.includes('ticket:github:acme/widgets#42'), 'l’identifiant interne reste disponible (diagnostic)')
 })
 
 // ── 服务端算出来的东西，前端必须真的用上 ─────────────────────────

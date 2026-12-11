@@ -1841,6 +1841,8 @@ window.__ModuleLoader__.load({
         tab: '房间', records: 'Ticket records', execution: '当前执行', health: '部署与健康', outbox: 'Outbox', draft: '草稿',
         unknown: '未知', none: '无', yes: '是', no: '否', all: '全部', filterEmpty: '当前筛选没有 Ticket。',
         searchPlaceholder: '搜索仓库 / 编号 / 标题', clearSearch: '清空搜索',
+        // Issue 147 : le titre de la forge comme libellé principal ; repli lisible des anciens tickets.
+        internalId: '内部标识符', repository: '仓库', number: '编号', ordinal: 'Ticket',
         total: '总数', open: '待接单', assigned: '执行中', waiting: '等待', ended: '已结束',
         currentTicket: '当前 Ticket', assignment: 'Assignment', session: '会话', running: '运行中', queued: '排队',
         active: '活跃 Ticket', maxWorkers: 'worker 上限', paused: '已暂停', status: '状态', stateDir: '状态目录', problem: '问题',
@@ -1874,6 +1876,8 @@ window.__ModuleLoader__.load({
         tab: 'Rooms', records: 'Ticket records', execution: 'Current execution', health: 'Deployment & health', outbox: 'Outbox', draft: 'Draft',
         unknown: 'Unknown', none: 'None', yes: 'Yes', no: 'No', all: 'All', filterEmpty: 'No Tickets match this filter.',
         searchPlaceholder: 'Search by repo, number, or title', clearSearch: 'Clear search',
+        // Issue 147 : forge title as the primary label; readable fallback for older tickets.
+        internalId: 'Internal identifier', repository: 'Repository', number: 'Number', ordinal: 'Ticket',
         total: 'Total', open: 'Open', assigned: 'Assigned', waiting: 'Waiting', ended: 'Ended',
         currentTicket: 'Current Ticket', assignment: 'Assignment', session: 'Session', running: 'Running', queued: 'Queued',
         active: 'Active Tickets', maxWorkers: 'Worker limit', paused: 'Paused', status: 'Status', stateDir: 'State directory', problem: 'Problem',
@@ -1908,6 +1912,8 @@ window.__ModuleLoader__.load({
         tab: 'Salles', records: 'Liste des tickets', execution: 'Exécution en cours', health: 'Déploiement et état des services', outbox: 'Boîte d’envoi', draft: 'Brouillon',
         unknown: 'Inconnu', none: 'Aucun', yes: 'Oui', no: 'Non', all: 'Tous', filterEmpty: 'Aucun ticket ne correspond à ce filtre.',
         searchPlaceholder: 'Rechercher par dépôt, numéro ou titre', clearSearch: 'Effacer la recherche',
+        // Issue 147 : le titre de la forge comme libellé principal ; repli lisible des anciens tickets.
+        internalId: 'Identifiant interne', repository: 'Dépôt', number: 'Numéro', ordinal: 'Ticket',
         total: 'Total', open: 'À prendre', assigned: 'En cours', waiting: 'En attente', ended: 'Terminé',
         currentTicket: 'Ticket actuel', assignment: 'Attribution', session: 'Session', running: 'En cours', queued: 'En attente',
         active: 'Tickets actifs', maxWorkers: 'Nombre maximal d’exécutants', paused: 'En pause', status: 'État', stateDir: 'Répertoire d’état', problem: 'Problème',
@@ -2101,22 +2107,41 @@ window.__ModuleLoader__.load({
       // l'identifiant interne (ticket:forge:owner/repo#NN) tant que la projection ne les
       // porte pas directement ; le titre viendra avec la projection (issue 147).
       const needle = String(search || '').trim().toLowerCase()
-      const ticketRepoOf = (record) => {
-        const explicit = String((record && record.repo) || '')
-        if (explicit) return explicit.toLowerCase()
-        const match = /^ticket:[^:]+:(.+)#\d+$/.exec(String((record && record.id) || ''))
-        return match ? match[1].toLowerCase() : ''
+      // Issue 147 : dépôt, numéro et titre d'un ticket — depuis les champs explicites de
+      // la projection, sinon extraits de l'identifiant interne (ticket:forge:owner/repo#NN).
+      const ticketPartsOf = (record) => {
+        const id = String((record && record.id) || '')
+        const match = /^ticket:[^:]+:(.+)#(\d+)$/.exec(id)
+        const repo = (record && record.repo) ? String(record.repo) : (match ? match[1] : '')
+        const number = (record && record.number !== undefined && record.number !== null && record.number !== '')
+          ? String(record.number)
+          : (match ? match[2] : '')
+        return { id, repo, number, title: (record && record.title) ? String(record.title) : '' }
       }
-      const ticketNumberOf = (record) => {
-        const explicit = (record && record.number)
-        if (explicit !== undefined && explicit !== null && explicit !== '') return String(explicit)
-        const match = /#(\d+)$/.exec(String((record && record.id) || ''))
-        return match ? match[1] : ''
+      // Libellé principal : le titre de la forge ; à défaut un repère lisible (dépôt#numéro,
+      // puis repère ordinal — les anciens tickets restent distinguables à l'écran comme
+      // au clavier).
+      const ticketLabelOf = (record, index) => {
+        const parts = ticketPartsOf(record)
+        if (parts.title) return parts.title
+        if (parts.repo && parts.number) return parts.repo + '#' + parts.number
+        return copy.ordinal + ' ' + (index + 1)
       }
-      const matchesSearch = (record) => !needle
-        || String((record && record.title) || '').toLowerCase().includes(needle)
-        || ticketRepoOf(record).includes(needle)
-        || (ticketNumberOf(record) !== '' && ticketNumberOf(record).includes(needle.replace(/^#/, '')))
+      // Nom accessible : titre + référence — les homonymes et les tickets sans titre
+      // restent distinguables à la lecture clavier.
+      const ticketNameOf = (record, index) => {
+        const parts = ticketPartsOf(record)
+        const reference = parts.repo && parts.number ? parts.repo + '#' + parts.number : ''
+        if (parts.title) return reference ? parts.title + ' — ' + reference : parts.title
+        return reference || (copy.ordinal + ' ' + (index + 1))
+      }
+      const matchesSearch = (record) => {
+        if (!needle) return true
+        const parts = ticketPartsOf(record)
+        return String(parts.title).toLowerCase().includes(needle)
+          || parts.repo.toLowerCase().includes(needle)
+          || (parts.number !== '' && parts.number.includes(needle.replace(/^#/, '')))
+      }
       const visibleTickets = ticketRows.filter((record) => {
         if (!record) return false
         if (ticketFilter !== 'all' && record.status !== ticketFilter) return false
@@ -2170,13 +2195,20 @@ window.__ModuleLoader__.load({
           // de statut n'est pas touché (les deux filtres se combinent, ils s'effacent séparément).
           needle && onClearSearch ? h('div', { className: 'dt-actions', style: { margin: '8px 0 0' } },
             h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': copy.clearSearch, onClick: () => onClearSearch() }, copy.clearSearch)) : null,
-          selectedTicket ? h('div', { className: 'dt-column' },
+          selectedTicket ? (() => {
+            // Issue 147 : le détail reprend le titre comme libellé principal, avec le
+            // dépôt et le numéro ; l'identifiant interne reste disponible pour le diagnostic.
+            const parts = ticketPartsOf(selectedTicket)
+            const selectedIndex = ticketRows.findIndex((row) => row && row.id === selectedTicket.id)
+            return h('div', { className: 'dt-column' },
             h('div', { className: 'dt-page-head' },
               h(Btn, { variant: 'ghost', size: 'sm', icon: h(Icon, { name: 'chevron-left' }), 'aria-label': copy.back, onClick: () => setSelectedTicketId(null) }, copy.back),
-              h('h1', { className: 'dt-title' }, selectedTicket.id),
+              h('h1', { className: 'dt-title' }, ticketLabelOf(selectedTicket, selectedIndex < 0 ? 0 : selectedIndex)),
               h(StageMark, { ...stageProps(selectedTicket.status, selectedTicket.id), label: modularState(selectedTicket.status, copy) })),
             h(KeyValues, { rows: [
-              [copy.currentTicket, h('span', { className: 'dt-mono' }, selectedTicket.id)],
+              [copy.repository, parts.repo || copy.unknown],
+              [copy.number, parts.number || copy.unknown],
+              [copy.internalId, h('span', { className: 'dt-mono' }, selectedTicket.id)],
               ['Thread', h('span', { className: 'dt-mono' }, modularValue(selectedTicket.threadKey, copy))],
               [copy.session, selectedTicket.ownerSessionId ? h('span', null,
                 h('span', { className: 'dt-mono' }, selectedTicket.ownerSessionId), ' ',
@@ -2193,18 +2225,23 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dt-danger-zone' },
               h('span', { className: 'dt-hint' }, selectedTicket.id),
               h('div', { className: 'dt-ticket-actions' }, actionButtons(selectedTicket.id, selectedTicket.status))))
-            : records.records === null || records.records === undefined
+          })() : records.records === null || records.records === undefined
               ? h(Hint, null, copy.recordsUnknown)
               : visibleTickets.length === 0
                 ? h(Hint, null, ticketRows.length === 0 ? copy.recordsEmpty : copy.filterEmpty)
                 : h('ul', { className: 'dt-list' }, visibleTickets.map((record, index) => {
                   const ticketId = record && record.id
+                  // Issue 147 : le titre de la forge est le libellé principal ; l'identifiant
+                  // technique reste disponible pour le diagnostic (info-bulle) et le nom
+                  // accessible ; les anciens tickets sans titre gardent un repère lisible.
+                  const ticketParts = ticketPartsOf(record)
                   return h('li', { key: ticketId || index, className: 'dt-row dt-ticket', 'data-state': record && record.status === 'assigned' ? 'ongoing' : 'idle' },
                     h('div', { className: 'dt-ticket-stage' }, h(StageMark, { ...stageProps(record && record.status, record && record.id), label: modularState(record && record.status, copy) })),
                     h('div', { className: 'dt-ticket-body' },
                       h('div', { className: 'dt-row-title' },
-                        h('button', { type: 'button', className: 'dt-open', 'aria-label': ticketId || copy.unknown, onClick: () => setSelectedTicketId(ticketId) }, ticketId || copy.unknown)),
+                        h('button', { type: 'button', className: 'dt-open', title: ticketId || copy.unknown, 'aria-label': ticketNameOf(record, index), onClick: () => setSelectedTicketId(ticketId) }, ticketLabelOf(record, index))),
                       h('div', { className: 'dt-row-meta' },
+                        ticketParts.repo && ticketParts.number ? h('span', null, ticketParts.repo + '#' + ticketParts.number) : null,
                         h('span', null, (record && record.threadKey) || copy.unknown),
                         h('span', null, copy.resumes + ' ' + modularCount(record && record.resumeCount, copy)),
                         h('span', null, copy.history + ' ' + modularCount(record && record.historyCount, copy))),
