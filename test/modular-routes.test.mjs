@@ -745,3 +745,72 @@ test('Stop #113: reports a failed commit rather than claiming the ticket ended',
   assert.equal(cancels, 1)
   assert.equal(assertTicketState(ticket, 'assigned').modularVersion, version)
 })
+
+// ---- #91 : le flush de session récupère les baux expirés de SES tickets ----
+// Un message `sending` laissé par un processus mort (bail expiré) ne peut être
+// remis en `pending` que par recover() ; claim() bloque sur `sending`. Le flush
+// scopé session appelait `recover: false` « pour ne pas toucher d'autres
+// sessions » : le message n'était jamais récupéré → 200 {status:'waiting',
+// sent:0, recoveredIds:[]}, alors que le flush global l'envoyait (sonde de
+// triage : .triage/probe-91b.mjs). Correctif : recover suit désormais le
+// filtre ticketId déjà passé à claim — seuls les baux expirés des tickets
+// autorisés de la session sont récupérés. Un bail encore actif n'est jamais
+// récupéré ; un ticket d'une autre session reste intact.
+
+test('#91 : flush de session — bail expiré envoyé une seule fois, bail actif respecté, autre session intacte', async (t) => {
+  // Ticket inline de la session + watcher ack, même montage que la sonde de triage.
+  await mod.__test.recordRuntimeDelivery(
+    { provider: 'fake', repo: 'o/lease-91', sessionId: agent.id, workdir: dir },
+    { number: 91, key: 'issue:91', title: 'Lease', updated_at: '2026-12-11T00:00:00Z' },
+  )
+  const ticketId = 'ticket:fake:o/lease-91#91'
+  const acks = []
+  ackFixtures.set('o/lease-91', (request) => { acks.push(request); return { ok: true, cursor: 'fixture:lease-91' } })
+  t.after(() => ackFixtures.delete('o/lease-91'))
+
+  const now = new Date().toISOString()
+  const expiredLease = new Date(Date.now() - 120_000).toISOString()
+  const activeLease = new Date(Date.now() + 600_000).toISOString()
+  const ackChannel = (watcherId, repo, number) => ({ type: 'ack', watcherId, repo, number, kind: 'issue', label: 'triage' })
+  const saved = mod.__test.writeState({ watchers: {
+    'w91': { id: 'w91', repo: 'o/lease-91', provider: 'fake', sessionId: agent.id, enabled: true, createdAt: now },
+    'w91-other': { id: 'w91-other', repo: 'o/lease-91-other', provider: 'fake', sessionId: 'session-b', enabled: true, createdAt: now },
+  } })
+  assert.equal(saved.writeError, undefined)
+  const version = mod.__test.readState().modularVersion
+  const written = mod.__test.commitModularState(version, (disk) => ({
+    ...disk,
+    outbox: [...ackRows(disk),
+      // Tête de file du ticket : bail expiré laissé par un processus mort.
+      { id: 'lease-expired-1', ticketId, channel: ackChannel('w91', 'o/lease-91', '91'), body: 'note ack', status: 'sending', attempts: 1, nextAt: now, createdAt: now, updatedAt: now, leaseUntil: expiredLease, ownerId: 'owner-mort' },
+      // Même ticket : bail encore actif — ne doit surtout pas être récupéré.
+      { id: 'lease-active-1', ticketId, channel: ackChannel('w91', 'o/lease-91', '91'), body: 'note active', status: 'sending', attempts: 1, nextAt: now, createdAt: now, updatedAt: now, leaseUntil: activeLease, ownerId: 'owner-vivant' },
+      // Ticket d'une AUTRE session : le flush de session-a ne doit pas le toucher.
+      { id: 'lease-other-1', ticketId: 'ticket:fake:o/lease-91-other#1', channel: ackChannel('w91-other', 'o/lease-91-other', '1'), body: 'note autre session', status: 'sending', attempts: 1, nextAt: now, createdAt: now, updatedAt: now, leaseUntil: expiredLease, ownerId: 'owner-b' },
+    ],
+  }))
+  assert.equal(written.writeError, undefined)
+
+  const flushed = await call('/session-superagent/outbox?sessionId=' + agent.id, 'POST', {})
+  assert.equal(flushed.status, 200, JSON.stringify(flushed.json()))
+  const report = flushed.json()
+  assert.equal(report.sent, 1, 'le bail expiré doit être envoyé une seule fois')
+  assert.deepEqual(report.recoveredIds, ['lease-expired-1'], 'seul le bail expiré de la session est récupéré')
+  assert.equal(report.failed, 0)
+  assert.deepEqual(acks.map((request) => request.number), ['91'], 'un seul acquittement externe, sur le message au bail expiré')
+
+  const rows = Object.fromEntries(ackRows(mod.__test.readState()).map((row) => [row.id, row]))
+  assert.equal(rows['lease-expired-1'].status, 'sent')
+  assert.equal(rows['lease-expired-1'].attempts, 2, 'la récupération ne doit pas pseudo-incrémenter les tentatives')
+  assert.equal(rows['lease-expired-1'].leaseUntil, null)
+  // Bail encore actif : intact (statut, propriétaire, échéance, tentatives).
+  assert.equal(rows['lease-active-1'].status, 'sending')
+  assert.equal(rows['lease-active-1'].ownerId, 'owner-vivant')
+  assert.equal(rows['lease-active-1'].leaseUntil, activeLease)
+  assert.equal(rows['lease-active-1'].attempts, 1)
+  // Autre session : inchangé par le flush de session-a.
+  assert.equal(rows['lease-other-1'].status, 'sending')
+  assert.equal(rows['lease-other-1'].ownerId, 'owner-b')
+  assert.equal(rows['lease-other-1'].leaseUntil, expiredLease)
+  assert.equal(rows['lease-other-1'].attempts, 1)
+})
