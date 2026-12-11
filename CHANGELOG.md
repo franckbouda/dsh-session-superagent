@@ -3,6 +3,17 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.25] - 2026-12-11
+
+Cycle de vie du traitement des tickets — persistance et reprise (lot #93 #90 #89 #91)
+
+- **#93** : le commutateur de pause des tickets ne confirme plus que ce qui est persisté — sur répertoire d'état non inscriptible, `pause-processing`/`resume-processing` répondent **409 `state_write_failed`** au lieu d'un 200 trompeur (même contrat que #44 et la route draft). PR #178 (merge `3b3130c`).
+- **#90** : la reprise déclenche elle-même le flush de l'outbox worker — **après persistance** (#93) — et rapporte le settled (`flushed: N`, `flushError` en échec partiel) ; les messages mis en file pendant la pause sont livrés sans `POST /outbox` explicite. Idempotent par construction. PR #179 (merge `f787a2a`).
+- **#89** : l'identifiant d'envoi de la reprise worker dérive du même événement que le routage (`body.eventId`, ou `resumeCount` post-routage à défaut) — deux requêtes identiques produisent **un seul message** (`duplicate: true` + `receipt`) ; une reprise légitime avec nouvel eventId reste livrable. PR #180 (merge `41e087f`).
+- **#91** : le flush de session ne désactive plus la récupération des baux — `recover()` accepte un filtre `ticketId` optionnel : seuls les baux expirés des tickets autorisés sont récupérés (bail encore actif intact, autres sessions intactes). PR #181 (merge `07a98ce`).
+- tests : +6 cas de régression sur le lot (modular-routes, outbox, modular-outbox-host) ; sonde de triage #91 rejouée sur le clone corrigé (envoi unique, pas de doublon).
+- compteur de tests : 1886 (1884 réussis + 2 ignorés).
+
 ## [0.0.24] - 2026-12-11
 
 Correctifs post-audit + priorité de locale (#52)
