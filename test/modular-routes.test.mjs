@@ -281,6 +281,66 @@ test('#90 : reprise sans flush explicite livre le message différé ; deux repri
   assert.equal(rows[0].status, 'sent')
 })
 
+// ---- #89 : deux reprises du même ticket avec le MÊME eventId ----
+// Le routage déduplique au niveau ticket (seenEvents → resumeCount inchangé),
+// mais l'envoi worker était identifié par une horloge indépendante de
+// body.eventId : deux requêtes identiques produisaient deux lignes outbox et
+// deux prompts. L'id d'envoi dérive désormais de l'événement de reprise
+// (eventId, ou resumeCount post-routage à défaut) : la reprise rejouée
+// rapporte duplicate et retrouve le reçu existant sans relancer le worker ;
+// un nouvel eventId (ou un resumeCount incrémenté) reste livrable — la
+// reprise légitime n'est pas bloquée.
+
+test('#89 : deux reprises avec le même eventId produisent un seul message ; un nouvel eventId reste livrable', async (t) => {
+  const entry = { provider: 'fake', repo: 'o/worker-resume-dedup', sessionId: agent.id, workdir: dir, executionMode: 'worker' }
+  const prompts = []
+  ctx.sessionController = { async resolveAgent() {
+    return { agent: { status: 'idle', cancel() {}, followup(message) { prompts.push(message.content[0].text) } } }
+  } }
+  t.after(() => { delete ctx.sessionController })
+
+  // Départ : ticket worker livré normalement, puis arrêté par un humain.
+  const initial = await mod.__test.deliverWorkerItem(ctx, entry, { number: 89, title: 'Resume dedup', updated_at: '2026-12-11T00:00:00Z' }, 'initial prompt')
+  assert.equal(initial.ok, true, JSON.stringify(initial))
+  assert.equal(initial.status, 'sent')
+  const ticketId = 'ticket:fake:o/worker-resume-dedup#89'
+  assert.deepEqual(prompts, ['initial prompt'])
+  const stopped = await call('/session-superagent/tickets', 'POST', { action: 'stop', ticketId })
+  assert.equal(stopped.status, 200)
+
+  // Deux requêtes de reprise IDENTIQUES (même eventId) : un seul message, un seul prompt.
+  const first = await call('/session-superagent/tickets', 'POST', { action: 'resume', ticketId, eventId: 'evt-89-same', body: 'resume one' })
+  assert.equal(first.status, 200, JSON.stringify(first.json()))
+  assert.equal(first.json().ok, true)
+  const second = await call('/session-superagent/tickets', 'POST', { action: 'resume', ticketId, eventId: 'evt-89-same', body: 'resume one' })
+  assert.equal(second.status, 200, JSON.stringify(second.json()))
+  assert.equal(second.json().ok, true)
+  assert.equal(second.json().duplicate, true, 'la reprise rejouée doit rapporter duplicate plutôt qu un second envoi')
+  assert.equal(second.json().receipt && second.json().receipt.id, first.json().receipt && first.json().receipt.id, 'la reprise rejouée doit retrouver le reçu du message existant')
+
+  const state = mod.__test.readState()
+  assert.equal(state.tickets[ticketId].resumeCount, 1, 'le routage ne compte qu une seule reprise pour le même eventId')
+  const resumeRows = state.outbox.filter((message) => message.ticketId === ticketId && message.id.startsWith('resume:'))
+  assert.equal(resumeRows.length, 1, 'deux requêtes identiques ne doivent produire qu un seul message de reprise')
+  assert.equal(resumeRows[0].status, 'sent')
+  assert.equal(prompts.length, 2, 'le worker ne doit être sollicité qu une seule fois pour la reprise rejouée')
+  assert.match(prompts[1], /resume one/)
+
+  // Reprise légitime : après un nouvel arrêt, un NOUVEL eventId doit être livré.
+  const stopped2 = await call('/session-superagent/tickets', 'POST', { action: 'stop', ticketId })
+  assert.equal(stopped2.status, 200)
+  const third = await call('/session-superagent/tickets', 'POST', { action: 'resume', ticketId, eventId: 'evt-89-new', body: 'resume two' })
+  assert.equal(third.status, 200, JSON.stringify(third.json()))
+  assert.notEqual(third.json().duplicate, true, 'un nouvel eventId ne doit pas être traité comme un doublon')
+  const state2 = mod.__test.readState()
+  assert.equal(state2.tickets[ticketId].resumeCount, 2, 'une nouvelle reprise doit être comptée')
+  const resumeRows2 = state2.outbox.filter((message) => message.ticketId === ticketId && message.id.startsWith('resume:'))
+  assert.equal(resumeRows2.length, 2)
+  assert.equal(resumeRows2.every((message) => message.status === 'sent'), true)
+  assert.equal(prompts.length, 3)
+  assert.match(prompts[2], /resume two/)
+})
+
 test('worker #110: a stopped assignment never hands its queued prompt to its replacement', async (t) => {
   const entry = { provider: 'fake', repo: 'o/worker-generation', sessionId: agent.id, workdir: dir, executionMode: 'worker' }
   const item = { number: 1, title: 'Lifecycle', body: 'old issue body', updated_at: '2026-11-22T00:00:00Z' }
