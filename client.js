@@ -39,11 +39,25 @@ window.__ModuleLoader__.load({
     // 服务端只传状态名；人话统一在客户端翻译，弹层与主面板共用。
     // The host sends the selected language on /state. Only plugin-owned literals
     // are translated here. Repository names, labels, drafts and comments pass through.
+    //
+    // Issue #52 — priorité de la locale du panneau (documentée) :
+    //   1. locale explicite de la config plugin (« fr ») ;
+    //   2. locale hôte/navigateur (navigator.language, au chargement du module) ;
+    //   3. repli « zh ».
+    // Le « zh » serveur est ambigu : le défaut du schéma Config est indissociable
+    // d'une config absente une fois cordis/schemastery appliqués, donc il ne
+    // rétrograde jamais un navigateur français — seule une préférence « fr »
+    // explicite écrase la locale navigateur.
     let panelLocale = 'zh'
     if (typeof navigator !== 'undefined') selectPanelLocale(navigator.language)
     function selectPanelLocale(value) {
       if (typeof value !== 'string') return
       panelLocale = /^fr(?:[-_]|$)/i.test(value.trim()) ? 'fr' : 'zh'
+    }
+    function applyServerPanelLocale(value) {
+      if (typeof value !== 'string') return
+      if (!/^fr(?:[-_]|$)/i.test(value.trim())) return
+      selectPanelLocale(value)
     }
     function displayedError(value) {
       return value && ((panelLocale === 'fr' && value.displayError) || value.error)
@@ -764,7 +778,7 @@ window.__ModuleLoader__.load({
      */
     function syncTabNameBrand(value, locale) {
       const before = tabNameLabel()
-      selectPanelLocale(locale)
+      applyServerPanelLocale(locale)
       tabNameBrand = typeof value === 'string' ? value.trim() : ''
       if (tabNameLabel() === before) return before
       return notifyTabName(before)
@@ -4185,7 +4199,7 @@ window.__ModuleLoader__.load({
       }, [scope, load])
 
       const body = snap.body || {}
-      selectPanelLocale(body.locale)
+      applyServerPanelLocale(body.locale)
       // 默认值提示从后端读：写死 12/3/6 会在常量变化后变成谎话（JSON Schema 的 default 也是这个用法）
       const DEFAULTS = { ...body.defaults, ackLabels: body.defaultAckLabels }
       // 品牌与默认 ack 都来自 /state（issue #11）；缺省时保持 0.10.0 的文案。
