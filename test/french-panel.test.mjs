@@ -30,9 +30,13 @@ test('Panel uses the server locale for its tabs, accessible names and form field
     assert.equal(form.find((node) => node.props?.id === 'watcher-new-ackLabel').props.placeholder, '主理鱼:已处理')
     assert.ok(textNodes(form).includes('Éléments attribués uniquement'))
   }
+  // #52 : un client neuf par locale — la locale serveur non-fr ne rétrograde plus
+  // un français déjà établi dans la même instance (priorité complète : voir
+  // test/issue-52-locale-priority.test.mjs). Client neuf = navigateur non français.
   for (const locale of ['zh-CN', 'it']) {
-    assert.ok(textNodes(renderPanel(client, locale)).includes('去添加第一条'))
-    assert.ok(textNodes(renderPanel(client, locale, 'trigger')).includes('只看已指派'))
+    const zhClient = loadClient()
+    assert.ok(textNodes(renderPanel(zhClient, locale)).includes('去添加第一条'))
+    assert.ok(textNodes(renderPanel(zhClient, locale, 'trigger')).includes('只看已指派'))
   }
 })
 

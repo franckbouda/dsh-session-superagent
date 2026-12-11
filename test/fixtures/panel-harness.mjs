@@ -41,6 +41,10 @@ export function loadClient(options = {}) {
         if (set) set.delete(fn)
       },
     },
+    // Issue #52 : la locale navigateur initiale (navigator.language) doit pouvoir être
+    // simulée — client.js la lit au chargement du module, avant toute réponse serveur.
+    // Sans option, le sandbox n'a toujours pas de navigator (comportement inchangé).
+    navigator: options.navigator,
     document: {
       getElementById: () => null,
       createElement: () => ({ id: '', textContent: '' }),

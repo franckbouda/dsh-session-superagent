@@ -21,5 +21,8 @@ test('Projection modulaire : extraire les collections d’abonnements et de la b
   assert.equal(view.records.outbox.total, 0)
   assert.equal(view.records.outbox.counts.pending, 0)
   assert.equal(view.execution.counts.open, 1)
-  assert.equal(view.locale, 'zh')
+  // #52 : sans config « fr » explicite, la projection n’affirme aucune locale —
+  // le défaut « zh » du schéma est indissociable de « non défini », le composant
+  // retombe donc sur la locale navigateur puis « zh ».
+  assert.equal(view.locale, undefined)
 })
