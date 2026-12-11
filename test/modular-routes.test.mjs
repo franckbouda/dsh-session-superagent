@@ -54,6 +54,71 @@ async function call(path, method = 'GET', body = null, origin = '') {
   return { status: res.statusCode, json: () => res.body ? JSON.parse(res.body) : null }
 }
 
+// Issue #149 : distinguer première utilisation et panne. Un profil neuf lu avec succès
+// dont les routes sont montées a des collections VIDES (zéro connu) + le marqueur
+// firstRun ; un état corrompu ou des routes en échec gardent des collections inconnues.
+test('#149 : profil neuf — /state présente des collections vides et firstRun, pas des inconnus', async () => {
+  const dir = tempDir('zhuli-state-neuf-')
+  const previous = process.env.DSH_SUPERAGENT_STATE
+  process.env.DSH_SUPERAGENT_STATE = dir
+  try {
+    const state = await call('/session-superagent/state')
+    assert.equal(state.status, 200)
+    const body = state.json()
+    assert.equal(body.stateSource, 'new')
+    assert.equal(body.modular.firstRun, true, 'profil neuf lu avec succès : première utilisation')
+    assert.deepEqual(body.modular.records.records, [], 'tickets : collection vide connue, pas null')
+    assert.equal(body.modular.records.total, 0)
+    assert.deepEqual(body.modular.records.counts, { open: 0, assigned: 0, waiting: 0, ended: 0 })
+    assert.deepEqual(body.modular.records.outbox.records, [], 'boîte d\'envoi : collection vide connue')
+    assert.equal(body.modular.execution.activeCount, 0, 'exécution : zéro connu')
+    assert.equal(body.modular.execution.running, 0)
+  } finally {
+    process.env.DSH_SUPERAGENT_STATE = previous
+  }
+})
+
+test('#149 : état corrompu — pas de première utilisation, collections inconnues', async () => {
+  const dir = tempDir('zhuli-state-corrompt-')
+  const previous = process.env.DSH_SUPERAGENT_STATE
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(join(dir, 'watchers.json'), '{ ceci est du JSON invalide')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  try {
+    const state = await call('/session-superagent/state')
+    assert.equal(state.status, 200)
+    const body = state.json()
+    assert.equal(body.stateSource, 'corrupt')
+    assert.ok(body.modular.firstRun !== true, 'un état corrompu ne doit pas passer pour une première utilisation')
+    assert.equal(body.modular.records.records, null, 'réponse incomplète : collections inconnues')
+  } finally {
+    process.env.DSH_SUPERAGENT_STATE = previous
+  }
+})
+
+test('#149 : arrivée du premier ticket — firstRun disparaît dès qu\'il existe un ticket', async () => {
+  const dir = tempDir('zhuli-state-premier-ticket-')
+  const previous = process.env.DSH_SUPERAGENT_STATE
+  process.env.DSH_SUPERAGENT_STATE = dir
+  try {
+    const before = await call('/session-superagent/state')
+    assert.equal(before.json().modular.firstRun, true, 'avant le premier ticket : première utilisation')
+    await mod.__test.recordRuntimeDelivery(
+      { provider: 'github', repo: 'o/premier', sessionId: 'session-a', workdir: '/tmp/work' },
+      { number: 1, key: 'issue:1', title: 'Premier ticket', updated_at: '2026-12-10T00:00:00Z' },
+    )
+    const after = await call('/session-superagent/state')
+    const body = after.json()
+    assert.ok(body.modular.firstRun !== true, 'un ticket existe : ce n\'est plus la première utilisation')
+    assert.equal(body.modular.records.total, 1)
+    const counted = body.modular.records.counts
+    assert.equal(counted.open + counted.assigned + counted.waiting + counted.ended, 1,
+      'le ticket est compté dans exactement un statut')
+  } finally {
+    process.env.DSH_SUPERAGENT_STATE = previous
+  }
+})
+
 test('模块化路由：Ticket stop/resume 与 /state 投影真实连通', async () => {
   await mod.__test.recordRuntimeDelivery(
     { provider: 'github', repo: 'o/r', sessionId: 'session-a', workdir: '/tmp/work' },

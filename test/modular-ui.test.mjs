@@ -242,14 +242,18 @@ function emptyModular(locale = 'zh') {
   }
 }
 
-function renderModular(modular, { actions, onAction, sessionStorage } = {}) {
-  const client = loadClient({ sessionStorage })
+function renderModular(modular, { actions, onAction, sessionStorage, watchers, fetch, document, navigator, error, body = undefined } = {}) {
+  // Issue #149 : le banc doit pouvoir rejouer « rendu successif » (profil neuf puis
+  // suivi créé puis premier ticket), intercepter les écritures et poser un activeElement.
+  const client = loadClient({ sessionStorage, fetch, document, navigator })
   const desk = client.registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
-  const snap = {
-    loading: false,
-    error: null,
-    body: { sessionGoal: null, sessionTitle: 'session', credentials: {}, watchers: [], modular },
-  }
+  const snap = body === null
+    ? { loading: false, error: error || 'HTTP 500', body: null }
+    : {
+      loading: false,
+      error: error || null,
+      body: body || { sessionGoal: null, sessionTitle: 'session', credentials: {}, watchers: watchers || [], modular },
+    }
   const queue = deskQueue(snap, null, {}, 'modular')
   const nodes = walk(client.render(desk, queue, {
     sessionId: 'session-a',
@@ -347,6 +351,88 @@ test('未知 null 显示未知，显式空集合显示 0 与空态，二者不�
   assert.ok(emptyText.includes('Outbox 为空'))
   const loadLabels = empty.nodes.filter((node) => node.props && node.props.className === 'dt-lv').map(nodeText)
   assert.deepEqual(loadLabels, ['运行中 0 / 0', '排队 0'])
+})
+
+// Issue #149 : première utilisation vs panne. Le serveur ne pose firstRun que pour un
+// profil neuf lu avec succès dont les routes sont montées ; le panneau distingue alors
+// « première utilisation » (vide sain + explication + « Ouvrir les déclencheurs » sans
+// requête d'écriture), « réponse incomplète » (collections null) et erreur de lecture.
+function firstRunModular(locale = 'fr') {
+  return { ...emptyModular(locale), firstRun: true, draft: null }
+}
+
+test('#149 : première utilisation (fr) — explication + « Ouvrir les déclencheurs », aucune écriture', async () => {
+  const writes = []
+  const focusTargets = []
+  const fakeTab = { id: 'sa-main-tab-trigger', focus: () => focusTargets.push('sa-main-tab-trigger') }
+  const { nodes, client } = renderModular(firstRunModular('fr'), {
+    fetch: async (url, options = {}) => {
+      writes.push({ url, options })
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => '{}' }
+    },
+    document: { getElementById: (id) => (id === 'sa-main-tab-trigger' ? fakeTab : null) },
+  })
+  const text = flatText(nodes)
+  assert.ok(text.includes('Aucun ticket pour l’instant'), 'explication de première utilisation attendue : ' + text.slice(0, 300))
+  assert.ok(text.includes('Les tickets arrivent'), 'le panneau explique quand arrivent les tickets')
+  assert.ok(!text.includes('Liste des tickets indisponible'), 'la première utilisation n’est pas une panne')
+  assert.ok(!text.includes('Boîte d’envoi indisponible'), 'boîte d’envoi vide connue, pas indisponible')
+  assert.ok(!text.includes('Brouillon indisponible'), 'brouillon : pas de panne supposée')
+  const open = button(nodes, 'Ouvrir les déclencheurs')
+  // Les notes client (télémétrie de rendu) ne sont pas des écritures de l'action :
+  // on repart de zéro pour ne compter que ce que le clic émet.
+  writes.length = 0
+  client.resetStateCalls()
+  await open.props.onClick()
+  assert.ok(client.stateCalls().some((call) => call.index === 1 && call.next === 'trigger'),
+    'le bouton bascule sur l’onglet Déclencheurs')
+  assert.deepEqual(focusTargets, ['sa-main-tab-trigger'], 'le focus va à l’onglet Déclencheurs')
+  assert.equal(writes.length, 0, '« Ouvrir les déclencheurs » n’émet aucune requête d’écriture')
+})
+
+test('#149 : réponse incomplète — l’indisponibilité est conservée, jamais confondue avec la première utilisation', () => {
+  const { nodes } = renderModular(unknownModular('fr'))
+  const text = flatText(nodes)
+  assert.ok(text.includes('Liste des tickets indisponible'), 'collections inconnues : indisponibilité conservée')
+  assert.ok(text.includes('Boîte d’envoi indisponible'), 'boîte d’envoi inconnue')
+  assert.ok(!text.includes('Ouvrir les déclencheurs'), 'pas de première utilisation quand la réponse est incomplète')
+  assert.ok(!text.includes('Aucun ticket pour l’instant'), 'pas d’explication de première utilisation')
+})
+
+test('#149 : erreur de lecture — indication distincte, pas de première utilisation', () => {
+  const { nodes } = renderModular(firstRunModular('fr'), { navigator: { language: 'fr' }, body: null, error: 'HTTP 500' })
+  const text = flatText(nodes)
+  assert.ok(text.includes('Impossible de lire les données du panneau'), 'carte d’erreur de lecture attendue : ' + text.slice(0, 200))
+  assert.ok(!text.includes('Aucun ticket pour l’instant'), 'une panne n’est pas présentée comme première utilisation')
+  assert.ok(!text.includes('Ouvrir les déclencheurs'), 'pas de première utilisation sur erreur de lecture')
+})
+
+test('#149 : rendu successif — vide sain après le premier suivi, puis arrivée du premier ticket', () => {
+  // 1) Profil neuf : première utilisation.
+  const fresh = renderModular(firstRunModular('fr'))
+  assert.ok(flatText(fresh.nodes).includes('Aucun ticket pour l’instant'), 'profil neuf : première utilisation')
+  // 2) Après la création effective du premier suivi, avant le premier ticket : l'état sain
+  //    reste vide et n'est plus présenté comme incomplet (firstRun tient à l'histoire
+  //    modulaire, pas à l'existence du fichier d'état).
+  const afterWatch = renderModular(firstRunModular('fr'), { watchers: [watcher('a/b', { id: 'a/b#s1' })] })
+  const afterText = flatText(afterWatch.nodes)
+  assert.ok(afterText.includes('Aucun ticket pour l’instant'), 'après le premier suivi : vide sain, pas incomplet')
+  assert.ok(!afterText.includes('indisponible'), 'aucune indisponibilité après le premier suivi')
+  // 3) Arrivée du premier ticket : la liste le montre, la première utilisation s'efface.
+  const withTicket = {
+    ...firstRunModular('fr'),
+    firstRun: false,
+    records: {
+      records: [ticket('ticket-9', 'open')],
+      total: 1,
+      counts: { open: 1, assigned: 0, waiting: 0, ended: 0 },
+      outbox: emptyModular('fr').records.outbox,
+    },
+  }
+  const arrived = renderModular(withTicket)
+  const arrivedText = flatText(arrived.nodes)
+  assert.ok(arrivedText.includes('ticket-9'), 'arrivée du premier ticket : la liste l’affiche')
+  assert.ok(!arrivedText.includes('Aucun ticket pour l’instant'), 'la première utilisation s’efface devant la liste')
 })
 
 test('模块化视图使用 en 文案，并保留零值与结构化草稿', () => {
@@ -608,6 +694,80 @@ test('会话头部订阅 sidebarRight.view，pressed 后对当前 Session 同 ki
   await headerButton(nodes).props.onClick()
   assert.equal(calls.openTab.length, 2, 'hide 后再次点击恢复 open/reveal')
   for (const cleanup of cleanups) cleanup()
+})
+
+// Issue #153 : l’état annoncé (aria-pressed) de l’entrée d’en-tête suit le signal natif
+// de visibilité de l'onglet (useTabInfo().tab.visible), par session — ni la dernière
+// action, ni l'inventaire des onglets. Le banc ne re-rend pas sur changement d'état :
+// on publie le signal via le corps de l'onglet, puis on monte l'entrée d'en-tête (son
+// état initial dérive du signal).
+test('#153 : ouverture depuis l’hôte — le signal natif l’emporte sur l’inventaire', () => {
+  const { services, tabs } = navigationFixture()
+  // L'inventaire sidebarRight ne liste PAS encore l'onglet (commande hôte qui ouvre le
+  // volet) — le signal natif, lui, dit « visible ». L'annoncé doit suivre le signal.
+  const client = loadClient({ services })
+  const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
+  const rightTab = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const pressedOf = (sessionId) => {
+    const nodes = walk(client.render(header, [null], { sessionId }))
+    const button = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
+    assert.ok(button, 'entrée d\'en-tête présente')
+    return button.props['aria-pressed']
+  }
+  assert.equal(pressedOf('session-a'), false, 'avant ouverture : pas d\'annoncé')
+  const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [] } }
+  const renderBody = (visible) => {
+    walk(client.render(rightTab, deskQueue(snap), { sessionId: 'session-a', useTabInfo: () => ({ tab: { visible } }) }))
+    client.runEffects()
+  }
+  renderBody(true)
+  assert.equal(pressedOf('session-a'), true, 'ouverture depuis l\'hôte : le signal natif est annoncé')
+  assert.equal(tabs.some((tab) => tab.sessionId === 'session-a' && tab.kind === RIGHT_TAB_KIND), false,
+    'l\'inventaire sidebarRight ne liste toujours pas l\'onglet')
+})
+
+test('#153 : repli et réouverture — le signal natif suit chaque changement, l’inventaire périmé ne compte plus', () => {
+  const { services, tabs } = navigationFixture()
+  // Inventaire « visible » figé : c'est exactement le cas de la commande hôte qui replie
+  // le volet sans changer l'inventaire des onglets.
+  tabs.push({ id: 'session-tab', sessionId: 'session-a', kind: RIGHT_TAB_KIND, visible: true })
+  const client = loadClient({ services })
+  const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
+  const rightTab = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const pressedOf = (sessionId) => walk(client.render(header, [null], { sessionId }))
+    .find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼').props['aria-pressed']
+  const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [] } }
+  const renderBody = (visible) => {
+    walk(client.render(rightTab, deskQueue(snap), { sessionId: 'session-a', useTabInfo: () => ({ tab: { visible } }) }))
+    client.runEffects()
+  }
+  renderBody(true)
+  assert.equal(pressedOf('session-a'), true, 'onglet visible : annoncé ouvert')
+  renderBody(false)
+  assert.equal(pressedOf('session-a'), false, 'volet replié (inventaire périmé à visible:true) : annoncé fermé')
+  renderBody(true)
+  assert.equal(pressedOf('session-a'), true, 'réouverture : annoncé ouvert')
+})
+
+test('#153 : autre onglet et isolation des sessions — un signal ne fuite jamais dans une autre session', () => {
+  const { services } = navigationFixture()
+  const client = loadClient({ services })
+  const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
+  const rightTab = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const pressedOf = (sessionId) => walk(client.render(header, [null], { sessionId }))
+    .find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼').props['aria-pressed']
+  const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [] } }
+  // Session A : l'utilisateur change d'onglet — celui de SuperAgent n'est plus visible.
+  walk(client.render(rightTab, deskQueue(snap), { sessionId: 'session-a', useTabInfo: () => ({ tab: { visible: false } }) }))
+  client.runEffects()
+  assert.equal(pressedOf('session-a'), false, 'autre onglet actif : SuperAgent annoncé fermé')
+  // Session B : jamais montée — aucun signal, aucun inventaire : fermé, sans fuite de A.
+  assert.equal(pressedOf('session-b'), false, 'isolation des sessions : pas de fuite du signal de A')
+  // La session A redevient visible : son propre signal revient, B reste fermé.
+  walk(client.render(rightTab, deskQueue(snap), { sessionId: 'session-a', useTabInfo: () => ({ tab: { visible: true } }) }))
+  client.runEffects()
+  assert.equal(pressedOf('session-a'), true, 'session A redevient visible')
+  assert.equal(pressedOf('session-b'), false, 'session B toujours fermée')
 })
 
 test('sidebarRight.view/tabsIn/hide 能力缺失时头部明确保持 open-only', async () => {

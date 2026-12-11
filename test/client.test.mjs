@@ -158,7 +158,9 @@ test('主理鱼面板：总览有统计与每行操作（移植官方 GUI 后）
     },
   }
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
-  const nodes = walk(render(desk, deskQueue(snapshot)))
+  // Issue #152 : «全部暂停» vit désormais dans l'en-tête de la liste des suivis,
+  // côté global uniquement — ce test vérifie la vue globale, pas le volet de session.
+  const nodes = walk(render(desk, deskQueue(snapshot), { scope: 'global' }))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   for (const needle of ['主理鱼', '总览', '触发', '设置', '条主理鱼', '主理中', '已暂停', '全部暂停']) {
     assert.ok(text.includes(needle), '面板缺少「' + needle + '」：' + text.slice(0, 200))
@@ -225,22 +227,153 @@ test('面板显示隔离执行状态与活跃时段', () => {
   assert.ok(titles.includes('dsh-zhuli/a-b-123'), '悬停详情要含上次 worktree 尾段')
 })
 
-test('值守台有全部暂停/全部恢复按钮', () => {
-  const { registrations, render } = loadClient()
-  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
-  const snapshot = {
+// Issue #152 : « Tout suspendre » / « Tout reprendre » n'appartiennent plus à la barre
+// d'outils globale — elle reste visible sur les onglets sans liste de suivis. Les deux
+// actions vivent dans l'en-tête de la liste des suivis, seulement quand cette liste
+// contient des cibles, et n'envoient que les identifiants visibles et éligibles.
+// L'ancien test «值守台有全部暂停/全部恢复按钮» encode l'emplacement toolbar + les deux
+// boutons avec un seul suivi actif : il est remplacé par la série ci-dessous.
+function bulkButtons(nodes) {
+  return nodes.filter((n) => n.type === 'button')
+    .filter((b) => {
+      const label = (b.props.children || []).filter((c) => typeof c === 'string').join('')
+      return label === '全部暂停' || label === '全部恢复'
+    })
+}
+
+function bulkSnapshot(watchers) {
+  return {
     loading: false, error: null,
     body: {
       sessionGoal: null, sessionTitle: '会话',
       credentials: { token: 'none', sshKeyPath: 'none' },
-      watchers: [watcher('a/b', { id: 'a/b#s1', enabled: true })],
+      watchers,
     },
   }
+}
+
+test('#152 : les actions groupées vivent dans l\'en-tête de la liste des suivis', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([
+    watcher('a/b', { id: 'a/b#s1', enabled: true }),
+    watcher('c/d', { id: 'c/d#s2', enabled: false }),
+  ])
+  const nodes = walk(render(desk, deskQueue(snapshot), { scope: 'global' }))
+  assert.equal(bulkButtons(nodes).length, 2, 'états mélangés : les deux actions sont présentées')
+  const toolbar = nodes.find((n) => n.props && String(n.props.className || '').includes('dt-toolbar'))
+  assert.ok(toolbar, 'la barre d\'outils existe toujours (recherche + actualiser)')
+  assert.equal(bulkButtons([toolbar]).length, 0, 'la barre d\'outils ne porte plus les actions groupées')
+  const title = nodes.find((n) => n.type === 'h2' && n.props && n.props.id === 'sa-followup-list')
+  assert.ok(title, 'la liste des suivis a un titre identifié (restitution du focus)')
+  assert.equal(bulkButtons(walk(title)).length, 2, 'les deux actions sont dans l\'en-tête de la liste')
+})
+
+test('#152 : les onglets sans liste des suivis n\'affichent aucune action groupée', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
+  for (const tab of ['judge', 'trigger', 'settings']) {
+    const nodes = walk(render(desk, deskQueue(snapshot, null, {}, tab), { scope: 'global' }))
+    assert.equal(bulkButtons(nodes).length, 0, tab + ' : aucune action groupée quand la liste est absente')
+  }
+})
+
+test('#152 : filtre vide = aucune cible = aucune action groupée', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
+  const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', 'zzz-introuvable'), { scope: 'global' }))
+  assert.equal(bulkButtons(nodes).length, 0, 'filtre sans résultat : pas d\'action groupée')
+})
+
+test('#152 : chaque action groupée n\'apparaît que si la liste contient sa cible', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const onlyActive = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
+  const onlyPaused = bulkSnapshot([watcher('c/d', { id: 'c/d#s2', enabled: false })])
+  const labelsOf = (snapshot) => {
+    const nodes = walk(render(desk, deskQueue(snapshot), { scope: 'global' }))
+    return bulkButtons(nodes).map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
+  }
+  assert.deepEqual(labelsOf(onlyActive), ['全部暂停'], 'tout actif : seule « Tout suspendre » a une cible')
+  assert.deepEqual(labelsOf(onlyPaused), ['全部恢复'], 'tout suspendu : seule « Tout reprendre » a une cible')
+})
+
+test('#152 : le volet de session ne gagne pas d\'actions groupées', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([
+    watcher('a/b', { id: 'a/b#s1', enabled: true }),
+    watcher('c/d', { id: 'c/d#s2', enabled: false }),
+  ])
+  // Le volet de session est une registration distincte (SuperagentSessionPage, scope codé
+  // en dur) ; la page principale (desk) est toujours globale.
+  const sessionDesk = registrations.find((r) => r.opts.name === 'sidebar.right.pane.tab'
+    && (r.opts.id || r.opts.key) === 'dsh-session-superagent/session')
+  assert.ok(sessionDesk, 'la registration du volet de session existe')
+  const nodes = walk(render(sessionDesk, deskQueue(snapshot), { sessionId: 'session-a' }))
+  assert.equal(bulkButtons(nodes).length, 0, 'volet de session : aucune action groupée (ni barre d\'outils, ni liste)')
+})
+
+test('#152 : l\'action groupée n\'envoie que les identifiants visibles et éligibles', async () => {
+  const requests = []
+  const { registrations, render } = loadClient({
+    fetch: async (url, options = {}) => {
+      requests.push({ url, options })
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) }
+    },
+  })
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([
+    watcher('a/b', { id: 'a/b#s1', enabled: true }),
+    watcher('c/d', { id: 'c/d#s2', enabled: false }),
+    watcher('e/f', { id: 'e/f#s3', enabled: true }),
+  ])
+  const clickBulk = async (scopeProps, search, label) => {
+    requests.length = 0
+    const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', search), scopeProps))
+    const button = bulkButtons(nodes).find((b) => (b.props.children || []).includes(label))
+    assert.ok(button, 'il faut le bouton « ' + label + ' » pour cliquer')
+    await button.props.onClick({ currentTarget: button })
+    return requests.filter((r) => String(r.url).endsWith('/watch') && r.options.method === 'POST')
+      .map((r) => JSON.parse(r.options.body))
+  }
+  // Tout visible : suspendre n'écrit que sur les actifs ; reprendre que sur les suspendus.
+  const paused = await clickBulk({ scope: 'global' }, '', '全部暂停')
+  assert.deepEqual(paused.map((body) => body.id).sort(), ['a/b#s1', 'e/f#s3'], 'pause : uniquement les suivis actifs visibles')
+  assert.ok(paused.every((body) => body.action === 'pause'))
+  const resumed = await clickBulk({ scope: 'global' }, '', '全部恢复')
+  assert.deepEqual(resumed.map((body) => body.id), ['c/d#s2'], 'reprise : uniquement le suivi suspendu visible')
+  assert.ok(resumed.every((body) => body.action === 'resume'))
+  // Filtre actif : e/f hors écran ne doit pas être touché même s'il est actif.
+  const filtered = await clickBulk({ scope: 'global' }, 'a/', '全部暂停')
+  assert.deepEqual(filtered.map((body) => body.id), ['a/b#s1'], 'pause filtrée : e/f hors écran n\'est pas envoyé')
+})
+
+test('#152 : focus rendu au titre de la liste quand le bouton groupé était focalisé', async () => {
+  const { registrations, render, document } = loadClient({
+    fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) }),
+  })
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
   const nodes = walk(render(desk, deskQueue(snapshot)))
-  const labels = nodes.filter((n) => n.type === 'button')
-    .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.includes('全部暂停'), labels.join('|'))
-  assert.ok(labels.includes('全部恢复'), labels.join('|'))
+  const suspend = bulkButtons(nodes).find((b) => (b.props.children || []).includes('全部暂停'))
+  assert.ok(suspend, 'cible unique active : « Tout suspendre » existe')
+  const title = nodes.find((n) => n.type === 'h2' && n.props && n.props.id === 'sa-followup-list')
+  assert.ok(title, 'le titre de la liste est identifié')
+  assert.equal(title.props.tabIndex, -1, 'le titre peut recevoir le focus programmatique')
+  // Le banc n'a pas de DOM : on branche le handle du titre à la main — même principe que
+  // les refs des onglets fallback dans update-ui.test.mjs.
+  let focused = 0
+  title.props.ref({ focus: () => { focused += 1 } })
+  document.activeElement = suspend
+  await suspend.props.onClick({ currentTarget: suspend })
+  assert.equal(focused, 1, 'bouton focalisé : le focus revient au titre de la liste')
+  // Bouton non focalisé : aucunevol de focus sur le titre.
+  document.activeElement = null
+  await suspend.props.onClick({ currentTarget: suspend })
+  assert.equal(focused, 1, 'bouton non focalisé : le titre n\'est pas dérobé le focus')
 })
 
 test('面板显示最近一次唤醒的结果', () => {

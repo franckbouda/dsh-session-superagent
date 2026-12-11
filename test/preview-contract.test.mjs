@@ -5,8 +5,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './fixtures/tmpdir.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const client = readFileSync(join(root, 'client.js'), 'utf8')
@@ -28,6 +30,28 @@ test('预览快照里的字段 = client.js 读的 body 字段（少一个页面�
   const have = snapshotFields()
   const missing = wanted.filter((name) => !have.has(name))
   assert.deepEqual(missing, [], '预览快照缺这些字段（页面会显示成空）：' + missing.join(', '))
+})
+
+// Issue #155 : l'aperçu français (les deux thèmes) porte les cinq libellés du panneau
+// global — y compris « Salles » — et la règle étroite de l'arène .dt-tabs-arena, pour
+// que l'opérateur valide le repli multi-lignes à 480 px sans ouvrir DSH.
+test('#155 : cinq libellés français dans les deux thèmes + règle étroite 480 px', () => {
+  const dir = tempDir('sa-preview-155-')
+  const out = join(dir, 'preview-fr.html')
+  const res = spawnSync(process.execPath, [join(root, 'scripts', 'render-preview.mjs'), out, '--locale=fr'], { encoding: 'utf8' })
+  assert.equal(res.status, 0, 'render-preview.mjs a échoué : ' + String(res.stderr || res.error || ''))
+  const html = readFileSync(out, 'utf8')
+  const labels = ['Vue d’ensemble', 'Décisions', 'Déclencheurs', 'Réglages', 'Salles']
+  // Le fichier empile un bloc par thème (Thème clair puis Thème sombre).
+  const sections = html.split('class="theme-name"')
+  assert.ok(sections.length >= 3, 'deux blocs de thème attendus, trouvé ' + (sections.length - 1))
+  for (const [index, theme] of [[1, 'clair'], [2, 'sombre']]) {
+    for (const label of labels) {
+      assert.ok(sections[index].includes(label), 'thème ' + theme + ' : libellé manquant « ' + label + ' »')
+    }
+  }
+  assert.ok(html.includes('dt-tabs-arena'), 'l\'aperçu doit contenir l\'arène étroite')
+  assert.ok(html.includes('@container (max-width: 480px)'), 'l\'aperçu doit contenir la règle étroite à 480 px')
 })
 
 test('嵌套字段也要对得上：隔离占用 / 会话用量 / 默认值 / 重试策略 / 权限范围', () => {

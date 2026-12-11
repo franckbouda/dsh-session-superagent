@@ -259,6 +259,89 @@ test('L84 Modal：Escape 与焦点恢复采用官方稳定 close ref（当前 ha
   assert.ok(modalSource.includes('}, [open])'), 'effect 只能依赖 open，不能因轮询重建焦点')
 })
 
+// Issue #151 : la confirmation de suppression doit nommer le dépôt, le type et la
+// session — avec l'identifiant quand le nom ne suffit pas — pour que deux suivis du
+// même dépôt venant de deux sessions se distinguent. Annuler n'écrit rien ; Confirmer
+// ne retire que la cible affichée.
+function modalDescription(node) {
+  return one(node, (item) => item.props?.className === 'dt-modal-description', '缺说明')
+}
+
+test('#151 : la confirmation nomme le dépôt, le type et la session (panneau principal)', () => {
+  const list = [watcher('MYCF711/dsh-go', { id: 'MYCF711/dsh-go#s1', sessionId: 'session-685dfadb-f641', title: 'Faire le point' })]
+  const client = loadClient()
+  const base = deskQueue(stateWith(list))
+  const opened = rendered(client.render, deskOf(client), [...base, true, false])
+  const description = text(modalDescription(modal(opened)))
+  assert.ok(description.includes('MYCF711/dsh-go'), 'le dépôt doit être nommé : ' + description)
+  assert.ok(description.includes('tickets') || description.includes('Issue'), 'le type de suivi doit être nommé : ' + description)
+  assert.ok(description.includes('Faire le point'), 'la session doit être nommée par son titre : ' + description)
+  assert.ok(description.includes('685dfadb'), 'la référence de session (identifiant) doit être présente : ' + description)
+})
+
+test('#151 : suivis homonymes — chaque confirmation ne nomme et ne retire que sa cible', async () => {
+  const list = [
+    watcher('a/b', { id: 'a/b#s1', sessionId: 'session-aaaaaaaa1111', title: 'Recette' }),
+    watcher('a/b', { id: 'a/b#s2', sessionId: 'session-bbbbbbbb2222', title: 'Recette' }),
+  ]
+  const requests = []
+  const client = loadClient({
+    fetch: async (url, init) => {
+      requests.push({ url, init })
+      return response({ watchers: [] })
+    },
+  })
+  const base = deskQueue(stateWith(list))
+  // Rangée 1 : open=true sur le premier ConfirmButton (slots : open puis busy).
+  const first = rendered(client.render, deskOf(client), [...base, true, false, false, false])
+  const firstDescription = text(modalDescription(modal(first)))
+  assert.ok(firstDescription.includes('aaaaaaaa'), 'la première confirmation nomme sa session : ' + firstDescription)
+  assert.ok(!firstDescription.includes('bbbbbbbb'), 'la première confirmation ne cite pas l\'autre suivi')
+  // Annuler n'écrit rien.
+  const beforeCancel = requests.length
+  button(modal(first), '取消').props.onClick()
+  assert.equal(requests.length, beforeCancel, 'Annuler n\'écrit rien')
+  // Confirmer retire uniquement la cible affichée.
+  const done = await button(modal(first), '确认删除').props.onClick()
+  assert.equal(done, true)
+  const deletes = requests.filter(({ init }) => init?.method === 'POST').map(({ init }) => JSON.parse(init.body))
+  assert.deepEqual(deletes, [{ action: 'delete', id: 'a/b#s1' }], 'seule la cible affichée disparaît')
+  // Rangée 2 : open sur le second ConfirmButton (slots : open1, busy1, open2, busy2).
+  const second = rendered(client.render, deskOf(client), [...base, false, false, true, false])
+  const secondDescription = text(modalDescription(modal(second)))
+  assert.ok(secondDescription.includes('bbbbbbbb'), 'la seconde confirmation nomme sa session : ' + secondDescription)
+  assert.ok(!secondDescription.includes('aaaaaaaa'), 'la seconde confirmation ne cite pas l\'autre suivi')
+})
+
+test('#151 : session sans titre — la confirmation s\'appuie sur l\'identifiant', () => {
+  const list = [watcher('a/b', { id: 'a/b#s2', sessionId: 'session-bbbbbbbb2222', title: null })]
+  const client = loadClient()
+  const base = deskQueue(stateWith(list))
+  const opened = rendered(client.render, deskOf(client), [...base, true, false])
+  const description = text(modalDescription(modal(opened)))
+  assert.ok(description.includes('bbbbbbbb'), 'sans titre, l\'identifiant de session doit servir de référence : ' + description)
+})
+
+test('#151 : le dialogue local relie sa description au lecteur d\'écran et autorise les retours à la ligne', () => {
+  const list = [watcher('a/b', { id: 'a/b#s1', sessionId: 'session-685dfadb-f641', title: 'Faire le point' })]
+  const client = loadClient()
+  const base = deskQueue(stateWith(list))
+  const opened = rendered(client.render, deskOf(client), [...base, true, false])
+  const dialog = modal(opened)
+  const description = modalDescription(dialog)
+  assert.ok(description.props.id, 'la description porte un identifiant')
+  assert.equal(dialog.props['aria-describedby'], description.props.id, 'la description est associée au dialogue pour le lecteur d\'écran')
+  // Les retours à la ligne du message doivent être rendus (pas avalés par le HTML).
+  assert.ok(SOURCE.includes('.dt-modal-description') && /\.dt-modal-description\s*\{[^}]*white-space:\s*pre-line/.test(SOURCE),
+    '.dt-modal-description doit autoriser les retours à la ligne (white-space: pre-line)')
+  // Le chemin DSH de l'anneau doit aussi nommer sa cible (le banc n'a pas hostOrbit :
+  // vérification au niveau source, même style que le test Modal ci-dessus).
+  const orbitStart = SOURCE.indexOf('const confirmation = hostOrbit && anchor')
+  assert.ok(orbitStart > 0, 'confirmation DSH de l\'anneau introuvable')
+  const orbitBlock = SOURCE.slice(orbitStart, orbitStart + 900)
+  assert.ok(orbitBlock.includes('message: deleteConfirmMessage(anchor)'), 'la confirmation DSH de l\'anneau doit nommer la cible')
+})
+
 test('L84 DecisionLine：ul.dt-list > li.dt-row.dt-ticket，字段完整、跨守倒序、日期 Section 独立', () => {
   const today = new Date()
   today.setHours(12, 0, 0, 0)

@@ -51,6 +51,11 @@ export function loadClient(options = {}) {
       head: { appendChild() {} },
       addEventListener() {},
       removeEventListener() {},
+      // Issue #152 : la restitution du focus compare document.activeElement au nœud du
+      // bouton. Le banc l'expose (options.document + client.document) pour que les cas
+      // puissent poser un activeElement factice ; par défaut il n'y a pas de focus.
+      activeElement: null,
+      ...(options.document || {}),
     },
     fetch: options.fetch || (() => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{}') })),
     // 页签名称的本地覆盖存在 localStorage 里（本浏览器 profile 范围）。沙箱默认**没有**它 ——
@@ -257,6 +262,8 @@ export function loadClient(options = {}) {
     render,
     setViewport,
     context: ctx,
+    // Issue #152 : le document du banc, pour poser un activeElement factice.
+    document: sandbox.document,
     // 审核 T38：setter 以前是空函数，「点击 → 状态变化」零覆盖。
     // 现在 setter 会把调用记进这里，用例可以断言「点了这个按钮，状态真的变了」。
     stateCalls: () => hooks.stateCalls,
