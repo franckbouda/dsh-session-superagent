@@ -117,6 +117,69 @@ test('The form shows the configured marker for the provider without translating 
   }
 })
 
+// ── issue 159 : quand aucun dépôt GitHub n'est suivi, la sonde des autorisations du jeton
+// est ignorée — le client ne doit plus lire une absence de résultat comme « vérification en
+// cours » (état inferred qui persiste après actualisation). Quatre états distincts : sans
+// objet, en cours, résultat, échec. Et le formulaire Identifiants doit rester accessible
+// avant la première veille.
+
+test('issue 159 : Réglages → Sources distingue sans objet, en cours, résultat et échec des autorisations GitHub', () => {
+  const client = loadClient()
+  const main = client.registrations.find((entry) => entry.opts.name === 'main')
+  const sourcesText = (extra) => {
+    const body = { locale: 'fr', brandName: customBrand, watchers: [], defaults: {}, credentials: {}, ...extra }
+    return textNodes(walk(client.render(main, deskQueue({ loading: false, error: null, body }, null, {}, 'settings'))))
+  }
+  // 1. Sonde ignorée (aucun dépôt GitHub suivi) → état « sans objet » explicite.
+  //    Les deux forges sont ignorées dans un profil sans veille : aucune ligne ne doit
+  //    rester sur « vérification en cours », qui signifierait une sonde réellement en cours.
+  const skipped = sourcesText({
+    gh: { ok: null, skipped: 'Aucune veille GitHub suivie' },
+    gitlab: { ok: null, skipped: 'Aucune veille GitLab suivie' },
+    tokenScopes: { ok: null, skipped: 'Aucune veille GitHub suivie' },
+  })
+  assert.ok(skipped.includes('Sans objet : aucun dépôt GitHub suivi'),
+    'sonde ignorée : les autorisations doivent afficher un état « sans objet » explicite')
+  assert.ok(!skipped.includes('Vérification en cours…'),
+    'sonde ignorée : l’état ne doit pas rester « vérification en cours »')
+  // 2. Sonde réellement en cours (aucun résultat encore) → « vérification en cours ».
+  const probing = sourcesText({
+    gh: { ok: true, version: 'gh version 2.106.1' },
+    gitlab: { ok: null, skipped: 'Aucune veille GitLab suivie' },
+  })
+  assert.ok(probing.includes('Vérification en cours…'), 'sonde en cours : l’état doit le dire')
+  assert.ok(!probing.includes('Sans objet : aucun dépôt GitHub suivi'),
+    'sonde en cours : ne pas confondre avec « sans objet »')
+  // 3. Sonde terminée → les scopes sont listés.
+  const result = sourcesText({ gh: { ok: true }, tokenScopes: { ok: true, scopes: ['repo', 'read:org'] } })
+  assert.ok(result.includes('repo, read:org'), 'résultat : les scopes doivent être listés')
+  // 4. Échec de la sonde → état d'échec, distinct de « sans objet ».
+  const failed = sourcesText({ gh: { ok: false }, tokenScopes: { ok: false, error: 'gh: HTTP 401' } })
+  assert.ok(failed.some((text) => text.includes('Échec de la vérification')), 'échec : l’état doit le dire')
+  assert.ok(!failed.includes('Sans objet : aucun dépôt GitHub suivi'), 'échec : ne pas confondre avec « sans objet »')
+})
+
+test('issue 159 : le formulaire Identifiants reste accessible avant la première veille', () => {
+  const client = loadClient()
+  const main = client.registrations.find((entry) => entry.opts.name === 'main')
+  const body = { locale: 'fr', brandName: customBrand, watchers: [], defaults: {}, credentials: {} }
+  // Navigation : la rubrique Identifiants est proposée même sans aucune veille.
+  const navNodes = walk(client.render(main, deskQueue({ loading: false, error: null, body }, null, {}, 'settings')))
+  const navButtons = navNodes.filter((node) => node.type === 'button'
+    && String(node.props?.className || '').split(/\s+/).includes('dt-settings-link'))
+  assert.ok(navButtons.some((node) => node.props.children[0] === 'Identifiants'),
+    'la navigation des réglages doit proposer Identifiants avant la première veille')
+  // Section : ouverte, le formulaire de saisie des jetons est bien rendu.
+  const queue = deskQueue({ loading: false, error: null, body }, null, {}, 'settings')
+  queue[14] = 'creds'
+  const credsNodes = walk(client.render(main, queue))
+  const credsText = textNodes(credsNodes)
+  assert.ok(credsText.includes('Identifiants'), 'la section Identifiants doit rendre son titre')
+  assert.ok(credsText.includes('Jeton GitLab'), 'le formulaire Identifiants doit rester complet (jeton GitLab)')
+  assert.ok(credsNodes.some((node) => node.type === 'input' && node.props?.type === 'password'),
+    'le formulaire Identifiants doit exposer ses champs de saisie')
+})
+
 test('Editing one repository leaves its same-name counterpart on the other forge closed', () => {
   const client = loadClient()
   const main = client.registrations.find((entry) => entry.opts.name === 'main')

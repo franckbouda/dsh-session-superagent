@@ -415,6 +415,10 @@ const scenarios = [
   // 页签名称：这一帧展示「已保存」的样子（输入框里就是生效中的名字；保存按钮因无改动而禁用、
   // 恢复默认可点）。不注入 toast：成功提示走 useToast 的 toastView 槽，不能拿错误色的 notice 冒充。
   { name: sample('设置（来源）', 'Réglages · Sources'), hooks: deskHooks({ tab: 'settings', settingsSection: 'source', tabName: sample('夜猫', 'Chouette') }) },
+  // issue 159 : profil sans aucune veille GitHub — la sonde gh et les autorisations du jeton
+  // sont ignorées. Le panneau doit afficher l'état « sans objet » explicite, pas « vérification
+  // en cours » (qui signifierait une sonde réellement en cours).
+  { name: sample('设置（来源）— 没有 GitHub 守', 'Réglages · Sources — sans dépôt GitHub suivi'), hooks: deskHooks({ snap: { ...snapshot, body: { ...snapshot.body, watchers: [], gh: { ok: null, skipped: sample('没有 GitHub 守', 'Aucune veille GitHub suivie') }, gitlab: { ok: null, skipped: sample('没有 GitLab 守', 'Aucune veille GitLab suivie') }, tokenScopes: { ok: null, skipped: sample('没有 GitHub 守', 'Aucune veille GitHub suivie') } } }, tab: 'settings', settingsSection: 'source' }) },
   // 页签名称：改完之后的样子（字段里是自定义名 + 保存成功提示），深浅两套各出一张图
   { name: sample('设置（凭证）', 'Réglages · Identifiants'), hooks: deskHooks({ tab: 'settings', settingsSection: 'creds' }) },
   { name: sample('设置（诊断）', 'Réglages · Diagnostic'), hooks: deskHooks({ tab: 'settings', settingsSection: 'diagnose' }) },

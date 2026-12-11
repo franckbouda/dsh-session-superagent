@@ -5448,6 +5448,10 @@ window.__ModuleLoader__.load({
             [uiText('GitHub 凭证', 'Identifiants GitHub'), credentials.token === 'none' ? uiText('回退到已登录的 gh CLI', 'À défaut de jeton, le plugin utilise le compte déjà connecté via gh CLI') : uiText('用面板 token（不再需要 gh login）', 'Jeton du panneau (gh login n’est plus nécessaire)')],
             [uiText('权限范围', 'Autorisations du jeton'), (() => {
               const info = body.tokenScopes
+              // issue 159 : sonde ignorée (aucun dépôt GitHub suivi dans ce périmètre) —
+              // état « sans objet » explicite, distinct de « vérification en cours »
+              // (sonde réellement en cours), du résultat et de l'échec.
+              if (info && info.ok === null) return uiText('无需探测：没有跟踪任何 GitHub 仓库', 'Sans objet : aucun dépôt GitHub suivi')
               if (!info) return uiText('正在探测…', 'Vérification en cours…')
               if (!info.ok) return uiText('探测失败：', 'Échec de la vérification : ') + String(info.error || '').slice(0, 60)
               if (!info.scopes.length) return uiText('细粒度 token（无 OAuth scope）', 'Jeton à permissions ciblées (sans portée OAuth)')
