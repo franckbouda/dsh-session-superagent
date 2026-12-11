@@ -5826,6 +5826,61 @@ test('门禁作用域：接官方 SegmentedControl，缺导出回退也有方向
   assert.deepEqual(clicked.changes, [], '点击 disabled 项不回调')
 })
 
+// ── Issue 145 : faire tenir les deux types de suivi dans le formulaire français à 390 px ──
+//
+// Le composant DSH est conservé (délégation intacte) ; seul le repli local gagne le
+// clavier vertical (haut/bas) et un focus qui ne fait pas défiler la page — à 390 px
+// les deux libellés passent à la ligne au lieu de déborder (voir preview-contract
+// pour le conteneur adaptable et la règle 430 px).
+test('Issue 145 : le Type de suivi garde le composant DSH ; le repli gère haut/bas sans faire défiler la page', () => {
+  const options = [
+    { value: 'issue', label: 'Tickets et pull requests reçus' },
+    { value: 'pr', label: 'Pull requests envoyées' },
+  ]
+  // Délégation : le composant officiel DSH est conservé, props intactes.
+  const host = loadFallbackA11y({ primitives: { SegmentedControl: 'host-segmented' } })
+  const delegated = host.internals.SegmentedControl({
+    id: 'watcher-new-watchKind', options, value: 'issue', label: 'Type de suivi', onChange() {},
+  })
+  assert.equal(delegated.type, 'host-segmented', 'le composant DSH doit être conservé')
+  assert.deepEqual(delegated.props.options, options)
+  assert.equal(delegated.props.id, 'watcher-new-watchKind')
+  assert.equal(delegated.props.value, 'issue')
+
+  // Repli : haut/bas naviguent comme gauche/droite ; le focus suit sans faire défiler la page.
+  const fallback = loadFallbackA11y()
+  const renderKind = (value) => {
+    const changes = []
+    const focused = []
+    const mounted = fallback.mount(fallback.internals.SegmentedControl, {
+      id: 'watcher-new-watchKind', options, value, label: 'Type de suivi',
+      onChange: (next) => changes.push(next),
+    })
+    const nodes = mounted.render()
+    const group = nodes.find((n) => n.props && n.props.role === 'radiogroup')
+    const radios = nodes.filter((n) => n.props && n.props.role === 'radio')
+    // Le nœud vient du sandbox vm : on normalise l'argument (deepStrictEqual
+    // comparerait sinon deux prototypages d'objet différents).
+    for (const radio of radios) radio.props.ref({ focus: (opts) => focused.push({ preventScroll: Boolean(opts && opts.preventScroll) }) })
+    return { changes, focused, group, radios }
+  }
+  const down = renderKind('issue')
+  down.group.props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+  assert.deepEqual(down.changes, ['pr'], 'la flèche bas doit avancer comme la flèche droite')
+  assert.deepEqual(down.focused, [{ preventScroll: true }], 'le focus suit sans faire défiler la page')
+  const up = renderKind('pr')
+  up.group.props.onKeyDown({ key: 'ArrowUp', preventDefault() {} })
+  assert.deepEqual(up.changes, ['issue'], 'la flèche haut doit reculer comme la flèche gauche')
+  assert.deepEqual(up.focused, [{ preventScroll: true }])
+  // Les flèches horizontales et Home/End sont conservées.
+  const right = renderKind('issue')
+  right.group.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+  assert.deepEqual(right.changes, ['pr'], 'les flèches horizontales sont conservées')
+  const home = renderKind('pr')
+  home.group.props.onKeyDown({ key: 'Home', preventDefault() {} })
+  assert.deepEqual(home.changes, ['issue'], 'Home reste disponible')
+})
+
 // ── 浏览器证据入库护栏（v6 B1；v6 Q2-2 结构化重写；v6 Q2R R1/R2 收尾）──────────────
 // v5 的门禁/模型场景只活在 /tmp 临时 harness 里：删掉、搬走、或退回到「钉精确请求数」，
 // 门禁都不会红（见 docs/报告-gate-v5面板审查.md 的 Q2-L2/L3）。

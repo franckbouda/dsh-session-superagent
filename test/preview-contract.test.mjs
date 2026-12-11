@@ -96,3 +96,33 @@ test('#129 : l’aperçu conserve le contexte de session (data-scope, ARIA, labe
   // Le contexte survit aussi en mode étroit.
   assert.ok((mobile.match(/<div class="dt-page"[^>]*>/g) || []).some((tag) => /\bdata-scope="session"/.test(tag)), 'data-scope perdu en mode étroit')
 })
+
+// Issue 145 : les deux types de suivi doivent tenir dans le formulaire français à 390 px.
+//
+// Le composant DSH est conservé ; seul le « Type de suivi » reçoit un conteneur
+// adaptable (sa-fit-segmented) : sous 430 px disponibles les deux libellés peuvent
+// passer à la ligne sans défilement horizontal ; au-dessus, l'apparence large est
+// inchangée. La géométrie native reste à confirmer dans DSH (ego-browser absent).
+test('#145 : le conteneur adaptable du Type de suivi est dans les deux thèmes', () => {
+  const dir = tempDir('preview-145-')
+  const desktop = renderPreviewHtml([], join(dir, 'preview-145-desktop.html'))
+
+  // Un conteneur adaptable par thème, autour du segmented du « Type de suivi ».
+  const wrappers = desktop.match(/class="sa-fit-segmented"/g) || []
+  assert.ok(wrappers.length >= 2, 'attendu un conteneur adaptable par thème : ' + wrappers.length)
+
+  // Les deux libellés français complets sont rendus dans la vue Déclencheurs.
+  assert.ok(desktop.includes('Tickets et pull requests reçus'), 'le premier libellé doit être complet')
+  assert.ok(desktop.includes('Pull requests envoyées'), 'le second libellé doit être complet')
+
+  // Sous 430 px : retour à la ligne et pas de défilement horizontal.
+  assert.match(desktop, /@container \(max-width: 430px\)/, 'la règle 430 px manque')
+  assert.match(desktop, /\.sa-fit-segmented \.dt-segmented\s*\{[^}]*flex-wrap:\s*wrap/, 'les boutons doivent pouvoir passer à la ligne')
+  assert.match(desktop, /\.sa-fit-segmented \.dt-segmented\s*\{[^}]*overflow-x:\s*visible/, 'le défilement horizontal doit être retiré')
+  assert.match(desktop, /\.sa-fit-segmented \.dt-segment\s*\{[^}]*white-space:\s*normal/, 'les libellés doivent pouvoir passer à la ligne')
+
+  // Au-dessus de 430 px, l'apparence large est inchangée : le repli ne vit que dans
+  // le bloc @container (max-width: 430px).
+  const outside = desktop.replace(/@container \(max-width: 430px\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, '')
+  assert.ok(!/\.sa-fit-segmented \.dt-segment\s*\{[^}]*white-space:\s*normal/.test(outside), 'le repli ne doit pas s’appliquer en largeur')
+})

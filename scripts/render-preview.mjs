@@ -406,6 +406,9 @@ const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary 
 ]
 
 const ONLY_NAME = (process.argv.find((a) => a.startsWith('--only=')) || '').slice('--only='.length)
+// Issue 145 : largeur de cadre imposée pour les captures statiques (390 / 700 / 1366 px).
+const FRAME_WIDTH_ARG = process.argv.find((a) => a.startsWith('--width=')) || ''
+const FRAME_WIDTH = /^\d+$/.test(FRAME_WIDTH_ARG.slice('--width='.length)) ? FRAME_WIDTH_ARG.slice('--width='.length) : ''
 
 const modularHooks = ({ detail = false, confirm = false, snap = snapshot } = {}) => {
   const hooks = deskHooks({ tab: 'modular', snap })
@@ -574,6 +577,8 @@ const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板
   // suit .preview-frame ; la règle mobile suit la règle 600px !important et gagne à l'ordre source.
   + '.preview-frame--session{width:520px}'
   + (process.argv.includes('--mobile') ? '.preview-frame--session{width:350px !important}' : '')
+  // Issue 145 : --width=N impose la largeur de tous les cadres (captures statiques).
+  + (FRAME_WIDTH ? '.preview-frame{width:' + FRAME_WIDTH + 'px !important}' : '')
   + '.dt-page{height:auto!important;max-height:none!important}'
   + '.preview-popover svg{width:20px;height:20px;display:block}'
   + '.preview-popover button{height:20px}'
