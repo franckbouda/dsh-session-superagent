@@ -231,6 +231,56 @@ test('#93 : resume-processing sur état non inscriptible → échec visible, pau
   assert.equal(state.json().modular.execution.paused, false)
 })
 
+// ---- #90 : la reprise déclenche elle-même les envois devenus éligibles ----
+// Un ticket worker livré pendant la pause est mis en file (classify → deferred,
+// claim l'exclut). resume-processing ne bascule que le drapeau : sans flush, aucun
+// timer ne relance l'outbox et le message reste pending (attempts 0) tant qu'un
+// POST /outbox explicite n'intervient pas. La reprise flush donc après persistance
+// (#93) et rapporte le settled ; idempotent par construction, deux reprises
+// successives ne dupliquent pas.
+
+test('#90 : reprise sans flush explicite livre le message différé ; deux reprises successives ne dupliquent pas', async (t) => {
+  const entry = { provider: 'fake', repo: 'o/worker-resume-flush', sessionId: agent.id, workdir: dir, executionMode: 'worker' }
+  const prompts = []
+  ctx.sessionController = { async resolveAgent() {
+    return { agent: { status: 'idle', followup(message) { prompts.push(message.content[0].text) } } }
+  } }
+  t.after(() => { delete ctx.sessionController })
+
+  // Départ : traitement suspendu ; le ticket worker arrive et son message est mis en file.
+  const paused = await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
+  assert.equal(paused.status, 200)
+  assert.equal(paused.json().paused, true)
+  const queued = await mod.__test.deliverWorkerItem(ctx, entry, { number: 7, title: 'Pendant la pause', updated_at: '2026-12-11T00:00:00Z' }, 'message pendant la pause')
+  assert.equal(queued.status, 'queued')
+  const ticketId = 'ticket:fake:o/worker-resume-flush#7'
+  const pending = mod.__test.readState().outbox.find((message) => message.ticketId === ticketId)
+  assert.equal(pending.status, 'pending')
+  assert.equal(pending.attempts, 0)
+  assert.deepEqual(prompts, [])
+
+  // Reprise SANS appel /outbox : le flush de reprise doit livrer le message différé.
+  const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.json()))
+  assert.equal(resumed.json().paused, false)
+  assert.equal(resumed.json().flushed, 1, 'la reprise doit rapporter les envois settled')
+  assert.deepEqual(prompts, ['message pendant la pause'])
+  const delivered = mod.__test.readState().outbox.find((message) => message.ticketId === ticketId)
+  assert.equal(delivered.status, 'sent')
+
+  // Deux demandes de reprise successives : idempotentes, aucun doublon de message.
+  const second = await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  assert.equal(second.status, 200, JSON.stringify(second.json()))
+  assert.equal(second.json().flushed, 0)
+  const third = await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  assert.equal(third.status, 200, JSON.stringify(third.json()))
+  assert.equal(third.json().flushed, 0)
+  assert.deepEqual(prompts, ['message pendant la pause'])
+  const rows = mod.__test.readState().outbox.filter((message) => message.ticketId === ticketId)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].status, 'sent')
+})
+
 test('worker #110: a stopped assignment never hands its queued prompt to its replacement', async (t) => {
   const entry = { provider: 'fake', repo: 'o/worker-generation', sessionId: agent.id, workdir: dir, executionMode: 'worker' }
   const item = { number: 1, title: 'Lifecycle', body: 'old issue body', updated_at: '2026-11-22T00:00:00Z' }
@@ -290,10 +340,14 @@ test('worker #110: processing pause preserves the same assignment and its pendin
   assert.equal(pending.attempts, 0)
   assert.equal(pending.channel.assignmentId, assignment.id)
 
-  await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
-  const flushed = await call('/session-superagent/outbox', 'POST', { ticketId: ticket.id })
-  assert.equal(flushed.json().sent, 1)
+  // #90 : la reprise livre elle-même le message différé ; le flush explicite
+  // suivant reste idempotent (le message est déjà settled).
+  const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.json()))
+  assert.equal(resumed.json().flushed, 1)
   assert.deepEqual(prompts, ['pause only'])
+  const flushed = await call('/session-superagent/outbox', 'POST', { ticketId: ticket.id })
+  assert.equal(flushed.json().sent, 0)
   assert.equal(mod.__test.readState().tickets[ticket.id].assignmentId, assignment.id)
 })
 
@@ -370,9 +424,13 @@ for (const stop of [false, true]) {
     }
     assert.deepEqual(prompts, [])
     assert.equal(mod.__test.readState().outbox.find((message) => message.ticketId === ticket.id).status, stop ? 'gone' : 'pending')
-    await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+    // #90 : la reprise livre elle-même le message rendu eligible ; le flush
+    // explicite suivant reste idempotent.
+    const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+    assert.equal(resumed.status, 200, JSON.stringify(resumed.json()))
+    assert.equal(resumed.json().flushed, 1)
     const flushed = await call('/session-superagent/outbox', 'POST', { ticketId: ticket.id })
-    assert.equal(flushed.json().sent, 1)
+    assert.equal(flushed.json().sent, 0)
     assert.equal(prompts.length, 1)
     assert.match(prompts[0], stop ? /claimed replacement prompt/ : /^claimed original prompt$/)
   })
