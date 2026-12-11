@@ -324,3 +324,48 @@ test('L84c 新增成功只重置既定仓库字段，保留限额与隔离策略
   assert.equal(body.activeHours, undefined, '未触碰的 activeHours 不应提交')
   assert.equal(body.observe, undefined, '未触碰的 observe 不应提交')
 })
+
+// ── issue 156 : les consignes de saisie (séparateurs, sens d'un champ laissé vide) sont
+// portées par les placeholders, donc invisibles dès que le champ est rempli et illisibles
+// dans le thème clair (contraste mesuré 1,26:1). Elles deviennent une aide permanente,
+// reliée à chaque contrôle par aria-describedby. On vérifie la présence de l'aide AVANT
+// puis APRÈS saisie, dans les deux modes du formulaire.
+
+test('L84c issue 156 : consignes permanentes et aria-describedby avant puis après saisie', () => {
+  for (const kind of ['add', 'edit']) {
+    const current = scenario(kind)
+    const before = current.render()
+    // Consignes essentielles : séparateurs par virgules, sens d'un champ vide, format attendu.
+    const guidance = [
+      ['只处理这些标签', '逗号分隔'],
+      ['排除这些标签', '逗号分隔'],
+      ['只理这些人提的', '逗号分隔'],
+      ['目标/规则', '唤醒'],
+      ['已处理标签', ''],
+      ...(kind === 'add' ? [['仓库', 'owner/name']] : []),
+    ]
+    for (const [label, expected] of guidance) {
+      const container = field(before, label)
+      const input = fieldInput(before, label)
+      const helpId = input.props['aria-describedby']
+      assert.ok(helpId, label + ' : le contrôle doit être relié à son aide (aria-describedby)')
+      const help = one(container, (node) => node.props.id === helpId, label + ' : l’aide liée est absente du champ')
+      assert.ok(hasClass(help, 'dt-field-help'), label + ' : l’aide doit porter sa classe propre (jeton de texte normal)')
+      if (expected) assert.ok(text(help).includes(expected), label + ' : l’aide doit porter la consigne attendue')
+      else assert.ok(text(help).length > 0, label + ' : l’aide ne doit pas être vide')
+    }
+    // Après saisie : la consigne reste (elle est permanente) et le lien aria suit.
+    current.client.resetStateCalls()
+    const labelsInput = fieldInput(before, '只处理这些标签')
+    const helpIdBefore = labelsInput.props['aria-describedby']
+    labelsInput.props.onChange({ target: { value: 'bug, urgent' } })
+    const after = current.render(applyCalls(current.queue, current.client.stateCalls()))
+    const afterInput = fieldInput(after, '只处理这些标签')
+    assert.equal(afterInput.props.value, 'bug, urgent')
+    assert.equal(afterInput.props['aria-describedby'], helpIdBefore, 'le lien vers l’aide doit survivre à la saisie')
+    const afterHelp = one(formRoot(after), (node) => node.props.id === helpIdBefore, 'aide absente après saisie')
+    assert.ok(text(afterHelp).includes('逗号分隔'), 'la consigne doit rester visible après saisie')
+    // Le placeholder seul ne suffit pas : après saisie il a disparu de la valeur, pas de l’aide.
+    assert.notEqual(afterInput.props.value, text(afterHelp))
+  }
+})
