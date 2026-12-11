@@ -167,6 +167,70 @@ test('worker pause/resume-processing 持久化并反映到 /state', async () => 
   assert.equal(state.json().modular.execution.paused, false)
 })
 
+// ---- #93 : le commutateur de pause globale ne confirme que ce qui est persisté ----
+// writeState n'élève pas : en cas d'échec il attache writeError à l'ancien état et le
+// retourne. Sans contrôle du retour, POST pause-processing / resume-processing rend
+// 200 { ok: true, paused: … } alors que rien n'est persisté (constat de triage :
+// répertoire d'état chmod 555 → executorPaused reste false sur disque malgré le 200).
+// Même contrat que la pause de watcher (#44) et la route draft : échec visible, puis
+// confirmation seulement après persistance.
+
+test('#93 : pause-processing sur état non inscriptible → échec visible, disque inchangé, puis persistance après rétablissement', async () => {
+  const diskBefore = fs.readFileSync(join(dir, 'watchers.json'), 'utf8')
+  fs.chmodSync(dir, 0o500)
+  let failed
+  try {
+    failed = await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
+  } finally {
+    fs.chmodSync(dir, 0o700)
+  }
+  assert.ok(failed.status >= 400, 'un échec d\'écriture durable doit produire un échec visible (code ' + failed.status + ')')
+  assert.equal(failed.json().ok, false)
+  assert.ok(String(failed.json().error || '').length > 0, 'la réponse doit porter un message lisible')
+  assert.notEqual(failed.json().paused, true, 'la pause ne doit pas être confirmée sans persistance')
+  assert.equal(fs.readFileSync(join(dir, 'watchers.json'), 'utf8'), diskBefore, 'l\'état sur disque doit être inchangé')
+  assert.notEqual(mod.__test.readState().executorPaused, true, 'executorPaused doit rester inactif')
+  // Rétablissement du stockage : la pause réussit et se relit sur disque comme dans /state.
+  const paused = await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
+  assert.equal(paused.status, 200, JSON.stringify(paused.json()))
+  assert.equal(paused.json().paused, true)
+  assert.equal(mod.__test.readState().executorPaused, true)
+  const state = await call('/session-superagent/state')
+  assert.equal(state.json().modular.execution.paused, true)
+  // Remise en l'état pour la suite du fichier : traitement repris.
+  const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  assert.equal(resumed.status, 200)
+  assert.equal(resumed.json().paused, false)
+})
+
+test('#93 : resume-processing sur état non inscriptible → échec visible, pause conservée, puis reprise persistée', async () => {
+  // Départ : traitement suspendu et persisté (même branche de code que la pause).
+  const setup = await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
+  assert.equal(setup.status, 200, JSON.stringify(setup.json()))
+  assert.equal(setup.json().paused, true)
+  const diskBefore = fs.readFileSync(join(dir, 'watchers.json'), 'utf8')
+  fs.chmodSync(dir, 0o500)
+  let failed
+  try {
+    failed = await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  } finally {
+    fs.chmodSync(dir, 0o700)
+  }
+  assert.ok(failed.status >= 400, 'un échec d\'écriture durable doit produire un échec visible (code ' + failed.status + ')')
+  assert.equal(failed.json().ok, false)
+  assert.ok(String(failed.json().error || '').length > 0, 'la réponse doit porter un message lisible')
+  assert.notEqual(failed.json().paused, false, 'la reprise ne doit pas être confirmée sans persistance')
+  assert.equal(fs.readFileSync(join(dir, 'watchers.json'), 'utf8'), diskBefore, 'l\'état sur disque doit être inchangé')
+  assert.equal(mod.__test.readState().executorPaused, true, 'la pause doit tenir sur disque')
+  // Rétablissement du stockage : la reprise réussit et se relit sur disque comme dans /state.
+  const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume-processing' })
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.json()))
+  assert.equal(resumed.json().paused, false)
+  assert.notEqual(mod.__test.readState().executorPaused, true, 'la reprise doit être persistée')
+  const state = await call('/session-superagent/state')
+  assert.equal(state.json().modular.execution.paused, false)
+})
+
 test('worker #110: a stopped assignment never hands its queued prompt to its replacement', async (t) => {
   const entry = { provider: 'fake', repo: 'o/worker-generation', sessionId: agent.id, workdir: dir, executionMode: 'worker' }
   const item = { number: 1, title: 'Lifecycle', body: 'old issue body', updated_at: '2026-11-22T00:00:00Z' }
