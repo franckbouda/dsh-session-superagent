@@ -4,13 +4,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Vue d’ensemble
 
-58 libellés.
+57 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
 - Actualiser
-- Tout suspendre
-- Tout reprendre
 - Vue d’ensemble
 - Décisions
 - Déclencheurs
@@ -42,6 +40,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Voir la règle suggérée
 - Accès à acme/widgets en lecture seule : vous pouvez consulter le dépôt et recevoir les réveils, mais pas publier de commentaires ni d’étiquettes. Utilisez un jeton avec accès en écriture ou consignez le résultat localement ou dans la description de la PR.
 - Suivis
+- Tout suspendre
 - En erreur
 - En attente · Cette session a déjà reçu 12 réveils en une heure.
 - Lecture seule
@@ -67,13 +66,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Décisions
 
-19 libellés.
+17 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
 - Actualiser
-- Tout suspendre
-- Tout reprendre
 - Vue d’ensemble
 - Décisions
 - Déclencheurs
@@ -91,13 +88,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Déclencheurs
 
-48 libellés.
+46 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
 - Actualiser
-- Tout suspendre
-- Tout reprendre
 - Vue d’ensemble
 - Décisions
 - Déclencheurs
@@ -144,13 +139,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Réglages
 
-30 libellés.
+28 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
 - Actualiser
-- Tout suspendre
-- Tout reprendre
 - Vue d’ensemble
 - Décisions
 - Déclencheurs

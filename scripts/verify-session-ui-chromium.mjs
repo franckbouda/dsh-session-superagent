@@ -224,7 +224,11 @@ try {
       React.createElement('nav',{className:'harness-nav','aria-label':'验收导航'},
         React.createElement('button',{id:'nav-conversation',onClick:() => services.layout.selectPanel(null)},'当前会话'),
         React.createElement('button',{id:'nav-global',onClick:() => services.layout.selectPanel(${JSON.stringify(GLOBAL_PANEL)})},
-          React.createElement(globalNav.Component),globalNav.options.label())),
+          React.createElement(globalNav.Component),globalNav.options.label()),
+        // Issue #153 : commande hôte — replie/déploie le volet SANS toucher à l'inventaire
+        // des onglets (c'est le scénario de l'issue : la valeur annoncée doit suivre).
+        React.createElement('button',{id:'nav-host-right',onClick:() => { nav.right = !nav.right; publishRight(); }},
+          'Commande hôte : volet droit'),
       React.createElement('main',{className:'harness-main'}, nav.panel === ${JSON.stringify(GLOBAL_PANEL)}
         ? React.createElement('section',{id:'global-panel'},React.createElement(global.Component))
         : React.createElement('section',{id:'conversation-panel'},
@@ -232,7 +236,10 @@ try {
           React.createElement('div',{className:'harness-conversation'},'Conversation fixture'))),
       nav.right ? React.createElement('aside',{id:'right-panel',className:'harness-right','data-session-id':nav.sessionId},
         React.createElement('div',{className:'harness-right-title'},React.createElement(title.Component),React.createElement('button',{id:'right-hide',onClick:() => services.sidebarRight.hide('session-tab')},'收起')),
-        React.createElement('div',{className:'harness-right-body'},React.createElement(right.Component,{sessionId:nav.sessionId}))) : null);
+        React.createElement('div',{className:'harness-right-body'},React.createElement(right.Component,{sessionId:nav.sessionId,
+          // Issue #153 : l'hôte lie useTabInfo au corps de l'onglet — le signal natif de
+          // visibilité suit ici l'état du volet (nav.right), comme dans le vrai hôte.
+          useTabInfo:() => ({ tab: { visible: nav.right } })}))) : null);
   }
   ReactDOM.createRoot(document.getElementById('app')).render(React.createElement(HostApp));
   window.__getNavigation = () => ({ panel:nav.panel, right:nav.right, sessionId:nav.sessionId,
@@ -554,6 +561,30 @@ try {
   const headerCalls = await page.evaluate(() => window.__navigationCalls)
   check('头部 Enter/Space 开关与二次 hide 都同步 aria-pressed', headerCalls.openTab.length === 2
     && JSON.stringify(headerCalls.hide) === JSON.stringify(['session-tab','session-tab']), {keyboardHeader,headerCalls})
+
+  // Issue #153 : la commande hôte replie puis redéploie le volet droit SANS toucher à
+  // l'inventaire des onglets — l'annoncé du bouton d'en-tête suit le signal natif
+  // (useTabInfo().tab.visible), pas l'inventaire périmé.
+  await openRight()
+  const beforeHostToggle = await page.evaluate((selector) => ({
+    pressed: document.querySelector(selector)?.getAttribute('aria-pressed'),
+    tabs: window.__getNavigation().tabs,
+  }), headerSelector)
+  await page.click('#nav-host-right')
+  await page.waitForFunction((selector) => {
+    const button = document.querySelector(selector)
+    return button?.getAttribute('aria-pressed') === 'false' && !document.querySelector('#right-panel')
+  }, headerSelector, {timeout:10000})
+  const afterHostCollapse = await page.evaluate(() => window.__getNavigation().tabs)
+  check('#153 commande hôte : repli → aria-pressed=false avec inventaire périmé (visible:true)',
+    beforeHostToggle.pressed === 'true'
+    && afterHostCollapse.some((tab) => tab.id === 'session-tab' && tab.kind === RIGHT_KIND && tab.visible === true),
+    {beforeHostToggle, afterHostCollapse})
+  await page.click('#nav-host-right')
+  await waitHeader(true)
+  check('#153 commande hôte : redéploiement → aria-pressed=true', true)
+  await page.click('#nav-host-right')
+  await waitHeader(false)
 
   await openRight()
   const right = await page.evaluate(() => ({sessionId:document.querySelector('#right-panel')?.getAttribute('data-session-id'),
