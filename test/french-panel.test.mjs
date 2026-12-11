@@ -117,6 +117,57 @@ test('The form shows the configured marker for the provider without translating 
   }
 })
 
+// #148 : quand gh n'est pas connecté (premier poll), l'erreur d'identifiants doit guider —
+// selon l'identifiant réellement utilisé (jeton du panneau, dossier gh dédié, compte CLI
+// par défaut) — vers Réglages → Identifiants ou gh auth login, puis « Vérifier maintenant ».
+// L'ouverture des réglages ne doit lancer aucune requête ; le focus va au titre Identifiants.
+test('#148 : l’erreur d’identifiants guide vers les réglages ou gh auth login, sans requête', () => {
+  const requests = []
+  const client = loadClient({
+    fetch: (...args) => { requests.push(args); return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{}') }) },
+    dom: ['sa-settings-title-creds'],
+  })
+  const main = client.registrations.find((registration) => registration.opts.name === 'main')
+  const at = new Date(Date.now() - 5 * 60000).toISOString()
+  const renderWith = (credentials, extra = {}) => {
+    const item = watcher('equipe/projet', {
+      id: 'equipe/projet#s1', lastError: 'To get started with GitHub CLI, please run:  gh auth login',
+      lastErrorKind: 'auth', lastErrorAt: at, ...extra,
+    })
+    const body = { locale: 'fr', watchers: [item], defaults: {}, credentials }
+    return walk(client.render(main, deskQueue({ loading: false, error: null, body })))
+  }
+
+  // Aucun identifiant configuré : pointer gh auth login et les réglages.
+  const text = textNodes(renderWith({ token: 'none' })).join(' | ')
+  assert.ok(text.includes('gh auth login'), 'gh non connecté doit pointer gh auth login')
+  assert.ok(text.includes('Réglages → Identifiants'), 'il faut pointer Réglages → Identifiants')
+  assert.ok(text.includes('Vérifier maintenant'), 'il faut indiquer la nouvelle vérification')
+
+  // Jeton du panneau configuré : l'aide dit de le remplacer, pas de reconnecter gh.
+  const tokenText = textNodes(renderWith({ token: 'configured' }, { lastError: 'GitHub API 请求: 401（Bad credentials）' })).join(' | ')
+  assert.ok(tokenText.includes('remplacez'), 'un jeton configuré doit être remplacé')
+  assert.ok(!tokenText.includes('gh auth login'), 'une erreur de jeton du panneau ne doit pas pointer gh auth login')
+
+  // Dossier gh dédié : reconnecter le compte de ce dossier.
+  const dirText = textNodes(renderWith({ token: 'none', ghConfigDir: 'configured' })).join(' | ')
+  assert.ok(dirText.includes('dossier de configuration gh dédié'), 'le dossier gh dédié doit être nommé')
+
+  // Le bouton « Renseigner un jeton » ouvre Réglages → Identifiants : aucune requête, focus au titre.
+  const nodes = renderWith({ token: 'none' })
+  const button = nodes.find((node) => node.type === 'button' && node.props?.['aria-label'] === 'Renseigner un jeton')
+  assert.ok(button, 'le bouton « Renseigner un jeton » doit être présent')
+  client.resetStateCalls()
+  requests.length = 0
+  button.props.onClick()
+  const calls = client.stateCalls()
+  assert.ok(calls.some((call) => call.index === 14 && call.next === 'creds'), 'les réglages doivent passer à la section Identifiants')
+  assert.ok(calls.some((call) => call.index === 1 && call.next === 'settings'), 'le panneau doit ouvrir l’onglet Réglages')
+  assert.deepEqual(requests, [], 'l’ouverture des réglages ne lance aucune requête')
+  client.flushTimers()
+  assert.ok(client.focusLog().includes('sa-settings-title-creds'), 'le focus doit aller au titre Identifiants')
+})
+
 test('Editing one repository leaves its same-name counterpart on the other forge closed', () => {
   const client = loadClient()
   const main = client.registrations.find((entry) => entry.opts.name === 'main')

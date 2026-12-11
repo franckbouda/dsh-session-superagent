@@ -1188,10 +1188,10 @@ window.__ModuleLoader__.load({
     }
 
     // 审核 T26 W2：以前  传了但这里不解构 —— 传的人以为会显示，其实被静默吞掉。
-    function Section({ title, count, subtitle, hint, action, icon, children }) {
+    function Section({ id, title, count, subtitle, hint, action, icon, children }) {
       return h('section', { className: 'dt-section' },
         title
-          ? h('h2', { className: 'dt-section-title' },
+          ? h('h2', { className: 'dt-section-title', id, tabIndex: id !== undefined ? -1 : undefined },
             icon ? h('span', { className: 'dt-section-icon' }, h(Icon, { name: icon, size: 14 })) : null,
             h('span', { className: 'dt-section-name' }, title),
             count !== undefined && count !== null ? h('span', { className: 'dt-count' }, String(count)) : null,
@@ -4100,6 +4100,13 @@ window.__ModuleLoader__.load({
       const openSettings = (section) => {
         setSettingsSection(section)
         setTab('settings')
+        // Issue 148 : arriver ici depuis un bouton «下一步 » laisserait le focus à l'écran
+        // précédent — le titre de la section le reprend après le rendu (setTimeout 0,
+        // le motif déjà employé par Modal). Aucune requête n'est émise.
+        setTimeout(() => {
+          const title = document.getElementById('sa-settings-title-' + section)
+          if (title && typeof title.focus === 'function') { try { title.focus() } catch {} }
+        }, 0)
       }
       // 设置→来源：保存 / 恢复默认页签名称。保存后立刻重注册，当前 GUI 的页签当场就变；
       // 存不住（localStorage 被禁用）时只在本会话内有效 —— 必须如实说清，不能假装存住了。
@@ -4693,12 +4700,23 @@ window.__ModuleLoader__.load({
               gateway: { label: uiText('立刻重试', 'Réessayer maintenant'), onClick: () => act(watcher, 'poll') },
             }
             const fix = FIX[watcher.lastErrorKind] || null
+            // Issue 148 : l'aide d'erreur dépend de l'identifiant réellement utilisé — jeton du
+            // panneau, dossier gh dédié ou compte CLI par défaut. Pointer le bon prochain
+            // pas, puis « Vérifier maintenant ». L'ouverture des réglages n'émet aucune requête.
+            const authGuidance = watcher.lastErrorKind === 'auth'
+              ? (credentials.token === 'configured'
+                ? uiText('面板 token 在用：到设置 → 凭证替换它，然后点「立刻」重新检查。', 'Le jeton du panneau est en service : remplacez-le dans Réglages → Identifiants, puis cliquez sur « Vérifier maintenant ».')
+                : credentials.ghConfigDir === 'configured'
+                  ? uiText('这个守用了独立的 gh 配置目录：用 gh auth login 重连那个账号，或在设置 → 凭证填 token，然后点「立刻」重新检查。', 'Ce suivi utilise un dossier de configuration gh dédié : reconnectez son compte avec gh auth login, ou renseignez un jeton dans Réglages → Identifiants, puis cliquez sur « Vérifier maintenant ».')
+                  : uiText('gh 没有连接账号：用 gh auth login 登录（或在设置 → 凭证填 token），然后点「立刻」重新检查。', 'gh n’est connecté à aucun compte : connectez-vous avec gh auth login (ou renseignez un jeton dans Réglages → Identifiants), puis cliquez sur « Vérifier maintenant ».'))
+              : null
             const errAge = watcher.lastErrorAt ? ageText(watcher.lastErrorAt) : ''
             const staleErr = watcher.lastErrorAt && (Date.now() - Date.parse(watcher.lastErrorAt)) > 3600 * 1000
             return h('div', { className: 'dt-ticket-note dt-ticket-note-error' },
               (errAge && errAge !== '—' ? (staleErr ? uiText('旧记录（', 'Ancien incident (') + errAge + uiText('）：', ') : ') : '(' + errAge + ') ') : '')
               + parts.main.slice(0, 120) + (parts.main.length > 120 ? '…' : ''),
               parts.hint ? h('div', { className: 'dt-hint' }, parts.hint) : null,
+              authGuidance ? h('div', { className: 'dt-hint' }, authGuidance) : null,
               fix ? h('div', { className: 'dt-actions' }, h(Btn, { size: 'sm', variant: 'outline', 'aria-label': fix.label, onClick: fix.onClick }, fix.label)) : null)
           })() : null,
           h('div', { className: 'dt-ticket-actions' },
@@ -5467,7 +5485,8 @@ window.__ModuleLoader__.load({
             h(Btn, { variant: 'primary', size: 'sm', onClick: saveTabNameDraft, disabled: !tabNameDirty }, uiText('保存名称', 'Enregistrer le nom')),
             h(Btn, { variant: 'ghost', size: 'sm', onClick: resetTabNameDraft, disabled: !tabNameOverridden }, uiText('恢复默认', 'Rétablir le nom par défaut'))),
         ),
-        h(Section, { key: 'creds', title: uiText('凭证', 'Identifiants') },
+        // Issue 148 : identifiant du titre — openSettings('creds') y transfère le focus.
+        h(Section, { key: 'creds', id: 'sa-settings-title-creds', title: uiText('凭证', 'Identifiants') },
           h(KeyValues, { rows: [['GitHub token', credentials.token === 'none' ? uiText('未配置（回退到已登录的 gh CLI）', 'Non configuré (le plugin utilise le compte déjà connecté via gh CLI)') : uiText('已配置', 'En place')], [uiText('SSH 私钥', 'Clé privée SSH'), credentials.sshKeyPath === 'none' ? uiText('未配置（当前版本不使用）', 'Non configurée (cette version ne l’utilise pas)') : uiText('已配置', 'En place')],
             [uiText('gh 账号', 'Compte gh'), credentials.ghConfigDir === 'configured' ? uiText('已绑定独立配置目录（评论挂智能体账号）', 'Dossier de configuration dédié associé (commentaires publiés au nom de l’agent)') : uiText('宿主当前登录的账号', 'Compte actuellement connecté sur l’hôte')],
             [uiText('Gitee 令牌', 'Jeton Gitee'), credentials.giteeToken === 'configured' ? uiText('已配置', 'En place') : uiText('未配置（公开仓库也能读，私有仓库需要）', 'Non configuré (facultatif pour lire les dépôts publics, nécessaire pour les dépôts privés)')],
