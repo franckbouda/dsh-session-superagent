@@ -2554,3 +2554,40 @@ test('#114 : deux veilles successives affichant 180 s persistent chacune 180 s ;
     await call('POST', '/session-superagent/watch', { action: 'delete', id: entry.id })
   }
 })
+
+// #116 : fusionner les modifications concurrentes champ par champ dans les filtres de veille.
+// Deux éditeurs partent des mêmes réglages : chacun envoie ses seuls sous-champs ; la fusion
+// serveur doit conserver les deux modifications — y compris pour les booléens de priorité.
+test('#116 : deux formulaires ouverts sur le même état — les modifications complémentaires persistent (filters et priorités)', async () => {
+  const created = await call('POST', '/session-superagent/watch', { repo: 'o/ui116-merge', sessionId: 's1', intervalSec: 60 })
+  assert.equal(created.statusCode, 200, created.body)
+  const id = created.json().id
+
+  // Éditeur A : ne modifie que la liste des auteurs (sous-champ filters).
+  await call('POST', '/session-superagent/watch', {
+    repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', filters: { allowAuthors: ['alice'] },
+  })
+  // Éditeur B (formulaire ouvert sur le même état) : ne modifie que les libellés.
+  await call('POST', '/session-superagent/watch', {
+    repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', filters: { labels: ['security'] },
+  })
+  // Priorités : A désactive « commentaires », B active «积压 » — booléens complémentaires.
+  await call('POST', '/session-superagent/watch', {
+    repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', priority: { comments: false },
+  })
+  await call('POST', '/session-superagent/watch', {
+    repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', priority: { stale: true },
+  })
+
+  const stateBody = (await call('GET', '/session-superagent/state')).json()
+  const entry = (stateBody.watchers || []).find((w) => w.repo === 'o/ui116-merge')
+  assert.ok(entry, 'veille introuvable dans /state')
+  assert.deepEqual(entry.filters.labels, ['security'], 'les libellés de B doivent persister')
+  assert.deepEqual(entry.filters.allowAuthors, ['alice'], 'la liste des auteurs de A ne doit pas être écrasée par le formulaire de B')
+  assert.equal(entry.priority.comments, false, 'le booléen de priorité de A doit persister')
+  assert.equal(entry.priority.stale, true, 'le booléen de priorité de B doit persister')
+  assert.equal(entry.priority.reopened, true, 'les priorités non touchées gardent leurs valeurs')
+  assert.equal(entry.priority.labels, true)
+  assert.equal(entry.priority.unassigned, false)
+  await call('POST', '/session-superagent/watch', { action: 'delete', id })
+})

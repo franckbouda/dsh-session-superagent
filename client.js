@@ -4475,31 +4475,42 @@ window.__ModuleLoader__.load({
               maxWakesPerHour: numberOrUndefined(draft.maxWakesPerHour),
               sessionMaxWakes: numberOrUndefined(draft.sessionMaxWakes),
             }
-            // 控件名 → API 字段名：一个 filters/priority 子项被触碰时保留整块其它原值。
-            const CONTROL_TO_FIELD = {
-              labels: "filters",
-              ignoreLabels: "filters",
-              onlyAssigned: "filters",
-              onlyNewComments: "filters",
-              assignee: "filters",
-              allowAuthors: "filters",
-              priorityReopened: "priority",
-              priorityComments: "priority",
-              priorityLabels: "priority",
-              priorityUnassigned: "priority",
-              priorityStale: "priority",
+            // Issue #116 : fusion champ par champ. Deux éditeurs peuvent partir des mêmes
+            // réglages — l'un modifie la liste des auteurs, l'autre seulement un libellé.
+            // Envoyer le groupe filters/priority entier ferait remonter l'ancienne valeur de
+            // l'autre champ et la fusion serveur annulerait sa modification. On n'envoie donc
+            // que les SOUS-CHAMPS touchés ; le serveur fusionne avec les valeurs persistées
+            // (mergeFilters pour filters, fusion champ par champ pour priority).
+            // Priorité documentée : le dernier enregistrement l'emporte champ par champ —
+            // jamais un groupe entier par-dessus un autre.
+            const FILTER_SUBFIELD = {
+              labels: 'labels',
+              ignoreLabels: 'ignoreLabels',
+              onlyAssigned: 'onlyAssigned',
+              onlyNewComments: 'onlyNewComments',
+              assignee: 'assignee',
+              allowAuthors: 'allowAuthors',
             }
-            const wanted = new Set()
-            for (const key of touchedRef.current) {
-              wanted.add(CONTROL_TO_FIELD[key] || key)
+            const PRIORITY_SUBFIELD = {
+              priorityReopened: 'reopened',
+              priorityComments: 'comments',
+              priorityLabels: 'labels',
+              priorityUnassigned: 'unassigned',
+              priorityStale: 'stale',
             }
             const out = { repo: full.repo, sessionId: full.sessionId }
             // 类型必须无条件带上：编辑时 `watchKind` 控件不渲染，touchedRef 里永远没有它，
             // 只发 touched 字段就会让服务端按「issue」算 id —— 改一条 PR 守会静默新建一条 issue 守。
             out.watchKind = full.watchKind
-            for (const key of wanted) {
-              if (Object.prototype.hasOwnProperty.call(full, key)) out[key] = full[key]
+            const filtersPatch = {}
+            const priorityPatch = {}
+            for (const key of touchedRef.current) {
+              if (key in FILTER_SUBFIELD) filtersPatch[FILTER_SUBFIELD[key]] = full.filters[FILTER_SUBFIELD[key]]
+              else if (key in PRIORITY_SUBFIELD) priorityPatch[PRIORITY_SUBFIELD[key]] = full.priority[PRIORITY_SUBFIELD[key]]
+              else if (Object.prototype.hasOwnProperty.call(full, key)) out[key] = full[key]
             }
+            if (Object.keys(filtersPatch).length > 0) out.filters = filtersPatch
+            if (Object.keys(priorityPatch).length > 0) out.priority = priorityPatch
             return out
           })()),
         })
