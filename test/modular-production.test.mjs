@@ -44,8 +44,13 @@ test('生产 worker：Ticket 先落盘，Outbox 创建独立 session，同事件
   assert.equal(state.outbox[0].status, 'sent')
 
   const second = await mod.__test.deliverWorkerItem(ctx, entry, item, 'work on issue')
-  assert.equal(second.ok, true, JSON.stringify(second))
+  // #95 : une relecture identique (même curseur) ne crée aucun message nouveau —
+  // elle rapporte duplicate au lieu d'un ok/sent trompeur. Le worker a déjà reçu
+  // cette version : rien n'est reparti, et le rapport le dit.
+  assert.equal(second.ok, false, JSON.stringify(second))
+  assert.equal(second.status, 'duplicate', JSON.stringify(second))
   assert.equal(calls.length, 1, '同一 cursor 不得重复 prompt')
+  assert.equal(mod.__test.readState().outbox.length, 1, 'la relecture identique ne crée pas de second message')
 })
 
 test('生产 inline：唤醒后登记当前 session Ticket，不触达 worker', async () => {

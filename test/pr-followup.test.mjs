@@ -37,6 +37,22 @@ test('prCursor / parsePrCursor 往返，且能读老格式（纯评论 id 数字
   assert.equal(prCursor({}), 'p1:0:0:-')
 })
 
+test('#33 : prCursor — 4e segment optionnel (empreinte d\'approbateurs GitLab), format 3 segments inchangé', () => {
+  // Format historique intact sans empreinte (GitHub/Gitee, MR sans approbation).
+  assert.equal(prCursor({ commentId: 123, reviewId: 45, headOid: 'ABC1234' }), 'p1:123:45:abc1234')
+  // GitLab : l'empreinte de l'ensemble d'auteurs devient un 4e segment — une rotation
+  // d'approbateurs à nombre constant doit changer le curseur, sinon la salle de décision
+  // voit « même cursor » et tombe dans retry/exhausted/handled.
+  const encoded = prCursor({ commentId: 101, reviewId: 1, headOid: 'aaa1111', approverFp: 'a1b2c3d4e5f6' })
+  assert.equal(encoded, 'p1:101:1:aaa1111:a1b2c3d4e5f6')
+  assert.deepEqual(parsePrCursor(encoded), { commentId: 101, reviewId: 1, headOid: 'aaa1111', approverFp: 'a1b2c3d4e5f6' })
+  // Ancien format 3 segments : toujours lisible, sans clé approverFp (compatibilité —
+  // les comparaisons deepEqual de l'existant restent valides).
+  assert.deepEqual(parsePrCursor('p1:101:1:aaa1111'), { commentId: 101, reviewId: 1, headOid: 'aaa1111' })
+  // Empreinte vide → pas de segment supplémentaire.
+  assert.equal(prCursor({ commentId: 1, reviewId: 2, headOid: 'x', approverFp: '' }), 'p1:1:2:x')
+})
+
 test('commitChanged：首轮不算变化，大小写不敏感', () => {
   assert.equal(commitChanged('', 'abc'), false, '还没基线时只建立基线，不能白叫醒一次')
   assert.equal(commitChanged('abc', ''), false, '上游没给 sha 时不能判成变化')

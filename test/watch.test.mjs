@@ -3047,6 +3047,146 @@ test('pollPrOnce：Gitee 列表拿满一页（可能截断）时不剪水位（A
   })
 })
 
+test('pollPrOnce：GraphQL 部分响应（errors + nodes=[null]）不剪水位， reprise 不重报历史（#58）', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-graphql-partial')
+    const wake = fakeWake({ ok: true })
+    // 已有水位：PR#7 读到评论 14（投影形状，无 obs 行 —— v2 的合法状态；
+    // pollPrOnce 开头的 migrateV1Watermark 会把它迁成 legacy obs 行）。
+    const entry = prEntry({ seenComments: { 7: 14 } })
+    // 第 1 轮：issue #58 的精确载荷 —— errors 非空 + nodes=[null] + hasNextPage=false。
+    // 第 2 轮：完整响应，仍然只有评论 14（已读过）。
+    let round = 0
+    const restCalls = []
+    const ghRun = async (file, args) => {
+      const joined = (args || []).join(' ')
+      const rest = joined.match(/repos\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)\/comments/)
+      if (rest) {
+        // 只有首次同步（seenId=0）才走 REST 全量：这一轮被调到，说明水位被剪过了。
+        restCalls.push(Number(rest[3]))
+        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'alice' }, body: '旧评论', created_at: '2026-11-13T00:00:00Z' }]) }
+      }
+      round += 1
+      const payload = round === 1
+        ? { errors: [{ message: 'Could not resolve to a PullRequest.' }], data: { search: { nodes: [null], pageInfo: { hasNextPage: false } } } }
+        : { data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
+            number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+            headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+            comments: { nodes: [{ databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' }] },
+          }] } } }
+      return { code: 0, stderr: '', stdout: JSON.stringify(payload) }
+    }
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    // 部分响应：「本轮不剪水位」的纪律必须同样覆盖 GraphQL errors（GitLab truncated 已有）。
+    assert.equal(entry.seenComments[7], 14, 'GraphQL 部分响应时 PR#7 的水位必须保留（否则 reprise 按 seenId=0 重报旧评论）')
+    assert.ok((entry.events || []).some((event) => event.kind === 'defer'), '部分响应的一轮要记 defer 事件（本轮不剪水位）')
+    assert.equal(wake.calls.length, 0, '部分响应没有可用列表，不该唤醒')
+    // 第 2 轮：完整响应，评论 14 已读过 → 不唤醒、不再走首次同步的 REST 全量。
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(wake.calls.length, 0, 'reprise 时历史评论不得触发唤醒')
+    assert.deepEqual(restCalls, [], '水位保留 → 不得重走首次同步的 REST 全量翻页')
+    assert.equal(entry.seenComments[7], 14, '水位保持在 14')
+  })
+})
+
+test('pollPrOnce：评论窗口截断（commentsTruncated）本轮不剪水位，事件 defer（#35）', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-comments-truncated')
+    const wake = fakeWake({ ok: true })
+    // 已有水位：PR#7 → 14、PR#8 → 20（投影形状，pollPrOnce 开头的 migrateV1Watermark
+    // 会把它迁成 legacy obs 行）。
+    const entry = prEntry({ seenComments: { 7: 14, 8: 20 } })
+    // 载荷：列表本身完整（hasNextPage=false、无 errors），但 PR#7 的评论窗口被
+    // comments(last:100) 截断（hasPreviousPage=true —— 窗口外还有更早的评论），
+    // 且 PR#8 不在列表里（已合并/关闭）。
+    // #35 之前：listComplete 只看 hasNextPage → 这一轮被宣布「完整」→ PR#8 的行被剪 →
+    // PR#8 回窗后按 seenId=0 把旧评论全部重报（与 #58 同一家族的 bug）。
+    const payload = { data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+      { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+        headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+        comments: { pageInfo: { hasPreviousPage: true }, nodes: [
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        ] },
+      },
+    ] } } }
+    const ghRun = async () => ({ code: 0, stderr: '', stdout: JSON.stringify(payload) })
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(entry.seenComments[8], 20, '评论窗口截断的一轮不得剪掉离窗 PR#8 的水位（#35）')
+    assert.ok((entry.events || []).some((event) => event.kind === 'defer'), '截断窗口的一轮要记 defer 事件（本轮不剪水位）')
+    assert.equal(wake.calls.length, 0, '窗口里只有已读评论，不该唤醒')
+
+    // 变体：截断窗口 + 列表级 hasNextPage=true → 同样不剪水位、记 defer（#35 前
+    // hasNextPage 单独已能触发，这里钉住「子列表信号 + 列表截断」组合下纪律不变）。
+    const entry2 = prEntry({ seenComments: { 7: 14, 8: 20 } })
+    const payload2 = { data: { search: { pageInfo: { hasNextPage: true }, nodes: [
+      { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+        headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+        comments: { pageInfo: { hasPreviousPage: true }, nodes: [
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        ] },
+      },
+    ] } } }
+    await mod.__test.pollPrOnce({}, entry2, 300_000, null, {
+      ghRun: async () => ({ code: 0, stderr: '', stdout: JSON.stringify(payload2) }),
+      wake: fakeWake({ ok: true }), selfLogin: 'me',
+    })
+    assert.equal(entry2.seenComments[8], 20, 'hasNextPage + 评论窗口截断：PR#8 的水位同样必须保留')
+    assert.ok((entry2.events || []).some((event) => event.kind === 'defer'), '组合截断也要记 defer 事件')
+  })
+})
+
+test('pollPrOnce：评审窗口截断（reviewsTruncated）本轮不剪水位，事件 defer（#35）', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-reviews-truncated')
+    const wake = fakeWake({ ok: true })
+    const entry = prEntry({ seenComments: { 7: 14, 8: 20 } })
+    // 载荷：列表完整、评论窗口完整，但 PR#7 的评审窗口被 reviews(last:5) 截断
+    //（hasPreviousPage=true —— 窗口外还有更早的评审）。窗口里那条评审是本人发的
+    //（self 过滤），聚焦「水位保留 + defer」，不引入唤醒。
+    const payload = { data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+      { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+        headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+        comments: { pageInfo: { hasPreviousPage: false }, nodes: [
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        ] },
+        reviews: { pageInfo: { hasPreviousPage: true }, nodes: [
+          { databaseId: 21, state: 'APPROVED', submittedAt: '2026-11-13T00:00:00Z', author: { login: 'me' }, comments: { totalCount: 0 } },
+        ] },
+      },
+    ] } } }
+    const ghRun = async () => ({ code: 0, stderr: '', stdout: JSON.stringify(payload) })
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(entry.seenComments[8], 20, '评审窗口截断的一轮不得剪掉离窗 PR#8 的水位（#35）')
+    assert.ok((entry.events || []).some((event) => event.kind === 'defer'), '评审窗口截断的一轮要记 defer 事件（本轮不剪水位）')
+    assert.equal(wake.calls.length, 0, '本人评审不触发唤醒')
+  })
+})
+
+test('pollPrOnce：完整列表（子列表窗口都完整）照旧剪水位（#35 反例）', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-complete-list')
+    const wake = fakeWake({ ok: true })
+    const entry = prEntry({ seenComments: { 7: 14, 8: 20 } })
+    // 载荷：列表完整 + 评论/评审窗口都完整（hasPreviousPage=false）。
+    // 反例：#35 的截断信号不得误伤「完整响应」—— 离窗 PR#8 的行照旧被剪。
+    const payload = { data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+      { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+        headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+        comments: { pageInfo: { hasPreviousPage: false }, nodes: [
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        ] },
+        reviews: { pageInfo: { hasPreviousPage: false }, nodes: [] },
+      },
+    ] } } }
+    const ghRun = async () => ({ code: 0, stderr: '', stdout: JSON.stringify(payload) })
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(entry.seenComments[8], undefined, '完整列表照旧剪掉离窗 PR 的水位（现有行为，#35 不得改动）')
+    assert.equal(entry.seenComments[7], 14, '在窗 PR#7 的水位保留')
+    assert.ok(!(entry.events || []).some((event) => event.kind === 'defer'), '完整列表不该记 defer 事件')
+    assert.equal(wake.calls.length, 0, '没有新评论，不该唤醒')
+  })
+})
+
 test('watch_pr_status：只返回本会话的 PR 守，不抖出别的会话（B8）', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-status-session')

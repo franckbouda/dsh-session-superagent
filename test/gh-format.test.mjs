@@ -413,6 +413,83 @@ test('parsePrSearch 坏 JSON 返回 ok:false', async () => {
   assert.match(failed.error, /Could not resolve/)
 })
 
+test('parsePrSearch GraphQL 部分响应（errors + nodes）：不得宣布列表完整（#58）', async () => {
+  const { parsePrSearch } = await import('../lib/gh-format.js')
+  // issue #58 的精确载荷：errors 非空 + data.search 在但 nodes 全是 null。
+  // GraphQL 部分失败时 null 节点意味着 API 没把东西给全，errors 是唯一的信号。
+  // 这时 hasNextPage 必须为 true —— 否则调用方以为「列表完整」，把只是被省略的 PR
+  // 的水位剪掉，那些 PR 回窗后按 seenId=0 全部重报（历史评论洪水）。
+  const issuePayload = JSON.stringify({
+    errors: [{ message: 'Could not resolve to a PullRequest with the number of 123.' }],
+    data: { search: { nodes: [null], pageInfo: { hasNextPage: false } } },
+  })
+  const out = parsePrSearch(issuePayload)
+  assert.equal(out.ok, true, 'data.search 在就照常解析（部分结果可用）：' + JSON.stringify(out))
+  assert.deepEqual(out.prs, [], 'null 节点仍然跳过，不产出脏 PR')
+  assert.equal(out.hasNextPage, true, 'errors 非空 → 列表不得宣布完整（否则剪水位、重报历史）')
+
+  // 变体（triage 58b）：nodes=[pr, null] + errors → 那一个 PR 照常返回，但列表同样不完整。
+  const mixed = JSON.stringify({
+    errors: [{ message: 'Could not resolve to a PullRequest.' }],
+    data: { search: { nodes: [
+      { number: 7, title: 't', isDraft: false, headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' }, comments: { nodes: [] } },
+      null,
+    ], pageInfo: { hasNextPage: false } } },
+  })
+  const mixedOut = parsePrSearch(mixed)
+  assert.equal(mixedOut.ok, true)
+  assert.equal(mixedOut.prs.length, 1)
+  assert.equal(mixedOut.prs[0].number, 7)
+  assert.equal(mixedOut.hasNextPage, true, '列表里有 PR 也一样：errors 非空 → 部分结果')
+
+  // 反例 1：errors 是空数组 —— 没有部分失败信号，行为不变。
+  const clean = parsePrSearch(JSON.stringify({ errors: [], data: { search: { nodes: [], pageInfo: { hasNextPage: false } } } }))
+  assert.equal(clean.ok, true)
+  assert.equal(clean.hasNextPage, false, 'errors 空数组不得当成部分失败')
+  // 反例 2：完整响应（无 errors）→ 仍由 pageInfo 决定截断，行为不变。
+  const complete = parsePrSearch(JSON.stringify({ data: { search: { nodes: [], pageInfo: { hasNextPage: false } } } }))
+  assert.equal(complete.ok, true)
+  assert.equal(complete.hasNextPage, false, '无 errors 的完整响应 → 列表照旧完整')
+  const truncated = parsePrSearch(JSON.stringify({ data: { search: { nodes: [], pageInfo: { hasNextPage: true } } } }))
+  assert.equal(truncated.hasNextPage, true, 'pageInfo 截断信号不变')
+})
+
+test('parsePrSearch 子列表窗口截断信号：commentsTruncated / reviewsTruncated（#35）', async () => {
+  const { parsePrSearch } = await import('../lib/gh-format.js')
+  // issue #35 : comments(last:100) / reviews(last:5) 的 pageInfo.hasPreviousPage 是
+  // 「窗口外还有更早的条目」的唯一信号（>100 条评论 / >5 条评审时最旧的拿不到）。
+  // 归一后必须逐 PR 带出来 —— 调用方（pollPrOnce）靠它决定「本轮能不能剪水位」。
+  // reviews 的信号以前被 normalizePrReviews 直接扔掉（pageInfo 没读）。
+  const payload = JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+    { number: 7, title: 't', isDraft: false,
+      comments: { pageInfo: { hasPreviousPage: true }, nodes: [
+        { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+      ] },
+      reviews: { pageInfo: { hasPreviousPage: true }, nodes: [
+        { databaseId: 21, state: 'APPROVED', submittedAt: '2026-11-13T00:00:00Z', author: { login: 'bob' }, comments: { totalCount: 0 } },
+      ] },
+    },
+  ] } } })
+  const out = parsePrSearch(payload)
+  assert.equal(out.ok, true)
+  assert.equal(out.prs[0].commentsTruncated, true, 'comments(last:100) hasPreviousPage → 评论窗口截断')
+  assert.equal(out.prs[0].reviewsTruncated, true, 'reviews(last:5) hasPreviousPage → 评审窗口截断（#35 前这个信号被 normalizePrReviews 扔掉）')
+
+  // 反例 1：窗口完整（hasPreviousPage=false）→ 两个信号都必须是 false。
+  const complete = parsePrSearch(JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+    { number: 7, title: 't', comments: { pageInfo: { hasPreviousPage: false }, nodes: [] },
+      reviews: { pageInfo: { hasPreviousPage: false }, nodes: [] } },
+  ] } } }))
+  assert.equal(complete.prs[0].commentsTruncated, false)
+  assert.equal(complete.prs[0].reviewsTruncated, false)
+  // 反例 2：pageInfo 整个缺失（老形状 / 防御性归一）→ 不得臆造截断信号。
+  const missing = parsePrSearch(JSON.stringify({ data: { search: { nodes: [
+    { number: 7, title: 't', comments: { nodes: [] }, reviews: { nodes: [] } },
+  ] } } }))
+  assert.equal(missing.prs[0].commentsTruncated, false, '缺 pageInfo → 无截断信号')
+  assert.equal(missing.prs[0].reviewsTruncated, false, '缺 pageInfo → 无截断信号')
+})
+
 test('parsePrSearch 防御性归一：null 仓库 / 缺 comments / 非 PR 节点 / databaseId 转数值', async () => {
   const { parsePrSearch } = await import('../lib/gh-format.js')
   const payload = { data: { search: { nodes: [
