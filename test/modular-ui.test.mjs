@@ -532,6 +532,203 @@ test('主 tab 卸载后从 sessionStorage 恢复未保存草稿', () => {
   }
 })
 
+const DRAFT_CACHE_KEY = 'dsh-session-superagent:draft:ticket-1'
+
+function draftServerB(revision = 5) {
+  return {
+    base: { ticketId: 'ticket-1', body: 'serveur B' },
+    value: { ticketId: 'ticket-1', body: 'serveur B' },
+    revision, phase: 'clean', dirty: false,
+  }
+}
+
+test('#88 : à la réouverture, une copie propre du cache suit la version serveur', () => {
+  // Issue #88 : le cache gardait le texte A enregistré à la révision 4 ; le serveur
+  // renvoyait B à la révision 5. Une copie propre (non modifiée localement) ne doit
+  // jamais retenir l’ancien texte : le serveur fait foi.
+  const values = new Map()
+  globalThis.sessionStorage = {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+  }
+  try {
+    values.set(DRAFT_CACHE_KEY, JSON.stringify({
+      ticketId: 'ticket-1', body: 'ancien texte propre', baseRevision: 4, revision: 4, clean: true,
+    }))
+    const modular = fullModular('en')
+    modular.draft = draftServerB(5)
+    const { nodes } = renderModular(modular, { sessionStorage: globalThis.sessionStorage })
+    const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    assert.equal(input.props.value, 'serveur B', 'une copie propre du cache suit la version serveur')
+  } finally {
+    delete globalThis.sessionStorage
+  }
+})
+
+test('#88 : brouillon local modifié sur une révision antérieure — conflit, choix explicite, révision de base conservée', async () => {
+  // Issue #88 : le cache contenait le texte A enregistré à la révision 4 ; le serveur
+  // renvoyait B à la révision 5. L’ancien panneau affichait A puis préparait son
+  // enregistrement avec la révision 5 — le serveur ne pouvait plus détecter l’écrasement.
+  const values = new Map()
+  globalThis.sessionStorage = {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+  }
+  try {
+    values.set(DRAFT_CACHE_KEY, JSON.stringify({
+      ticketId: 'ticket-1', body: 'texte local A', baseRevision: 4, revision: 4, clean: false,
+    }))
+    const modular = fullModular('en')
+    modular.draft = draftServerB(5)
+    const calls = []
+    const actions = {
+      save: (body, context) => calls.push({ body, context }),
+      clear: (context) => calls.push({ clear: context }),
+    }
+    const { client, desk, queue, nodes } = renderModular(modular, { actions, sessionStorage: globalThis.sessionStorage })
+    let current = nodes
+    const draftInput = (tree) => tree.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+
+    // Le texte local A est affiché (pas le serveur B), les deux versions sont visibles,
+    // et tout enregistrement ou effacement est bloqué jusqu’à un choix explicite.
+    assert.equal(draftInput(current).props.value, 'texte local A', 'le brouillon modifié conserve son texte')
+    const bannerText = flatText(current)
+    // (la valeur de la zone de saisie est une prop, pas un nœud texte : elle est assertée à part)
+    assert.ok(bannerText.includes('Draft conflict') && bannerText.includes('serveur B'),
+      'le conflit doit afficher les deux versions : ' + bannerText.slice(0, 500))
+    assert.equal(button(current, 'Save draft').props.disabled, true, 'enregistrer doit être bloqué tant que le conflit n’est pas résolu')
+    assert.equal(button(current, 'Clear draft').props.disabled, true, 'vider doit être bloqué tant que le conflit n’est pas résolu')
+
+    // La file positionnelle du harnais : remplir les slots de ModularView (ticketFilter,
+    // selectedTicketId) avant tout re-rendu — un trou y viderait ticketFilter et ferait
+    // disparaître les lignes de tickets, décalant tous les slots suivants.
+    const rootSlots = deskQueue().length
+    queue[rootSlots] = 'all'
+    queue[rootSlots + 1] = null
+
+    // Ressaisir temporairement le texte serveur ne lève pas le conflit : seul un choix explicite le lève.
+    draftInput(current).props.onChange({ target: { value: 'serveur B' } })
+    const typed = client.stateCalls().at(-1)
+    queue[typed.index] = 'serveur B'
+    current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+    assert.ok(flatText(current).includes('Draft conflict'), 'ressaisir le texte serveur ne lève pas le conflit')
+    assert.ok(button(current, 'Keep local text') && button(current, 'Adopt server version'),
+      'les deux choix explicites restent disponibles après la ressaisie')
+    // On rétablit le texte local A pour la suite du parcours.
+    draftInput(current).props.onChange({ target: { value: 'texte local A' } })
+    const retyped = client.stateCalls().at(-1)
+    queue[retyped.index] = 'texte local A'
+    current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+    assert.equal(button(current, 'Save draft').props.disabled, true, 'le conflit bloque l’enregistrement tant qu’il n’est pas résolu')
+
+    // « Garder le texte local » : conflit levé sans écriture à lui seul.
+    client.resetStateCalls()
+    button(current, 'Keep local text').props.onClick()
+    assert.equal(calls.length, 0, 'garder le texte local ne déclenche aucune écriture')
+    const kept = client.stateCalls().at(-1)
+    assert.ok(kept, 'le choix « garder le texte local » doit lever le conflit')
+    queue[kept.index] = kept.next
+    current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+    assert.ok(!flatText(current).includes('Draft conflict'), 'le conflit est levé après le choix')
+    assert.equal(draftInput(current).props.value, 'texte local A', 'le texte local est conservé')
+    assert.equal(button(current, 'Save draft').props.disabled, false, 'l’enregistrement redevient possible après le choix')
+
+    // L’enregistrement conserve la révision de base (4) : le serveur peut détecter l’écrasement de B.
+    await enabledButton(current, 'Save draft').props.onClick()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].body, 'texte local A')
+    assert.equal(calls[0].context.revision, 4, 'l’enregistrement doit partir de la révision de base du texte local')
+  } finally {
+    delete globalThis.sessionStorage
+  }
+})
+
+test('#88 : adoption du serveur — confirmation requise, annulation sans effet, puis révision serveur', async () => {
+  const values = new Map()
+  globalThis.sessionStorage = {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+  }
+  try {
+    values.set(DRAFT_CACHE_KEY, JSON.stringify({
+      ticketId: 'ticket-1', body: 'texte local A', baseRevision: 4, revision: 4, clean: false,
+    }))
+    const modular = fullModular('en')
+    modular.draft = draftServerB(5)
+    const calls = []
+    const actions = {
+      save: (body, context) => calls.push({ body, context }),
+      clear: (context) => calls.push({ clear: context }),
+    }
+    const { client, desk, queue, nodes } = renderModular(modular, { actions, sessionStorage: globalThis.sessionStorage })
+    let current = nodes
+    const draftInput = (tree) => tree.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    const rerender = () => walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+
+    // La file du harnais est positionnelle : l'étendre au-delà de sa longueur crée des
+    // trous qui ne rejouent plus les initializers. On découvre le slot du conflit via
+    // « Keep local text », puis on remplit explicitement le bloc brouillon avec les
+    // valeurs du premier rendu (ordre des hooks : value, error, busy, conflict, baseRevision).
+    client.resetStateCalls()
+    button(current, 'Keep local text').props.onClick()
+    const conflictSlot = client.stateCalls().at(-1).index
+    const conflictValue = { localText: 'texte local A', localRevision: 4, serverText: 'serveur B', serverRevision: 5 }
+    const rootSlots = deskQueue().length
+    queue[rootSlots] = 'all'
+    queue[rootSlots + 1] = null
+    queue[conflictSlot - 3] = 'texte local A'
+    queue[conflictSlot - 2] = null
+    queue[conflictSlot - 1] = false
+    queue[conflictSlot] = conflictValue
+    queue[conflictSlot + 1] = 4
+    current = rerender()
+    assert.equal(draftInput(current).props.value, 'texte local A', 'le bloc brouillon est bien reconstruit dans la file')
+    assert.ok(flatText(current).includes('Draft conflict'), 'le conflit est reconstruit dans la file')
+
+    // 1) Annulation : ouvrir la confirmation puis annuler — le conflit reste intact.
+    client.resetStateCalls()
+    button(current, 'Adopt server version').props.onClick()
+    const opened = client.stateCalls().at(-1)
+    queue[opened.index] = true
+    current = rerender()
+    client.resetStateCalls()
+    button(current, 'Cancel').props.onClick()
+    const cancelled = client.stateCalls().at(-1)
+    queue[cancelled.index] = cancelled.next
+    current = rerender()
+    assert.ok(flatText(current).includes('Draft conflict'), 'l’annulation de la confirmation ne lève pas le conflit')
+    assert.equal(button(current, 'Save draft').props.disabled, true, 'l’annulation ne débloque pas l’enregistrement')
+
+    // 2) Confirmation explicite : la version serveur s’affiche, le conflit tombe.
+    client.resetStateCalls()
+    button(current, 'Adopt server version').props.onClick()
+    const opened2 = client.stateCalls().at(-1)
+    queue[opened2.index] = true
+    current = rerender()
+    client.resetStateCalls()
+    await button(current, 'Confirm').props.onClick()
+    for (const call of client.stateCalls()) queue[call.index] = call.next
+    // Le conflit résolu : le bandeau (et ses 2 slots) disparaît de l'arbre — on raccourcit
+    // la file au dernier slot encore monté, sinon la vérification de position du harnais
+    // signale des slots en trop.
+    queue.length = conflictSlot + 2
+    current = rerender()
+    assert.equal(draftInput(current).props.value, 'serveur B', 'adopter le serveur affiche la version serveur')
+    assert.ok(!flatText(current).includes('Draft conflict'), 'le conflit est levé après adoption')
+
+    // 3) Une modification post-adoption s’enregistre sur la révision serveur (5).
+    draftInput(current).props.onChange({ target: { value: 'texte corrigé' } })
+    const edited = client.stateCalls().at(-1)
+    queue[edited.index] = 'texte corrigé'
+    current = rerender()
+    await enabledButton(current, 'Save draft').props.onClick()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].context.revision, 5, 'après adoption, la révision de base est celle du serveur')
+  } finally {
+    delete globalThis.sessionStorage
+  }
+})
+
 test('共享 SuperagentPage 接入左侧全局页、右栏正文/标题与开始页 definition', () => {
   const { calls, services } = navigationFixture()
   const client = loadClient({ services })

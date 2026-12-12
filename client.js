@@ -1860,6 +1860,10 @@ window.__ModuleLoader__.load({
         draftValue: '草稿内容', revision: 'revision', phase: '阶段', dirty: '已有修改', unsaved: '未保存',
         discard: '放弃修改', saving: '保存中…', saveFailed: '保存失败，草稿仍保留在本地。',
         clearFailed: '清空失败，草稿仍保留。', invalidJson: '草稿必须是合法 JSON。',
+        // Issue #88 : conflit brouillon local / serveur avancé — choix explicite requis.
+        conflictMessage: (localRevision, serverRevision) => '草稿冲突：服务器版本（修订 ' + serverRevision + '）在此本地文本（修订 ' + localRevision + '）修改期间已推进。请选择保留哪个版本；在此之前无法保存或清空。',
+        keepLocal: '保留本地文本', adoptServer: '采用服务器版本',
+        adoptServerMessage: '用服务器版本替换本地文本？本地文本将不再提供。',
         states: {
           open: '待接单', assigned: '执行中', waiting: '等待', ended: '已结束',
           pending: '待发送', sending: '发送中', sent: '已发送', failed: '失败', gone: '已失效',
@@ -1892,6 +1896,9 @@ window.__ModuleLoader__.load({
         draftValue: 'Draft value', revision: 'Revision', phase: 'Phase', dirty: 'Modified', unsaved: 'Unsaved changes',
         discard: 'Discard changes', saving: 'Saving…', saveFailed: 'Save failed. Your local draft is preserved.',
         clearFailed: 'Clear failed. Your draft is preserved.', invalidJson: 'Draft must be valid JSON.',
+        conflictMessage: (localRevision, serverRevision) => 'Draft conflict: the server version (revision ' + serverRevision + ') moved on while this local text (revision ' + localRevision + ') was edited. Choose which version to keep; saving and clearing stay blocked until then.',
+        keepLocal: 'Keep local text', adoptServer: 'Adopt server version',
+        adoptServerMessage: 'Replace the local text with the server version? The local text will no longer be offered.',
         states: {
           open: 'Open', assigned: 'Assigned', waiting: 'Waiting', ended: 'Ended',
           pending: 'Pending', sending: 'Sending', sent: 'Sent', failed: 'Failed', gone: 'Gone',
@@ -1925,6 +1932,9 @@ window.__ModuleLoader__.load({
         draftValue: 'Contenu du brouillon', revision: 'Révision', phase: 'Phase', dirty: 'Modifié', unsaved: 'Non enregistré',
         discard: 'Abandonner les modifications', saving: 'Enregistrement…', saveFailed: 'Échec de l’enregistrement, le brouillon est conservé dans ce navigateur.',
         clearFailed: 'Impossible de vider le brouillon. Son contenu est conservé.', invalidJson: 'Le brouillon doit contenir du JSON valide.',
+        conflictMessage: (localRevision, serverRevision) => 'Conflit de brouillon : la version serveur (révision ' + serverRevision + ') a avancé pendant que ce texte local (révision ' + localRevision + ') était modifié. Choisissez quelle version conserver ; enregistrer et vider restent bloqués jusque-là.',
+        keepLocal: 'Garder le texte local', adoptServer: 'Adopter la version serveur',
+        adoptServerMessage: 'Remplacer le texte local par la version serveur ? Le texte local ne sera plus proposé.',
         states: {
           open: 'À prendre', assigned: 'En cours', waiting: 'En attente', ended: 'Terminé',
           pending: 'À envoyer', sending: 'Envoi', sent: 'Envoyé', failed: 'Échec', gone: 'Perdu',
@@ -1967,30 +1977,57 @@ window.__ModuleLoader__.load({
         ? draft.value
         : bodyValue ? draft.value.body : JSON.stringify(draft.value === undefined ? null : draft.value, null, 2)
       const storageKey = 'dsh-session-superagent:draft:' + String(ticketId || 'unknown')
-      const [value, setValue] = useState(() => {
+      // Issue #88 : à la réouverture, une copie propre du cache suit le serveur ; une copie
+      // modifiée conserve son texte ET sa révision de base. Si le serveur a avancé entre-temps,
+      // conflit : les deux versions sont affichées et tout enregistrement ou effacement est
+      // bloqué jusqu'à un choix explicite (adopter le serveur / garder le texte local).
+      const readCache = () => {
         try {
           const stored = JSON.parse(globalThis.sessionStorage.getItem(storageKey) || 'null')
-          if (stored && typeof stored.body === 'string' && Number.isInteger(stored.revision) && stored.revision <= draft.revision) return stored.body
-        } catch {}
-        return initial
+          if (!stored || typeof stored.body !== 'string') return null
+          const base = Number.isInteger(stored.baseRevision) ? stored.baseRevision : stored.revision
+          return { body: stored.body, base: Number.isInteger(base) ? base : null, clean: stored.clean === true }
+        } catch { return null }
+      }
+      const [value, setValue] = useState(() => {
+        const stored = readCache()
+        if (!stored || stored.clean) return initial
+        // Révision de base inconnue ou postérieure au serveur (anomale) : le serveur fait foi.
+        if (stored.base === null || stored.base > draft.revision) return initial
+        return stored.body
       })
       const [error, setError] = useState(null)
       const [busy, setBusy] = useState(false)
+      // Issue #88 — ajoutés en fin de file des états de ce composant (régression AGENTS n°9) :
+      const [conflict, setConflict] = useState(() => {
+        const stored = readCache()
+        if (!stored || stored.clean || stored.base === null || stored.base >= draft.revision) return null
+        return { localText: stored.body, localRevision: stored.base, serverText: initial, serverRevision: draft.revision }
+      })
+      // La révision sur laquelle le texte affiché repose : c'est elle que l'enregistrement
+      // transmet, pour que le serveur puisse encore détecter un écrasement (CAS 409).
+      const [baseRevision, setBaseRevision] = useState(() => {
+        const stored = readCache()
+        if (stored && !stored.clean && stored.base !== null && stored.base <= draft.revision) return stored.base
+        return draft.revision
+      })
       const busyRef = useRef(false)
       const previousInitial = useRef(initial)
       useEffect(() => {
-        try { globalThis.sessionStorage.setItem(storageKey, JSON.stringify({ ticketId, body: value, revision: draft.revision })) } catch {}
-      }, [storageKey, ticketId, value, draft.revision])
+        // Issue #88 : le cache distingue une copie propre d'une modification locale
+        // (clean = le texte égale la valeur serveur au moment de la mise en cache).
+        try { globalThis.sessionStorage.setItem(storageKey, JSON.stringify({ ticketId, body: value, revision: draft.revision, baseRevision, clean: value === initial })) } catch {}
+      }, [storageKey, ticketId, value, draft.revision, baseRevision, initial])
       useEffect(() => {
         // 409 后回读会推进服务端 revision；本地已编辑文本必须保留。
-        // 只有用户没有未保存修改时，才跟随另一标签页/服务端的新值。
-        if (value === previousInitial.current) setValue(initial)
+        // 只有用户没有未保存修改时，才跟随另一标签页/服务端的新值（et sa révision）。
+        if (value === previousInitial.current) { setValue(initial); setBaseRevision(draft.revision) }
         previousInitial.current = initial
       }, [initial])
       const dirty = value !== initial || draft.dirty === true
       const save = async (event) => {
         if (event && typeof event.preventDefault === 'function') event.preventDefault()
-        if (busyRef.current || !dirty || !onSave) return false
+        if (busyRef.current || !dirty || !onSave || conflict) return false
         let body = value
         if (!plainText) {
           try { body = JSON.parse(value) } catch {
@@ -2002,7 +2039,9 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setError(null)
         try {
-          const result = await onSave(body, { ticketId, body, revision: draft.revision })
+          // Issue #88 : on transmet la révision de base du texte (pas la révision serveur
+          // courante) — c'est elle qui permet au serveur de détecter un écrasement (409).
+          const result = await onSave(body, { ticketId, body, revision: baseRevision })
           if (result === false) setError(copy.saveFailed)
           return result
         } catch (failure) {
@@ -2014,12 +2053,12 @@ window.__ModuleLoader__.load({
         }
       }
       const clear = async () => {
-        if (busyRef.current || !onClear) return false
+        if (busyRef.current || !onClear || conflict) return false
         busyRef.current = true
         setBusy(true)
         setError(null)
         try {
-          const result = await onClear({ ticketId, revision: draft.revision, clear: true })
+          const result = await onClear({ ticketId, revision: baseRevision, clear: true })
           if (result === false) setError(copy.clearFailed)
           else setValue('')
           return result
@@ -2032,12 +2071,35 @@ window.__ModuleLoader__.load({
         }
       }
       return h('form', { className: 'dt-form', onSubmit: save },
+        // Issue #88 : en conflit, les deux versions sont affichées (le texte local dans la
+        // zone de saisie, la version serveur ici) et tout enregistrement ou effacement est
+        // bloqué jusqu'à un choix explicite. Adopter le serveur demande confirmation ;
+        // garder le texte local ne déclenche aucune écriture à lui seul.
+        conflict ? h('div', { className: 'dt-banner dt-danger', role: 'alert' },
+          h('p', null, copy.conflictMessage(conflict.localRevision, conflict.serverRevision)),
+          h('div', { className: 'dt-row-quote' }, conflict.serverText),
+          h('div', { className: 'dt-actions' },
+            h(Btn, {
+              size: 'sm', variant: 'outline', 'aria-label': copy.keepLocal,
+              onClick: () => setConflict(null),
+            }, copy.keepLocal),
+            h(ConfirmButton, {
+              size: 'sm', variant: 'primary', label: copy.adoptServer,
+              confirmLabel: copy.confirm, cancelLabel: copy.cancel,
+              title: copy.adoptServer, message: copy.adoptServerMessage,
+              onConfirm: () => {
+                setValue(conflict.serverText)
+                setBaseRevision(conflict.serverRevision)
+                setConflict(null)
+                return true
+              },
+            }))) : null,
         h(KeyValues, { rows: [
           [copy.revision, modularCount(draft.revision, copy)],
           [copy.phase, modularState(draft.phase, copy)],
           [copy.dirty, draft.dirty === true ? copy.yes : draft.dirty === false ? copy.no : copy.unknown],
         ] }),
-        h(Fields, { disabled: busy },
+        h(Fields, { disabled: busy || Boolean(conflict) },
           h(Field, { id: 'modular-draft-body', label: copy.draftValue },
             h('textarea', {
               className: 'dt-textarea', rows: 6, value, spellCheck: false,
@@ -2045,15 +2107,21 @@ window.__ModuleLoader__.load({
               onChange: (event) => { setError(null); setValue(event.target.value) },
             }))),
         h(SaveBar, {
-          dirty, busy, error, disabled: !onSave,
-          onDiscard: () => { setError(null); setValue(initial) },
+          dirty, busy, error, disabled: !onSave || Boolean(conflict),
+          // Abandonner les modifications pendant un conflit équivaut à adopter le serveur :
+          // le texte local est lâché et la révision de base suit le serveur.
+          onDiscard: () => {
+            setError(null)
+            setValue(initial)
+            if (conflict) { setBaseRevision(draft.revision); setConflict(null) }
+          },
           onSave: save, saveLabel: copy.save, discardLabel: copy.discard,
           status: dirty ? copy.unsaved : undefined, busyLabel: copy.saving,
         }),
         h('div', { className: 'dt-danger-zone' },
           h('span', { className: 'dt-hint' }, copy.draftValue + ' · ' + modularState(draft.phase, copy)),
           h(Btn, {
-            size: 'sm', variant: 'outline', 'aria-label': copy.clear, disabled: busy || !onClear, onClick: clear,
+            size: 'sm', variant: 'outline', 'aria-label': copy.clear, disabled: busy || !onClear || Boolean(conflict), onClick: clear,
           }, copy.clear)))
     }
 
