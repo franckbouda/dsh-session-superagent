@@ -35,7 +35,7 @@ function mount(options, withRoutes = false) {
   return { tools, routes, ctx }
 }
 
-test('French tool descriptions cover every registered tool and parameter without changing schema types', async () => {
+test('Les descriptions d’outils françaises couvrent chaque outil et chaque paramètre enregistrés sans changer les types du schéma', async () => {
   const options = { locale: 'fr_CA', defaultAckLabel: '标签-{0}' }
   const baseline = mount({}).tools
   const french = mount(options).tools
@@ -60,7 +60,7 @@ test('French tool descriptions cover every registered tool and parameter without
   assert.match(Config.dict.locale.meta.description.fr, /français/)
 })
 
-test('tool display language survives headless operation and preserves raw values and JSON receipts', async () => {
+test('La langue d’affichage des outils survit au fonctionnement headless et préserve les valeurs brutes et les reçus JSON', async () => {
   const zh = mount({}).tools
   const fr = mount({ locale: 'fr-FR' }).tools
   for (const [name, args, expected] of [
@@ -86,7 +86,7 @@ test('tool display language survives headless operation and preserves raw values
   assert.equal(hint.short, 'HTTP 401')
 })
 
-test('French state is available before a watcher or modular record exists', async () => {
+test('L’état français est disponible avant l’existence d’un veilleur ou d’un enregistrement modulaire', async () => {
   const { routes } = mount({ locale: 'fr-FR' }, true)
   const route = routes.get('/session-superagent/state')
   const res = { statusCode: 0, setHeader() {}, end(text) { this.body = JSON.parse(text) } }
@@ -102,7 +102,7 @@ test('French state is available before a watcher or modular record exists', asyn
   assert.doesNotMatch(res.body.text, /[\p{Script=Han}]/u)
 })
 
-test('CLI language precedence and counters use the missing-state and failed-probe paths', () => {
+test('La précédence des langues de la CLI et les compteurs utilisent les chemins état-manquant et sonde-échouée', () => {
   const cli = fileURLToPath(new URL('../bin/check.mjs', import.meta.url))
   const env = {
     ...process.env,
@@ -110,7 +110,7 @@ test('CLI language precedence and counters use the missing-state and failed-prob
     DSH_SUPERAGENT_LOCALE: 'zh',
     LC_ALL: 'zh',
   }
-  // An invalid port makes fetch fail before any connection leaves the process.
+  // Un port invalide fait échouer fetch avant que la moindre connexion ne quitte le processus.
   const args = [cli, 'check', '--port', '99999']
   const result = spawnSync(process.execPath, [...args, '--locale', 'fr-CA'], { encoding: 'utf8', env })
   assert.equal(result.status, 0)
@@ -122,7 +122,7 @@ test('CLI language precedence and counters use the missing-state and failed-prob
   assert.match(zh.stdout, /自检通过/)
 })
 
-test('French gate routes keep native, customized and saved rules separate across reloads', async (t) => {
+test('Les routes de gate françaises gardent séparées les règles natives, personnalisées et enregistrées à travers les rechargements', async (t) => {
   const { routes, ctx } = mount({ locale: 'fr' }, true)
   const repo = tempDir('fr-gate-project-')
   const url = '/session-superagent/gates'
@@ -149,7 +149,7 @@ test('French gate routes keep native, customized and saved rules separate across
   assert.equal(firstHit.message, native.message)
   assert.equal(firstHit.displayMessage, initial.displayRules.empty.message)
 
-  // A user may deliberately reuse exactly the original label and description.
+  // Un utilisateur peut délibérément réutiliser exactement le libellé et la description d’origine.
   const custom = { ...native, message: 'Consigne personnalisée 原文 {0}' }
   const saved = await call(url, { repo, scope: 'project', config: { version: 1, rules: [custom] } })
   assert.equal(saved.statusCode, 200)
@@ -215,7 +215,7 @@ test('French gate routes keep native, customized and saved rules separate across
   assert.deepEqual(projected.semantic, { skipped: false, warning: external })
 })
 
-test('shared gate files keep their own wording even when it matches the bundled text', () => {
+test('Les fichiers de gate partagés gardent leur propre formulation même quand elle correspond au texte embarqué', () => {
   const dir = tempDir('fr-gate-shared-')
   const original = JSON.parse(readFileSync(new URL('../packages/dsh-gate/gates/default.json', import.meta.url), 'utf8'))
   const empty = original.rules.find((rule) => rule.id === 'empty')
@@ -230,7 +230,7 @@ test('shared gate files keep their own wording even when it matches the bundled 
   assert.ok(result.builtin.empty)
 })
 
-test('new events use the watcher language without changing cursors, reason codes or older records', async (t) => {
+test('Les nouveaux événements utilisent la langue du veilleur sans changer les curseurs, les codes de raison ni les anciens enregistrements', async (t) => {
   const prior = { at: '2025-01-01T00:00:00Z', kind: 'legacy', text: '历史记录' }
   const who = { locale: 'fr' }
   let status = 429
@@ -274,7 +274,7 @@ test('new events use the watcher language without changing cursors, reason codes
   assert.equal(results.at(-1).ok, true)
 })
 
-test('issue and PR polls classify invalid replies in French and retain external GitHub errors', async () => {
+test('Les sondages d’issue et de PR classifient les réponses invalides en français et conservent les erreurs GitHub externes', async () => {
   const brand = { locale: 'fr' }
   const entry = () => ({ id: 'fr-poll', sessionId: 'fr-session', repo: 'o/r', provider: 'github', seenComments: {} })
   const issue = entry()
@@ -299,7 +299,7 @@ test('issue and PR polls classify invalid replies in French and retain external 
   assert.match(bad.lastError, /Sondage des demandes de fusion : La réponse contient du JSON invalide/)
 })
 
-test('French HTTP validation keeps status and stable update error codes', async () => {
+test('La validation HTTP française garde le statut et les codes d’erreur de mise à jour stables', async () => {
   const routes = mount({ locale: 'fr' }, true).routes
   async function request(method, name, raw) {
     const req = Object.assign(new EventEmitter(), { method, url: '/session-superagent/' + name, headers: {} })
