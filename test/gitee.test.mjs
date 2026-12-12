@@ -1,8 +1,8 @@
-// Gitee 适配层的单元测试：不联网，全部用假 fetch。
+// Tests unitaires de la couche d’adaptation Gitee : pas de réseau, tout passe par un faux fetch.
 //
-// 为什么要有：Gitee 与 GitHub 的条目形状不同（state 有 progressing/rejected、PR 走 /pulls、
-// 没有 GraphQL、没有 ETag）。归一化写错的话，下游的筛选/唤醒逻辑会静默失效 ——
-// 这正是「看起来有数据，但永远不叫醒」那类 bug。
+// Pourquoi : les entrées Gitee et GitHub ont des formes différentes (state a progressing/rejected, les PR passent par /pulls,
+// pas de GraphQL, pas d’ETag). Si la normalisation est fausse, la logique aval de filtrage/réveil tombe en panne en silence —
+// ce sont exactement les bugs « les données sont là mais jamais de réveil ».
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -15,18 +15,18 @@ import {
   listGiteePrs, fetchGiteePrComments,
 } from '../lib/gitee.js'
 
-test('仓库写法：owner/name、gitee: 前缀、Gitee URL 都能认', () => {
+test('Écriture du dépôt : owner/name, préfixe gitee:, URL Gitee — tous reconnus', () => {
   assert.equal(parseRepoSpec('a/b').provider, 'github')
   assert.equal(parseRepoSpec('gitee:a/b').provider, 'gitee')
-  assert.equal(parseRepoSpec('gitee：a/b').repo, 'a/b', '全角冒号也要认（中文输入法太常见）')
+  assert.equal(parseRepoSpec('gitee：a/b').repo, 'a/b', 'Le colon pleine largeur doit aussi être reconnu (les claviers chinois rendent cela très fréquent)')
   assert.equal(parseRepoSpec('https://gitee.com/Ghandi/workbuddy-pro').repo, 'Ghandi/workbuddy-pro')
   assert.equal(parseRepoSpec('https://gitee.com/Ghandi/workbuddy-pro.git').provider, 'gitee')
-  assert.equal(parseRepoSpec('https://github.com/x/y/issues/3').repo, 'x/y', '带尾巴的 URL 只取前两段')
+  assert.equal(parseRepoSpec('https://github.com/x/y/issues/3').repo, 'x/y', 'Une URL avec queue ne garde que les deux premiers segments')
   assert.equal(parseRepoSpec('bad').ok, false)
   assert.equal(parseRepoSpec('').ok, false)
 })
 
-test('Gitee state 归一：rejected 算关闭，progressing 算开着', () => {
+test('Normalisation de l’état Gitee : rejected compte comme fermé, progressing comme ouvert', () => {
   assert.equal(normalizeGiteeState('open'), 'open')
   assert.equal(normalizeGiteeState('progressing'), 'open')
   assert.equal(normalizeGiteeState('closed'), 'closed')
@@ -34,34 +34,34 @@ test('Gitee state 归一：rejected 算关闭，progressing 算开着', () => {
   assert.equal(normalizeGiteeState(undefined), 'open')
 })
 
-test('Gitee issue/PR 归一成下游认识的形状', () => {
+test('Une issue/PR Gitee est normalisée dans la forme attendue en aval', () => {
   const issue = normalizeGiteeItem({
     number: 7, title: '报告', state: 'progressing',
     user: { login: 'ysl289' }, assignee: { login: 'MYCF711' },
     labels: [{ name: 'bug' }, 'ui'], html_url: 'https://gitee.com/a/b/issues/7',
     updated_at: '2026-11-04T10:00:00Z',
   })
-  assert.equal(issue.number, '7', '编号统一成字符串（Gitee issue 真机就是字符串）')
-  assert.equal(issue.state, 'open', 'progressing 要当成开着')
+  assert.equal(issue.number, '7', 'Numéro uniformisé en chaîne (le numéro d’issue Gitee est une chaîne dans le réel)')
+  assert.equal(issue.state, 'open', 'progressing doit être compté comme ouvert')
   assert.equal(issue.user.login, 'ysl289')
   assert.deepEqual(issue.assignees, [{ login: 'MYCF711' }])
-  assert.deepEqual(issue.labels.map((l) => l.name), ['bug', 'ui'], '字符串标签也要能用')
+  assert.deepEqual(issue.labels.map((l) => l.name), ['bug', 'ui'], 'Les labels en chaîne doivent aussi fonctionner')
 
   const pr = normalizeGiteeItem({ number: 9, title: 'PR', state: 'open', head: {}, user: { login: 'x' }, updated_at: '2026-11-04T11:00:00Z' }, { kind: 'pull' })
-  assert.ok(pr.pull_request, 'PR 要带 pull_request，下游靠它分类')
+  assert.ok(pr.pull_request, 'La PR doit porter pull_request, c’est lui qui permet le tri en aval')
   assert.equal(pr.number, '9')
 })
 
-test('issue 与 PR 合并后按 updated_at 倒序', () => {
+test('Issues et PR fusionnées, triées par updated_at décroissant', () => {
   const list = normalizeGiteeList(
     [{ number: 1, updated_at: '2026-11-01T00:00:00Z', state: 'open' }],
     [{ number: 2, updated_at: '2026-11-03T00:00:00Z', state: 'open' }],
   )
   assert.equal(list.length, 2)
-  assert.equal(list[0].number, '2', '最近更新的排前面')
+  assert.equal(list[0].number, '2', 'Le plus récemment mis à jour passe en premier')
 })
 
-test('拉列表：issue 与 PR 两个端点都要打，一半失败要标出来', async () => {
+test('Récupération de liste : les deux endpoints issue et PR doivent être appelés, une moitié en échec doit être signalée', async () => {
   const seen = []
   const fetchImpl = async (url) => {
     seen.push(url)
@@ -70,20 +70,20 @@ test('拉列表：issue 与 PR 两个端点都要打，一半失败要标出来'
   }
   const out = await listGiteeItems({ repo: 'a/b', token: 't', fetchImpl })
   assert.equal(seen.length, 2)
-  assert.ok(seen.every((u) => u.startsWith('https://gitee.com/api/v5/repos/a/b/')), 'URL 形状要对：' + seen[0])
+  assert.ok(seen.every((u) => u.startsWith('https://gitee.com/api/v5/repos/a/b/')), 'La forme de l’URL doit être correcte : ' + seen[0])
   assert.equal(out.ok, true)
-  assert.equal(out.partial, 'pulls', '一半失败要说清楚是哪一半')
+  assert.equal(out.partial, 'pulls', 'Une moitié en échec doit préciser laquelle')
   assert.equal(out.items.length, 1)
 })
 
-test('拉列表：两个端点都失败才算失败，并把状态码带回来', async () => {
+test('Récupération de liste : ce n’est un échec que si les deux endpoints échouent, avec le code de statut en retour', async () => {
   const fetchImpl = async () => ({ ok: false, status: 401, text: async () => 'bad token' })
   const out = await listGiteeItems({ repo: 'a/b', fetchImpl })
   assert.equal(out.ok, false)
   assert.equal(out.status, 401)
 })
 
-test('最后评论：自己留的要标 self，别人留的不标', async () => {
+test('Dernier commentaire : les siens sont marqués self, les autres non', async () => {
   const make = (login) => async () => ({
     ok: true, status: 200,
     text: async () => JSON.stringify([{ user: { login }, created_at: '2026-11-04T09:00:00Z' }]),
@@ -94,7 +94,7 @@ test('最后评论：自己留的要标 self，别人留的不标', async () => 
   assert.equal(other.self, false)
 })
 
-test('打标签：POST 到 issues/{n}/labels，body 是裸字符串数组', async () => {
+test('Poser un label : POST vers issues/{n}/labels, le body est un tableau nu de chaînes', async () => {
   let captured = null
   const fetchImpl = async (url, init) => {
     captured = { url, init }
@@ -108,31 +108,31 @@ test('打标签：POST 到 issues/{n}/labels，body 是裸字符串数组', asyn
   assert.equal(captured.init.headers.authorization, 'token t')
 })
 
-test('打标签的 body 不能包成 { labels: [...] }：Gitee 会回 400 Problems parsing JSON', async () => {
-  // 2026-11-08 真机（Gitee 项目看板式仓库）：裸数组 201，对象体 400 Problems parsing JSON。
-  // Gitee swagger 对该端点的 body 定义是 type: array / items: string，所以对象体不是合法形状。
+test('Le body de label ne doit pas être encapsulé en { labels: [...] } : Gitee répond 400 Problems parsing JSON', async () => {
+  // Réel du 2026-11-08 (dépôt Gitee de type projet/tableau kanban) : tableau nu 201, body objet 400 Problems parsing JSON.
+  // Le swagger Gitee définit le body de cet endpoint en type: array / items: string : le body objet n’est donc pas une forme légitime.
   let body = null
   const fetchImpl = async (_url, init) => {
     body = JSON.parse(init.body)
     return { ok: true, status: 200, text: async () => '{}' }
   }
   await addGiteeLabel({ repo: 'o/r', token: 't', number: 'IKTQ5G', label: 'L', fetchImpl })
-  assert.ok(Array.isArray(body), 'body 必须是数组')
+  assert.ok(Array.isArray(body), 'Le body doit être un tableau')
   assert.equal(body.length, 1)
   assert.equal(body[0], 'L')
-  assert.equal(Object.prototype.hasOwnProperty.call(body, 'labels'), false, '不能再包一层 labels 字段')
+  assert.equal(Object.prototype.hasOwnProperty.call(body, 'labels'), false, 'Ne plus encapsuler dans un champ labels')
 })
 
-test('边界：按 Gitee swagger 复刻服务端校验 —— 旧对象体 400 / 裸数组 201（同 URL 同令牌）', async () => {
-  // 规范原文（Gitee OpenAPI 5.4.93，`GET https://gitee.com/api/v5/swagger_doc`）：
+test('Limite : validation serveur reproduite d’après le swagger Gitee — ancien body objet 400 / tableau nu 201 (même URL, même token)', async () => {
+  // Texte de la spécification (Gitee OpenAPI 5.4.93, `GET https://gitee.com/api/v5/swagger_doc`) :
   //   POST /v5/repos/{owner}/{repo}/issues/{number}/labels
   //   body: { in: body, name: body, type: 'array', items: { type: 'string' }, required: true,
   //           description: '标签名数组，如: ["feat", "bug"]' }
-  //   consumes: ['application/json']，responses: ['201']，number 参数类型是 string
+  //   consumes: ['application/json'], responses: ['201'], le paramètre number est de type string
   //
-  // 这里按该规范做一个「像 Gitee 一样」的假服务端：裸字符串数组 → 201；
-  // 数组里混了非字符串、或整体包成对象 → 400 Problems parsing JSON。
-  // 真机对照（作者 2026-11-08，项目看板式仓库）：裸数组 201 / 对象体 400，与这个假服务端一致。
+  // Ici, un faux serveur « semblable à Gitee » d’après cette spécification : tableau nu de chaînes → 201 ;
+  // tableau contenant un non-chaîne, ou encapsulé en objet → 400 Problems parsing JSON.
+  // Contrôle réel (auteur, 2026-11-08, dépôt de type projet/tableau kanban) : tableau nu 201 / body objet 400, conforme à ce faux serveur.
   const giteeLike = (raw) => {
     let parsed
     try { parsed = JSON.parse(raw) } catch { return { ok: false, status: 400, text: '{"message":"Problems parsing JSON"}' } }
@@ -148,20 +148,20 @@ test('边界：按 Gitee swagger 复刻服务端校验 —— 旧对象体 400 /
     return { ok: r.ok, status: r.status, text: async () => r.text }
   }
   const res = await addGiteeLabel({ repo: 'o/r', token: 't', number: 'IKSQJH', label: '主理鱼:已处理', fetchImpl })
-  assert.equal(res.ok, true, '规范形状必须被接受')
-  assert.equal(res.status, 201, 'swagger 只声明 201：拿到 201 才说明形状对上了')
-  assert.ok(captured.url.endsWith('/repos/o/r/issues/IKSQJH/labels'), '字符串编号（IKSQJH 这种）要原样进 URL，别转 Number')
-  assert.equal(captured.init.headers['content-type'], 'application/json; charset=utf-8', 'Gitee 只 consumes application/json')
-  // 反向对照：0.10.6 的形状（包一层 labels）在同一个假服务端上必须 400 —— 这就是 ack 卡在 phase:label 的原因
+  assert.equal(res.ok, true, 'La forme de la spécification doit être acceptée')
+  assert.equal(res.status, 201, 'Le swagger ne déclare que 201 : obtenir 201 prouve que la forme est la bonne')
+  assert.ok(captured.url.endsWith('/repos/o/r/issues/IKSQJH/labels'), 'Les numéros en chaîne (type IKSQJH) doivent entrer dans l’URL tels quels, sans conversion Number')
+  assert.equal(captured.init.headers['content-type'], 'application/json; charset=utf-8', 'Gitee ne consomme que application/json')
+  // Contre-exemple inverse : la forme 0.10.6 (encapsulée dans labels) doit renvoyer 400 sur le même faux serveur — c’est la raison pour laquelle l’acquittement restait bloqué en phase:label
   const legacy = giteeLike(JSON.stringify({ labels: ['主理鱼:已处理'] }))
   assert.equal(legacy.ok, false)
   assert.equal(legacy.status, 400)
   assert.equal(legacy.text, '{"message":"Problems parsing JSON"}')
 })
 
-test('边界：单标签数组里的引号/反斜杠不能被拼坏，数字 PR 编号也按原样进 URL', async () => {
-  // 标签名来自用户的 filters，可能带引号或反斜杠；JSON.stringify 之后必须还能还原成同一个字符串，
-  // 否则「形状对了、内容坏了」—— 一样会被 Gitee 400。
+test('Limite : les guillemets/antislashs d’un tableau à label unique ne doivent pas être cassés, les numéros de PR numériques entrent aussi dans l’URL tels quels', async () => {
+  // Le nom de label vient des filtres de l’utilisateur, il peut contenir guillemets ou antislashs ; après JSON.stringify il doit
+  // encore pouvoir redevenir la même chaîne ; sinon « la forme est bonne, le contenu est cassé » — Gitee répondrait quand même 400.
   const seen = []
   const fetchImpl = async (url, init) => {
     seen.push({ url, body: JSON.parse(init.body) })
@@ -170,41 +170,41 @@ test('边界：单标签数组里的引号/反斜杠不能被拼坏，数字 PR 
   const label = '主理鱼:"已处理"\\'
   const res = await addGiteeLabel({ repo: 'o/r', token: 't', number: 14, label, fetchImpl })
   assert.equal(res.ok, true)
-  assert.equal(seen.length, 1, '一次调用只发一次请求')
-  assert.ok(seen[0].url.endsWith('/repos/o/r/issues/14/labels'), '数字编号（PR 14）同样原样拼接')
-  assert.deepEqual(seen[0].body, [label], '始终是长度 1 的字符串数组，转义后能原样还原')
+  assert.equal(seen.length, 1, 'Un seul appel n’émet qu’une seule requête')
+  assert.ok(seen[0].url.endsWith('/repos/o/r/issues/14/labels'), 'Les numéros numériques (PR 14) sont aussi concaténés tels quels')
+  assert.deepEqual(seen[0].body, [label], 'Toujours un tableau de chaînes de longueur 1, restaurable à l’identique après échappement')
 })
 
-test('真机样例：issue 的 number 是字符串（IKSQJH），PR 是数字 —— 都不能被转成 0', () => {
-  // 2026-11-04 真机抓的真实响应形状
+test('Échantillon réel : le number d’une issue est une chaîne (IKSQJH), celui d’une PR est un numérique — aucun ne doit devenir 0', () => {
+  // Forme réelle de la réponse capturée sur le réel le 2026-11-04
   const issue = normalizeGiteeItem({ id: 34933085, number: 'IKSQJH', state: 'open', title: 't', user: { login: 'x' }, updated_at: '2026-11-04T10:00:00Z' })
-  assert.equal(issue.number, 'IKSQJH', 'Gitee issue 编号是字符串，转 Number 会变 0 → 去重与 ack 全部失效')
+  assert.equal(issue.number, 'IKSQJH', 'Le numéro d’issue Gitee est une chaîne, converti en Number il devient 0 → déduplication et acquittement entièrement cassés')
   const pr = normalizeGiteeItem({ id: 5474824, number: 14, state: 'closed', title: 't', user: { login: 'q' }, updated_at: '2026-11-02T11:16:51+08:00' }, { kind: 'pull' })
   assert.equal(pr.number, '14')
-  // 两种都要能进 URL（评论/打标签都按原样拼）
+  // Les deux doivent pouvoir entrer dans l’URL (commentaires/labels concaténés tels quels)
   assert.ok(pr.pull_request)
 })
 
-test('字符串编号也要能拼出评论与打标签的 URL', async () => {
+test('Les numéros en chaîne doivent aussi permettre de construire les URL de commentaires et de labels', async () => {
   const urls = []
   const f = async (u) => { urls.push(u); return { ok: true, status: 200, text: async () => '[]' } }
   await fetchGiteeLastComment({ repo: 'o/r', item: { number: 'IKSQJH' }, fetchImpl: f })
   await addGiteeLabel({ repo: 'o/r', number: 'IKSQJH', label: 'L', fetchImpl: f })
-  // Gitee 不认 GitHub 的 sort/direction：翻了页取末条才是「最后评论」（审核 M2）
+  // Gitee n’accepte pas le sort/direction de GitHub : paginer jusqu’à la dernière entrée donne le « dernier commentaire » (revue M2)
   assert.ok(urls[0].endsWith('/issues/IKSQJH/comments?per_page=100&page=1'), urls[0])
   assert.ok(urls[1].endsWith('/issues/IKSQJH/labels'), urls[1])
 })
 
-test('since 会拼进两个端点的 URL（Gitee 没有 ETag，这是唯一能省流量的手段）', async () => {
+test('since est concaténé dans l’URL des deux endpoints (Gitee n’a pas d’ETag, c’est le seul moyen d’économiser le trafic)', async () => {
   const urls = []
   const f = async (u) => { urls.push(u); return { ok: true, status: 200, text: async () => '[]' } }
   await listGiteeItems({ repo: 'o/r', perPage: 5, since: '2026-11-04T00:00:00Z', fetchImpl: f })
   assert.equal(urls.length, 2)
-  assert.ok(urls.every((u) => u.includes('since=2026-11-04T00%3A00%3A00Z')), '两个端点都要带 since：' + urls.join(' '))
+  assert.ok(urls.every((u) => u.includes('since=2026-11-04T00%3A00%3A00Z')), 'Les deux endpoints doivent porter since : ' + urls.join(' '))
   assert.ok(urls[0].includes('per_page=5'))
 })
 
-test('repoAccess 映射：Gitee 的 permissions 形状 → 内部形状（别把只读误报成可写）', () => {
+test('Mapping repoAccess : la forme permissions de Gitee → forme interne (ne pas signaler à tort une lecture seule comme accessible en écriture)', () => {
   const { mapGiteeRepoAccess } = giteeModule
   const rw = mapGiteeRepoAccess('o/r', { permissions: { push: true, admin: false }, private: true, has_issues: true })
   assert.equal(rw.push, true)
@@ -212,39 +212,39 @@ test('repoAccess 映射：Gitee 的 permissions 形状 → 内部形状（别把
   assert.equal(rw.fork, false)
 
   const ro = mapGiteeRepoAccess('o/r', { permissions: { push: false, admin: false, pull: true }, has_issues: false })
-  assert.equal(ro.push, false, '只读仓库不能报成可写')
-  assert.equal(ro.hasIssues, false, '关掉 issue 的仓库要能看出来')
+  assert.equal(ro.push, false, 'Un dépôt en lecture seule ne doit pas être signalé comme accessible en écriture')
+  assert.equal(ro.hasIssues, false, 'On doit pouvoir repérer un dépôt où les issues sont désactivées')
 
-  // Gitee 没有 archived/disabled 字段：必须保持 false，不许瞎猜
+  // Gitee n’a pas les champs archived/disabled : ils doivent rester à false, sans deviner
   assert.equal(ro.archived, false)
   assert.equal(ro.disabled, false)
 
   const admin = mapGiteeRepoAccess('o/r', { permissions: { admin: true } })
-  assert.equal(admin.push, true, 'admin 也应当能写')
+  assert.equal(admin.push, true, 'admin devrait aussi pouvoir écrire')
 })
 
-test('Gitee 没有 state_reason：靠上一轮状态自己判「重新打开」', () => {
-  // 判定逻辑在 lib/watch.js（纯函数，可单测），不在 gitee.js
+test('Gitee n’a pas de state_reason : la détection « rouverte » se fait d’après l’état du tour précédent', () => {
+  // La logique de détection est dans lib/watch.js (fonction pure, testable unitairement), pas dans gitee.js
   const { markGiteeReopened } = watchModule
 
-  // 上一轮 closed，这一轮 open → 就是 reopen
+  // Tour précédent closed, tour actuel open → c’est un reopen
   const items = [{ number: 'IK1', state: 'open' }, { number: 'IK2', state: 'closed' }]
   const states = markGiteeReopened(items, { IK1: 'closed', IK2: 'open' })
-  assert.equal(items[0].state_reason, 'reopened', '关掉又打开要能判出来')
-  assert.equal(items[1].state_reason, undefined, '一直关着的不是 reopen')
-  assert.deepEqual(states, { IK1: 'open', IK2: 'closed' }, '状态表要更新成这一轮的值')
+  assert.equal(items[0].state_reason, 'reopened', 'Fermé puis rouvert doit être détectable')
+  assert.equal(items[1].state_reason, undefined, 'Resté fermé n’est pas un reopen')
+  assert.deepEqual(states, { IK1: 'open', IK2: 'closed' }, 'La table d’état doit être mise à jour avec les valeurs du tour actuel')
 
-  // 已经有 state_reason 的条目（例如 GitHub 分支误用）不许被覆盖
+  // Les entrées ayant déjà un state_reason (par exemple une branche GitHub mal utilisée) ne doivent pas être écrasées
   const keep = [{ number: 'IK3', state: 'open', state_reason: '' }]
   markGiteeReopened(keep, { IK3: 'closed' })
   assert.equal(keep[0].state_reason, 'reopened')
 
-  // 翻页之外的旧状态要清掉（否则字典无限长）
+  // Les anciens états hors pagination doivent être nettoyés (sinon le dictionnaire s’allonge indéfiniment)
   const trimmed = markGiteeReopened([{ number: 'IK1', state: 'open' }], { IK1: 'open', OLD1: 'closed', OLD2: 'open' })
-  assert.deepEqual(Object.keys(trimmed), ['IK1'], '没出现在这一页的键要删掉：' + JSON.stringify(trimmed))
+  assert.deepEqual(Object.keys(trimmed), ['IK1'], 'Les clés absentes de cette page doivent être supprimées : ' + JSON.stringify(trimmed))
 })
 
-test('打标签前先确保标签存在：已存在只发 GET，不存在才 POST 建', async () => {
+test('Avant de poser un label, s’assurer qu’il existe : existant → GET seul, absent → POST de création', async () => {
   const { ensureGiteeLabel } = giteeModule
   const calls = []
   const exists = async (url, init) => {
@@ -253,7 +253,7 @@ test('打标签前先确保标签存在：已存在只发 GET，不存在才 POS
   }
   const a = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: '主理鱼-已处理', fetchImpl: exists })
   assert.deepEqual(a, { ok: true, created: false, reason: 'already-exists' })
-  assert.deepEqual(calls, ['GET r'], '已存在就不该发 POST')
+  assert.deepEqual(calls, ['GET r'], 'S’il existe déjà, aucun POST ne devrait être émis')
 
   calls.length = 0
   const missing = async (url, init) => {
@@ -262,61 +262,61 @@ test('打标签前先确保标签存在：已存在只发 GET，不存在才 POS
   }
   const b = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: '主理鱼-已处理', fetchImpl: missing })
   assert.deepEqual(b, { ok: true, created: true, reason: 'created' })
-  assert.deepEqual(calls, ['GET', 'POST'], '不存在时要先查后建')
+  assert.deepEqual(calls, ['GET', 'POST'], 'S’il n’existe pas, vérifier puis créer')
 
-  // 建不出来也不能抛：调用方要能继续并把原因带回去
+  // Même quand la création échoue, pas de throw : l’appelant doit pouvoir continuer et remonter la raison
   const denied = async () => ({ ok: false, status: 403, text: async () => 'no permission' })
   const c = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: '主理鱼-已处理', fetchImpl: denied })
   assert.equal(c.ok, false)
   assert.equal(c.status, 403)
 })
 
-test('空标签名直接拒（别去建一个名字是空串的标签）', async () => {
+test('Un nom de label vide est refusé d’emblée (ne pas créer un label au nom de chaîne vide)', async () => {
   const { ensureGiteeLabel } = giteeModule
-  const res = await ensureGiteeLabel({ repo: 'o/r', label: '   ', fetchImpl: async () => { throw new Error('不该发请求') } })
+  const res = await ensureGiteeLabel({ repo: 'o/r', label: '   ', fetchImpl: async () => { throw new Error('aucune requête ne devrait être émise') } })
   assert.equal(res.ok, false)
 })
 
-test('Gitee 标签名规则：半角冒号非法（默认 ack 标签要换连字符）', () => {
+test('Règles de nom de label Gitee : le simple colon est illégal (le label d’acquittement par défaut passe au trait d’union)', () => {
   const { isValidGiteeLabel, suggestGiteeLabel, DEFAULT_ACK_LABEL_GITEE } = giteeModule
-  // 真机实测：Gitee 回「Name只允许汉字、字母、数字或者…，长度必须在 2 到 20 个字符之间」
-  assert.equal(isValidGiteeLabel('主理鱼:已处理'), false, '半角冒号不在允许集合里')
+  // Mesuré sur le réel : Gitee répond « Name只允许汉字、字母、数字或者…，长度必须在 2 到 20 个字符之间 »
+  assert.equal(isValidGiteeLabel('主理鱼:已处理'), false, 'Le simple colon n’est pas dans l’ensemble autorisé')
   assert.equal(isValidGiteeLabel('主理鱼-已处理'), true)
-  assert.equal(isValidGiteeLabel('a'), false, '太短')
-  assert.equal(isValidGiteeLabel('a'.repeat(21)), false, '太长')
-  assert.equal(suggestGiteeLabel('主理鱼:已处理'), '主理鱼-已处理', '冒号换成连字符')
-  assert.equal(DEFAULT_ACK_LABEL_GITEE, '主理鱼-已处理', 'Gitee 的默认 ack 标签必须是合法的')
+  assert.equal(isValidGiteeLabel('a'), false, 'Trop court')
+  assert.equal(isValidGiteeLabel('a'.repeat(21)), false, 'Trop long')
+  assert.equal(suggestGiteeLabel('主理鱼:已处理'), '主理鱼-已处理', 'Le colon remplacé par un trait d’union')
+  assert.equal(DEFAULT_ACK_LABEL_GITEE, '主理鱼-已处理', 'Le label d’acquittement par défaut de Gitee doit être légal')
 })
 
-test('doctor 用的标签列表与判定：存在/不存在/大小写', async () => {
+test('Liste de labels et détection pour doctor : existant/absent/casse', async () => {
   const { giteeLabels, giteeHasLabel } = giteeModule
   const f = async (url) => ({ ok: true, status: 200, text: async () => JSON.stringify([{ name: '主理鱼-已处理' }, { name: 'bug' }]) })
   const res = await giteeLabels({ repo: 'o/r', token: 't', fetchImpl: f })
   assert.equal(res.ok, true)
   assert.equal(giteeHasLabel(res.data, '主理鱼-已处理'), true)
   assert.equal(giteeHasLabel(res.data, 'bug'), true)
-  assert.equal(giteeHasLabel(res.data, '主理鱼:已处理'), false, 'Gitee 区分大小写/标点，逐字比')
-  assert.equal(giteeHasLabel(null, 'bug'), false, '拿不到列表时不能崩')
+  assert.equal(giteeHasLabel(res.data, '主理鱼:已处理'), false, 'Gitee distingue casse/punctuation, comparaison littérale')
+  assert.equal(giteeHasLabel(null, 'bug'), false, 'Ne doit pas planter quand la liste est introuvable')
   assert.equal(giteeHasLabel(res.data, ''), false)
 })
 
-test('merged / rejected 都要算关闭（否则合并掉的 PR 每轮都被当成新动态）', () => {
+test('merged / rejected comptent tous deux comme fermés (sinon les PR fusionnées seraient comptées comme nouveauté à chaque tour)', () => {
   const { normalizeGiteeState } = giteeModule
-  assert.equal(normalizeGiteeState('merged'), 'closed', 'Gitee 用 merged 表示已合并的 PR')
+  assert.equal(normalizeGiteeState('merged'), 'closed', 'Gitee utilise merged pour les PR fusionnées')
   assert.equal(normalizeGiteeState('rejected'), 'closed')
   assert.equal(normalizeGiteeState('closed'), 'closed')
   assert.equal(normalizeGiteeState('open'), 'open')
   assert.equal(normalizeGiteeState(''), 'open')
 })
 
-test('comments 字段要透传（否则「有人评论 +10」在 Gitee 上恒为 0）', () => {
+test('Le champ comments doit être transmis tel quel (sinon « quelqu’un a commenté +10 » reste toujours à 0 sur Gitee)', () => {
   const { normalizeGiteeItem } = giteeModule
   assert.equal(normalizeGiteeItem({ number: 'IK1', comments: 7 }).comments, 7)
   assert.equal(normalizeGiteeItem({ number: 'IK1', comments: '3' }).comments, 3)
-  assert.equal(normalizeGiteeItem({ number: 'IK1' }).comments, undefined, '没有该字段时不要硬塞 0')
+  assert.equal(normalizeGiteeItem({ number: 'IK1' }).comments, undefined, 'Ne pas forcer 0 quand le champ est absent')
 })
 
-test('列标签失败时不许盲发 POST（唯一会往别人仓库写的路径）', async () => {
+test('Quand la liste des labels échoue, aucun POST aveugle (le seul chemin qui écrit dans le dépôt d’autrui)', async () => {
   const { ensureGiteeLabel } = giteeModule
   let posts = 0
   const f = async (url, init) => {
@@ -326,27 +326,27 @@ test('列标签失败时不许盲发 POST（唯一会往别人仓库写的路径
   const res = await ensureGiteeLabel({ repo: 'o/r', label: '主理鱼-已处理', fetchImpl: f })
   assert.equal(res.ok, false)
   assert.equal(res.reason, 'list-failed')
-  assert.equal(posts, 0, '读不到现有标签时绝不能 POST')
+  assert.equal(posts, 0, 'Quand les labels existants sont illisibles, jamais de POST')
 })
 
-test('permissions 缺失时 push 是 null（不知道），不是 false（只读）', () => {
+test('Sans permissions, push est null (inconnu), pas false (lecture seule)', () => {
   const { mapGiteeRepoAccess } = giteeModule
   const unknown = mapGiteeRepoAccess('o/r', { private: false })
-  assert.equal(unknown.push, null, 'Gitee 仓库对象没有 permissions 字段，不能谎报只读')
+  assert.equal(unknown.push, null, 'L’objet dépôt Gitee n’a pas de champ permissions : impossible de mentir en disant lecture seule')
   const known = mapGiteeRepoAccess('o/r', { permissions: { push: true } })
   assert.equal(known.push, true)
   const denied = mapGiteeRepoAccess('o/r', { permissions: { push: false } })
   assert.equal(denied.push, false)
 })
 
-test('列表满一页要标记 truncated（否则被截掉的条目永远不再出现）', async () => {
+test('Une liste pleine doit être marquée truncated (sinon les entrées tronquées ne réapparaissent jamais)', async () => {
   const { listGiteeItems } = giteeModule
   const mk = (n) => async () => ({ ok: true, status: 200, text: async () => JSON.stringify(Array.from({ length: n }, (_, i) => ({ number: 'I' + i, title: 't', state: 'open' }))) })
   assert.equal((await listGiteeItems({ repo: 'o/r', perPage: 20, fetchImpl: mk(20) })).truncated, true)
   assert.equal((await listGiteeItems({ repo: 'o/r', perPage: 20, fetchImpl: mk(5) })).truncated, false)
 })
 
-test('issue_state 也要参与判定（T22 B4：resolved/rejected 以前一直算「开着」）', () => {
+test('issue_state doit aussi participer à la détection (T22 B4 : resolved/rejected comptaient auparavant toujours « ouvert »)', () => {
   const { normalizeGiteeItem } = giteeModule
   assert.equal(normalizeGiteeItem({ number: '1', state: 'open', issue_state: 'resolved' }).state, 'closed')
   assert.equal(normalizeGiteeItem({ number: '2', state: 'open', issue_state: 'rejected' }).state, 'closed')
@@ -355,12 +355,13 @@ test('issue_state 也要参与判定（T22 B4：resolved/rejected 以前一直�
   assert.equal(normalizeGiteeItem({ number: '5', state: 'open' }).state, 'open')
 })
 
-// ── PR 响应监控（Task 3）：Gitee PR 列表与讨论评论 ──────────────────────────
-// 为什么值得单独钉：PR 响应监控的「哪条评论算新」全靠这两个函数的输出。
-// 这里错一处都是静默错误 —— fork 仓库名少归一 → 候选 PR 全被过滤掉；
-// 评论 id 不转数值 → `'999' > 1000` 成立（字符串比较），同一批评论每轮重复叫醒。
+// ── Surveillance des réponses PR (Task 3) : liste des PR Gitee et commentaires de discussion ──
+// Pourquoi vaut-il la peine de les fixer séparément : « quel commentaire compte comme nouveau » dans la surveillance
+// des réponses PR dépend entièrement de la sortie de ces deux fonctions. Une seule erreur ici est une erreur silencieuse —
+// nom de repo fork mal normalisé → toutes les PR candidates filtrées ; id de commentaire non converti en numérique →
+// `'999' > 1000` vrai (comparaison de chaînes), les mêmes commentaires réveillent à chaque tour.
 
-test('listGiteePrs 把 head/base 仓库、作者、分支归一成下游认识的形状', async () => {
+test('listGiteePrs normalise les repos head/base, l’auteur et les branches dans la forme attendue en aval', async () => {
   const urls = []
   const fetchImpl = async (url) => {
     urls.push(url)
@@ -376,7 +377,7 @@ test('listGiteePrs 把 head/base 仓库、作者、分支归一成下游认识�
   }
   const out = await listGiteePrs({ repo: 'o/r', token: 'x', author: 'iJetLi', fetchImpl })
   assert.equal(out.ok, true)
-  // 形状整体钉死：多一个字段、少一个字段都要在评审时看见，别让 Task 5 猜
+  // La forme entière est verrouillée : un champ en plus ou en moins doit être visible en revue, ne pas laisser Task 5 deviner
   assert.deepEqual(out.prs, [{
     number: 9,
     title: 't',
@@ -385,18 +386,18 @@ test('listGiteePrs 把 head/base 仓库、作者、分支归一成下游认识�
     baseRepo: 'o/r',
     headLogin: 'iJetLi',
     headRef: 'b',
-    // 这份 fixture 的 head 没有 sha → 空串（commit 水位通道在 Gitee 上自然失效，
-    // 不把空串当成「变化」）。
+    // Le head de cette fixture n’a pas de sha → chaîne vide (le canal de curseur commit s’éteint naturellement sur Gitee,
+    // la chaîne vide n’est pas comptée comme « changement »).
     headOid: '',
   }])
   assert.ok(urls[0].startsWith('https://gitee.com/api/v5/repos/o/r/pulls?'), urls[0])
-  assert.ok(urls[0].includes('state=open'), '只要开着的 PR：' + urls[0])
-  // author 是服务端过滤（真机实测有效）；换成 head={user} 不带分支会返回 0 条，别改回去
-  assert.ok(urls[0].includes('author=iJetLi'), 'author 过滤不能漏：' + urls[0])
+  assert.ok(urls[0].includes('state=open'), 'Seulement les PR ouvertes : ' + urls[0])
+  // author est un filtre serveur (efficacité mesurée sur le réel) ; le remplacer par head={user} sans branche renvoie 0 entrée, ne pas revenir en arrière
+  assert.ok(urls[0].includes('author=iJetLi'), 'Le filtre author ne doit pas manquer : ' + urls[0])
   assert.ok(urls[0].includes('per_page=100'), urls[0])
 })
 
-test('listGiteePrs：head.repo 为 null 时不崩（fork 被删的 PR 仍在列表里）', async () => {
+test('listGiteePrs : ne pas planter quand head.repo est null (les PR dont le fork a été supprimé restent dans la liste)', async () => {
   const fetchImpl = async () => ({
     ok: true,
     status: 200,
@@ -404,23 +405,23 @@ test('listGiteePrs：head.repo 为 null 时不崩（fork 被删的 PR 仍在列�
   })
   const out = await listGiteePrs({ repo: 'o/r', fetchImpl })
   assert.equal(out.ok, true)
-  assert.equal(out.prs[0].headRepo, null, '拿不到就输出 null，绝不抛')
+  assert.equal(out.prs[0].headRepo, null, 'S’ils sont introuvables, sortir null, jamais de throw')
   assert.equal(out.prs[0].baseRepo, null)
   assert.equal(out.prs[0].headLogin, null)
   assert.equal(out.prs[0].headRef, null)
-  assert.equal(out.prs[0].draft, true, 'draft 是布尔，不是字符串')
+  assert.equal(out.prs[0].draft, true, 'draft est un booléen, pas une chaîne')
 })
 
-test('listGiteePrs：失败时把状态码与原因带回来（429 限流 / 404 无权要能区分）', async () => {
+test('listGiteePrs : en cas d’échec, remonter le code de statut et la raison (429 limitation / 404 sans droit doivent être distinguishables)', async () => {
   const fetchImpl = async () => ({ ok: false, status: 429, text: async () => 'rate limit' })
   const out = await listGiteePrs({ repo: 'o/r', fetchImpl })
   assert.equal(out.ok, false)
   assert.equal(out.status, 429)
-  assert.equal(out.prs, undefined, '失败时不能给空数组，否则调用方以为「一条 PR 都没有」')
+  assert.equal(out.prs, undefined, 'En cas d’échec, pas de tableau vide : l’appelant croirait « aucune PR »')
   assert.ok(out.error.includes('rate limit'))
 })
 
-test('fetchGiteePrComments 把字符串 id 转数字（否则水位比较会错）', async () => {
+test('fetchGiteePrComments convertit les id en chaîne en numérique (sinon la comparaison de curseur est fausse)', async () => {
   const urls = []
   const fetchImpl = async (url) => {
     urls.push(url)
@@ -441,76 +442,76 @@ test('fetchGiteePrComments 把字符串 id 转数字（否则水位比较会错�
     body: '看一下\n第二行',
     createdAt: '2026-11-13T10:00:00+08:00',
   })
-  assert.equal(out.comments[1].id, 456, '本来就是数字的原样保留')
-  assert.equal(out.comments[1].author, '', '账号被删（user:null）给空串，与 GitHub 侧同类型，不能崩')
-  assert.equal(out.comments[1].createdAt, '', 'created_at 缺失时给空串，别给 null 让下游做类型分支')
-  assert.equal(out.comments[1].body, '', 'body 缺失时给空串，别给 undefined')
+  assert.equal(out.comments[1].id, 456, 'Ce qui est déjà numérique est conservé tel quel')
+  assert.equal(out.comments[1].author, '', 'Compte supprimé (user:null) → chaîne vide, même type que côté GitHub, sans planter')
+  assert.equal(out.comments[1].createdAt, '', 'created_at manquant → chaîne vide, pas null qui obligerait l’amont aval à faire un branchement de type')
+  assert.equal(out.comments[1].body, '', 'body manquant → chaîne vide, pas undefined')
   assert.ok(urls[0].includes('/repos/o/r/pulls/9/comments?'), urls[0])
-  // PR 讨论走 pulls/{n}/comments；issues/{n}/comments 对 PR 是 404，别混用
-  assert.ok(urls[0].includes('comment_type=pr_comment'), '只取 PR 讨论评论：' + urls[0])
+  // Les discussions PR passent par pulls/{n}/comments ; issues/{n}/comments renvoie 404 sur une PR, ne pas mélanger
+  assert.ok(urls[0].includes('comment_type=pr_comment'), 'Ne prendre que les commentaires de discussion PR : ' + urls[0])
   assert.ok(urls[0].includes('direction=desc'), urls[0])
 })
 
-test('fetchGiteePrComments：404 返回 ok:false，不是「空评论」', async () => {
+test('fetchGiteePrComments : 404 renvoie ok:false, pas « commentaires vides »', async () => {
   const fetchImpl = async () => ({ ok: false, status: 404, text: async () => '{"message":"Not Found"}' })
   const out = await fetchGiteePrComments({ repo: 'o/r', token: 't', number: 404, fetchImpl })
   assert.equal(out.ok, false)
   assert.equal(out.status, 404)
-  assert.equal(out.comments, undefined, '失败还回空数组的话，调用方会以为是「没人评论」')
+  assert.equal(out.comments, undefined, 'Renvoyer un tableau vide en cas d’échec ferait croire à l’appelant « personne n’a commenté »')
   assert.ok(out.error.includes('Not Found'))
 })
 
-test('fetchGiteePrComments：缺 number 直接拒，别拼出 /pulls/undefined/comments', async () => {
+test('fetchGiteePrComments : number manquant refusé d’emblée, ne pas construire /pulls/undefined/comments', async () => {
   let calls = 0
   const fetchImpl = async () => { calls += 1; return { ok: true, status: 200, text: async () => '[]' } }
   const out = await fetchGiteePrComments({ repo: 'o/r', fetchImpl })
   assert.equal(out.ok, false)
-  assert.equal(calls, 0, '参数不合法时不该发请求')
+  assert.equal(calls, 0, 'Avec des paramètres invalides, aucune requête ne devrait être émise')
 })
 
-test('perPage 夹在 1..100（Gitee 超过 100 回 400，0 会退回默认值）', async () => {
+test('perPage borné entre 1 et 100 (Gitee répond 400 au-delà de 100, 0 retombe sur la valeur par défaut)', async () => {
   const urls = []
   const f = async (url) => { urls.push(url); return { ok: true, status: 200, text: async () => '[]' } }
   await listGiteePrs({ repo: 'o/r', perPage: 500, fetchImpl: f })
   await fetchGiteePrComments({ repo: 'o/r', number: 1, perPage: 0, fetchImpl: f })
-  assert.ok(urls[0].includes('per_page=100'), '上限 100：' + urls[0])
-  assert.ok(urls[1].includes('per_page=100'), '非法值回落到默认 100：' + urls[1])
+  assert.ok(urls[0].includes('per_page=100'), 'Plafond 100 : ' + urls[0])
+  assert.ok(urls[1].includes('per_page=100'), 'Valeur invalide → repli sur le défaut 100 : ' + urls[1])
 })
 
-test('200 但正文不是数组时明确失败（别当成「没有 PR / 没有评论」）', async () => {
-  // 网关把错误包成 {"message":"..."} 也回 200：当成空列表的话，下游会把这轮记成
-  // 「没新 PR」，静默漏掉一次唤醒
+test('Échec explicite quand le corps n’est pas un tableau malgré un 200 (ne pas prendre pour « aucune PR / aucun commentaire »)', async () => {
+  // La passerelle encapsule l’erreur en {"message":"..."} tout en renvoyant 200 : traitée comme liste vide,
+  // l’amont aval enregistrerait ce tour comme « aucune nouvelle PR » et manquerait silencieusement un réveil
   const f = async () => ({ ok: true, status: 200, text: async () => '{}' })
   const listOut = await listGiteePrs({ repo: 'o/r', fetchImpl: f })
   assert.equal(listOut.ok, false)
-  assert.equal(listOut.prs, undefined, '失败不能回空数组')
+  assert.equal(listOut.prs, undefined, 'En cas d’échec, pas de tableau vide')
   const commentOut = await fetchGiteePrComments({ repo: 'o/r', number: 1, fetchImpl: f })
   assert.equal(commentOut.ok, false)
   assert.equal(commentOut.comments, undefined)
 })
 
-test('fetchGiteePrComments：number 为 0 / 负数也要早退', async () => {
+test('fetchGiteePrComments : number à 0 / négatif doit aussi sortir tôt', async () => {
   let calls = 0
   const fetchImpl = async () => { calls += 1; return { ok: true, status: 200, text: async () => '[]' } }
   for (const bad of [0, -1, Number.NaN, '', null, undefined]) {
     const out = await fetchGiteePrComments({ repo: 'o/r', number: bad, fetchImpl })
-    assert.equal(out.ok, false, '非法 number=' + String(bad) + ' 应早退')
+    assert.equal(out.ok, false, 'Un number invalide=' + String(bad) + ' devrait sortir tôt')
   }
-  assert.equal(calls, 0, '参数不合法时一个请求都不该发')
+  assert.equal(calls, 0, 'Avec des paramètres invalides, aucune requête ne devrait être émise')
 })
 
-test('两个端点都带 authorization 头（私有仓库无 token 会 404）', async () => {
+test('Les deux endpoints portent l’en-tête authorization (un dépôt privé sans token renvoie 404)', async () => {
   const inits = []
   const f = async (url, init) => { inits.push(init); return { ok: true, status: 200, text: async () => '[]' } }
   await listGiteePrs({ repo: 'o/r', token: 'tk', fetchImpl: f })
   await fetchGiteePrComments({ repo: 'o/r', token: 'tk', number: 1, fetchImpl: f })
   assert.equal(inits.length, 2)
   for (const init of inits) {
-    assert.match(String(init.headers.authorization || ''), /tk/, 'token 必须进 authorization 头')
+    assert.match(String(init.headers.authorization || ''), /tk/, 'Le token doit aller dans l’en-tête authorization')
   }
 })
 
-test('listGiteePrs：没有编号的条目跳过（别收成 number=0 的脏 PR）', async () => {
+test('listGiteePrs : saute les entrées sans numéro (ne pas collecter de PR saleté avec number=0)', async () => {
   const f = async () => ({
     ok: true,
     status: 200,
@@ -518,7 +519,7 @@ test('listGiteePrs：没有编号的条目跳过（别收成 number=0 的脏 PR�
   })
   const out = await listGiteePrs({ repo: 'o/r', fetchImpl: f })
   assert.equal(out.prs.length, 1)
-  assert.equal(out.prs[0].number, 14, '字符串编号也能收，统一成数字')
+  assert.equal(out.prs[0].number, 14, 'Les numéros en chaîne sont aussi collectés, uniformisés en numérique')
 })
 
 // #101 : pagination des DEUX listes Gitee — une page pleine ne bloque plus la veille.
