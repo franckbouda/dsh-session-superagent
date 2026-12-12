@@ -86,6 +86,17 @@ Dans la révision hôte étudiée (DSH 0.2.1-rc.5), les primitives sont exporté
 | Vue d’ensemble, trace et réglages | Réemployer les structures `dt-*` de SuperAgent pour les lignes, les sections, la chronologie et les états de chargement. Vérifier les actions et les états vide, chargé et en erreur. |
 | Surfaces propres au plugin | L’anneau de la barre d’état et le formulaire de veille s’appuient sur les primitives de l’hôte. Vérifier leur géométrie, l’entrée clavier, la validation et la préservation des brouillons. |
 
+### Adaptations consignées (2026-12-11, revues à l'aveugle des PR #184)
+
+Deux adaptations réutilisent ou étendent minimalement des structures officielles, sans composant dérivé ; consignées ici conformément à AGENTS.md §0 (source, justification, empreinte ou version, vérifications restantes).
+
+| Adaptation | Primitive réemployée | Justification | Vérifications restantes |
+|---|---|---|---|
+| `dt-tabs-arena` (issue #155) | Wrapper d'une seule couche autour de la primitive native `SegmentedTabs` (structure et props inchangées) | Les cinq onglets du panneau global doivent se répartir sur plusieurs lignes en conteneur ≤480 px sans chevauchement ; règle `@container (max-width: 480px)` placée après la règle 640 px à spécificité égale ; le volet de session n'est pas modifié | Mesurer les rectangles d'onglets à 320-480 px dans un moteur (banc Chromium du dépôt indisponible ici) ; valider le focus au clavier sur onglets repliés dans l'hôte |
+| `.dt-modal-description { white-space: pre-line; }` (issue #151) | Classe officielle `.dt-modal-description` du dialogue de confirmation, style étendu d'une seule propriété | La confirmation nominative de suppression (dépôt + type + session) doit rendre les retours à la ligne du message ; le dialogue hôte natif est conservé avec le même message | Confirmer le rendu pre-line dans la WebView DSH (dialogue hôte et repli local) ; valider la restitution du focus au bouton « Supprimer » d'origine |
+
+Empreinte : adaptations relevées sur l'hôte DSH Desktop 0.2.2-rc.5 (recette de l'issue #151) ; l'empreinte du manifeste local des primitives n'a pas été relevée sur cette machine — à relever lors de la première vérification hôte. Les références officielles `$DSH_HOME/dsh-ui-official/` sont absentes de cette machine : la conformité au sens strict reste à confirmer dans l'hôte.
+
 Le prototype SuperAgent de référence était à la révision `8c32a9d`. Les relevés d’origine donnent les symboles exportés, l’arbre DOM et les écarts observés. [Arbre de l’hôte](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/01-dsh-ui-tree.md) · [Inventaire des composants](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/02-superagent-assets.md) · [Carte historique des écarts](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/03-gap-map.md)
 
 ### Captures de référence
