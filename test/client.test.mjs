@@ -2710,6 +2710,98 @@ test('/state 200→500→304：已有快照的最新 304 是成功，必须清�
   assert.deepEqual(requests.map((request) => request.etag), [null, 'W/"v1"', 'W/"v1"'])
 })
 
+test('#107 : une lecture de /state interrompue conserve le dernier corps valide et ne fait pas avancer l’ETag', async () => {
+  // Issue #107 : le panneau reçoit le corps A avec son ETag a, puis une réponse portant
+  // l’ETag b dont la lecture est interrompue. L’ancien code écrivait l’ETag avant de lire
+  // le corps : la requête conditionnelle suivante obtenait 304, le panneau gardait A en
+  // croyant être à jour, et le serveur n’avait plus raison de renvoyer B.
+  const requests = []
+  let phase = 'fresh'
+  const bodyA = { sessionGoal: null, credentials: {}, watchers: [], marker: 'A' }
+  const bodyB = { sessionGoal: null, credentials: {}, watchers: [], marker: 'B' }
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: (url, init) => {
+      const parsed = new URL(url, 'http://fixture.local')
+      if (!parsed.pathname.endsWith('/state')) return Promise.resolve(raceResponse({ ok: true }))
+      const etag = (init && init.headers && init.headers['if-none-match']) || null
+      requests.push(etag)
+      if (phase === 'fresh') return Promise.resolve(raceResponse(bodyA, 200, 'W/"a"'))
+      if (phase === 'broken') {
+        // 200 + nouvel ETag, mais la lecture du corps est interrompue en route.
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: (name) => (String(name).toLowerCase() === 'etag' ? 'W/"b"' : null) },
+          text: () => Promise.reject(new Error('read interrupted')),
+        })
+      }
+      if (etag === 'W/"b"') return Promise.resolve(raceResponse(null, 304, 'W/"b"'))
+      return Promise.resolve(raceResponse(bodyB, 200, 'W/"b"'))
+    },
+  })
+  const refresh = () => panel.button('刷新').props.onClick()
+
+  await refresh()
+  assert.equal(panel.snap().body.marker, 'A')
+  assert.deepEqual(requests, [null], 'la première lecture ne porte aucun en-tête conditionnel')
+
+  phase = 'broken'
+  await refresh()
+  assert.equal(panel.snap().body.marker, 'A', 'une lecture interrompue ne doit pas effacer le dernier corps valide')
+  assert.ok(panel.snap().error, 'une lecture interrompue doit être une erreur visible (pas un état vide)')
+
+  phase = 'recovered'
+  await refresh()
+  assert.equal(requests.at(-1), 'W/"a"', 'un corps jamais validé ne doit pas faire avancer l’ETag')
+  assert.equal(panel.snap().body.marker, 'B', 'la requête suivante doit pouvoir récupérer B')
+  assert.equal(panel.snap().error, null)
+
+  await refresh()
+  assert.equal(requests.at(-1), 'W/"b"')
+  assert.equal(panel.snap().body.marker, 'B', 'une vraie 304 doit pouvoir réutiliser le corps validé B')
+  assert.equal(panel.snap().error, null)
+})
+
+test('#107 : un JSON invalide sur /state est une lecture échouée, pas un état vide', async () => {
+  const requests = []
+  let phase = 'fresh'
+  const bodyA = { sessionGoal: null, credentials: {}, watchers: [], marker: 'A' }
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: (url, init) => {
+      const parsed = new URL(url, 'http://fixture.local')
+      if (!parsed.pathname.endsWith('/state')) return Promise.resolve(raceResponse({ ok: true }))
+      const etag = (init && init.headers && init.headers['if-none-match']) || null
+      requests.push(etag)
+      if (phase === 'fresh') return Promise.resolve(raceResponse(bodyA, 200, 'W/"a"'))
+      if (phase === 'broken') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: (name) => (String(name).toLowerCase() === 'etag' ? 'W/"b"' : null) },
+          text: async () => '{"watchers": [ tronqué',
+        })
+      }
+      return Promise.resolve(raceResponse(bodyA, 200, 'W/"a"'))
+    },
+  })
+  const refresh = () => panel.button('刷新').props.onClick()
+  await refresh()
+  assert.equal(panel.snap().body.marker, 'A')
+
+  phase = 'broken'
+  await refresh()
+  assert.equal(panel.snap().body.marker, 'A', 'un JSON invalide ne doit pas remplacer le dernier corps valide')
+  assert.ok(panel.snap().error, 'un JSON invalide doit être un échec de lecture visible')
+
+  phase = 'recovered'
+  await refresh()
+  assert.equal(requests.at(-1), 'W/"a"', 'un JSON invalide ne doit pas faire avancer l’ETag')
+  assert.equal(panel.snap().body.marker, 'A')
+  assert.equal(panel.snap().error, null)
+})
+
 test('/state 并发：旧失败不得覆盖较新的 200 成功与清错结果', async () => {
   const older = raceDeferred()
   const newer = raceDeferred()

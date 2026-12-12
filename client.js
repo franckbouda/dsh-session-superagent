@@ -881,15 +881,27 @@ window.__ModuleLoader__.load({
         return { notModified: true }
       }
       const freshEtag = res.headers && res.headers.get ? res.headers.get('etag') : null
-      if (freshEtag && path.startsWith('/state')) writeStateEtag(path, freshEtag)
+      const isStatePath = path.startsWith('/state')
       const text = await res.text()
       let body = null
-      try { body = text ? JSON.parse(text) : null } catch { body = { raw: text } }
+      let decoded = true
+      try { body = text ? JSON.parse(text) : null } catch { body = { raw: text }; decoded = false }
       if (!res.ok) {
         const error = new Error(displayedError(body) || ('HTTP ' + res.status))
         if (updatePost && res.status === 404) throw unknownUpdateError(error)
         throw error
       }
+      // Issue #107 : l'ETag de /state n'avance qu'après lecture, décodage et réponse OK.
+      // Une lecture interrompue (text() lève), un JSON invalide ou un échec HTTP ne doivent
+      // pas l'avancer : sinon la prochaine requête conditionnelle obtient 304, le panneau
+      // conserve le dernier corps valide en croyant être à jour, et le serveur n'a plus
+      // raison de renvoyer le nouveau corps tant que ses données ne changent pas.
+      // Le JSON invalide est un échec de lecture, pas un état vide : un état vide est un 200
+      // sans corps (body null), qui se rend normalement.
+      if (isStatePath && !decoded) {
+        throw new Error(displayedError(body) || ('HTTP ' + res.status + ' — ' + uiText('响应不是合法 JSON', 'la réponse n’est pas un JSON valide')))
+      }
+      if (freshEtag && isStatePath) writeStateEtag(path, freshEtag)
       // 页签名称跟随品牌名（issue #11 的唯一品牌源）：/state 是唯一带 brandName 的路由，
       // 所有读取都经过这里 —— 既不额外发请求，也不在本地另存一份品牌名。
       if (path.startsWith('/state')) {
