@@ -8,6 +8,9 @@ import { zstdCompressSync } from 'node:zlib'
 import test from 'node:test'
 // 审核 T30：这些用例会改 process.env.DSH_SUPERAGENT_STATE 却从不还原 ——
 import assert from 'node:assert/strict'
+// Issue #114 : banc hors ligne « panneau + vraie route » — le vrai client.js pilote
+// les vraies routes /watch et /state (refs persistantes entre rendus).
+import { deskQueue, loadClient, walk } from './fixtures/panel-harness.mjs'
 
 const STATE_DIR = tempDir('superagent-routes-')
 process.env.DSH_SUPERAGENT_STATE = STATE_DIR
@@ -2466,4 +2469,125 @@ test('#137 : POST /outbox refuse un corps vide ou non-objet (400 invalid_body)',
   // Corps valide → le flush proceed (non-régression du chemin nominal).
   const ok = await f.call('POST', '/session-superagent/outbox', { sessionId: f.sessionA })
   assert.equal(ok.statusCode, 200, ok.body)
+})
+
+// #114 : aligner les réglages envoyés avec ceux affichés lors de créations successives.
+// Banc hors ligne : le vrai panneau (client.js) parle aux vraies routes /watch et /state.
+test('#114 : deux veilles successives affichant 180 s persistent chacune 180 s ; un formulaire neuf laisse les défauts au serveur', async () => {
+  const posts = []
+  const panelFetch = async (url, init) => {
+    const parsed = new URL(url, 'http://fixture.local')
+    const route = routes.get(parsed.pathname)
+    assert.ok(route, 'route inattendue : ' + parsed.pathname)
+    const method = String((init && init.method) || 'GET').toUpperCase()
+    const body = init && init.body ? JSON.parse(init.body) : undefined
+    if (method === 'POST' && parsed.pathname === '/session-superagent/watch') posts.push(body)
+    const res = makeRes()
+    await route.handler(makeReq(method, parsed.pathname + parsed.search, body === undefined ? undefined : JSON.stringify(body), (init && init.headers) || {}), res)
+    return {
+      ok: res.statusCode >= 200 && res.statusCode < 300,
+      status: res.statusCode,
+      headers: { get: () => null },
+      text: async () => res.body,
+    }
+  }
+  const emptySnap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: null, credentials: {}, watchers: [] } }
+  const client = loadClient({ fetch: panelFetch, persistentRefs: true })
+  const desk = client.registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  // Le formulaire de création vit dans l'onglet « Déclencheurs ».
+  const queue = deskQueue(emptySnap, null, {}, 'trigger')
+  let nodes = walk(client.render(desk, queue))
+  const submitButton = (tree) => {
+    const found = tree.filter((n) => n.type === 'button' && n.props.type === 'submit' && !n.props.disabled)
+    assert.ok(found.length > 0, 'aucun bouton de soumission activé')
+    return found[0]
+  }
+  const create = async (formPatch) => {
+    queue[3] = { ...queue[3], ...formPatch }
+    nodes = walk(client.render(desk, queue))
+    await submitButton(nodes).props.onClick()
+    return posts.at(-1)
+  }
+
+  // Création 1 : suivi issue, 180 s affichés, isolation activée, nouveaux commentaires.
+  const first = await create({ repo: 'o/ui114-a', intervalSec: '180', isolated: true, onlyNewComments: true })
+  assert.equal(first.intervalSec, 180, 'la première veille doit transmettre les 180 s affichés')
+  assert.equal(first.isolated, true)
+  assert.equal(first.filters.onlyNewComments, true)
+  // Après création, le formulaire reconduit les options (180 s, isolation) et réinitialise
+  // repository/objectif/libellés — c'est cet état affiché qui doit être renvoyé ensuite.
+  queue[3] = { ...queue[3], repo: '', goal: '', labels: '', onlyAssigned: false, onlyNewComments: false, allowAuthors: '' }
+
+  // Création 2 successive : l'utilisateur saisit un nouveau dépôt et passe en type PR.
+  // Affiché = envoyé : les 180 s reconduites partent ; les options d'isolation et
+  // « nouveaux commentaires » (masquées en mode PR) ne partent pas.
+  const second = await create({ repo: 'o/ui114-b', watchKind: 'pr', onlyNewComments: true })
+  assert.equal(second.intervalSec, 180, 'la deuxième veille affiche 180 s : elle doit les transmettre (pas de réglage fantôme)')
+  assert.equal(second.watchKind, 'pr')
+  assert.ok(!('isolated' in second), 'isolation masquée en mode PR : elle ne doit pas être envoyée')
+  assert.ok(!('workdir' in second) && !('isolateKeepDays' in second) && !('maxIsolated' in second),
+    'les options d\'isolation masquées ne doivent pas être envoyées')
+  assert.ok(!second.filters || second.filters.onlyNewComments === undefined,
+    '« nouveaux commentaires » masqué en mode PR : il ne doit pas être envoyé')
+
+  // Formulaire neuf (client frais, valeurs par défaut) : le serveur garde ses défauts.
+  const freshClient = loadClient({ fetch: panelFetch, persistentRefs: true })
+  const freshDesk = freshClient.registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const freshQueue = deskQueue(emptySnap, null, {}, 'trigger')
+  walk(freshClient.render(freshDesk, freshQueue))
+  freshQueue[3] = { ...freshQueue[3], repo: 'o/ui114-c' }
+  await submitButton(walk(freshClient.render(freshDesk, freshQueue))).props.onClick()
+  const freshPost = posts.at(-1)
+  assert.ok(!('intervalSec' in freshPost), 'un formulaire neuf laisse intervalSec au serveur')
+
+  // Ce qui était affiché est ce qui persiste.
+  const stateBody = (await call('GET', '/session-superagent/state')).json()
+  const byRepo = new Map((stateBody.watchers || []).map((w) => [w.repo, w]))
+  assert.equal(byRepo.get('o/ui114-a').intervalSec, 180)
+  assert.equal(byRepo.get('o/ui114-a').isolated, true)
+  assert.equal(byRepo.get('o/ui114-b').intervalSec, 180, 'la veille affichant 180 s doit persister 180 s')
+  assert.equal(byRepo.get('o/ui114-b').kind, 'pr')
+  assert.equal(byRepo.get('o/ui114-c').intervalSec, 60, 'un formulaire neuf laisse le défaut serveur (60)')
+
+  for (const repo of ['o/ui114-a', 'o/ui114-b', 'o/ui114-c']) {
+    const entry = byRepo.get(repo)
+    await call('POST', '/session-superagent/watch', { action: 'delete', id: entry.id })
+  }
+})
+
+// #116 : fusionner les modifications concurrentes champ par champ dans les filtres de veille.
+// Deux éditeurs partent des mêmes réglages : chacun envoie ses seuls sous-champs ; la fusion
+// serveur doit conserver les deux modifications — y compris pour les booléens de priorité.
+test('#116 : deux formulaires ouverts sur le même état — les modifications complémentaires persistent (filters et priorités)', async () => {
+  const created = await call('POST', '/session-superagent/watch', { repo: 'o/ui116-merge', sessionId: 's1', intervalSec: 60 })
+  assert.equal(created.statusCode, 200, created.body)
+  const id = created.json().id
+
+  // Éditeur A : ne modifie que la liste des auteurs (sous-champ filters).
+  await call('POST', '/session-superagent/watch', {
+    repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', filters: { allowAuthors: ['alice'] },
+  })
+  // Éditeur B (formulaire ouvert sur le même état) : ne modifie que les libellés.
+  await call('POST', '/session-superagent/watch', {
+    repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', filters: { labels: ['security'] },
+  })
+  // Priorités : A désactive « commentaires », B active «积压 » — booléens complémentaires.
+  await call('POST', '/session-superagent/watch', {
+    repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', priority: { comments: false },
+  })
+  await call('POST', '/session-superagent/watch', {
+    repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', priority: { stale: true },
+  })
+
+  const stateBody = (await call('GET', '/session-superagent/state')).json()
+  const entry = (stateBody.watchers || []).find((w) => w.repo === 'o/ui116-merge')
+  assert.ok(entry, 'veille introuvable dans /state')
+  assert.deepEqual(entry.filters.labels, ['security'], 'les libellés de B doivent persister')
+  assert.deepEqual(entry.filters.allowAuthors, ['alice'], 'la liste des auteurs de A ne doit pas être écrasée par le formulaire de B')
+  assert.equal(entry.priority.comments, false, 'le booléen de priorité de A doit persister')
+  assert.equal(entry.priority.stale, true, 'le booléen de priorité de B doit persister')
+  assert.equal(entry.priority.reopened, true, 'les priorités non touchées gardent leurs valeurs')
+  assert.equal(entry.priority.labels, true)
+  assert.equal(entry.priority.unassigned, false)
+  await call('POST', '/session-superagent/watch', { action: 'delete', id })
 })

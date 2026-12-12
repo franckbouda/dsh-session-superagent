@@ -532,6 +532,203 @@ test('主 tab 卸载后从 sessionStorage 恢复未保存草稿', () => {
   }
 })
 
+const DRAFT_CACHE_KEY = 'dsh-session-superagent:draft:ticket-1'
+
+function draftServerB(revision = 5) {
+  return {
+    base: { ticketId: 'ticket-1', body: 'serveur B' },
+    value: { ticketId: 'ticket-1', body: 'serveur B' },
+    revision, phase: 'clean', dirty: false,
+  }
+}
+
+test('#88 : à la réouverture, une copie propre du cache suit la version serveur', () => {
+  // Issue #88 : le cache gardait le texte A enregistré à la révision 4 ; le serveur
+  // renvoyait B à la révision 5. Une copie propre (non modifiée localement) ne doit
+  // jamais retenir l’ancien texte : le serveur fait foi.
+  const values = new Map()
+  globalThis.sessionStorage = {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+  }
+  try {
+    values.set(DRAFT_CACHE_KEY, JSON.stringify({
+      ticketId: 'ticket-1', body: 'ancien texte propre', baseRevision: 4, revision: 4, clean: true,
+    }))
+    const modular = fullModular('en')
+    modular.draft = draftServerB(5)
+    const { nodes } = renderModular(modular, { sessionStorage: globalThis.sessionStorage })
+    const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    assert.equal(input.props.value, 'serveur B', 'une copie propre du cache suit la version serveur')
+  } finally {
+    delete globalThis.sessionStorage
+  }
+})
+
+test('#88 : brouillon local modifié sur une révision antérieure — conflit, choix explicite, révision de base conservée', async () => {
+  // Issue #88 : le cache contenait le texte A enregistré à la révision 4 ; le serveur
+  // renvoyait B à la révision 5. L’ancien panneau affichait A puis préparait son
+  // enregistrement avec la révision 5 — le serveur ne pouvait plus détecter l’écrasement.
+  const values = new Map()
+  globalThis.sessionStorage = {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+  }
+  try {
+    values.set(DRAFT_CACHE_KEY, JSON.stringify({
+      ticketId: 'ticket-1', body: 'texte local A', baseRevision: 4, revision: 4, clean: false,
+    }))
+    const modular = fullModular('en')
+    modular.draft = draftServerB(5)
+    const calls = []
+    const actions = {
+      save: (body, context) => calls.push({ body, context }),
+      clear: (context) => calls.push({ clear: context }),
+    }
+    const { client, desk, queue, nodes } = renderModular(modular, { actions, sessionStorage: globalThis.sessionStorage })
+    let current = nodes
+    const draftInput = (tree) => tree.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+
+    // Le texte local A est affiché (pas le serveur B), les deux versions sont visibles,
+    // et tout enregistrement ou effacement est bloqué jusqu’à un choix explicite.
+    assert.equal(draftInput(current).props.value, 'texte local A', 'le brouillon modifié conserve son texte')
+    const bannerText = flatText(current)
+    // (la valeur de la zone de saisie est une prop, pas un nœud texte : elle est assertée à part)
+    assert.ok(bannerText.includes('Draft conflict') && bannerText.includes('serveur B'),
+      'le conflit doit afficher les deux versions : ' + bannerText.slice(0, 500))
+    assert.equal(button(current, 'Save draft').props.disabled, true, 'enregistrer doit être bloqué tant que le conflit n’est pas résolu')
+    assert.equal(button(current, 'Clear draft').props.disabled, true, 'vider doit être bloqué tant que le conflit n’est pas résolu')
+
+    // La file positionnelle du harnais : remplir les slots de ModularView (ticketFilter,
+    // selectedTicketId) avant tout re-rendu — un trou y viderait ticketFilter et ferait
+    // disparaître les lignes de tickets, décalant tous les slots suivants.
+    const rootSlots = deskQueue().length
+    queue[rootSlots] = 'all'
+    queue[rootSlots + 1] = null
+
+    // Ressaisir temporairement le texte serveur ne lève pas le conflit : seul un choix explicite le lève.
+    draftInput(current).props.onChange({ target: { value: 'serveur B' } })
+    const typed = client.stateCalls().at(-1)
+    queue[typed.index] = 'serveur B'
+    current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+    assert.ok(flatText(current).includes('Draft conflict'), 'ressaisir le texte serveur ne lève pas le conflit')
+    assert.ok(button(current, 'Keep local text') && button(current, 'Adopt server version'),
+      'les deux choix explicites restent disponibles après la ressaisie')
+    // On rétablit le texte local A pour la suite du parcours.
+    draftInput(current).props.onChange({ target: { value: 'texte local A' } })
+    const retyped = client.stateCalls().at(-1)
+    queue[retyped.index] = 'texte local A'
+    current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+    assert.equal(button(current, 'Save draft').props.disabled, true, 'le conflit bloque l’enregistrement tant qu’il n’est pas résolu')
+
+    // « Garder le texte local » : conflit levé sans écriture à lui seul.
+    client.resetStateCalls()
+    button(current, 'Keep local text').props.onClick()
+    assert.equal(calls.length, 0, 'garder le texte local ne déclenche aucune écriture')
+    const kept = client.stateCalls().at(-1)
+    assert.ok(kept, 'le choix « garder le texte local » doit lever le conflit')
+    queue[kept.index] = kept.next
+    current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+    assert.ok(!flatText(current).includes('Draft conflict'), 'le conflit est levé après le choix')
+    assert.equal(draftInput(current).props.value, 'texte local A', 'le texte local est conservé')
+    assert.equal(button(current, 'Save draft').props.disabled, false, 'l’enregistrement redevient possible après le choix')
+
+    // L’enregistrement conserve la révision de base (4) : le serveur peut détecter l’écrasement de B.
+    await enabledButton(current, 'Save draft').props.onClick()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].body, 'texte local A')
+    assert.equal(calls[0].context.revision, 4, 'l’enregistrement doit partir de la révision de base du texte local')
+  } finally {
+    delete globalThis.sessionStorage
+  }
+})
+
+test('#88 : adoption du serveur — confirmation requise, annulation sans effet, puis révision serveur', async () => {
+  const values = new Map()
+  globalThis.sessionStorage = {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+  }
+  try {
+    values.set(DRAFT_CACHE_KEY, JSON.stringify({
+      ticketId: 'ticket-1', body: 'texte local A', baseRevision: 4, revision: 4, clean: false,
+    }))
+    const modular = fullModular('en')
+    modular.draft = draftServerB(5)
+    const calls = []
+    const actions = {
+      save: (body, context) => calls.push({ body, context }),
+      clear: (context) => calls.push({ clear: context }),
+    }
+    const { client, desk, queue, nodes } = renderModular(modular, { actions, sessionStorage: globalThis.sessionStorage })
+    let current = nodes
+    const draftInput = (tree) => tree.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    const rerender = () => walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+
+    // La file du harnais est positionnelle : l'étendre au-delà de sa longueur crée des
+    // trous qui ne rejouent plus les initializers. On découvre le slot du conflit via
+    // « Keep local text », puis on remplit explicitement le bloc brouillon avec les
+    // valeurs du premier rendu (ordre des hooks : value, error, busy, conflict, baseRevision).
+    client.resetStateCalls()
+    button(current, 'Keep local text').props.onClick()
+    const conflictSlot = client.stateCalls().at(-1).index
+    const conflictValue = { localText: 'texte local A', localRevision: 4, serverText: 'serveur B', serverRevision: 5 }
+    const rootSlots = deskQueue().length
+    queue[rootSlots] = 'all'
+    queue[rootSlots + 1] = null
+    queue[conflictSlot - 3] = 'texte local A'
+    queue[conflictSlot - 2] = null
+    queue[conflictSlot - 1] = false
+    queue[conflictSlot] = conflictValue
+    queue[conflictSlot + 1] = 4
+    current = rerender()
+    assert.equal(draftInput(current).props.value, 'texte local A', 'le bloc brouillon est bien reconstruit dans la file')
+    assert.ok(flatText(current).includes('Draft conflict'), 'le conflit est reconstruit dans la file')
+
+    // 1) Annulation : ouvrir la confirmation puis annuler — le conflit reste intact.
+    client.resetStateCalls()
+    button(current, 'Adopt server version').props.onClick()
+    const opened = client.stateCalls().at(-1)
+    queue[opened.index] = true
+    current = rerender()
+    client.resetStateCalls()
+    button(current, 'Cancel').props.onClick()
+    const cancelled = client.stateCalls().at(-1)
+    queue[cancelled.index] = cancelled.next
+    current = rerender()
+    assert.ok(flatText(current).includes('Draft conflict'), 'l’annulation de la confirmation ne lève pas le conflit')
+    assert.equal(button(current, 'Save draft').props.disabled, true, 'l’annulation ne débloque pas l’enregistrement')
+
+    // 2) Confirmation explicite : la version serveur s’affiche, le conflit tombe.
+    client.resetStateCalls()
+    button(current, 'Adopt server version').props.onClick()
+    const opened2 = client.stateCalls().at(-1)
+    queue[opened2.index] = true
+    current = rerender()
+    client.resetStateCalls()
+    await button(current, 'Confirm').props.onClick()
+    for (const call of client.stateCalls()) queue[call.index] = call.next
+    // Le conflit résolu : le bandeau (et ses 2 slots) disparaît de l'arbre — on raccourcit
+    // la file au dernier slot encore monté, sinon la vérification de position du harnais
+    // signale des slots en trop.
+    queue.length = conflictSlot + 2
+    current = rerender()
+    assert.equal(draftInput(current).props.value, 'serveur B', 'adopter le serveur affiche la version serveur')
+    assert.ok(!flatText(current).includes('Draft conflict'), 'le conflit est levé après adoption')
+
+    // 3) Une modification post-adoption s’enregistre sur la révision serveur (5).
+    draftInput(current).props.onChange({ target: { value: 'texte corrigé' } })
+    const edited = client.stateCalls().at(-1)
+    queue[edited.index] = 'texte corrigé'
+    current = rerender()
+    await enabledButton(current, 'Save draft').props.onClick()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].context.revision, 5, 'après adoption, la révision de base est celle du serveur')
+  } finally {
+    delete globalThis.sessionStorage
+  }
+})
+
 test('共享 SuperagentPage 接入左侧全局页、右栏正文/标题与开始页 definition', () => {
   const { calls, services } = navigationFixture()
   const client = loadClient({ services })
@@ -1034,4 +1231,169 @@ test('面板必须消费投影里的 staleTickets（算了不用等于没做）'
   assert.ok(client.includes('staleReason'), '陈旧原因要透传到 UI，不能只标一个颜色')
   // 陈旧要优先于原状态：否则 ended 会盖掉「其实卡住了」
   assert.ok(client.includes("stale: true"), '陈旧标记要能被下游识别')
+})
+
+// ── #97 : le tableau de bord des tickets accessible depuis le volet de session ─────────
+// Le sélecteur d'onglets est masqué dans le volet de session (314 px) et la vue
+// modulaire n'avait aucun point d'entrée : seule la vue d'ensemble était montée.
+// Un sélecteur compact donne accès aux cinq rubriques annoncées, sans changer de
+// session ; la saisie locale survit entre rubriques et le retour depuis un ticket
+// reprend le focus sur sa ligne si elle est encore là.
+
+test('#97 : le volet de session donne accès au tableau de bord des tickets par un sélecteur compact', () => {
+  const modular = fullModular()
+  const client = loadClient()
+  const right = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const queue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:records')
+  const nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const group = nodes.find((node) => node.props && node.props.role === 'group' && node.props['aria-label'] === '会话视图')
+  assert.ok(group, 'sélecteur compact introuvable dans le volet de session')
+  const pills = walk(group).filter((node) => node.type === 'button')
+  assert.deepEqual(pills.map(nodeText), ['总览', '工单', '执行', '健康', '发送箱', '草稿'],
+    'le sélecteur compact doit annoncer la vue d\'ensemble puis les cinq rubriques')
+  const active = pills.filter((node) => node.props['aria-pressed'] === true)
+  assert.equal(active.length, 1, 'une seule rubrique active')
+  assert.equal(nodeText(active[0]), '工单')
+  // La vue modulaire est montée ; les rubriques inactives restent montées mais masquées.
+  const sections = nodes.filter((node) => node.type === 'section' && node.props.className === 'dt-section')
+  assert.equal(sections.length, 5, 'les cinq rubriques doivent rester montées')
+  const visible = sections.filter((node) => !(node.props.style && node.props.style.display === 'none'))
+  assert.equal(visible.length, 1, 'seule la rubrique choisie est affichée')
+  assert.ok(flatText(visible.flatMap((node) => walk(node))).includes('ticket-1'), 'c\'est la rubrique tickets qui est affichée')
+})
+
+test('#97 : la page globale ne porte pas le sélecteur compact et empile les cinq rubriques', () => {
+  const { nodes } = renderModular(fullModular())
+  const groups = walk(nodes).filter((node) => node.props && node.props['aria-label'] === '会话视图')
+  assert.equal(groups.length, 0, 'pas de sélecteur compact dans la page globale')
+  const sections = nodes.filter((node) => node.type === 'section' && node.props.className === 'dt-section')
+  assert.equal(sections.length, 5)
+  assert.ok(sections.every((node) => !(node.props.style && node.props.style.display === 'none')),
+    'aucune rubrique masquée dans la page globale')
+})
+
+test('#97 : la saisie locale survit entre rubriques — les rubriques restent montées, sans sessionStorage', () => {
+  const modular = fullModular()
+  const client = loadClient()
+  const right = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const queue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:draft')
+  let nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const textarea = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === '草稿内容')
+  assert.ok(textarea, 'la rubrique brouillon doit afficher sa zone de saisie')
+  client.resetStateCalls()
+  textarea.props.onChange({ target: { value: 'brouillon conservé' } })
+  const valueCall = client.stateCalls().find((call) => call.next === 'brouillon conservé')
+  assert.ok(valueCall, 'la saisie du brouillon doit passer par son état')
+  // Remplir chaque slot jusqu'à la valeur saisie : un trou dans la file rendrait
+  // silencieusement undefined (ticketFilter, puis plus de lignes, puis décalage).
+  prepareModularQueue(queue, valueCall.index + 1)
+  queue[valueCall.index] = valueCall.next
+  // Passage à la rubrique « tickets » : la saisie doit rester dans l'arbre (masquée, pas démontée).
+  queue[1] = 'modular:records'
+  nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const kept = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === '草稿内容')
+  assert.ok(kept, 'le brouillon doit rester monté quand on change de rubrique')
+  assert.equal(kept.props.value, 'brouillon conservé', 'la saisie locale doit être conservée')
+  const sections = nodes.filter((node) => node.type === 'section' && node.props.className === 'dt-section')
+  assert.equal(sections.length, 5)
+  const visible = sections.filter((node) => !(node.props.style && node.props.style.display === 'none'))
+  assert.equal(visible.length, 1)
+  assert.ok(flatText(visible.flatMap((node) => walk(node))).includes('ticket-1'), 'c\'est la rubrique tickets qui est affichée')
+})
+
+test('#97 : le retour depuis un ticket redonne le focus à sa ligne si elle est encore là', () => {
+  const modular = fullModular()
+  const queried = []
+  const focused = []
+  const client = loadClient({
+    querySelector: (selector) => {
+      queried.push(selector)
+      return { focus: () => focused.push(selector) }
+    },
+  })
+  const right = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const queue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:records')
+  let nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const row = nodes.find((node) => node.type === 'button' && node.props['data-ticket-row'] === 'ticket-1')
+  assert.ok(row, 'la ligne du ticket-1 doit porter data-ticket-row')
+  row.props.onClick()
+  const selectCall = client.stateCalls().find((call) => call.next === 'ticket-1')
+  assert.ok(selectCall, 'l\'ouverture d\'un ticket doit enregistrer son identifiant')
+  prepareModularQueue(queue, selectCall.index + 1)
+  queue[selectCall.index] = selectCall.next
+  nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const back = button(nodes, '返回 Ticket records')
+  assert.ok(back, 'le détail du ticket doit proposer son retour')
+  client.resetStateCalls()
+  back.props.onClick()
+  const backCalls = client.stateCalls()
+  const remember = backCalls.find((call) => call.next === 'ticket-1')
+  const clear = backCalls.find((call) => call.index === selectCall.index && call.next === null)
+  assert.ok(remember && clear, 'le retour doit mémoriser la ligne puis fermer le détail')
+  queue[remember.index] = remember.next
+  queue[clear.index] = clear.next
+  nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  client.runEffects()
+  assert.ok(queried.includes('[data-ticket-row="ticket-1"]'), 'le focus de retour doit cibler la ligne du ticket')
+  assert.deepEqual(focused, ['[data-ticket-row="ticket-1"]'], 'le focus doit revenir sur la ligne')
+
+  // Si la ligne a disparu : aucun focus, et l'état de retour est nettoyé sans erreur.
+  const goneClient = loadClient({ querySelector: () => null })
+  const goneRight = registered(goneClient, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const goneQueue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:records')
+  let goneNodes = walk(goneClient.render(goneRight, goneQueue, { sessionId: 'session-a' }))
+  const goneRow = goneNodes.find((node) => node.type === 'button' && node.props['data-ticket-row'] === 'ticket-2')
+  assert.ok(goneRow, 'fixture : une seconde ligne de ticket')
+  goneRow.props.onClick()
+  const goneSelect = goneClient.stateCalls().find((call) => call.next === 'ticket-2')
+  prepareModularQueue(goneQueue, goneSelect.index + 1)
+  goneQueue[goneSelect.index] = goneSelect.next
+  goneNodes = walk(goneClient.render(goneRight, goneQueue, { sessionId: 'session-a' }))
+  button(goneNodes, '返回 Ticket records').props.onClick()
+  const goneRemember = goneClient.stateCalls().find((call) => call.next === 'ticket-2')
+  goneQueue[goneRemember.index] = goneRemember.next
+  goneQueue[goneSelect.index] = null
+  goneNodes = walk(goneClient.render(goneRight, goneQueue, { sessionId: 'session-a' }))
+  goneClient.runEffects()
+  assert.ok(goneClient.stateCalls().some((call) => call.index === goneRemember.index && call.next === null),
+    'si la ligne a disparu, l\'état de retour doit être nettoyé')
+})
+
+// Revue à l'aveugle sur #97 (C1/C2) : PORTED_CSS masque toute une liste de classes
+// dans le périmètre session (.dt-page[data-scope='session'] … { display:none !important }).
+// Un point d'entrée porté par une de ces classes serait invisible dans l'hôte — le
+// preview ne le voyait pas parce qu'il omettait data-scope de ses attributs sérialisés.
+test('#97 revue : le point d\'entrée du volet de session n\'est pas couvert par la politique masquée', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const rule = src.match(/\.dt-page\[data-scope='session'\][^{]*\{[^}]*display:\s*none\s*!important[^}]*\}/)
+  assert.ok(rule, 'règle masquée du périmètre session introuvable dans PORTED_CSS')
+  const hiddenClasses = new Set()
+  for (const selector of rule[0].split('{')[0].split(',')) {
+    for (const match of selector.matchAll(/\.([A-Za-z][A-Za-z0-9-]*)/g)) hiddenClasses.add(match[1])
+  }
+  assert.ok(hiddenClasses.has('dt-filters'), 'fixture : la liste masquée documentée contient dt-filters')
+
+  const modular = fullModular()
+  const client = loadClient()
+  const right = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const queue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:records')
+  const nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const group = nodes.find((node) => node.props && node.props.role === 'group' && node.props['aria-label'] === '会话视图')
+  assert.ok(group, 'sélecteur compact introuvable')
+  const classes = String(group.props.className || '').split(/\s+/).filter(Boolean)
+  assert.ok(classes.length > 0, 'le sélecteur doit porter une classe racine')
+  for (const cls of classes) {
+    assert.ok(!hiddenClasses.has(cls), 'le point d\'entrée porte une classe masquée en périmètre session : ' + cls)
+  }
+  assert.ok(src.includes('.dt-session-nav'), 'le point d\'entrée doit porter SA propre classe, avec SA propre règle')
+
+  // C2 : en périmètre session, SegTabs renvoie null — aria-labelledby ne doit pas
+  // pointer un id suspendu ; il doit exister un élément portant cet id.
+  const panel = nodes.find((node) => node.props && node.props.id === 'sa-main-panel-modular')
+  assert.ok(panel, 'panneau modulaire introuvable')
+  const labelledby = panel.props['aria-labelledby']
+  assert.notEqual(labelledby, 'sa-main-tab-modular', 'en périmètre session, la référence sa-main-tab-modular est suspendue')
+  assert.ok(nodes.some((node) => node.props && node.props.id === labelledby),
+    'aria-labelledby doit pointer un élément existant du périmètre session')
 })

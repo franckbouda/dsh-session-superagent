@@ -1754,6 +1754,85 @@ test('编辑 Gitee 守保存时必须把 `gitee:` 前缀补回 repo（0.10.12 �
   assert.equal(body.intervalSec, 600, '间隔要真的提交出去（touched 里的字段不能丢）')
 })
 
+test('#116 : l\'édition n\'envoie que les sous-champs touchés — ni le groupe filters, ni le groupe priority entier', async () => {
+  // Issue #116 : deux éditeurs partent des mêmes réglages. L'un modifie la liste des
+  // auteurs, l'autre un booléen de priorité. En envoyant le groupe entier, le POST du
+  // second remonterait l'ancienne valeur du premier et la fusion serveur annulerait sa
+  // modification. Seuls les SOUS-CHAMPS touchés partent — la fusion champ par champ
+  // documentée : le dernier enregistrement l'emporte champ par champ, jamais par groupe.
+  const requests = []
+  const client = loadClient({
+    persistentRefs: true,
+    fetch: async (url, options = {}) => {
+      requests.push({ url, options })
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({ ok: true }) }
+    },
+  })
+  const desk = client.registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const repo = 'o/ui116'
+  const sessionId = 'session-' + repo
+  const id = repo + '#' + sessionId
+  const editorPrefix = 'watcher-edit-' + encodeURIComponent(id)
+  const snap = {
+    loading: false, error: null,
+    body: {
+      credentials: { token: 'none', sshKeyPath: 'none', ghConfigDir: 'none', giteeToken: 'none' },
+      defaults: {},
+      watchers: [watcher(repo, {
+        id, sessionId, intervalSec: 60,
+        filters: { labels: ['bug'], ignoreLabels: [], onlyAssigned: false, assignee: null, allowAuthors: ['alice'] },
+        priority: { reopened: true, comments: true, labels: true, unassigned: false, stale: false },
+      })],
+    },
+  }
+  const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
+  const queue = deskQueue(snap, id, {})
+  let nodes = walk(client.render(desk, queue))
+  const saveButton = (tree) => {
+    const found = tree.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
+    assert.ok(found, 'éditeur : bouton de sauvegarde introuvable')
+    return found
+  }
+
+  // Éditeur A : touche seulement la liste des auteurs.
+  const authorsInput = nodes.find((n) => n.type === 'input' && n.props.id === editorPrefix + '-allowAuthors')
+  assert.ok(authorsInput, 'éditeur : champ auteurs introuvable')
+  authorsInput.props.onChange({ target: { value: 'bob' } })
+  queue[9] = { allowAuthors: 'bob' }
+  nodes = walk(client.render(desk, queue))
+  await saveButton(nodes).props.onClick()
+  const first = requests.filter((r) => String(r.url).endsWith('/watch')).at(-1)
+  assert.ok(first, 'la sauvegarde doit émettre un POST /watch')
+  const firstBody = JSON.parse(first.options.body)
+  assert.deepEqual(firstBody.filters, { allowAuthors: ['bob'] },
+    'seul le sous-champ auteurs doit partir — pas le groupe filters entier : ' + JSON.stringify(firstBody.filters))
+  assert.ok(!('priority' in firstBody), 'les priorités ne sont pas touchées : elles ne doivent pas partir')
+
+  // Éditeur B : ouvre les réglages avancés et touche seulement « commentaires » (priorités).
+  const disclosure = nodes.find((n) => n.props && n.props.role === 'button'
+    && n.props['aria-controls'] === editorPrefix + '-advanced-body')
+  assert.ok(disclosure, 'éditeur : ligne « réglages avancés » introuvable')
+  client.resetStateCalls()
+  disclosure.props.onClick()
+  const openCall = client.stateCalls().at(-1)
+  assert.ok(openCall && openCall.next === true, 'l’ouverture des réglages avancés doit être enregistrée')
+  queue[openCall.index] = openCall.next
+  nodes = walk(client.render(desk, queue))
+  const toggleComments = nodes.find((n) => n.type === 'button' && n.props.role === 'switch'
+    && n.props.id === editorPrefix + '-priorityComments')
+  assert.ok(toggleComments, 'éditeur : commutateur « commentaires » introuvable après ouverture')
+  client.resetStateCalls()
+  toggleComments.props.onClick()
+  queue[9] = { allowAuthors: 'bob', priorityComments: false }
+  nodes = walk(client.render(desk, queue))
+  await saveButton(nodes).props.onClick()
+  const second = requests.filter((r) => String(r.url).endsWith('/watch')).at(-1)
+  const secondBody = JSON.parse(second.options.body)
+  assert.deepEqual(secondBody.priority, { comments: false },
+    'seul le booléen « commentaires » doit partir — pas le groupe priority entier : ' + JSON.stringify(secondBody.priority))
+  assert.ok(!('filters' in secondBody), 'les filtres ne sont pas touchés : ils ne doivent pas partir')
+})
+
 test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同一条守（GitHub / Gitee / GitLab，都不许变成新建）', async () => {
   // 维护者用例（作者用例只钉了 Gitee 一种输入）：
   //  ① 严格断言请求体结构 —— 多字段 = 退回全量 PUT（把别处刚改的值写回旧快照），
@@ -1872,12 +1951,19 @@ test('编辑 PR 守：保存体必须带 watchKind=pr，id 仍能解析回 pr: �
 test('行内编辑保存必须真的带上 filters / priority（T24 M1：控件名与字段名对不上，改了发不出去）', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  // 控件名 → 字段名的映射必须存在（否则 labels/onlyAssigned/priority* 永远发不出去）
-  assert.ok(src.includes('CONTROL_TO_FIELD'), '缺少「控件名 → 字段名」映射')
-  for (const control of ['labels:', 'onlyAssigned:', 'onlyNewComments:', 'priorityReopened:', 'priorityStale:']) {
+  // 控件名 → 字段名的映射必须存在（否则 labels/onlyAssigned/priority* 永远发不出去）。
+  // Issue #116 : la carte est devenue FILTER_SUBFIELD / PRIORITY_SUBFIELD (fusion champ
+  // par champ) — l'invariant T24 M1 reste : chaque contrôle a bien son sous-champ.
+  assert.ok(src.includes('FILTER_SUBFIELD'), '缺少「控件名 → 字段名」映射')
+  assert.ok(src.includes('PRIORITY_SUBFIELD'), '缺少优先级「控件名 → 字段名」映射')
+  for (const control of ['labels:', 'ignoreLabels:', 'onlyAssigned:', 'onlyNewComments:', 'assignee:', 'allowAuthors:']) {
     assert.ok(src.includes(control), '映射里缺 ' + control)
   }
-  assert.ok(src.includes('wanted.add(CONTROL_TO_FIELD[key] || key)'), '映射没被用上')
+  for (const control of ['priorityReopened:', 'priorityComments:', 'priorityLabels:', 'priorityUnassigned:', 'priorityStale:']) {
+    assert.ok(src.includes(control), '映射里缺 ' + control)
+  }
+  assert.ok(src.includes('filtersPatch[FILTER_SUBFIELD[key]]'), '映射没被用上')
+  assert.ok(src.includes('priorityPatch[PRIORITY_SUBFIELD[key]]'), '优先级映射没被用上')
 })
 
 test('没有 setDeferFilter 这种未定义的 setter（T24 M2：点了直接 ReferenceError）', async () => {
@@ -2157,10 +2243,16 @@ test('编辑过滤字段时，已有作者名单和指派人不能被顺带清�
   const saved = requests.find((r) => String(r.url).endsWith('/watch'))
   assert.ok(saved, '保存必须真的发请求')
   const body = JSON.parse(saved.options.body)
-  assert.deepEqual(body.filters, {
-    labels: ['bug'], ignoreLabels: ['old'], onlyAssigned: true, onlyNewComments: true,
-    assignee: 'octocat', allowAuthors: ['alice'],
-  }, '只要提交 filters，就必须保留其中所有已有值（测试桩不重渲染，所以不断言输入后的新值）')
+  // Issue #116 : la fusion est devenue champ par champ — seuls les sous-champs touchés
+  // partent dans le POST. La garantie T40 W3 (« les autres valeurs ne sont pas vidées »)
+  // est désormais assurée par la fusion serveur (mergeFilters) ; test/routes.test.mjs (#116)
+  // la vérifie de bout en bout avec deux formulaires sur le même état. Renvoyer le groupe
+  // entier ferait remonter des valeurs périmées et annulerait la modification d'un autre
+  // éditeur — c'est exactement le défaut #116.
+  assert.deepEqual(body.filters, { ignoreLabels: ['old'] },
+    'seul le sous-champ touché doit partir — pas le groupe filters entier (#116)')
+  assert.ok(!('allowAuthors' in body.filters) && !('assignee' in body.filters) && !('labels' in body.filters),
+    'les autres sous-champs ne doivent pas être renvoyés — le serveur les préserve')
 })
 
 test('只看新评论 Switch：类型显隐、真实打开回读、编辑保存与 siblings 保留', async () => {
@@ -2205,12 +2297,12 @@ test('只看新评论 Switch：类型显隐、真实打开回读、编辑保存�
   await save.props.onClick()
   const saved = requests.find((request) => String(request.url).endsWith('/watch'))
   assert.ok(saved, 'Switch 保存必须真的 POST /watch')
+  // Issue #116 : seuls les sous-champs touchés partent. La « préservation des siblings »
+  // (labels, assignee, allowAuthors…) est assurée par la fusion serveur mergeFilters —
+  // vérifiée de bout en bout dans test/routes.test.mjs (#116).
   assert.deepEqual(JSON.parse(saved.options.body), {
     repo: 'a/b', sessionId: 'session-a/b', watchKind: 'issue',
-    filters: {
-      labels: ['bug'], ignoreLabels: ['old'], onlyAssigned: true, onlyNewComments: false,
-      assignee: 'octocat', allowAuthors: ['alice'],
-    },
+    filters: { onlyNewComments: false },
   })
 })
 
@@ -2708,6 +2800,98 @@ test('/state 200→500→304：已有快照的最新 304 是成功，必须清�
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('temporary failure')).length, 0,
     '304 恢复后必须移除读取 alert')
   assert.deepEqual(requests.map((request) => request.etag), [null, 'W/"v1"', 'W/"v1"'])
+})
+
+test('#107 : une lecture de /state interrompue conserve le dernier corps valide et ne fait pas avancer l’ETag', async () => {
+  // Issue #107 : le panneau reçoit le corps A avec son ETag a, puis une réponse portant
+  // l’ETag b dont la lecture est interrompue. L’ancien code écrivait l’ETag avant de lire
+  // le corps : la requête conditionnelle suivante obtenait 304, le panneau gardait A en
+  // croyant être à jour, et le serveur n’avait plus raison de renvoyer B.
+  const requests = []
+  let phase = 'fresh'
+  const bodyA = { sessionGoal: null, credentials: {}, watchers: [], marker: 'A' }
+  const bodyB = { sessionGoal: null, credentials: {}, watchers: [], marker: 'B' }
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: (url, init) => {
+      const parsed = new URL(url, 'http://fixture.local')
+      if (!parsed.pathname.endsWith('/state')) return Promise.resolve(raceResponse({ ok: true }))
+      const etag = (init && init.headers && init.headers['if-none-match']) || null
+      requests.push(etag)
+      if (phase === 'fresh') return Promise.resolve(raceResponse(bodyA, 200, 'W/"a"'))
+      if (phase === 'broken') {
+        // 200 + nouvel ETag, mais la lecture du corps est interrompue en route.
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: (name) => (String(name).toLowerCase() === 'etag' ? 'W/"b"' : null) },
+          text: () => Promise.reject(new Error('read interrupted')),
+        })
+      }
+      if (etag === 'W/"b"') return Promise.resolve(raceResponse(null, 304, 'W/"b"'))
+      return Promise.resolve(raceResponse(bodyB, 200, 'W/"b"'))
+    },
+  })
+  const refresh = () => panel.button('刷新').props.onClick()
+
+  await refresh()
+  assert.equal(panel.snap().body.marker, 'A')
+  assert.deepEqual(requests, [null], 'la première lecture ne porte aucun en-tête conditionnel')
+
+  phase = 'broken'
+  await refresh()
+  assert.equal(panel.snap().body.marker, 'A', 'une lecture interrompue ne doit pas effacer le dernier corps valide')
+  assert.ok(panel.snap().error, 'une lecture interrompue doit être une erreur visible (pas un état vide)')
+
+  phase = 'recovered'
+  await refresh()
+  assert.equal(requests.at(-1), 'W/"a"', 'un corps jamais validé ne doit pas faire avancer l’ETag')
+  assert.equal(panel.snap().body.marker, 'B', 'la requête suivante doit pouvoir récupérer B')
+  assert.equal(panel.snap().error, null)
+
+  await refresh()
+  assert.equal(requests.at(-1), 'W/"b"')
+  assert.equal(panel.snap().body.marker, 'B', 'une vraie 304 doit pouvoir réutiliser le corps validé B')
+  assert.equal(panel.snap().error, null)
+})
+
+test('#107 : un JSON invalide sur /state est une lecture échouée, pas un état vide', async () => {
+  const requests = []
+  let phase = 'fresh'
+  const bodyA = { sessionGoal: null, credentials: {}, watchers: [], marker: 'A' }
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: (url, init) => {
+      const parsed = new URL(url, 'http://fixture.local')
+      if (!parsed.pathname.endsWith('/state')) return Promise.resolve(raceResponse({ ok: true }))
+      const etag = (init && init.headers && init.headers['if-none-match']) || null
+      requests.push(etag)
+      if (phase === 'fresh') return Promise.resolve(raceResponse(bodyA, 200, 'W/"a"'))
+      if (phase === 'broken') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: (name) => (String(name).toLowerCase() === 'etag' ? 'W/"b"' : null) },
+          text: async () => '{"watchers": [ tronqué',
+        })
+      }
+      return Promise.resolve(raceResponse(bodyA, 200, 'W/"a"'))
+    },
+  })
+  const refresh = () => panel.button('刷新').props.onClick()
+  await refresh()
+  assert.equal(panel.snap().body.marker, 'A')
+
+  phase = 'broken'
+  await refresh()
+  assert.equal(panel.snap().body.marker, 'A', 'un JSON invalide ne doit pas remplacer le dernier corps valide')
+  assert.ok(panel.snap().error, 'un JSON invalide doit être un échec de lecture visible')
+
+  phase = 'recovered'
+  await refresh()
+  assert.equal(requests.at(-1), 'W/"a"', 'un JSON invalide ne doit pas faire avancer l’ETag')
+  assert.equal(panel.snap().body.marker, 'A')
+  assert.equal(panel.snap().error, null)
 })
 
 test('/state 并发：旧失败不得覆盖较新的 200 成功与清错结果', async () => {
