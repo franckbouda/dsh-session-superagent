@@ -14,6 +14,7 @@ import {
   gitlabWhoami, gitlabRepo, getGitlabItem, mapGitlabRepoAccess,
   DEFAULT_ACK_LABEL_GITLAB, isValidGitlabLabel, suggestGitlabLabel, ensureGitlabLabel, gitlabHasLabel, gitlabLabels,
   listGitlabMrPs, fetchGitlabMrComments, fetchGitlabMrApprovals, fetchGitlabMrPipeline,
+  gitlabApproverKeys, pickNewApprovals, gitlabApproverFp,
 } from '../lib/gitlab.js'
 
 // 真机形状（gitlab-com/www-gitlab-com issue 35366，2026-12-07 实测）
@@ -699,6 +700,50 @@ test('fetchGitlabMrApprovals：无人审批 → 空列表（合法）；401 → 
   const bad = await fetchGitlabMrApprovals({ repo: 'acme/demo', number: 7, fetchImpl: async () => ({ ok: false, status: 401, headers: {}, text: async () => '401 Unauthorized' }) })
   assert.equal(bad.ok, false)
   assert.equal(bad.status, 401, 'approvals 端点匿名也 401（与 notes/labels 相同）')
+})
+
+// ── #33 : détection des approbateurs par IDENTITÉ (et non par le nombre) ──────
+// Le endpoint approvals ne renvoie ni id de revue ni horodatage : la fraîcheur se
+// calcule sur l'ensemble des auteurs déjà vus (ligne obs), pas sur le count.
+
+test('#33 : gitlabApproverKeys — clés AUTEUR normalisées, triées, dédupliquées (pas le nombre)', () => {
+  const mk = (authors) => authors.map((author) => ({ id: authors.length, author, state: 'APPROVED', submittedAt: '', inlineCount: 0 }))
+  assert.deepEqual(gitlabApproverKeys(mk(['bob', 'carol', 'bob', ''])), ['bob', 'carol'], 'doublons et auteur vide exclus, tri alphabétique')
+  assert.deepEqual(gitlabApproverKeys(mk(['@BOB', 'bob'])), ['bob'], 'normalisation (casse, @) : un seul auteur')
+  assert.deepEqual(gitlabApproverKeys([]), [])
+  assert.deepEqual(gitlabApproverKeys(undefined), [])
+  assert.deepEqual(gitlabApproverKeys(null), [])
+})
+
+test('#33 : pickNewApprovals — delta par identité : remplacement, ajout, retrait, répétition', () => {
+  const mk = (authors) => authors.map((author) => ({ id: authors.length, author, state: 'APPROVED', submittedAt: '', inlineCount: 0 }))
+  // Remplacement à nombre constant : alice → bob (même id synthétique = 1) → bob est nouveau.
+  assert.deepEqual(pickNewApprovals(mk(['bob']), ['alice']).map((a) => a.author), ['bob'])
+  // Ajout : seul le delta (bob), pas les déjà-vus (alice).
+  assert.deepEqual(pickNewApprovals(mk(['alice', 'bob']), ['alice']).map((a) => a.author), ['bob'])
+  // Retrait : plus personne de nouveau (politique conservée : pas d'événement de retrait).
+  assert.deepEqual(pickNewApprovals(mk(['alice']), ['alice', 'bob']), [])
+  // Répétition / second enregistrement du même auteur : rien de nouveau.
+  assert.deepEqual(pickNewApprovals(mk(['alice', 'alice']), ['alice']), [])
+  // Doublon d'un auteur jamais vu : une seule entrée (pas de doublon dans le réveil).
+  assert.deepEqual(pickNewApprovals(mk(['alice', 'alice']), []).map((a) => a.author), ['alice'])
+  // Normalisation : '@BOB' déjà vu sous 'bob' → rien de nouveau.
+  assert.deepEqual(pickNewApprovals(mk(['@BOB']), ['bob']), [])
+  // Entrées sans auteur identifiable : jamais « nouvelles ».
+  assert.deepEqual(pickNewApprovals(mk(['']), []), [])
+  // Ensembles vides / absents : tout le monde est nouveau.
+  assert.deepEqual(pickNewApprovals(mk(['bob']), []).map((a) => a.author), ['bob'])
+  assert.deepEqual(pickNewApprovals(mk(['bob']), undefined).map((a) => a.author), ['bob'])
+})
+
+test('#33 : gitlabApproverFp — empreinte courte stable de l\'ensemble d\'auteurs (4e segment du curseur)', () => {
+  assert.equal(gitlabApproverFp([]), '', 'ensemble vide → pas de segment de curseur')
+  assert.equal(gitlabApproverFp(undefined), '')
+  assert.equal(gitlabApproverFp(['bob']), gitlabApproverFp(['bob']), 'stable pour un même ensemble')
+  assert.notEqual(gitlabApproverFp(['bob']), gitlabApproverFp(['alice']), 'auteurs différents → empreintes différentes')
+  assert.notEqual(gitlabApproverFp(['alice', 'bob']), gitlabApproverFp(['bob']), 'ensemble différent → empreinte différente')
+  assert.equal(gitlabApproverFp(['bob', 'alice']), gitlabApproverFp(['alice', 'bob']), 'ordre et doublons insignifiants')
+  assert.match(gitlabApproverFp(['bob']), /^[0-9a-f]{12}$/, 'empreinte : 12 hex (prête pour le segment « : »-séparé)')
 })
 
 // #117 : plus de 1000 notes — sort=desc met la plus récente en page 1. Auparavant asc
