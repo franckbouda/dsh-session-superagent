@@ -1358,3 +1358,42 @@ test('#97 : le retour depuis un ticket redonne le focus à sa ligne si elle est 
   assert.ok(goneClient.stateCalls().some((call) => call.index === goneRemember.index && call.next === null),
     'si la ligne a disparu, l\'état de retour doit être nettoyé')
 })
+
+// Revue à l'aveugle sur #97 (C1/C2) : PORTED_CSS masque toute une liste de classes
+// dans le périmètre session (.dt-page[data-scope='session'] … { display:none !important }).
+// Un point d'entrée porté par une de ces classes serait invisible dans l'hôte — le
+// preview ne le voyait pas parce qu'il omettait data-scope de ses attributs sérialisés.
+test('#97 revue : le point d\'entrée du volet de session n\'est pas couvert par la politique masquée', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const rule = src.match(/\.dt-page\[data-scope='session'\][^{]*\{[^}]*display:\s*none\s*!important[^}]*\}/)
+  assert.ok(rule, 'règle masquée du périmètre session introuvable dans PORTED_CSS')
+  const hiddenClasses = new Set()
+  for (const selector of rule[0].split('{')[0].split(',')) {
+    for (const match of selector.matchAll(/\.([A-Za-z][A-Za-z0-9-]*)/g)) hiddenClasses.add(match[1])
+  }
+  assert.ok(hiddenClasses.has('dt-filters'), 'fixture : la liste masquée documentée contient dt-filters')
+
+  const modular = fullModular()
+  const client = loadClient()
+  const right = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const queue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:records')
+  const nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const group = nodes.find((node) => node.props && node.props.role === 'group' && node.props['aria-label'] === '会话视图')
+  assert.ok(group, 'sélecteur compact introuvable')
+  const classes = String(group.props.className || '').split(/\s+/).filter(Boolean)
+  assert.ok(classes.length > 0, 'le sélecteur doit porter une classe racine')
+  for (const cls of classes) {
+    assert.ok(!hiddenClasses.has(cls), 'le point d\'entrée porte une classe masquée en périmètre session : ' + cls)
+  }
+  assert.ok(src.includes('.dt-session-nav'), 'le point d\'entrée doit porter SA propre classe, avec SA propre règle')
+
+  // C2 : en périmètre session, SegTabs renvoie null — aria-labelledby ne doit pas
+  // pointer un id suspendu ; il doit exister un élément portant cet id.
+  const panel = nodes.find((node) => node.props && node.props.id === 'sa-main-panel-modular')
+  assert.ok(panel, 'panneau modulaire introuvable')
+  const labelledby = panel.props['aria-labelledby']
+  assert.notEqual(labelledby, 'sa-main-tab-modular', 'en périmètre session, la référence sa-main-tab-modular est suspendue')
+  assert.ok(nodes.some((node) => node.props && node.props.id === labelledby),
+    'aria-labelledby doit pointer un élément existant du périmètre session')
+})
