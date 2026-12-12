@@ -201,8 +201,7 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 ## Vérification
 
-La suite du projet comporte 1922 tests unitaires.
-Les 18 scénarios Chromium de la nouvelle navigation ont couvert le retrait de l’ancienne vue centrale, l’isolation des sessions, le choix d’une session cible, le clavier, les deux thèmes et la largeur de 700 pixels. Deux revues indépendantes ont couvert 25 requêtes et dix catégories d’écritures intersessions. Les quatre points de revue de l’interface ont été clos. Le journal amont consigne ensuite la validation par l’utilisateur, l’intégration dans la branche principale et la publication du tag, de la release et du paquet npm de cette série. Pour reproduire les contrôles sur votre installation, suivez le [parcours de vérification](docs/verification-dsh.fr.md).
+La suite du projet comporte 1926 tests unitaires.Les 18 scénarios Chromium de la nouvelle navigation ont couvert le retrait de l’ancienne vue centrale, l’isolation des sessions, le choix d’une session cible, le clavier, les deux thèmes et la largeur de 700 pixels. Deux revues indépendantes ont couvert 25 requêtes et dix catégories d’écritures intersessions. Les quatre points de revue de l’interface ont été clos. Le journal amont consigne ensuite la validation par l’utilisateur, l’intégration dans la branche principale et la publication du tag, de la release et du paquet npm de cette série. Pour reproduire les contrôles sur votre installation, suivez le [parcours de vérification](docs/verification-dsh.fr.md).
 
 <a name="贡献归属门禁"></a>
 
