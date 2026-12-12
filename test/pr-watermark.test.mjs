@@ -1,14 +1,14 @@
-// T39 反向用例：`entry.pending` 非空但本轮没有新增时，**不许**发空唤醒。
+// Cas inverse de T39 : quand `entry.pending` n’est pas vide mais qu’il n’y a rien de neuf ce tour-ci, **interdit** d’émettre un réveil vide.
 //
-// 背景（2026-11-13 外部 review）：PR #48 的第一版把早退条件改成
-// `if (fresh.length === 0 && Object.keys(entry.pending || {}).length === 0)` ——
-// 当 `pendingRetry` 因 10 分钟冷却期或 `tries >= maxTries` 返回空时，`listed` 仍为空
-// 但条件不拦，最后走到 `formatWatchText` 发出「有 0 条新动态」的空唤醒
-// （`advanceWatermark: true`、`cursor: null`、`history.numbers: []`）。
+// Contexte (revue externe du 13/11/2026) : la première version de la PR #48 a changé la condition de sortie anticipée en
+// `if (fresh.length === 0 && Object.keys(entry.pending || {}).length === 0)` —
+// quand `pendingRetry` revient vide à cause de la période de rafraîchissement de 10 minutes ou de `tries >= maxTries`,
+// `listed` reste vide mais la condition ne bloque pas ; on finit par `formatWatchText`, qui émet un réveil vide
+// « 有 0 条新动态 » (0 nouveauté) (`advanceWatermark: true`, `cursor: null`, `history.numbers: []`).
 //
-// 这条用例守的就是「撤回后不许再回来」：造一轮「pending 非空 + 所有条目都不新于 seen」，
-// 断言没发唤醒（history / wakeTimes 都不动）、cursor 没变、ETag 已提交
-// （早退路径仍然消费掉了这一轮，AGENTS 坑表 #2）。
+// Ce cas garde la règle « ce qui a été retiré ne doit pas revenir » : on fabrique un tour
+// « pending non vide + tous les éléments pas plus neufs que seen », puis on affirme : aucun réveil émis
+// (history / wakeTimes inchangés), cursor inchangé, ETag engagé (la sortie anticipée a bien consommé ce tour — piège 2 d’AGENTS).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -60,7 +60,7 @@ const issue = (number, extra = {}) => ({
   ...extra,
 })
 
-test('pending 非空但本轮没有新增：不发空唤醒、cursor 不变、ETag 已提交', async () => {
+test('pending non vide mais aucune nouveauté ce tour-ci : pas de réveil vide, cursor inchangé, ETag engagé', async () => {
   const entry = {
     id: 'acme/repo#session-pr-watermark',
     repo: 'acme/repo',
@@ -71,10 +71,10 @@ test('pending 非空但本轮没有新增：不发空唤醒、cursor 不变、ET
     batchLimit: 5,
     observe: false,
     seen: { 41: '2026-11-01T00:00:00.000Z' },
-    // 旧水位必须**非 null**：`cursor: null` 会让「保留」与「清空」同值，断言等于空转。
+    // L’ancien watermark doit être **non null** : `cursor: null` mettrait « conserver » et « vider » sur la même valeur — l’assertion tournerait à vide.
     cursor: '2026-11-01T00:00:00.000Z',
-    // pending 非空：模拟「上一轮唤醒失败、攒着重提」。这一轮 pendingRetry 会因冷却期
-    // 返回空，但早退必须只看 fresh。
+    // pending non vide : simule « le réveil du tour précédent a échoué, on accumule pour réessayer ».
+    // Ce tour-ci, pendingRetry revient vide à cause de la période de rafraîchissement, mais la sortie anticipée ne doit regarder que fresh.
     pending: { 41: { tries: 1, at: new Date().toISOString() } },
     wakeTimes: [],
     history: [],
@@ -82,7 +82,7 @@ test('pending 非空但本轮没有新增：不发空唤醒、cursor 不变、ET
     etag: 'W/"old"',
     lastFreshAt: new Date().toISOString(),
   }
-  // 唯一一条的 updated_at 等于 seen 里的值 → 不算新增
+  // L’unique élément a un updated_at égal à la valeur de seen → pas de nouveauté
   const listed = {
     status: 200,
     etag: 'W/"new"',
@@ -97,11 +97,11 @@ test('pending 非空但本轮没有新增：不发空唤醒、cursor 不变、ET
 
   await __test.pollWithItems(ctx, entry, 300000, listed)
 
-  // 反回退的第一层：早退路径不许留下任何「唤醒过」的痕迹
-  assert.equal(entry.history.length, before.history, '不许写一条 numbers: [] 的空唤醒历史')
-  assert.equal(entry.wakeTimes.length, before.wakeTimes, '不许消耗每小时唤醒名额')
-  assert.equal(entry.cursor, before.cursor, 'cursor 必须保持原值（不是 null）')
-  assert.deepEqual(entry.seen, before.seen, 'seen 不动')
-  // 第二层：这一轮确实消费掉了 —— ETag 要前移，否则下一轮又全量重取
-  assert.equal(entry.etag, 'W/"new"', 'ETag 必须前移（AGENTS 坑表 #2）')
+  // Première couche anti-retour : la sortie anticipée ne doit laisser aucune trace de « réveil émis »
+  assert.equal(entry.history.length, before.history, 'Ne pas écrire d’historique de réveil vide avec numbers: []')
+  assert.equal(entry.wakeTimes.length, before.wakeTimes, 'Ne pas consommer le quota horaire de réveils')
+  assert.equal(entry.cursor, before.cursor, 'cursor doit garder sa valeur d’origine (pas null)')
+  assert.deepEqual(entry.seen, before.seen, 'seen reste inchangé')
+  // Deuxième couche : ce tour est bien consommé — l’ETag doit avancer, sinon le tour suivant refait tout depuis le début
+  assert.equal(entry.etag, 'W/"new"', 'L’ETag doit avancer (piège 2 d’AGENTS)')
 })
