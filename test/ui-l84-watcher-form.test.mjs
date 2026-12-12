@@ -412,3 +412,72 @@ test('L84c issue 157 : « Type de suivi » est un groupe radio nommé — un seu
     assert.deepEqual(focused, ['other'], 'le focus doit suivre la sélection')
   }
 })
+
+// ── Revue boîte noire sur #157 (C1) + revue interface officielle (F1), 12 décembre 2026.
+//    PORTED_CSS masque toute une liste de classes dans le périmètre session
+//    (.dt-page[data-scope='session'] … { display:none !important }). Avant le lot, l'hôte
+//    déléguait le contrôle à un primitif hôte qui ne porte PAS dt-segmented → visible ;
+//    après suppression de la délégation, le contrôle local portait toujours dt-segmented →
+//    INVISIBLE dans le volet de session sur un chemin reachable (onboarding « Ajouter mon
+//    premier suivi » → onglet trigger). Le contrôle porte donc SA propre classe racine,
+//    hors de la liste masquée, reprise dans tous les sélecteurs de mise en page ; et l'état
+//    sélectionné est stylé par aria-checked (le contrôle n'émet pas aria-selected).
+
+const CHOICE_ROOT_CLASS = 'dt-choice-segment'
+
+const classesOf = (node) => String(node?.props?.className || '').split(/\s+/).filter(Boolean)
+
+function sessionHiddenClasses(source) {
+  const rule = source.match(/\.dt-page\[data-scope='session'\][^{]*\{[^}]*display:\s*none\s*!important[^}]*\}/)
+  assert.ok(rule, 'règle masquée du périmètre session introuvable dans PORTED_CSS')
+  const hidden = new Set()
+  for (const selector of rule[0].split('{')[0].split(',')) {
+    for (const match of selector.matchAll(/\.([A-Za-z][A-Za-z0-9-]*)/g)) hidden.add(match[1])
+  }
+  return hidden
+}
+
+function segmentedRootClass(source) {
+  const start = source.indexOf('function SegmentedControl(')
+  assert.ok(start > 0, 'SegmentedControl introuvable dans client.js')
+  const match = source.slice(start, start + 4000).match(/className: '([^']+)'/)
+  assert.ok(match, 'classe racine du SegmentedControl introuvable')
+  return match[1]
+}
+
+test('L84c revue #157 C1 : la classe racine du contrôle de choix local n’est pas couverte par la liste masquée session', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const hidden = sessionHiddenClasses(source)
+  assert.ok(hidden.has('dt-segmented'), 'fixture : la liste masquée documentée contient dt-segmented')
+  const rootClass = segmentedRootClass(source)
+  assert.equal(rootClass, CHOICE_ROOT_CLASS, 'le contrôle de choix local doit porter sa classe racine dédiée')
+  assert.ok(!hidden.has(rootClass), 'la classe racine du contrôle de choix est masquée en périmètre session : ' + rootClass)
+  // Mise en page identique dans les deux périmètres : la classe dédiée doit être reprise
+  // dans les sélecteurs de mise en page (règle de base + query de conteneur étroite).
+  const layoutUses = (source.match(new RegExp('\\.' + CHOICE_ROOT_CLASS + '(?![A-Za-z0-9-])', 'g')) || []).length
+  assert.ok(layoutUses >= 2, 'la classe dédiée doit couvrir les règles de mise en page (base + étroite), trouvé ' + layoutUses)
+})
+
+test('L84c revue #157 C1 : le contrôle est rendu avec sa classe dédiée en périmètre session (chaîne onboarding)', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const hidden = sessionHiddenClasses(source)
+  // Chaîne onboarding : volet de session → onglet trigger → formulaire de suivi.
+  const current = scenario('add')
+  const tree = current.render()
+  const page = one(tree, (node) => classesOf(node).includes('dt-page'), 'racine dt-page introuvable')
+  assert.equal(page.props['data-scope'], 'session', 'la chaîne onboarding doit être rendue en périmètre session')
+  const group = one(formRoot(tree), (node) => node.props.role === 'radiogroup' && node.props['aria-label'] === '监控类型',
+    'groupe radio « Type de suivi » introuvable dans le formulaire session')
+  const classes = classesOf(group)
+  assert.ok(classes.includes(CHOICE_ROOT_CLASS), 'le contrôle doit porter sa classe racine dédiée')
+  for (const cls of classes) {
+    assert.ok(!hidden.has(cls), 'le contrôle de choix porte une classe masquée en périmètre session : ' + cls)
+  }
+})
+
+test('L84c revue #157 F1 : l’état sélectionné du segment est stylé par aria-checked avec des jetons', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const rule = source.match(/\.dt-segment\[aria-checked='true'\][^{]*\{[^}]*var\(--dsw-[a-z0-9-]+/)
+  assert.ok(rule, 'PORTED_CSS doit styler l’état sélectionné par aria-checked avec des jetons --dsw-alias-* (deux thèmes)')
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(rule[0]), 'la règle de sélection ne doit pas écrire de couleur en dur')
+})
