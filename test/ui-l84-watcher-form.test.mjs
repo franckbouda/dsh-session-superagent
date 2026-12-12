@@ -324,3 +324,160 @@ test('L84c 新增成功只重置既定仓库字段，保留限额与隔离策略
   assert.equal(body.activeHours, undefined, '未触碰的 activeHours 不应提交')
   assert.equal(body.observe, undefined, '未触碰的 observe 不应提交')
 })
+
+// ── issue 156 : les consignes de saisie (séparateurs, sens d'un champ laissé vide) sont
+// portées par les placeholders, donc invisibles dès que le champ est rempli et illisibles
+// dans le thème clair (contraste mesuré 1,26:1). Elles deviennent une aide permanente,
+// reliée à chaque contrôle par aria-describedby. On vérifie la présence de l'aide AVANT
+// puis APRÈS saisie, dans les deux modes du formulaire.
+
+test('L84c issue 156 : consignes permanentes et aria-describedby avant puis après saisie', () => {
+  for (const kind of ['add', 'edit']) {
+    const current = scenario(kind)
+    const before = current.render()
+    // Consignes essentielles : séparateurs par virgules, sens d'un champ vide, format attendu.
+    const guidance = [
+      ['只处理这些标签', '逗号分隔'],
+      ['排除这些标签', '逗号分隔'],
+      ['只理这些人提的', '逗号分隔'],
+      ['目标/规则', '唤醒'],
+      ['已处理标签', ''],
+      ...(kind === 'add' ? [['仓库', 'owner/name']] : []),
+    ]
+    for (const [label, expected] of guidance) {
+      const container = field(before, label)
+      const input = fieldInput(before, label)
+      const helpId = input.props['aria-describedby']
+      assert.ok(helpId, label + ' : le contrôle doit être relié à son aide (aria-describedby)')
+      const help = one(container, (node) => node.props.id === helpId, label + ' : l’aide liée est absente du champ')
+      assert.ok(hasClass(help, 'dt-field-help'), label + ' : l’aide doit porter sa classe propre (jeton de texte normal)')
+      if (expected) assert.ok(text(help).includes(expected), label + ' : l’aide doit porter la consigne attendue')
+      else assert.ok(text(help).length > 0, label + ' : l’aide ne doit pas être vide')
+    }
+    // Après saisie : la consigne reste (elle est permanente) et le lien aria suit.
+    current.client.resetStateCalls()
+    const labelsInput = fieldInput(before, '只处理这些标签')
+    const helpIdBefore = labelsInput.props['aria-describedby']
+    labelsInput.props.onChange({ target: { value: 'bug, urgent' } })
+    const after = current.render(applyCalls(current.queue, current.client.stateCalls()))
+    const afterInput = fieldInput(after, '只处理这些标签')
+    assert.equal(afterInput.props.value, 'bug, urgent')
+    assert.equal(afterInput.props['aria-describedby'], helpIdBefore, 'le lien vers l’aide doit survivre à la saisie')
+    const afterHelp = one(formRoot(after), (node) => node.props.id === helpIdBefore, 'aide absente après saisie')
+    assert.ok(text(afterHelp).includes('逗号分隔'), 'la consigne doit rester visible après saisie')
+    // Le placeholder seul ne suffit pas : après saisie il a disparu de la valeur, pas de l’aide.
+    assert.notEqual(afterInput.props.value, text(afterHelp))
+  }
+})
+
+// ── issue 157 : « Type de suivi » sélectionne une valeur du formulaire — c'est un choix
+// unique, pas des onglets. Sur le banc (sans primitif hôte), le contrat est : groupe radio
+// nommé, un seul arrêt Tab (roving tabindex), sélection au clic, focus qui suit les flèches,
+// et surtout aucun aria-controls (la cible n'existe pas dans le document).
+
+test('L84c issue 157 : « Type de suivi » est un groupe radio nommé — un seul arrêt Tab, sans aria-controls', () => {
+  for (const kind of ['add', 'edit']) {
+    const current = scenario(kind)
+    const tree = current.render()
+    const root = formRoot(tree)
+    const group = one(root, (node) => node.props.role === 'radiogroup' && node.props['aria-label'] === '监控类型',
+      'Type de suivi doit être exposé comme un groupe radio nommé')
+    const radios = all(group, (node) => node.props.role === 'radio')
+    assert.equal(radios.length, 2, 'le groupe doit porter exactement les deux choix')
+    assert.deepEqual(radios.map((node) => node.props.tabIndex), [0, -1],
+      'issue 157 : un seul arrêt Tab — le tabindex roving ne reste que sur l’élément sélectionné')
+    assert.deepEqual(radios.map((node) => node.props['aria-checked']), [true, false],
+      'watchKind=issue doit être sélectionné par défaut')
+    assert.equal(all(group, (node) => 'aria-controls' in node.props).length, 0,
+      'issue 157 : aucun aria-controls — le contrôle choisit une valeur, il ne pointe pas vers un panneau')
+    // Sélection au clic : le choix écrit watchKind dans le brouillon.
+    current.client.resetStateCalls()
+    radios[1].props.onClick()
+    assert.ok(current.client.stateCalls().some((call) => call.next && call.next.watchKind === 'pr'),
+      'cliquer le second choix doit écrire watchKind=pr')
+    // Clavier : la flèche change la valeur et déplace le focus vers le nouvellement sélectionné
+    // (sinon le focus tombe hors du groupe quand l’ancien sélectionné passe à tabindex=-1).
+    const fresh = scenario(kind)
+    const freshGroup = one(formRoot(fresh.render()), (node) => node.props.role === 'radiogroup'
+      && node.props['aria-label'] === '监控类型')
+    const freshRadios = all(freshGroup, (node) => node.props.role === 'radio')
+    const focused = []
+    for (const radio of freshRadios) {
+      radio.props.ref({ focus: () => focused.push(radio.props['aria-checked'] === true ? 'selected' : 'other') })
+    }
+    fresh.client.resetStateCalls()
+    freshGroup.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+    assert.ok(fresh.client.stateCalls().some((call) => call.next && call.next.watchKind === 'pr'),
+      'ArrowRight doit sélectionner l’élément suivant')
+    assert.deepEqual(focused, ['other'], 'le focus doit suivre la sélection')
+  }
+})
+
+// ── Revue boîte noire sur #157 (C1) + revue interface officielle (F1), 12 décembre 2026.
+//    PORTED_CSS masque toute une liste de classes dans le périmètre session
+//    (.dt-page[data-scope='session'] … { display:none !important }). Avant le lot, l'hôte
+//    déléguait le contrôle à un primitif hôte qui ne porte PAS dt-segmented → visible ;
+//    après suppression de la délégation, le contrôle local portait toujours dt-segmented →
+//    INVISIBLE dans le volet de session sur un chemin reachable (onboarding « Ajouter mon
+//    premier suivi » → onglet trigger). Le contrôle porte donc SA propre classe racine,
+//    hors de la liste masquée, reprise dans tous les sélecteurs de mise en page ; et l'état
+//    sélectionné est stylé par aria-checked (le contrôle n'émet pas aria-selected).
+
+const CHOICE_ROOT_CLASS = 'dt-choice-segment'
+
+const classesOf = (node) => String(node?.props?.className || '').split(/\s+/).filter(Boolean)
+
+function sessionHiddenClasses(source) {
+  const rule = source.match(/\.dt-page\[data-scope='session'\][^{]*\{[^}]*display:\s*none\s*!important[^}]*\}/)
+  assert.ok(rule, 'règle masquée du périmètre session introuvable dans PORTED_CSS')
+  const hidden = new Set()
+  for (const selector of rule[0].split('{')[0].split(',')) {
+    for (const match of selector.matchAll(/\.([A-Za-z][A-Za-z0-9-]*)/g)) hidden.add(match[1])
+  }
+  return hidden
+}
+
+function segmentedRootClass(source) {
+  const start = source.indexOf('function SegmentedControl(')
+  assert.ok(start > 0, 'SegmentedControl introuvable dans client.js')
+  const match = source.slice(start, start + 4000).match(/className: '([^']+)'/)
+  assert.ok(match, 'classe racine du SegmentedControl introuvable')
+  return match[1]
+}
+
+test('L84c revue #157 C1 : la classe racine du contrôle de choix local n’est pas couverte par la liste masquée session', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const hidden = sessionHiddenClasses(source)
+  assert.ok(hidden.has('dt-segmented'), 'fixture : la liste masquée documentée contient dt-segmented')
+  const rootClass = segmentedRootClass(source)
+  assert.equal(rootClass, CHOICE_ROOT_CLASS, 'le contrôle de choix local doit porter sa classe racine dédiée')
+  assert.ok(!hidden.has(rootClass), 'la classe racine du contrôle de choix est masquée en périmètre session : ' + rootClass)
+  // Mise en page identique dans les deux périmètres : la classe dédiée doit être reprise
+  // dans les sélecteurs de mise en page (règle de base + query de conteneur étroite).
+  const layoutUses = (source.match(new RegExp('\\.' + CHOICE_ROOT_CLASS + '(?![A-Za-z0-9-])', 'g')) || []).length
+  assert.ok(layoutUses >= 2, 'la classe dédiée doit couvrir les règles de mise en page (base + étroite), trouvé ' + layoutUses)
+})
+
+test('L84c revue #157 C1 : le contrôle est rendu avec sa classe dédiée en périmètre session (chaîne onboarding)', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const hidden = sessionHiddenClasses(source)
+  // Chaîne onboarding : volet de session → onglet trigger → formulaire de suivi.
+  const current = scenario('add')
+  const tree = current.render()
+  const page = one(tree, (node) => classesOf(node).includes('dt-page'), 'racine dt-page introuvable')
+  assert.equal(page.props['data-scope'], 'session', 'la chaîne onboarding doit être rendue en périmètre session')
+  const group = one(formRoot(tree), (node) => node.props.role === 'radiogroup' && node.props['aria-label'] === '监控类型',
+    'groupe radio « Type de suivi » introuvable dans le formulaire session')
+  const classes = classesOf(group)
+  assert.ok(classes.includes(CHOICE_ROOT_CLASS), 'le contrôle doit porter sa classe racine dédiée')
+  for (const cls of classes) {
+    assert.ok(!hidden.has(cls), 'le contrôle de choix porte une classe masquée en périmètre session : ' + cls)
+  }
+})
+
+test('L84c revue #157 F1 : l’état sélectionné du segment est stylé par aria-checked avec des jetons', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const rule = source.match(/\.dt-segment\[aria-checked='true'\][^{]*\{[^}]*var\(--dsw-[a-z0-9-]+/)
+  assert.ok(rule, 'PORTED_CSS doit styler l’état sélectionné par aria-checked avec des jetons --dsw-alias-* (deux thèmes)')
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(rule[0]), 'la règle de sélection ne doit pas écrire de couleur en dur')
+})
