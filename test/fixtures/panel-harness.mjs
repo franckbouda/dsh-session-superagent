@@ -19,6 +19,14 @@ export function loadClient(options = {}) {
   // setTimeout 的登记表（用例调 flushTimers() 才真的执行）+ 微任务队列
   const timers = []
   const micro = []
+  // Issue #114 : avec persistentRefs, les refs sont positionnelles et survivent aux
+  // rendus successifs (sémantique React réelle) — indispensable pour exercising les
+  // créations successives : la référence qui compare les valeurs à envoyer doit traverser
+  // le POST suivant. Désactivé par défaut : les tests existants gardent des refs neuves
+  // à chaque rendu (comportement inchangé).
+  const persistentRefs = options.persistentRefs === true
+  const refSlots = []
+  let refCursor = 0
   // window 级监听要能被用例触发（页签名称靠 'storage' 事件跟随其它页面）：
   // 以前 addEventListener 是空函数，注册了也永远收不到事件 —— 桩比运行时干净就会掩盖 bug。
   const windowListeners = new Map()
@@ -109,7 +117,14 @@ export function loadClient(options = {}) {
     // 但「订阅 → 外部事件 → 改状态」这类行为必须能验：这里记下来，用例显式 runEffects() 才执行。
     useEffect(fn, deps) { if (typeof fn === 'function') effects.push({ fn, deps }) },
     useCallback: (fn) => fn,
-    useRef: (value) => ({ current: value }),
+    useRef: persistentRefs
+      ? (initial) => {
+          const index = refCursor
+          refCursor += 1
+          if (!refSlots[index]) refSlots[index] = { current: initial }
+          return refSlots[index]
+        }
+      : (value) => ({ current: value }),
   }
 
   // 本 render 里登记的 effect（runEffects() 才执行），每次 render 清空
@@ -182,6 +197,7 @@ export function loadClient(options = {}) {
     effects.length = 0
     hooks.queue = queue || []
     hooks.index = 0
+    refCursor = 0
     const tree = registration.Component(props)
     // 审核 T38：位置化队列会**静默错位**。但校验不能在这里做 ——
     // 此刻只跑完**根组件**，子组件（如 ConfirmBtn 自带 useState）要等 walk() 展开时才跑。

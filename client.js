@@ -4533,45 +4533,55 @@ window.__ModuleLoader__.load({
         const created = await call('/watch', {
           method: 'POST',
           body: JSON.stringify((() => {
+            // Issue #114 : ce qui est affiché est ce qui est envoyé.
+            // — La référence de comparaison est toujours les VALEURS PAR DÉFAUT : une option
+            //   reconduite d'une création précédente (intervalle, limites…) reste affichée
+            //   dans le formulaire ; si elle était absorbée par la référence, elle ne partirait
+            //   pas dans le POST suivant et le serveur appliquerait son propre défaut — un
+            //   réglage fantôme (le formulaire montrait 180 s, le serveur a appliqué 60 s).
+            // — Un champ masqué par la valeur courante (spec.when) n'est pas affiché : il ne
+            //   doit pas partir (ex. les options d'isolation en mode « PR envoyées »).
+            const fieldSpec = (key) => WATCHER_FIELD_SCHEMA().find((spec) => spec.key === key)
+            const visible = (key) => {
+              const spec = key.startsWith('priority') ? fieldSpec('priority') : fieldSpec(key)
+              return !spec || !spec.when || !!spec.when(value)
+            }
             const valueDirty = (key) => createTouchedRef.current.has(key) || !watcherSameValue(value[key], createSnapshotRef.current[key])
+            const sendable = (key) => visible(key) && valueDirty(key)
             const payload = { repo: value.repo.trim(), sessionId: createSessionId }
             // 监控类型永远提交：它决定服务端 id 前缀（`pr:`），漏了就当 issue 建。
             payload.watchKind = value.watchKind === 'pr' ? 'pr' : 'issue'
-            if (payload.watchKind === 'pr') {
-              // 审计三项只在 PR 类型下有意义；没碰过的项交给服务端保默认，别用假值覆盖。
-              if (valueDirty('audit')) payload.audit = !!value.audit
-              if (valueDirty('adversarialAudit')) payload.adversarialAudit = !!value.adversarialAudit
-              if (valueDirty('auditMode')) payload.auditMode = value.auditMode === 'inline' ? 'inline' : 'subagent'
-            }
-            // 新建也必须只提交实际输入过的配置；服务端负责未提供项的默认值。
-            if (valueDirty('intervalSec')) payload.intervalSec = numberOrUndefined(value.intervalSec) ?? 60
-            if (valueDirty('goal')) payload.goal = value.goal || ''
-            if (['labels', 'ignoreLabels', 'onlyAssigned', 'onlyNewComments', 'assignee', 'allowAuthors'].some(valueDirty)) {
-              payload.filters = {
-                labels: String(value.labels ?? '').split(',').map((v) => v.trim()).filter(Boolean),
-                ignoreLabels: String(value.ignoreLabels ?? '').split(',').map((v) => v.trim()).filter(Boolean),
-                onlyAssigned: !!value.onlyAssigned,
-                onlyNewComments: !!value.onlyNewComments,
-                assignee: String(value.assignee ?? '').trim().replace(/^@/, '') || null,
-                allowAuthors: String(value.allowAuthors ?? '').split(',').map((v) => v.trim().replace(/^@/, '')).filter(Boolean),
-              }
-            }
-            if (valueDirty('activeHours')) payload.activeHours = value.activeHours || ''
-            if (valueDirty('ackLabel')) payload.ackLabel = String(value.ackLabel ?? '').trim() || undefined
-            if (valueDirty('isolated')) payload.isolated = !!value.isolated
-            if (valueDirty('workdir')) payload.workdir = value.workdir || ''
-            if (valueDirty('observe')) payload.observe = !!value.observe
-            if (['priorityReopened', 'priorityComments', 'priorityLabels', 'priorityUnassigned', 'priorityStale'].some(valueDirty)) {
-              payload.priority = {
-                reopened: value.priorityReopened !== false,
-                comments: value.priorityComments !== false,
-                labels: value.priorityLabels !== false,
-                unassigned: value.priorityUnassigned === true,
-                stale: value.priorityStale === true,
-              }
-            }
+            // 审计三项只在 PR 类型下可见（spec.when）—— sendable 已把这一条件收进来。
+            if (sendable('audit')) payload.audit = !!value.audit
+            if (sendable('adversarialAudit')) payload.adversarialAudit = !!value.adversarialAudit
+            if (sendable('auditMode')) payload.auditMode = value.auditMode === 'inline' ? 'inline' : 'subagent'
+            if (sendable('intervalSec')) payload.intervalSec = numberOrUndefined(value.intervalSec) ?? 60
+            if (sendable('goal')) payload.goal = value.goal || ''
+            // Issue #116 : seuls les sous-champs modifiés et visibles partent — le serveur
+            // fusionne avec ses valeurs par défaut (mergeFilters) au lieu de recevoir un
+            // groupe complet qui pourrait remonter un état périmé.
+            const filtersPatch = {}
+            if (sendable('labels')) filtersPatch.labels = String(value.labels ?? '').split(',').map((v) => v.trim()).filter(Boolean)
+            if (sendable('ignoreLabels')) filtersPatch.ignoreLabels = String(value.ignoreLabels ?? '').split(',').map((v) => v.trim()).filter(Boolean)
+            if (sendable('onlyAssigned')) filtersPatch.onlyAssigned = !!value.onlyAssigned
+            if (sendable('onlyNewComments')) filtersPatch.onlyNewComments = !!value.onlyNewComments
+            if (sendable('assignee')) filtersPatch.assignee = String(value.assignee ?? '').trim().replace(/^@/, '') || null
+            if (sendable('allowAuthors')) filtersPatch.allowAuthors = String(value.allowAuthors ?? '').split(',').map((v) => v.trim().replace(/^@/, '')).filter(Boolean)
+            if (Object.keys(filtersPatch).length > 0) payload.filters = filtersPatch
+            if (sendable('activeHours')) payload.activeHours = value.activeHours || ''
+            if (sendable('ackLabel')) payload.ackLabel = String(value.ackLabel ?? '').trim() || undefined
+            if (sendable('isolated')) payload.isolated = !!value.isolated
+            if (sendable('workdir')) payload.workdir = value.workdir || ''
+            if (sendable('observe')) payload.observe = !!value.observe
+            const priorityPatch = {}
+            if (sendable('priorityReopened')) priorityPatch.reopened = value.priorityReopened !== false
+            if (sendable('priorityComments')) priorityPatch.comments = value.priorityComments !== false
+            if (sendable('priorityLabels')) priorityPatch.labels = value.priorityLabels !== false
+            if (sendable('priorityUnassigned')) priorityPatch.unassigned = value.priorityUnassigned === true
+            if (sendable('priorityStale')) priorityPatch.stale = value.priorityStale === true
+            if (Object.keys(priorityPatch).length > 0) payload.priority = priorityPatch
             for (const key of ['batchLimit', 'maxWakesPerHour', 'sessionMaxWakes', 'isolateKeepDays', 'maxIsolated']) {
-              if (valueDirty(key)) payload[key] = numberOrUndefined(value[key])
+              if (sendable(key)) payload[key] = numberOrUndefined(value[key])
             }
             return payload
           })()),
@@ -4579,8 +4589,11 @@ window.__ModuleLoader__.load({
         // 只重置既定仓库相关字段；限额、隔离策略和时段保留，连续添加不用重填。
         const nextForm = { ...form, repo: '', goal: '', labels: '', onlyAssigned: false, onlyNewComments: false, allowAuthors: '' }
         setForm(nextForm)
-        // 这些保留下来的值已经由本次 /watch 保存，成为下一次新增的全新基线。
-        createSnapshotRef.current = { ...CREATE_WATCHER_VALUES, ...nextForm }
+        // Issue #114 : la référence redevient les VALEURS PAR DÉFAUT — les options reconduites
+        // restent affichées et seront donc transmises à la veille suivante. Les fondre dans la
+        // référence les rendrait « propres » et ferait disparaître du POST suivant les valeurs
+        // que le formulaire affiche (réglage fantôme).
+        createSnapshotRef.current = { ...CREATE_WATCHER_VALUES }
         createTouchedRef.current = new Set()
         const warnings = (created && Array.isArray(created.warnings)) ? created.warnings : []
         if (warnings.length > 0) notify(uiText('已添加，但注意：', 'Suivi ajouté. À noter : ') + warnings.join(' ／ '), 'error')
