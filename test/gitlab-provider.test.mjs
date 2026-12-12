@@ -25,6 +25,7 @@ process.env.DSH_SUPERAGENT_NO_POLL = '1'
 
 const mod = await import('../lib/index.js')
 import { parsePrCursor } from '../lib/pr-watch.js'
+import { gitlabApproverFp } from '../lib/gitlab.js'
 const tools = []
 const routes = new Map()
 const sessionId = 'session-gitlab-provider'
@@ -322,14 +323,17 @@ test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、�
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
     assert.equal(wakeCalls.length, 1, '无新动静不该再唤醒')
 
-    // ③ 第三轮：新评论（103）+ 新审批（carol，数量 1→2）→ 再唤醒
+    // ③ 第三轮：新评论（103）+ 新审批（carol，数量 1→2）→ 再唤醒。
+    // #33 : le réveil ne nomme que le DELTA d'approbateurs — carol vient d'arriver,
+    // bob (déjà vu) n'est pas ré-annoncé (« 1 approbation », plus « 2 »).
     notes.push({ id: 103, body: 'Any update?', author: { username: 'alice' }, created_at: '2026-12-08T01:00:00Z', system: false })
     approvals.approved_by.push({ user: { username: 'carol' } })
     await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl, wake })
     assert.equal(wakeCalls.length, 2)
     assert.match(wakeCalls[1], /Any update\?/)
-    assert.match(wakeCalls[1], /^【Suivi MR】acme\/demo#7 — 1 nouveau commentaire, 2 approbations/)
+    assert.match(wakeCalls[1], /^【Suivi MR】acme\/demo#7 — 1 nouveau commentaire, 1 approbation/)
     assert.match(wakeCalls[1], /^Revue de carol — approbation$/m)
+    assert.doesNotMatch(wakeCalls[1], /Revue de bob/, '#33 : bob (déjà vu) ne doit pas être ré-annoncé')
     assert.match(wakeCalls[1], /^État de la MR : Pipeline : en échec · Fusion : fusionnable$/m)
     assert.doesNotMatch(wakeCalls[1], /\p{Script=Han}/u)
     assert.deepEqual(mod.__test.wakeSourceFacts(wakeCalls[1], 'gitlab'), { repo: 'acme/demo', cause: 'pr', channel: 'gitlab' })
@@ -341,6 +345,151 @@ test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、�
     notes.push({ id: 104, body: 'my own note', author: { username: 'me' }, created_at: '2026-12-08T02:00:00Z', system: false })
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
     assert.equal(wakeCalls.length, 2, '自己的评论不许把自己叫醒')
+  } finally {
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// #33 : approbations GitLab — distinguer l'identité de l'approbateur du nombre
+// d'enregistrements.
+//
+// L'ancien watermark synthétisait un id égal au NOMBRE d'approbations
+// (approved_by.length) : une rotation alice → bob à nombre constant était
+// invisible (le curseur ne bougeait pas), et un second enregistrement pour le
+// même auteur ré-annonçait cet auteur (toutes les entrées partageaient le
+// même id synthétique). La détection se fait désormais par identité : ensemble
+// d'auteurs vu stocké sur la ligne obs, delta (courant − vu) émis seulement
+// quand le traitement aboutit.
+// ---------------------------------------------------------------------------
+
+const mr33Entry = (sid) => ({
+  id: 'pr:gitlab:acme/demo#' + sid, repo: 'acme/demo', provider: 'gitlab',
+  sessionId: sid, kind: 'pr', intervalSec: 300, enabled: true,
+  observe: false, audit: false, adversarialAudit: false, auditMode: 'subagent', goal: null,
+  seenComments: {}, watermarkVersion: 2, round: 0, obs: {},
+})
+
+const mr33Fetch = (approvals) => async (input) => {
+  const url = String(input)
+  if (url.includes('/merge_requests?')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([gitlabMrRaw()]) }
+  if (url.includes('/merge_requests/7/notes')) return { ok: true, status: 200, headers: {}, text: async () => '[]' }
+  if (url.includes('/merge_requests/7/approvals')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify(approvals) }
+  if (url.includes('/api/v4/user')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify({ username: 'me' }) }
+  return { ok: false, status: 404, headers: {}, text: async () => '{}' }
+}
+
+test('#33 : rotation à nombre constant (alice → bob) → nouvel événement nommant bob', async () => {
+  const restore = useTempState('zhuli-gitlab-mr33-swap-', '1')
+  const wakeCalls = []
+  const wake = (_ctx, _sid, text, settled) => { wakeCalls.push(text); if (settled) settled({ ok: true }); return { ok: true } }
+  const approvals = { approved_by: [{ user: { username: 'alice' } }], approvals_required: 1, approvals_left: 0 }
+  try {
+    const entry = mr33Entry('session-gitlab-mr33-swap')
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'baseline : alice approuve → un réveil')
+    assert.match(wakeCalls[0], /Revue de alice — approbation/)
+    const cursor1 = entry.obs['pr:7/comment'].delivered.cursor
+    // Rotation alice → bob : le nombre d'enregistrements reste à 1 (même id
+    // synthétique côté ancien code), mais l'approbateur est différent →
+    // nouvel événement obligatoire (critère d'acceptation #33).
+    approvals.approved_by = [{ user: { username: 'bob' } }]
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 2, 'rotation à nombre constant : le nouvel approbateur doit déclencher un réveil')
+    assert.match(wakeCalls[1], /1 approbation/)
+    assert.match(wakeCalls[1], /Revue de bob — approbation/)
+    assert.doesNotMatch(wakeCalls[1], /Revue de alice/, 'alice a été remplacée : son approbation ne doit pas revenir')
+    const cursor2 = entry.obs['pr:7/comment'].delivered.cursor
+    assert.notEqual(cursor2, cursor1, 'le curseur doit refléter le changement d\'approbateur')
+    assert.match(cursor2, /^p1:0:1:aaa1111:[0-9a-f]{12}$/, '4e segment : empreinte de l\'ensemble d\'approbateurs')
+    assert.deepEqual(entry.obs['pr:7/comment'].approverSet, ['bob'], 'l\'ensemble vu n\'avance qu\'après livraison réussie')
+  } finally {
+    restore()
+  }
+})
+
+test('#33 : second enregistrement pour le même auteur → pas de doublon', async () => {
+  const restore = useTempState('zhuli-gitlab-mr33-dup-', '1')
+  const wakeCalls = []
+  const wake = (_ctx, _sid, text, settled) => { wakeCalls.push(text); if (settled) settled({ ok: true }); return { ok: true } }
+  const approvals = { approved_by: [{ user: { username: 'alice' } }], approvals_required: 2, approvals_left: 1 }
+  try {
+    const entry = mr33Entry('session-gitlab-mr33-dup')
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'baseline : alice approuve → un réveil')
+    // Réapprobation par la même personne : un second enregistrement pour alice
+    // (même auteur, ensemble d'auteurs inchangé). L'ancien code comparait le
+    // NOMBRE (1 → 2) et ré-annonçait alice ; l'identité ne change pas → silence.
+    approvals.approved_by = [{ user: { username: 'alice' } }, { user: { username: 'alice' } }]
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'réapprobation par le même auteur : aucun doublon')
+    // Retrait puis réapprobation par le même auteur : toujours pas de doublon
+    // (alice reste dans l'ensemble vu — la politique « retrait ignoré » est conservée).
+    approvals.approved_by = []
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    approvals.approved_by = [{ user: { username: 'alice' } }]
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'retrait + réapprobation par le même auteur : toujours pas de doublon')
+  } finally {
+    restore()
+  }
+})
+
+test('#33 : livraison en échec → curseur et ensemble d\'approbateurs inchangés, reprise livrée', async () => {
+  const restore = useTempState('zhuli-gitlab-mr33-fail-', '1')
+  const wakeCalls = []
+  let failNext = false
+  const wake = (_ctx, _sid, text, settled) => {
+    wakeCalls.push(text)
+    if (settled) settled(failNext ? { ok: false, reason: 'livraison impossible' } : { ok: true })
+    return { ok: true }
+  }
+  const approvals = { approved_by: [{ user: { username: 'alice' } }], approvals_required: 1, approvals_left: 0 }
+  try {
+    const entry = mr33Entry('session-gitlab-mr33-fail')
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1)
+    const cursor1 = entry.obs['pr:7/comment'].delivered.cursor
+    // Rotation alice → bob avec livraison en échec : le curseur et l'ensemble vu
+    // ne doivent pas avancer (critère : le curseur n'avance qu'après un traitement réussi).
+    approvals.approved_by = [{ user: { username: 'bob' } }]
+    failNext = true
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 2, 'le réveil a bien été tenté malgré la rotation')
+    assert.equal(entry.obs['pr:7/comment'].delivered.cursor, cursor1, 'livraison en échec : curseur inchangé')
+    assert.deepEqual(entry.obs['pr:7/comment'].approverSet, ['alice'], 'livraison en échec : ensemble d\'approbateurs inchangé')
+    // Reprise : même rotation, livraison réussie → bob est livré et le curseur avance.
+    // (Le backoff post-échec — bumpFailure/nextAt — est un mécanisme existant : on
+    // simule son expiration pour tester la reprise, pas le backoff.)
+    entry.nextAt = null
+    failNext = false
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 3)
+    assert.match(wakeCalls[2], /Revue de bob — approbation/)
+    assert.notEqual(entry.obs['pr:7/comment'].delivered.cursor, cursor1, 'reprise réussie : le curseur avance')
+    assert.deepEqual(entry.obs['pr:7/comment'].approverSet, ['bob'])
+  } finally {
+    restore()
+  }
+})
+
+test('#33 : contre-exemple — un seul approbateur, un enregistrement : comportement inchangé', async () => {
+  const restore = useTempState('zhuli-gitlab-mr33-one-', '1')
+  const wakeCalls = []
+  const wake = (_ctx, _sid, text, settled) => { wakeCalls.push(text); if (settled) settled({ ok: true }); return { ok: true } }
+  const approvals = { approved_by: [{ user: { username: 'alice' } }], approvals_required: 1, approvals_left: 0 }
+  try {
+    const entry = mr33Entry('session-gitlab-mr33-one')
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'un réveil pour l\'approbation existante')
+    assert.match(wakeCalls[0], /Revue de alice — approbation/)
+    assert.match(wakeCalls[0], /1 approbation/)
+    const parsed = parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor)
+    assert.equal(parsed.commentId, 0)
+    assert.equal(parsed.reviewId, 1, 'reviewId reste le nombre d\'approbations (compatibilité du curseur)')
+    // Le même état au tour suivant : rien de nouveau, pas de doublon.
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'même approbateur, même enregistrement : pas de doublon')
   } finally {
     restore()
   }
@@ -412,7 +561,9 @@ for (const scenario of ['liste 200 non-tableau', 'seconde page 200 non-tableau',
     const initial = (await poll()).stored
     assert.equal(wakes.length, 1)
     const cursor = initial.obs[key].delivered.cursor
-    assert.equal(cursor, 'p1:101:1:aaa1111')
+    // #33 : 4e segment — empreinte de l'ensemble d'auteurs (bob) ; les 3 premiers
+    // segments gardent leur format historique.
+    assert.equal(cursor, 'p1:101:1:aaa1111:' + gitlabApproverFp(['bob']))
     assert.deepEqual(initial.seenComments, { 7: 101 })
 
     phase = scenario
