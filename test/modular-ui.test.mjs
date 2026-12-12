@@ -1232,3 +1232,129 @@ test('面板必须消费投影里的 staleTickets（算了不用等于没做）'
   // 陈旧要优先于原状态：否则 ended 会盖掉「其实卡住了」
   assert.ok(client.includes("stale: true"), '陈旧标记要能被下游识别')
 })
+
+// ── #97 : le tableau de bord des tickets accessible depuis le volet de session ─────────
+// Le sélecteur d'onglets est masqué dans le volet de session (314 px) et la vue
+// modulaire n'avait aucun point d'entrée : seule la vue d'ensemble était montée.
+// Un sélecteur compact donne accès aux cinq rubriques annoncées, sans changer de
+// session ; la saisie locale survit entre rubriques et le retour depuis un ticket
+// reprend le focus sur sa ligne si elle est encore là.
+
+test('#97 : le volet de session donne accès au tableau de bord des tickets par un sélecteur compact', () => {
+  const modular = fullModular()
+  const client = loadClient()
+  const right = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const queue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:records')
+  const nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const group = nodes.find((node) => node.props && node.props.role === 'group' && node.props['aria-label'] === '会话视图')
+  assert.ok(group, 'sélecteur compact introuvable dans le volet de session')
+  const pills = walk(group).filter((node) => node.type === 'button')
+  assert.deepEqual(pills.map(nodeText), ['总览', '工单', '执行', '健康', '发送箱', '草稿'],
+    'le sélecteur compact doit annoncer la vue d\'ensemble puis les cinq rubriques')
+  const active = pills.filter((node) => node.props['aria-pressed'] === true)
+  assert.equal(active.length, 1, 'une seule rubrique active')
+  assert.equal(nodeText(active[0]), '工单')
+  // La vue modulaire est montée ; les rubriques inactives restent montées mais masquées.
+  const sections = nodes.filter((node) => node.type === 'section' && node.props.className === 'dt-section')
+  assert.equal(sections.length, 5, 'les cinq rubriques doivent rester montées')
+  const visible = sections.filter((node) => !(node.props.style && node.props.style.display === 'none'))
+  assert.equal(visible.length, 1, 'seule la rubrique choisie est affichée')
+  assert.ok(flatText(visible.flatMap((node) => walk(node))).includes('ticket-1'), 'c\'est la rubrique tickets qui est affichée')
+})
+
+test('#97 : la page globale ne porte pas le sélecteur compact et empile les cinq rubriques', () => {
+  const { nodes } = renderModular(fullModular())
+  const groups = walk(nodes).filter((node) => node.props && node.props['aria-label'] === '会话视图')
+  assert.equal(groups.length, 0, 'pas de sélecteur compact dans la page globale')
+  const sections = nodes.filter((node) => node.type === 'section' && node.props.className === 'dt-section')
+  assert.equal(sections.length, 5)
+  assert.ok(sections.every((node) => !(node.props.style && node.props.style.display === 'none')),
+    'aucune rubrique masquée dans la page globale')
+})
+
+test('#97 : la saisie locale survit entre rubriques — les rubriques restent montées, sans sessionStorage', () => {
+  const modular = fullModular()
+  const client = loadClient()
+  const right = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const queue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:draft')
+  let nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const textarea = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === '草稿内容')
+  assert.ok(textarea, 'la rubrique brouillon doit afficher sa zone de saisie')
+  client.resetStateCalls()
+  textarea.props.onChange({ target: { value: 'brouillon conservé' } })
+  const valueCall = client.stateCalls().find((call) => call.next === 'brouillon conservé')
+  assert.ok(valueCall, 'la saisie du brouillon doit passer par son état')
+  // Remplir chaque slot jusqu'à la valeur saisie : un trou dans la file rendrait
+  // silencieusement undefined (ticketFilter, puis plus de lignes, puis décalage).
+  prepareModularQueue(queue, valueCall.index + 1)
+  queue[valueCall.index] = valueCall.next
+  // Passage à la rubrique « tickets » : la saisie doit rester dans l'arbre (masquée, pas démontée).
+  queue[1] = 'modular:records'
+  nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const kept = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === '草稿内容')
+  assert.ok(kept, 'le brouillon doit rester monté quand on change de rubrique')
+  assert.equal(kept.props.value, 'brouillon conservé', 'la saisie locale doit être conservée')
+  const sections = nodes.filter((node) => node.type === 'section' && node.props.className === 'dt-section')
+  assert.equal(sections.length, 5)
+  const visible = sections.filter((node) => !(node.props.style && node.props.style.display === 'none'))
+  assert.equal(visible.length, 1)
+  assert.ok(flatText(visible.flatMap((node) => walk(node))).includes('ticket-1'), 'c\'est la rubrique tickets qui est affichée')
+})
+
+test('#97 : le retour depuis un ticket redonne le focus à sa ligne si elle est encore là', () => {
+  const modular = fullModular()
+  const queried = []
+  const focused = []
+  const client = loadClient({
+    querySelector: (selector) => {
+      queried.push(selector)
+      return { focus: () => focused.push(selector) }
+    },
+  })
+  const right = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const queue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:records')
+  let nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const row = nodes.find((node) => node.type === 'button' && node.props['data-ticket-row'] === 'ticket-1')
+  assert.ok(row, 'la ligne du ticket-1 doit porter data-ticket-row')
+  row.props.onClick()
+  const selectCall = client.stateCalls().find((call) => call.next === 'ticket-1')
+  assert.ok(selectCall, 'l\'ouverture d\'un ticket doit enregistrer son identifiant')
+  prepareModularQueue(queue, selectCall.index + 1)
+  queue[selectCall.index] = selectCall.next
+  nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  const back = button(nodes, '返回 Ticket records')
+  assert.ok(back, 'le détail du ticket doit proposer son retour')
+  client.resetStateCalls()
+  back.props.onClick()
+  const backCalls = client.stateCalls()
+  const remember = backCalls.find((call) => call.next === 'ticket-1')
+  const clear = backCalls.find((call) => call.index === selectCall.index && call.next === null)
+  assert.ok(remember && clear, 'le retour doit mémoriser la ligne puis fermer le détail')
+  queue[remember.index] = remember.next
+  queue[clear.index] = clear.next
+  nodes = walk(client.render(right, queue, { sessionId: 'session-a' }))
+  client.runEffects()
+  assert.ok(queried.includes('[data-ticket-row="ticket-1"]'), 'le focus de retour doit cibler la ligne du ticket')
+  assert.deepEqual(focused, ['[data-ticket-row="ticket-1"]'], 'le focus doit revenir sur la ligne')
+
+  // Si la ligne a disparu : aucun focus, et l'état de retour est nettoyé sans erreur.
+  const goneClient = loadClient({ querySelector: () => null })
+  const goneRight = registered(goneClient, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const goneQueue = deskQueue({ loading: false, error: null, body: { credentials: {}, watchers: [], modular } }, null, {}, 'modular:records')
+  let goneNodes = walk(goneClient.render(goneRight, goneQueue, { sessionId: 'session-a' }))
+  const goneRow = goneNodes.find((node) => node.type === 'button' && node.props['data-ticket-row'] === 'ticket-2')
+  assert.ok(goneRow, 'fixture : une seconde ligne de ticket')
+  goneRow.props.onClick()
+  const goneSelect = goneClient.stateCalls().find((call) => call.next === 'ticket-2')
+  prepareModularQueue(goneQueue, goneSelect.index + 1)
+  goneQueue[goneSelect.index] = goneSelect.next
+  goneNodes = walk(goneClient.render(goneRight, goneQueue, { sessionId: 'session-a' }))
+  button(goneNodes, '返回 Ticket records').props.onClick()
+  const goneRemember = goneClient.stateCalls().find((call) => call.next === 'ticket-2')
+  goneQueue[goneRemember.index] = goneRemember.next
+  goneQueue[goneSelect.index] = null
+  goneNodes = walk(goneClient.render(goneRight, goneQueue, { sessionId: 'session-a' }))
+  goneClient.runEffects()
+  assert.ok(goneClient.stateCalls().some((call) => call.index === goneRemember.index && call.next === null),
+    'si la ligne a disparu, l\'état de retour doit être nettoyé')
+})

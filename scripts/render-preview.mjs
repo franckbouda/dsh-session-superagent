@@ -396,11 +396,15 @@ const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary 
 
 const ONLY_NAME = (process.argv.find((a) => a.startsWith('--only=')) || '').slice('--only='.length)
 
-const modularHooks = ({ detail = false, confirm = false, snap = snapshot } = {}) => {
-  const hooks = deskHooks({ tab: 'modular', snap })
-  hooks[24] = 'all'
-  hooks[25] = detail ? 'ticket:github:MYCF711/dsh-session-superagent#67' : null
-  if (confirm) hooks[26] = true
+// Issue #97 : slots de ModularView corrigés — la racine occupe deskHooks().length
+// entrées (25) ; ModularView consomme ensuite ticketFilter, selectedTicketId puis
+// returnFocusTicketId (25, 26, 27). L'ancien décalage d'un cran faisait que les
+// échantillons « détail » et « confirmation » n'affichaient jamais leur vue.
+const modularHooks = ({ detail = false, confirm = false, snap = snapshot, tab = 'modular' } = {}) => {
+  const hooks = deskHooks({ tab, snap })
+  hooks[25] = 'all'
+  hooks[26] = detail ? 'ticket:github:MYCF711/dsh-session-superagent#67' : null
+  if (confirm) hooks[28] = true
   return hooks
 }
 const scenarios = [
@@ -451,7 +455,12 @@ const sessionSnapshot = {
   },
 }
 const sessionScenarios = [
+  // Issue #97 : le volet de session a désormais un point d'entrée compact vers le
+  // tableau de bord des tickets — une rubrique affichée, les autres montées mais
+  // masquées (saisie conservée entre rubriques, sans sessionStorage).
   { name: sample('会话右栏 · 模块化任务', 'Panneau de session · Salles'), hooks: modularHooks({ snap: sessionSnapshot }) },
+  { name: sample('会话右栏 · 工单（紧凑选择器）', 'Panneau de session · Tickets (sélecteur compact)'), hooks: modularHooks({ snap: sessionSnapshot, tab: 'modular:records' }) },
+  { name: sample('会话右栏 · 草稿（紧凑选择器）', 'Panneau de session · Brouillon (sélecteur compact)'), hooks: modularHooks({ snap: sessionSnapshot, tab: 'modular:draft' }) },
   { name: sample('会话右栏 · 行内编辑', 'Panneau de session · Édition sur place'), hooks: editingHooks(false, sessionSnapshot) },
   { name: sample('会话右栏 · 空态', 'Panneau de session sans suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
 ]

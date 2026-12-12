@@ -891,7 +891,9 @@ window.__ModuleLoader__.load({
         if (updatePost && res.status === 404) throw unknownUpdateError(error)
         throw error
       }
-      // Issue #107 : l'ETag de /state n'avance qu'après lecture, décodage et réponse OK.
+      // Issue 107 : l'ETag de /state n'avance qu'après lecture, décodage et réponse OK.
+      // (Écrire « Issue 107 » et non le motif dièse + numéro : ui-audit compte tout
+      // hexadécimal de 3 chiffres ou plus comme une couleur écrite en dur.)
       // Une lecture interrompue (text() lève), un JSON invalide ou un échec HTTP ne doivent
       // pas l'avancer : sinon la prochaine requête conditionnelle obtient 304, le panneau
       // conserve le dernier corps valide en croyant être à jour, et le serveur n'a plus
@@ -1200,8 +1202,11 @@ window.__ModuleLoader__.load({
     }
 
     // 审核 T26 W2：以前  传了但这里不解构 —— 传的人以为会显示，其实被静默吞掉。
-    function Section({ title, count, subtitle, hint, action, icon, children }) {
-      return h('section', { className: 'dt-section' },
+    // Issue #97 : « hidden » masque la rubrique sans la démonter — la saisie locale
+    // (brouillon, filtres du tableau de bord) survit aux changements de rubrique du
+    // volet de session, même sans sessionStorage. Sans cette prop, rien ne change.
+    function Section({ title, count, subtitle, hint, action, icon, hidden, children }) {
+      return h('section', { className: 'dt-section', style: hidden ? { display: 'none' } : undefined, 'aria-hidden': hidden ? 'true' : undefined },
         title
           ? h('h2', { className: 'dt-section-title' },
             icon ? h('span', { className: 'dt-section-icon' }, h(Icon, { name: icon, size: 14 })) : null,
@@ -1475,6 +1480,17 @@ window.__ModuleLoader__.load({
     const watcherDirty = (value, snapshot) => Object.keys(snapshot || {}).some((key) => !watcherSameValue(value && value[key], snapshot[key]))
 
     // label/hint/note/control 的顺序只在这里声明一次；两个调用点只负责提供值与回调。
+    // Issue #97 : rubriques du sélecteur compact du volet de session — la vue d'ensemble
+    // (suivis) puis les cinq vues modulaires annoncées par la documentation. Les valeurs
+    // « modular:<rubrique » sont portées par l'état tab existant (aucun état racine de plus).
+    const SESSION_SECTIONS = localizedDefinition(() => ([
+      ['overview', uiText('总览', 'Vue d’ensemble')],
+      ['modular:records', uiText('工单', 'Tickets')],
+      ['modular:execution', uiText('执行', 'Exécution')],
+      ['modular:health', uiText('健康', 'Santé')],
+      ['modular:outbox', uiText('发送箱', 'Boîte d’envoi')],
+      ['modular:draft', uiText('草稿', 'Brouillon')],
+    ]))
     const WATCHER_FIELD_SCHEMA = localizedDefinition(() => ([
       { key: 'repo', label: uiText('仓库', 'Dépôt'), kind: 'text', modes: ['create'], required: true, placeholder: uiText('owner/name，或 gitee:owner/name', 'owner/name, gitlab:groupe/projet ou gitee:owner/name') },
       // PR 响应监控（Task 6）：类型本身跟仓库走，所以不 advanced；后三项只在 PR 类型下出现。
@@ -2125,7 +2141,7 @@ window.__ModuleLoader__.load({
           }, copy.clear)))
     }
 
-    function ModularView({ data, actions, onAction, onOpenSession }) {
+    function ModularView({ data, actions, onAction, onOpenSession, section = null }) {
       const source = data && typeof data === 'object' ? data : {}
       const records = source.records && typeof source.records === 'object' ? source.records : {}
       const execution = source.execution && typeof source.execution === 'object' ? source.execution : {}
@@ -2158,7 +2174,23 @@ window.__ModuleLoader__.load({
       }
       const [ticketFilter, setTicketFilter] = useState('all')
       const [selectedTicketId, setSelectedTicketId] = useState(null)
+      // Issue #97 : en revenant d'un ticket, le focus retourne sur sa ligne si elle est
+      // toujours là — le parcours clavier du volet de session ne doit pas perdre l'utilisateur.
+      // Ajouté en fin de file des états de ce composant (régression AGENTS n°9).
+      const [returnFocusTicketId, setReturnFocusTicketId] = useState(null)
+      useEffect(() => {
+        if (!returnFocusTicketId || selectedTicketId) return
+        const root = typeof document !== 'undefined' ? document : null
+        if (!root || typeof root.querySelector !== 'function') { setReturnFocusTicketId(null); return }
+        const target = root.querySelector('[data-ticket-row="' + String(returnFocusTicketId).replace(/"/g, '\\"') + '"]')
+        if (target && typeof target.focus === 'function') { try { target.focus() } catch {} }
+        setReturnFocusTicketId(null)
+      }, [returnFocusTicketId, selectedTicketId])
       const selectedTicket = ticketRows.find((record) => record && record.id === selectedTicketId) || null
+      // Issue #97 : une rubrique n'est « active » que lorsque le sélecteur compact du
+      // volet de session la désigne ; les autres restent montées mais masquées (saisie
+      // conservée). Dans la page globale, section = null : aucune rubrique masquée.
+      const inactive = (name) => section !== null && section !== name
       const visibleTickets = ticketFilter === 'all' ? ticketRows : ticketRows.filter((record) => record && record.status === ticketFilter)
       // 陈旧优先于原状态：卡了 3 小时的 running 比「正在跑」更该被看见。
       // 文案直接复用服务端算好的 reason，前端不重新组织措辞（避免两处说法不一致）。
@@ -2187,7 +2219,7 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'dt-column' },
-        h(Section, { title: copy.records, count: modularCount(records.total, copy) },
+        h(Section, { title: copy.records, count: modularCount(records.total, copy), hidden: inactive('records') },
           h('div', { className: 'dt-filters', role: 'group', 'aria-label': copy.records }, ['all', 'open', 'assigned', 'waiting', 'ended'].map((key) =>
             h(Pill, {
               key, active: ticketFilter === key, 'aria-label': copy[key], 'aria-pressed': ticketFilter === key,
@@ -2195,7 +2227,8 @@ window.__ModuleLoader__.load({
             }, copy[key] + ' ' + (key === 'all' ? modularCount(records.total, copy) : modularCount(records.counts && records.counts[key], copy))))),
           selectedTicket ? h('div', { className: 'dt-column' },
             h('div', { className: 'dt-page-head' },
-              h(Btn, { variant: 'ghost', size: 'sm', icon: h(Icon, { name: 'chevron-left' }), 'aria-label': copy.back, onClick: () => setSelectedTicketId(null) }, copy.back),
+              // Issue #97 : le retour depuis le détail mémorise la ligne à refocusser.
+          h(Btn, { variant: 'ghost', size: 'sm', icon: h(Icon, { name: 'chevron-left' }), 'aria-label': copy.back, onClick: () => { setReturnFocusTicketId(selectedTicketId); setSelectedTicketId(null) } }, copy.back),
               h('h1', { className: 'dt-title' }, selectedTicket.id),
               h(StageMark, { ...stageProps(selectedTicket.status, selectedTicket.id), label: modularState(selectedTicket.status, copy) })),
             h(KeyValues, { rows: [
@@ -2226,7 +2259,8 @@ window.__ModuleLoader__.load({
                     h('div', { className: 'dt-ticket-stage' }, h(StageMark, { ...stageProps(record && record.status, record && record.id), label: modularState(record && record.status, copy) })),
                     h('div', { className: 'dt-ticket-body' },
                       h('div', { className: 'dt-row-title' },
-                        h('button', { type: 'button', className: 'dt-open', 'aria-label': ticketId || copy.unknown, onClick: () => setSelectedTicketId(ticketId) }, ticketId || copy.unknown)),
+                        // Issue #97 : data-ticket-row = cible du focus de retour (parcours clavier).
+                h('button', { type: 'button', className: 'dt-open', 'data-ticket-row': ticketId || undefined, 'aria-label': ticketId || copy.unknown, onClick: () => setSelectedTicketId(ticketId) }, ticketId || copy.unknown)),
                       h('div', { className: 'dt-row-meta' },
                         h('span', null, (record && record.threadKey) || copy.unknown),
                         h('span', null, copy.resumes + ' ' + modularCount(record && record.resumeCount, copy)),
@@ -2234,7 +2268,7 @@ window.__ModuleLoader__.load({
                       h('div', { className: 'dt-ticket-actions' }, actionButtons(ticketId, record && record.status))))
                 }))),
 
-        h(Section, { title: copy.execution, count: modularCount(execution.activeCount, copy) },
+        h(Section, { title: copy.execution, count: modularCount(execution.activeCount, copy), hidden: inactive('execution') },
           h(Hint, null, copy.executionIntro),
           h('div', { className: 'dt-row-meta dt-status-line' },
             h('span', { className: 'dt-status-text', 'data-state': execution.paused === true ? 'warning' : current ? 'ongoing' : 'idle' },
@@ -2256,7 +2290,7 @@ window.__ModuleLoader__.load({
           ] }),
           currentTicketId ? h('div', { className: 'dt-actions' }, actionButtons(currentTicketId, (current && current.status) || (assignment && assignment.status))) : null),
 
-        h(Section, { title: copy.health, count: modularCount(deployment.counts && deployment.counts.total, copy) },
+        h(Section, { title: copy.health, count: modularCount(deployment.counts && deployment.counts.total, copy), hidden: inactive('health') },
           h(KeyValues, { rows: [
             [copy.status, modularState(deployment.status, copy)],
             [copy.stateDir, modularValue(deployment.stateDir, copy)],
@@ -2280,7 +2314,7 @@ window.__ModuleLoader__.load({
                     entry && entry.at ? h('time', { dateTime: entry.at, title: entry.at }, entry.at) : null)))))),
 
         h(Section, {
-          title: copy.outbox, count: modularCount(outbox.total, copy),
+          title: copy.outbox, count: modularCount(outbox.total, copy), hidden: inactive('outbox'),
           action: h(Btn, { size: 'sm', variant: 'outline', 'aria-label': copy.flush, disabled: !available('flush'), onClick: () => perform('flush') }, copy.flush),
         },
           h('div', { className: 'dt-row-meta' }, ['pending', 'sending', 'sent', 'failed', 'gone'].map((key) =>
@@ -2304,7 +2338,7 @@ window.__ModuleLoader__.load({
                   message && message.lastError ? h('div', { className: 'dt-error', role: 'alert' }, message.lastError) : null,
                   message && message.body ? h('div', { className: 'dt-row-quote', title: message.body }, message.body) : null))))),
 
-        h(Section, { title: copy.draft },
+        h(Section, { title: copy.draft, hidden: inactive('draft') },
           draft
             ? h(ModularDraft, {
               key: 'modular-draft-' + String(draftTicketId || 'unknown'), draft, ticketId: draftTicketId, copy,
@@ -4475,7 +4509,7 @@ window.__ModuleLoader__.load({
               maxWakesPerHour: numberOrUndefined(draft.maxWakesPerHour),
               sessionMaxWakes: numberOrUndefined(draft.sessionMaxWakes),
             }
-            // Issue #116 : fusion champ par champ. Deux éditeurs peuvent partir des mêmes
+            // Issue 116 : fusion champ par champ. Deux éditeurs peuvent partir des mêmes
             // réglages — l'un modifie la liste des auteurs, l'autre seulement un libellé.
             // Envoyer le groupe filters/priority entier ferait remonter l'ancienne valeur de
             // l'autre champ et la fusion serveur annulerait sa modification. On n'envoie donc
@@ -4544,7 +4578,7 @@ window.__ModuleLoader__.load({
         const created = await call('/watch', {
           method: 'POST',
           body: JSON.stringify((() => {
-            // Issue #114 : ce qui est affiché est ce qui est envoyé.
+            // Issue 114 : ce qui est affiché est ce qui est envoyé.
             // — La référence de comparaison est toujours les VALEURS PAR DÉFAUT : une option
             //   reconduite d'une création précédente (intervalle, limites…) reste affichée
             //   dans le formulaire ; si elle était absorbée par la référence, elle ne partirait
@@ -4568,7 +4602,7 @@ window.__ModuleLoader__.load({
             if (sendable('auditMode')) payload.auditMode = value.auditMode === 'inline' ? 'inline' : 'subagent'
             if (sendable('intervalSec')) payload.intervalSec = numberOrUndefined(value.intervalSec) ?? 60
             if (sendable('goal')) payload.goal = value.goal || ''
-            // Issue #116 : seuls les sous-champs modifiés et visibles partent — le serveur
+            // Issue 116 : seuls les sous-champs modifiés et visibles partent — le serveur
             // fusionne avec ses valeurs par défaut (mergeFilters) au lieu de recevoir un
             // groupe complet qui pourrait remonter un état périmé.
             const filtersPatch = {}
@@ -4600,7 +4634,7 @@ window.__ModuleLoader__.load({
         // 只重置既定仓库相关字段；限额、隔离策略和时段保留，连续添加不用重填。
         const nextForm = { ...form, repo: '', goal: '', labels: '', onlyAssigned: false, onlyNewComments: false, allowAuthors: '' }
         setForm(nextForm)
-        // Issue #114 : la référence redevient les VALEURS PAR DÉFAUT — les options reconduites
+        // Issue 114 : la référence redevient les VALEURS PAR DÉFAUT — les options reconduites
         // restent affichées et seront donc transmises à la veille suivante. Les fondre dans la
         // référence les rendrait « propres » et ferait disparaître du POST suivant les valeurs
         // que le formulaire affiche (réglage fantôme).
@@ -5944,6 +5978,19 @@ window.__ModuleLoader__.load({
           ],
           value: tab, onChange: setTab, label: uiText('主理鱼分区', 'Rubriques de SuperAgent'),
         }),
+        // Issue #97 : le volet de session (314 px) masque le sélecteur complet — sans
+        // remplacement, le tableau de bord des tickets (vues modulaires) n'avait aucun
+        // point d'entrée : seule la vue d'ensemble était montée. Un sélecteur compact
+        // donne accès aux cinq rubriques annoncées par la documentation, sans changer de
+        // session ; la source de vérité reste ModularView (aucune duplication de vue).
+        // Les valeurs « modular:<rubrique » portent l'état tab existant (régression n°9).
+        scope === 'session' && modular && snap.body
+          ? h('div', { className: 'dt-filters', role: 'group', 'aria-label': uiText('会话视图', 'Vues de la session') },
+            SESSION_SECTIONS().map(([value, label]) => h(Pill, {
+              key: value, active: tab === value, 'aria-label': label, 'aria-pressed': tab === value,
+              onClick: () => setTab(value),
+            }, label)))
+          : null,
         notice ? h('div', { className: 'dt-banner dt-danger', role: 'alert', 'aria-atomic': 'true' }, notice.text) : null,
         // 未路由事件：有动静、但没命中任何规则，所以没派出去。
         // 服务端 2.0.12 起就把它持久化了（上限 50、不推进水位），但面板一直没有入口 ——
@@ -6004,10 +6051,13 @@ window.__ModuleLoader__.load({
         snap.body && tab === 'settings' ? h('div', {
           id: 'sa-main-panel-settings', role: 'tabpanel', 'aria-labelledby': 'sa-main-tab-settings', className: 'dt-tabpanel',
         }, settings) : null,
-        snap.body && tab === 'modular' && modular ? h('div', {
+        // Issue #97 : « modular » = page globale (toutes les rubriques empilées) ;
+        // « modular:<rubrique> » = volet de session (sélecteur compact, une rubrique).
+        snap.body && modular && (tab === 'modular' || tab.startsWith('modular:')) ? h('div', {
           id: 'sa-main-panel-modular', role: 'tabpanel', 'aria-labelledby': 'sa-main-tab-modular', className: 'dt-tabpanel',
         }, h(ModularView, {
           data: modular, actions: modularActions, onAction: props.onModularAction,
+          section: tab.startsWith('modular:') ? tab.slice('modular:'.length) : null,
           onOpenSession: (props.onOpenSession || hostOpenSession) ? (id) => run(() => (props.onOpenSession || hostOpenSession)(id), uiText('已打开 Session', 'Session ouverte')) : null,
         })) : null,
         glossary && glossary.type === 'watcher-draft' ? h(ConfirmDialog, {

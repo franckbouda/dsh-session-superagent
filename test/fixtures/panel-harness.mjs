@@ -59,6 +59,9 @@ export function loadClient(options = {}) {
       head: { appendChild() {} },
       addEventListener() {},
       removeEventListener() {},
+      // Issue #97 : le parcours « retour depuis un ticket » requiert querySelector ;
+      // surcharge optionnelle — sans elle, le sandbox n'en a toujours pas (inchangé).
+      querySelector: options.querySelector,
     },
     fetch: options.fetch || (() => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{}') })),
     // 页签名称的本地覆盖存在 localStorage 里（本浏览器 profile 范围）。沙箱默认**没有**它 ——
