@@ -127,8 +127,13 @@ const snapshot = {
     modular: {
       actions: true, locale: previewLocale,
       records: {
-        total: 1, counts: { open: 0, assigned: 1, waiting: 0, ended: 0 },
-        records: [{ id: 'ticket:github:MYCF711/dsh-session-superagent#67', threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2 }],
+        total: 2, counts: { open: 1, assigned: 1, waiting: 0, ended: 0 },
+        records: [
+          // Issue 147 : le titre de la forge est le libellé principal ; le second ticket
+          // est « ancien » (pas de titre) — le panneau lui garde un repère lisible.
+          { id: 'ticket:github:MYCF711/dsh-session-superagent#67', title: sample('Finaliser la reprise des correctifs UI', 'Finaliser la reprise des correctifs UI'), threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2 },
+          // Issue 147 : ticket « ancien » — pas de titre ; repère lisible dépôt#numéro.
+          { id: 'ticket:github:acme/widgets#41', threadKey: 'github:acme/widgets#41', status: 'open', ownerSessionId: null, workdir: null, assignmentId: null, resumeCount: 0, historyCount: 0 }],
         subscriptions: { active: 1, inactive: 0 },
         assignments: { total: 1, counts: { assigned: 1, waiting: 0, ended: 0 } },
         outbox: { total: 1, records: [{ id: 'ack:67', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', channel: { type: 'ack' }, body: sample('处理完成，准备回写。', 'Traitement terminé. La réponse est prête à être envoyée.'), status: 'failed', attempts: 1, nextAt: iso(-5000), createdAt: iso(60000), updatedAt: iso(5000), lastError: sample('网络超时：已按退避保留，恢复后可重试。', 'Délai réseau dépassé. La réponse reste en attente et pourra être renvoyée.') }], counts: { pending: 0, sending: 0, sent: 0, failed: 1, gone: 0 } },
@@ -381,6 +386,26 @@ const stalledSnapshot = {
   }),
 }
 
+/**
+ * Issue 148 : premier poll sur un profil sans compte gh — l'invitation standard de gh
+ * (reproduite avec gh 2.106.1, GH_CONFIG_DIR vide) est classée auth ; le panneau guide
+ * vers gh auth login / Réglages → Identifiants, puis « Vérifier maintenant ».
+ */
+const ghMissingSnapshot = {
+  loading: false, error: null,
+  body: baseBody({
+    credentials: { token: 'none', sshKeyPath: 'none' },
+    watchers: [baseWatcher({
+      lastPoll: iso(28 * 60000),
+      lastError: 'To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.',
+      lastErrorKind: 'auth',
+      lastErrorAt: iso(28 * 60000),
+      consecutiveFailures: 1,
+      history: [],
+    })],
+  }),
+}
+
 // hook 槽顺序必须与 client.js 里 SuperagentPage 的 useState 顺序完全一致：
 // snap, tab, notice, form, token, goalDraft, goalTouched, [], editing, draft, search,
 // glossary, update, checking, settingsSection
@@ -399,8 +424,8 @@ const editingHooks = (dirty = false, snap = snapshot) => {
   hooks[9] = { ...editDraft, goal: dirty ? sample('修改后的目标', 'Objectif modifié') : editDraft.goal }
   return hooks
 }
-const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = sample('主理鱼', 'SuperAgent') } = {}) => [
-  snap, tab, notice, blankForm, '', '', false, [], null, {}, '', glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // 末尾：ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
+const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = sample('主理鱼', 'SuperAgent'), search = '' } = {}) => [
+  snap, tab, notice, blankForm, '', '', false, [], null, {}, search, glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // 末尾：ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
   tabName,
   '',
 ]
@@ -410,11 +435,14 @@ const ONLY_NAME = (process.argv.find((a) => a.startsWith('--only=')) || '').slic
 const FRAME_WIDTH_ARG = process.argv.find((a) => a.startsWith('--width=')) || ''
 const FRAME_WIDTH = /^\d+$/.test(FRAME_WIDTH_ARG.slice('--width='.length)) ? FRAME_WIDTH_ARG.slice('--width='.length) : ''
 
-const modularHooks = ({ detail = false, confirm = false, snap = snapshot } = {}) => {
-  const hooks = deskHooks({ tab: 'modular', snap })
-  hooks[24] = 'all'
-  hooks[25] = detail ? 'ticket:github:MYCF711/dsh-session-superagent#67' : null
-  if (confirm) hooks[26] = true
+const modularHooks = ({ detail = false, confirm = false, snap = snapshot, search = '' } = {}) => {
+  const hooks = deskHooks({ tab: 'modular', snap, search })
+  // SuperagentPage consomme 25 états (0–24) ; les hooks de ModularView commencent donc
+  // à 25 (ticketFilter) puis 26 (selectedTicketId). L'ancien 24/25 désalignait la vue :
+  // le filtre lisait null et la liste Salles des aperçus affichait « Aucun ticket ».
+  hooks[25] = 'all'
+  hooks[26] = detail ? 'ticket:github:MYCF711/dsh-session-superagent#67' : null
+  if (confirm) hooks[27] = true
   return hooks
 }
 const scenarios = [
@@ -425,6 +453,9 @@ const scenarios = [
   { name: sample('模块化任务', 'Salles'), hooks: modularHooks() },
   { name: sample('模块化任务（Ticket 详情）', 'Salles · Détail du ticket'), hooks: modularHooks({ detail: true }) },
   { name: sample('模块化任务（停止确认）', 'Salles · Confirmation de l’arrêt'), hooks: modularHooks({ confirm: true }) },
+  // Issue 146 : la recherche du panneau s'applique aux tickets de Salles — ici sans
+  // résultat : état vide explicite + « Effacer la recherche ».
+  { name: sample('模块化任务（搜索无结果）', 'Salles · Recherche sans résultat'), hooks: modularHooks({ search: 'introuvable' }) },
   { name: sample('触发', 'Déclencheurs'), hooks: deskHooks({ tab: 'trigger' }) },
   // 页签名称：这一帧展示「已保存」的样子（输入框里就是生效中的名字；保存按钮因无改动而禁用、
   // 恢复默认可点）。不注入 toast：成功提示走 useToast 的 toastView 槽，不能拿错误色的 notice 冒充。
@@ -443,6 +474,8 @@ const scenarios = [
   // 空态 / 错误态 / 暂停态：这三态以前没有出过图，各自出 shot-empty / shot-error / shot-paused
   { name: sample('空态（无守）', 'Aucun suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
   { name: sample('错误态（守失败）', 'Suivi en erreur'), hooks: deskHooks({ snap: errorSnapshot }) },
+  // Issue 148 : gh non connecté au premier poll — guidance vers les identifiants.
+  { name: sample('gh 未连接（首次轮询）', 'gh non connecté (premier poll)'), hooks: deskHooks({ snap: ghMissingSnapshot }) },
   { name: sample('暂停态（已停用）', 'Suivi suspendu'), hooks: deskHooks({ snap: pausedSnapshot }) },
   { name: sample('轮询停摆（headless）', 'Vérifications interrompues en mode sans interface'), hooks: deskHooks({ snap: stalledSnapshot }) },
   { name: sample('读取失败', 'Échec du chargement'), hooks: [{ loading: false, error: 'Failed to fetch', body: null }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
