@@ -17,7 +17,7 @@ const configurableFields = (watcher) => ({
   onlyNewComments: watcher.onlyNewComments,
 })
 
-test('statusView 透传全部可写配置字段及 priority 扩展项', () => {
+test('statusView transmet tous les champs de configuration inscriptibles et les extensions de priority', () => {
   const entry = {
     repo: 'acme/config', sessionId: 'session-config', wakeTimes: [],
     batchLimit: 3,
@@ -55,7 +55,7 @@ test('statusView 透传全部可写配置字段及 priority 扩展项', () => {
   })
 })
 
-test('statusView 缺省配置有明确默认值，priority 形状与 DEFAULT_PRIORITY 一致', () => {
+test('La configuration par défaut de statusView a des valeurs explicites, et la forme de priority correspond à DEFAULT_PRIORITY', () => {
   const watcher = statusView([{ repo: 'acme/defaults', sessionId: 'session-defaults', wakeTimes: [] }]).watchers[0]
 
   assert.deepEqual(configurableFields(watcher), {
@@ -73,10 +73,10 @@ test('statusView 缺省配置有明确默认值，priority 形状与 DEFAULT_PRI
     onlyNewComments: false,
   })
   assert.deepEqual(watcher.priority, DEFAULT_PRIORITY)
-  assert.notStrictEqual(watcher.priority, DEFAULT_PRIORITY, '默认 priority 不能共享可变对象')
+  assert.notStrictEqual(watcher.priority, DEFAULT_PRIORITY, 'La priority par défaut ne doit pas partager d’objet mutable')
 })
 
-test('statusView 返回的数组不与 entry 或其他视图共享修改', () => {
+test('Les tableaux retournés par statusView ne partagent aucune modification avec entry ni avec une autre vue', () => {
   const entry = {
     repo: 'acme/copies', sessionId: 'session-copies', wakeTimes: [],
     filters: {
@@ -90,22 +90,22 @@ test('statusView 返回的数组不与 entry 或其他视图共享修改', () =>
   const second = statusView([entry]).watchers[0]
 
   for (const key of Object.keys(originals)) {
-    assert.notStrictEqual(first[key], entry.filters[key], key + ' 不能直接引用 entry 数组')
-    assert.notStrictEqual(first[key], second[key], key + ' 不能在两次调用间共享数组')
+    assert.notStrictEqual(first[key], entry.filters[key], key + ' ne doit pas référencer directement le tableau de entry')
+    assert.notStrictEqual(first[key], second[key], key + ' ne doit pas partager un tableau entre deux appels')
     first[key].push('view-only')
-    assert.deepEqual(entry.filters[key], originals[key], key + ' 修改视图不能污染 entry')
-    assert.deepEqual(second[key], originals[key], key + ' 修改一次视图不能污染另一次视图')
+    assert.deepEqual(entry.filters[key], originals[key], key + ' : modifier une vue ne doit pas polluer entry')
+    assert.deepEqual(second[key], originals[key], key + ' : modifier une vue une fois ne doit pas polluer l’autre vue')
   }
 
   entry.filters.labels[0] = 'source-changed'
   entry.filters.ignoreLabels[0] = 'source-changed'
   entry.filters.allowAuthors[0] = 'source-changed'
-  assert.equal(second.labels[0], 'bug', '修改 entry.labels 不能反向污染已返回视图')
-  assert.equal(second.ignoreLabels[0], 'wontfix', '修改 entry.ignoreLabels 不能反向污染已返回视图')
-  assert.equal(second.allowAuthors[0], 'alice', '修改 entry.allowAuthors 不能反向污染已返回视图')
+  assert.equal(second.labels[0], 'bug', 'Modifier entry.labels ne doit pas polluer en retour les vues déjà retournées')
+  assert.equal(second.ignoreLabels[0], 'wontfix', 'Modifier entry.ignoreLabels ne doit pas polluer en retour les vues déjà retournées')
+  assert.equal(second.allowAuthors[0], 'alice', 'Modifier entry.allowAuthors ne doit pas polluer en retour les vues déjà retournées')
 })
 
-test('statusView 重复调用完全一致，JSON 序列化稳定可供 ETag 使用', () => {
+test('Les appels répétés de statusView sont totalement identiques, la sérialisation JSON est stable pour l’ETag', () => {
   const entries = [{
     repo: 'acme/stable', sessionId: 'session-stable', wakeTimes: [],
     batchLimit: 2,
