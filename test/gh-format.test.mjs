@@ -454,6 +454,42 @@ test('parsePrSearch GraphQL 部分响应（errors + nodes）：不得宣布列�
   assert.equal(truncated.hasNextPage, true, 'pageInfo 截断信号不变')
 })
 
+test('parsePrSearch 子列表窗口截断信号：commentsTruncated / reviewsTruncated（#35）', async () => {
+  const { parsePrSearch } = await import('../lib/gh-format.js')
+  // issue #35 : comments(last:100) / reviews(last:5) 的 pageInfo.hasPreviousPage 是
+  // 「窗口外还有更早的条目」的唯一信号（>100 条评论 / >5 条评审时最旧的拿不到）。
+  // 归一后必须逐 PR 带出来 —— 调用方（pollPrOnce）靠它决定「本轮能不能剪水位」。
+  // reviews 的信号以前被 normalizePrReviews 直接扔掉（pageInfo 没读）。
+  const payload = JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+    { number: 7, title: 't', isDraft: false,
+      comments: { pageInfo: { hasPreviousPage: true }, nodes: [
+        { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+      ] },
+      reviews: { pageInfo: { hasPreviousPage: true }, nodes: [
+        { databaseId: 21, state: 'APPROVED', submittedAt: '2026-11-13T00:00:00Z', author: { login: 'bob' }, comments: { totalCount: 0 } },
+      ] },
+    },
+  ] } } })
+  const out = parsePrSearch(payload)
+  assert.equal(out.ok, true)
+  assert.equal(out.prs[0].commentsTruncated, true, 'comments(last:100) hasPreviousPage → 评论窗口截断')
+  assert.equal(out.prs[0].reviewsTruncated, true, 'reviews(last:5) hasPreviousPage → 评审窗口截断（#35 前这个信号被 normalizePrReviews 扔掉）')
+
+  // 反例 1：窗口完整（hasPreviousPage=false）→ 两个信号都必须是 false。
+  const complete = parsePrSearch(JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+    { number: 7, title: 't', comments: { pageInfo: { hasPreviousPage: false }, nodes: [] },
+      reviews: { pageInfo: { hasPreviousPage: false }, nodes: [] } },
+  ] } } }))
+  assert.equal(complete.prs[0].commentsTruncated, false)
+  assert.equal(complete.prs[0].reviewsTruncated, false)
+  // 反例 2：pageInfo 整个缺失（老形状 / 防御性归一）→ 不得臆造截断信号。
+  const missing = parsePrSearch(JSON.stringify({ data: { search: { nodes: [
+    { number: 7, title: 't', comments: { nodes: [] }, reviews: { nodes: [] } },
+  ] } } }))
+  assert.equal(missing.prs[0].commentsTruncated, false, '缺 pageInfo → 无截断信号')
+  assert.equal(missing.prs[0].reviewsTruncated, false, '缺 pageInfo → 无截断信号')
+})
+
 test('parsePrSearch 防御性归一：null 仓库 / 缺 comments / 非 PR 节点 / databaseId 转数值', async () => {
   const { parsePrSearch } = await import('../lib/gh-format.js')
   const payload = { data: { search: { nodes: [
