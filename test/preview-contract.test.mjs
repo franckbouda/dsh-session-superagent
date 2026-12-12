@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
+import { tempDir } from './fixtures/tmpdir.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const client = readFileSync(join(root, 'client.js'), 'utf8')
@@ -44,4 +46,83 @@ test('嵌套字段也要对得上：隔离占用 / 会话用量 / 默认值 / �
   ]
   const missing = required.filter((name) => !block.includes(name))
   assert.deepEqual(missing, [], '预览快照缺这些嵌套字段：' + missing.join(', '))
+})
+
+// #129 : l'aperçu doit reproduire le contexte et la largeur du volet de session.
+//
+// Pourquoi : les cadres générés perdaient data-scope (les sélecteurs CSS réservés au volet
+// de session ne s'appliquaient jamais), les états ARIA et les liens label/champ étaient
+// tronqués à la sérialisation, les cadres n'avaient aucun identifiant et le volet de
+// session était mesuré 885–900 px au lieu de sa largeur réelle : 520 px en bureau et
+// 350 px en mode étroit, d'après le banc de session du dépôt.
+const renderPreviewHtml = (args, outFile) => {
+  execFileSync(process.execPath, [join(root, 'scripts', 'render-preview.mjs'), outFile, '--locale=fr', ...args], { cwd: root, stdio: 'pipe' })
+  return readFileSync(outFile, 'utf8')
+}
+
+test('#129 : l’aperçu conserve le contexte de session (data-scope, ARIA, labels) et la largeur réelle du volet', () => {
+  const dir = tempDir('preview-129-')
+  const desktop = renderPreviewHtml([], join(dir, 'preview-desktop.html'))
+  const mobile = renderPreviewHtml(['--mobile'], join(dir, 'preview-mobile.html'))
+
+  // Contexte de session : la racine .dt-page du volet conserve data-scope.
+  const dtPages = desktop.match(/<div class="dt-page"[^>]*>/g) || []
+  assert.ok(dtPages.length > 0, 'aucune racine .dt-page dans l’aperçu')
+  assert.ok(dtPages.some((tag) => /\bdata-scope="session"/.test(tag)), 'aucune racine .dt-page ne conserve data-scope="session"')
+
+  // États ARIA : les tabpanels et leurs onglets restent associés (aria-labelledby / aria-controls / id).
+  assert.match(desktop, /aria-labelledby="sa-main-tab-[a-z]+"/, 'l’aperçu perd aria-labelledby')
+  assert.match(desktop, /aria-controls="sa-main-panel-[a-z]+"/, 'l’aperçu perd aria-controls')
+  assert.match(desktop, / id="sa-main-panel-[a-z]+"/, 'l’aperçu perd les id de tabpanel')
+  assert.match(desktop, / id="sa-main-tab-[a-z]+"/, 'l’aperçu perd les id d’onglets')
+
+  // Liens label/champ : htmlFor devient for= et le contrôle garde son id.
+  const fors = [...desktop.matchAll(/<label[^>]* for="([^"]+)"/g)].map((m) => m[1])
+  assert.ok(fors.length > 0, 'aucun label avec une association for=')
+  const ids = new Set([...desktop.matchAll(/[\s"]id="([^"]+)"/g)].map((m) => m[1]))
+  for (const target of fors) assert.ok(ids.has(target), 'le label for="' + target + '" n’a pas de champ correspondant')
+
+  // Identifiants distincts pour chaque cadre.
+  const frameIds = [...desktop.matchAll(/<div id="(preview-frame-\d+)" class="preview-frame/g)].map((m) => m[1])
+  assert.ok(frameIds.length >= 40, 'trop peu de cadres identifiés : ' + frameIds.length)
+  assert.equal(new Set(frameIds).size, frameIds.length, 'identifiants de cadres en double')
+
+  // Volet de session à sa largeur réelle : 520 px en bureau, 350 px en mode étroit (banc de session).
+  const sessionFrames = (html) => (html.match(/class="preview-frame preview-frame--session"/g) || []).length
+  assert.equal(sessionFrames(desktop), 6, 'attendu 6 cadres du volet de session (3 scénarios × 2 thèmes)')
+  assert.equal(sessionFrames(mobile), 6, 'attendu 6 cadres du volet de session en mode étroit')
+  assert.match(desktop, /\.preview-frame--session\s*\{[^}]*width:\s*520px/, 'le volet de session ne mesure pas 520 px en bureau')
+  assert.match(mobile, /\.preview-frame--session\s*\{[^}]*width:\s*350px/, 'le volet de session ne mesure pas 350 px en mode étroit')
+  // Le contexte survit aussi en mode étroit.
+  assert.ok((mobile.match(/<div class="dt-page"[^>]*>/g) || []).some((tag) => /\bdata-scope="session"/.test(tag)), 'data-scope perdu en mode étroit')
+})
+
+// Issue 145 : les deux types de suivi doivent tenir dans le formulaire français à 390 px.
+//
+// Le composant DSH est conservé ; seul le « Type de suivi » reçoit un conteneur
+// adaptable (sa-fit-segmented) : sous 430 px disponibles les deux libellés peuvent
+// passer à la ligne sans défilement horizontal ; au-dessus, l'apparence large est
+// inchangée. La géométrie native reste à confirmer dans DSH (ego-browser absent).
+test('#145 : le conteneur adaptable du Type de suivi est dans les deux thèmes', () => {
+  const dir = tempDir('preview-145-')
+  const desktop = renderPreviewHtml([], join(dir, 'preview-145-desktop.html'))
+
+  // Un conteneur adaptable par thème, autour du segmented du « Type de suivi ».
+  const wrappers = desktop.match(/class="sa-fit-segmented"/g) || []
+  assert.ok(wrappers.length >= 2, 'attendu un conteneur adaptable par thème : ' + wrappers.length)
+
+  // Les deux libellés français complets sont rendus dans la vue Déclencheurs.
+  assert.ok(desktop.includes('Tickets et pull requests reçus'), 'le premier libellé doit être complet')
+  assert.ok(desktop.includes('Pull requests envoyées'), 'le second libellé doit être complet')
+
+  // Sous 430 px : retour à la ligne et pas de défilement horizontal.
+  assert.match(desktop, /@container \(max-width: 430px\)/, 'la règle 430 px manque')
+  assert.match(desktop, /\.sa-fit-segmented \.dt-segmented\s*\{[^}]*flex-wrap:\s*wrap/, 'les boutons doivent pouvoir passer à la ligne')
+  assert.match(desktop, /\.sa-fit-segmented \.dt-segmented\s*\{[^}]*overflow-x:\s*visible/, 'le défilement horizontal doit être retiré')
+  assert.match(desktop, /\.sa-fit-segmented \.dt-segment\s*\{[^}]*white-space:\s*normal/, 'les libellés doivent pouvoir passer à la ligne')
+
+  // Au-dessus de 430 px, l'apparence large est inchangée : le repli ne vit que dans
+  // le bloc @container (max-width: 430px).
+  const outside = desktop.replace(/@container \(max-width: 430px\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, '')
+  assert.ok(!/\.sa-fit-segmented \.dt-segment\s*\{[^}]*white-space:\s*normal/.test(outside), 'le repli ne doit pas s’appliquer en largeur')
 })

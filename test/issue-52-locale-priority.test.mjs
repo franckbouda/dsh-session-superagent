@@ -222,7 +222,10 @@ test('#52 client : navigateur fr + ticket hydraté + config sans locale → touj
   const nodes = renderMain(client, { locale: 'zh', modular: modularProjection({ records: rows }) })
   assert.equal(tabLabels(nodes)[4], 'Salles', 'le ticket hydraté ne doit pas faire basculer l’onglet en chinois')
   const text = flatText(nodes)
-  for (const expected of ['Liste des tickets', 'Exécution en cours', 'Déploiement et état des services', 'ticket:github:demo/engine#1']) {
+  // Issue 147 : le texte de la ligne n'est plus l'identifiant technique — pour un ticket
+  // sans titre, le repère lisible est dépôt#numéro (l'identifiant interne reste dans
+  // l'attribut title pour le diagnostic).
+  for (const expected of ['Liste des tickets', 'Exécution en cours', 'Déploiement et état des services', 'demo/engine#1']) {
     assert.ok(text.includes(expected), 'modular view missing: ' + expected)
   }
   assert.ok(!text.includes('房间'))

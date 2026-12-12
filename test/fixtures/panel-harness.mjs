@@ -19,6 +19,20 @@ export function loadClient(options = {}) {
   // setTimeout 的登记表（用例调 flushTimers() 才真的执行）+ 微任务队列
   const timers = []
   const micro = []
+  // #148 : simulation de focus optionnelle — loadClient({ dom: ['un-id', …] }) enregistre
+  // des bouchons focalisables ; document.getElementById les renvoie et focus() y consigne
+  // l'appel. Par défaut getElementById renvoie toujours null : les cas existants qui
+  // comptent sur « pas de DOM » restent inchangés (fidélité du banc avant tout).
+  const domIds = new Set(options.dom || [])
+  const domElements = new Map()
+  const focusLog = []
+  const getDomElement = (id) => {
+    if (!domIds.has(id)) return null
+    if (!domElements.has(id)) {
+      domElements.set(id, { id, textContent: '', parentNode: null, focus() { focusLog.push(id) } })
+    }
+    return domElements.get(id)
+  }
   // window 级监听要能被用例触发（页签名称靠 'storage' 事件跟随其它页面）：
   // 以前 addEventListener 是空函数，注册了也永远收不到事件 —— 桩比运行时干净就会掩盖 bug。
   const windowListeners = new Map()
@@ -46,7 +60,7 @@ export function loadClient(options = {}) {
     // Sans option, le sandbox n'a toujours pas de navigator (comportement inchangé).
     navigator: options.navigator,
     document: {
-      getElementById: () => null,
+      getElementById: getDomElement,
       createElement: () => ({ id: '', textContent: '' }),
       head: { appendChild() {} },
       addEventListener() {},
@@ -245,6 +259,15 @@ export function loadClient(options = {}) {
       }
       return cleanups
     },
+    // #148 : setTimeout est enregistré mais jamais exécuté (voir plus haut) — les cas qui
+    // déclenchent un effet différé (transfert de focus après rendu) appellent ceci.
+    flushTimers: () => {
+      const due = timers.splice(0)
+      for (const timer of due) { try { timer.fn() } catch { /* le cas examine focusLog */ } }
+      return due.length
+    },
+    // #148 : ids réellement reçus par focus(), dans l'ordre — uniquement si options.dom.
+    focusLog: () => [...focusLog],
     // 触发 window 级事件（如 'storage'），返回真正被调用的监听数 —— 0 就说明代码没挂监听。
     dispatchWindowEvent: (type, event) => {
       const set = windowListeners.get(type)

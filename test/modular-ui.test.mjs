@@ -1021,6 +1021,219 @@ test('全局新建缺 sessions catalog 时显示真实错误且不伪造可建�
   assert.equal(writes.includes('/session-superagent/watch'), false)
 })
 
+// ── Issue 146 : la recherche du panneau s'applique aux tickets de Salles ─────────
+//
+// Avant correctif, la boîte « Rechercher par dépôt, numéro ou titre » ne filtrait que
+// les suivis de Vue d'ensemble : sur l'onglet Salles, une recherche sans correspondance
+// laissait tous les tickets affichés. La recherche porte désormais sur le titre, le
+// dépôt et le numéro, combinée avec le statut ; le résultat vide est explicite et
+// « Effacer la recherche » ou Échap efface la saisie sans changer le statut.
+const SEARCH_SLOT = 10 // emplacement de la recherche dans deskQueue (voir panel-harness)
+const FILTER_SLOT = () => deskQueue().length // premier hook de ModularView : ticketFilter
+
+function sallesTickets() {
+  return [
+    ticket('ticket:github:acme/widgets#42', 'open', { title: 'Corriger le panneau étroit' }),
+    ticket('ticket:github:acme/widgets#7', 'assigned', { title: 'Beta' }),
+    ticket('ticket:gitlab:groupe/projet#12', 'assigned', { title: 'Revue de code du projet' }),
+  ]
+}
+
+// Texte de la première liste (celle des tickets) — les autres sections du panneau
+// (exécution, santé, outbox) affichent aussi des identifiants de tickets et ne
+// doivent pas polluer les assertions de filtrage.
+function ticketListText(nodes) {
+  const list = nodes.find((node) => String(node.props?.className || '').split(' ').includes('dt-list'))
+  assert.ok(list, 'la liste des tickets doit être rendue')
+  return flatText(walk(list))
+}
+
+function renderSalles(locale, search, { tickets, ticketFilter = 'all', pane = false, primitives } = {}) {
+  const client = loadClient({ primitives })
+  const modular = fullModular(locale)
+  if (tickets) {
+    modular.records.records = tickets
+    modular.records.total = tickets.length
+    modular.records.counts = { open: 0, assigned: 0, waiting: 0, ended: 0 }
+    for (const row of tickets) if (modular.records.counts[row.status] !== undefined) modular.records.counts[row.status] += 1
+    modular.execution.current = tickets.find((row) => row.status === 'assigned') || null
+    modular.execution.activeCount = tickets.filter((row) => row.status !== 'ended').length
+  }
+  const registration = pane
+    ? registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+    : registered(client, 'main', GLOBAL_PANEL_ID)
+  const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 'session', credentials: {}, watchers: [], modular } }
+  const queue = deskQueue(snap, null, {}, 'modular')
+  queue[SEARCH_SLOT] = search
+  queue[FILTER_SLOT()] = ticketFilter
+  const nodes = walk(client.render(registration, queue, { sessionId: 'session-a' }))
+  return { client, nodes, queue }
+}
+
+test('Issue 146 : la recherche filtre les tickets de Salles par titre, dépôt et numéro', () => {
+  const tickets = sallesTickets()
+
+  // Par titre (insensible à la casse) : « panneau » ne figure dans aucun identifiant —
+  // seul le titre du premier ticket porte ce mot, sa ligne doit donc rester.
+  const byTitle = renderSalles('fr', 'PANNEAU', { tickets })
+  const titleText = ticketListText(byTitle.nodes)
+  assert.ok(titleText.includes('ticket:github:acme/widgets#42'), 'le ticket dont le titre correspond doit rester')
+  assert.ok(!titleText.includes('ticket:gitlab:groupe/projet#12'), 'les autres tickets doivent disparaître')
+  assert.ok(!titleText.includes('ticket:github:acme/widgets#7'), 'les autres tickets doivent disparaître')
+
+  // Par dépôt (extrait de l'identifiant interne ticket:forge:owner/repo#NN).
+  const byRepo = renderSalles('fr', 'groupe/projet', { tickets })
+  const repoText = ticketListText(byRepo.nodes)
+  assert.ok(repoText.includes('ticket:gitlab:groupe/projet#12'), 'le dépôt doit être cherché')
+  assert.ok(!repoText.includes('ticket:github:acme/widgets#42'), 'les autres tickets doivent disparaître')
+
+  // Par numéro, avec ou sans #.
+  const byNumber = renderSalles('fr', '#42', { tickets })
+  const numberText = ticketListText(byNumber.nodes)
+  assert.ok(numberText.includes('ticket:github:acme/widgets#42'), 'le numéro doit être cherché')
+  assert.ok(!numberText.includes('ticket:gitlab:groupe/projet#12'), 'les autres tickets doivent disparaître')
+  const byNumberAlone = renderSalles('fr', '7', { tickets })
+  assert.ok(ticketListText(byNumberAlone.nodes).includes('ticket:github:acme/widgets#7'), 'le numéro seul doit marcher aussi')
+})
+
+test('Issue 146 : la recherche se combine avec le statut des tickets', () => {
+  const tickets = sallesTickets()
+  // « widgets » + statut « En cours » : seul le ticket assigned de acme/widgets reste.
+  const combined = renderSalles('fr', 'widgets', { tickets, ticketFilter: 'assigned' })
+  const text = flatText(combined.nodes)
+  assert.ok(text.includes('ticket:github:acme/widgets#7'), 'le ticket assigné correspondant doit rester')
+  assert.ok(!text.includes('ticket:github:acme/widgets#42'), 'un ticket open ne doit pas passer le filtre statut')
+  assert.ok(!text.includes('ticket:gitlab:groupe/projet#12'), 'un autre dépôt ne doit pas passer la recherche')
+  // Recherche sans résultat + statut : l'état vide reste explicite.
+  const none = renderSalles('fr', 'impossible-zzz', { tickets, ticketFilter: 'ended' })
+  assert.ok(flatText(none.nodes).includes('Aucun ticket ne correspond'), "l'état vide doit être explicite")
+})
+
+test('Issue 146 : résultat vide explicite et « Effacer la recherche » sans changer le statut', () => {
+  const { client, nodes } = renderSalles('fr', 'zzz-impossible', { tickets: sallesTickets() })
+  const text = flatText(nodes)
+  assert.ok(text.includes('Aucun ticket ne correspond'), "l'état vide doit être explicite : " + text.slice(0, 300))
+  const clear = button(nodes, 'Effacer la recherche')
+  client.resetStateCalls()
+  clear.props.onClick()
+  const calls = client.stateCalls()
+  assert.ok(calls.some((call) => call.index === SEARCH_SLOT && call.next === ''), 'la saisie doit être effacée')
+  assert.ok(!calls.some((call) => call.index === FILTER_SLOT()), 'le filtre de statut ne doit pas changer')
+})
+
+test('Issue 146 : le volet de session a sa recherche visible, Échap efface la saisie', () => {
+  const { client, nodes } = renderSalles('fr', '', { tickets: sallesTickets(), pane: true })
+  // La barre d'outils globale est masquée dans le volet de session : la recherche de
+  // Salles doit exister dans la vue elle-même (avec le filtre d'état, déjà visible).
+  const input = nodes.find((node) => node.type === 'input'
+    && node.props['aria-label'] === 'Rechercher par dépôt, numéro ou titre')
+  assert.ok(input, 'la recherche de Salles doit être visible dans le volet de session')
+  client.resetStateCalls()
+  input.props.onChange({ target: { value: 'widgets' } })
+  assert.ok(client.stateCalls().some((call) => call.index === SEARCH_SLOT && call.next === 'widgets'), 'la saisie doit alimenter la recherche')
+  client.resetStateCalls()
+  input.props.onKeyDown({ key: 'Escape' })
+  const calls = client.stateCalls()
+  assert.ok(calls.some((call) => call.index === SEARCH_SLOT && call.next === ''), 'Échap doit effacer la saisie')
+  assert.ok(!calls.some((call) => call.index === FILTER_SLOT()), 'Échap ne doit pas changer le statut')
+  // Le filtre d'état de Salles reste visible dans le volet de session.
+  const pills = nodes.filter((node) => String(node.props?.className || '').split(' ').includes('dt-pill'))
+  assert.ok(pills.length >= 5, "les filtres d'état de Salles doivent rester visibles")
+})
+
+test('Issue 146 : recherche de Salles avec primitive DSH simulée puis en repli', () => {
+  const tickets = sallesTickets()
+  // Primitive Input simulée : la recherche de Salles doit déléguer au composant hôte.
+  // Le stub rend un nœud repérable — walk() expanded les composants en les appelant.
+  const HostInput = function HostInput(props) { return { type: 'host-input-stub', props } }
+  const delegated = renderSalles('fr', 'widgets', { tickets, pane: true, primitives: { Input: HostInput } })
+  const hostInputs = delegated.nodes.filter((node) => node.type === 'host-input-stub')
+  assert.ok(hostInputs.some((node) => node.props?.['aria-label'] === 'Rechercher par dépôt, numéro ou titre'), 'la recherche doit déléguer à la primitive Input hôte')
+  // Repli (pas de primitive) : même filtrage, même contrôle.
+  const fallback = renderSalles('fr', 'widgets', { tickets, pane: true })
+  assert.ok(flatText(fallback.nodes).includes('ticket:github:acme/widgets#7'), 'le repli doit filtrer pareillement')
+  assert.ok(!flatText(fallback.nodes).includes('ticket:gitlab:groupe/projet#12'))
+})
+
+test('Issue 146 : un rafraîchissement des données ne ferme pas la fiche ouverte', () => {
+  const tickets = sallesTickets()
+  const { client, nodes } = renderSalles('fr', '', { tickets })
+  // Ouvrir la fiche du ticket #42 (clic sur son bouton). Issue 147 : le texte du bouton
+  // est le titre — l'identifiant interne reste disponible via l'attribut title (diagnostic).
+  const open = nodes.find((node) => node.type === 'button' && String(node.props?.className || '').split(' ').includes('dt-open')
+    && String(node.props?.title || '').includes('acme/widgets#42'))
+  assert.ok(open, "le bouton d'ouverture du ticket doit exister")
+  open.props.onClick()
+  // La sélection est suivie par id interne — pas par le titre ni par la position.
+  const selection = client.stateCalls().find((call) => call.index === FILTER_SLOT() + 1)
+  assert.ok(selection && selection.next === tickets[0].id, 'la fiche ouverte doit être suivie par id')
+  // Rejeu avec des données rafraîchies (titre changé) et la même sélection : la fiche reste ouverte.
+  const renamed = tickets.map((row) => (row.id === tickets[0].id ? { ...row, title: 'Nouveau titre' } : row))
+  const refreshed = renderSalles('fr', '', { tickets: renamed })
+  refreshed.queue[FILTER_SLOT() + 1] = tickets[0].id
+  const refreshNodes = walk(refreshed.client.render(registered(refreshed.client, 'main', GLOBAL_PANEL_ID), refreshed.queue, { sessionId: 'session-a' }))
+  const refreshText = flatText(refreshNodes)
+  assert.ok(refreshText.includes('Retour à la liste des tickets'), 'la fiche ouverte doit rester affichée après rafraîchissement')
+  assert.ok(refreshText.includes('ticket:github:acme/widgets#42'), "l'identifiant interne reste disponible dans la fiche (diagnostic)")
+})
+
+// ── Issue 147 : le titre de la forge est le libellé principal d'un ticket ─────────
+//
+// Les boutons exposaient l'identifiant technique ticket:github:…#NN comme texte et
+// comme nom accessible. Le titre de la forge (masqué côté serveur) s'affiche d'abord,
+// accompagné du dépôt et du numéro ; l'identifiant interne reste disponible pour le
+// diagnostic ; les anciens tickets sans titre gardent un repère lisible.
+test('Issue 147 : le titre de la forge est le libellé principal dans la liste', () => {
+  const tickets = [
+    ticket('ticket:github:acme/widgets#42', 'open', { title: 'Corriger le panneau étroit' }),
+    ticket('ticket:gitlab:groupe/projet#12', 'assigned', { title: 'Revue de code' }),
+  ]
+  const { nodes } = renderSalles('fr', '', { tickets })
+  const list = ticketListText(nodes)
+  assert.ok(list.includes('Corriger le panneau étroit'), 'le titre doit être affiché')
+  assert.ok(list.includes('Revue de code'), 'le titre doit être affiché')
+  assert.ok(list.includes('acme/widgets#42'), 'le dépôt + numéro doivent accompagner le titre')
+  assert.ok(list.includes('groupe/projet#12'), 'le dépôt + numéro doivent accompagner le titre')
+  // Le texte du bouton n'est plus l'identifiant technique ; celui-ci reste en title.
+  const openButtons = nodes.filter((n) => n.type === 'button' && String(n.props?.className || '').split(' ').includes('dt-open'))
+  assert.equal(openButtons.length, 2)
+  assert.ok(!openButtons.some((n) => nodeText(n).startsWith('ticket:')), 'le texte du bouton doit être le titre, pas l’identifiant technique')
+  assert.ok(openButtons.every((n) => String(n.props.title || '').startsWith('ticket:')), 'l’identifiant interne reste disponible pour le diagnostic')
+  // Nom accessible : titre + référence — les homonymes restent distinguables.
+  const names = openButtons.map((n) => n.props['aria-label'])
+  assert.ok(names.some((name) => name.includes('Corriger le panneau étroit') && name.includes('acme/widgets#42')), 'le nom accessible associe titre et référence')
+})
+
+test('Issue 147 : les anciens tickets sans titre gardent un repère lisible', () => {
+  // Référence exploitable dans l'identifiant → repère dépôt#numéro.
+  const parseable = [ticket('ticket:github:acme/widgets#7', 'open')]
+  const listA = ticketListText(renderSalles('fr', '', { tickets: parseable }).nodes)
+  assert.ok(listA.includes('acme/widgets#7'), 'repère dépôt#numéro pour les anciens tickets')
+  // Ni titre ni référence exploitable → repère ordinal dans la liste.
+  const opaque = [ticket('legacy-ticket-x', 'open'), ticket('legacy-ticket-y', 'open')]
+  const listB = ticketListText(renderSalles('fr', '', { tickets: opaque }).nodes)
+  assert.ok(listB.includes('Ticket 1'), 'repère ordinal 1')
+  assert.ok(listB.includes('Ticket 2'), 'repère ordinal 2')
+})
+
+test('Issue 147 : le détail affiche le titre, le dépôt, le numéro et l’identifiant interne', () => {
+  const tickets = [ticket('ticket:github:acme/widgets#42', 'open', { title: 'Corriger le panneau étroit' })]
+  const { client, nodes } = renderSalles('fr', '', { tickets })
+  const open = nodes.find((n) => n.type === 'button' && String(n.props?.className || '').split(' ').includes('dt-open'))
+  assert.ok(open, 'le bouton d’ouverture doit exister')
+  open.props.onClick()
+  const selection = client.stateCalls().find((call) => call.index === FILTER_SLOT() + 1)
+  assert.ok(selection, 'la sélection doit être enregistrée')
+  const refreshed = renderSalles('fr', '', { tickets })
+  refreshed.queue[FILTER_SLOT() + 1] = selection.next
+  const detailNodes = walk(refreshed.client.render(registered(refreshed.client, 'main', GLOBAL_PANEL_ID), refreshed.queue, { sessionId: 'session-a' }))
+  const text = flatText(detailNodes)
+  assert.ok(text.includes('Corriger le panneau étroit'), 'le titre d’abord dans le détail')
+  assert.ok(text.includes('Dépôt') && text.includes('acme/widgets'), 'le dépôt dans le détail')
+  assert.ok(text.includes('Numéro'), 'le numéro dans le détail')
+  assert.ok(text.includes('Identifiant interne') && text.includes('ticket:github:acme/widgets#42'), 'l’identifiant interne reste disponible (diagnostic)')
+})
+
 // ── 服务端算出来的东西，前端必须真的用上 ─────────────────────────
 // 2.0.79 加了 scanStaleTickets 并在投影里输出 staleTickets，但 client.js 一直没读它：
 // 算了不用 = 没做。用户看不到，面板上卡住的 Ticket 和正在跑的长得一样。

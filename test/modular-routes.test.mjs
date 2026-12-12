@@ -814,3 +814,27 @@ test('#91 : flush de session — bail expiré envoyé une seule fois, bail actif
   assert.equal(rows['lease-other-1'].leaseUntil, expiredLease)
   assert.equal(rows['lease-other-1'].attempts, 1)
 })
+
+// Issue 147 : /state sert le titre de la forge sur chaque ticket — masqué si le titre
+// contient un secret reconnu — et le rafraîchit quand la forge change le titre.
+test('Issue 147 : /state sert le titre de la forge (masqué) et le rafraîchit', async () => {
+  await mod.__test.recordRuntimeDelivery(
+    { provider: 'github', repo: 'o/title', sessionId: 'session-a', workdir: '/tmp/work' },
+    { number: 5, key: 'issue:5', title: 'Titre avec jeton ghp_abcdefghijklmnopqrstuvwxyz0123456789', updated_at: '2026-12-11T00:00:00Z' },
+  )
+  const first = await call('/session-superagent/state')
+  const record = first.json().modular.records.records.find((row) => row.id === 'ticket:github:o/title#5')
+  assert.ok(record, 'le ticket doit être présent dans la projection')
+  assert.ok(!record.title.includes('ghp_abcdefghijklmnopqrstuvwxyz0123456789'), 'le jeton doit être masqué')
+  assert.ok(record.title.includes('Titre avec jeton'))
+  assert.ok(record.title.includes('***'))
+
+  // Le titre change sur la forge → la projection sert le nouveau titre.
+  await mod.__test.recordRuntimeDelivery(
+    { provider: 'github', repo: 'o/title', sessionId: 'session-a', workdir: '/tmp/work' },
+    { number: 5, key: 'issue:5', title: 'Titre corrigé sur la forge', updated_at: '2026-12-11T01:00:00Z' },
+  )
+  const second = await call('/session-superagent/state')
+  const refreshed = second.json().modular.records.records.find((row) => row.id === 'ticket:github:o/title#5')
+  assert.equal(refreshed.title, 'Titre corrigé sur la forge')
+})

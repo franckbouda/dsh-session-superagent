@@ -373,6 +373,27 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 | `moved` | Stable |
 | `error` | Facultatif |
 
+## modular_records
+
+**`record`**
+
+| Champ | Stabilité |
+|---|---|
+| `id` | Stable |
+| `threadKey` | Stable |
+| `status` | Stable |
+| `ownerSessionId` | Stable |
+| `workdir` | Stable |
+| `assignmentId` | Stable |
+| `resumeCount` | Stable |
+| `createdAt` | Stable |
+| `updatedAt` | Stable |
+| `endedAt` | Stable |
+| `endReason` | Stable |
+| `title` | Stable |
+| `history` | Stable |
+| `historyCount` | Stable |
+
 ---
 
 Chaque nouveau champ doit être déclaré dans `test/fixtures/contract-stability.json`.

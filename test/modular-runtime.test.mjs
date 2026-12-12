@@ -142,3 +142,26 @@ test('运行时：inline/worker 切换结束旧派工并创建下一世代', asy
   assert.equal(back.state.assignments[worker.assignment.id].status, 'ended')
   assert.ok(calls.some((call) => call[0] === 'stop'))
 })
+
+// Issue 147 : ensureTicket transmet le titre de la forge — masqué (secrets reconnus),
+// conservé pour les appels sans titre, rafraîchi quand la forge le change.
+test('Issue 147 : ensureTicket transmet le titre avec masquage, conservation et rafraîchissement', () => {
+  const ensured = ensureTicket({}, {
+    ...base, sessionId: 'session-a',
+    title: 'Corriger le panneau (ghp_abcdefghijklmnopqrstuvwxyz0123456789)',
+  })
+  assert.ok(!ensured.ticket.title.includes('ghp_abcdefghijklmnopqrstuvwxyz0123456789'), 'le jeton doit être masqué')
+  assert.ok(ensured.ticket.title.includes('Corriger le panneau'))
+  assert.ok(ensured.ticket.title.includes('***'))
+  // Un appel sans titre conserve le titre existant (null = « pas d'information neuve »).
+  const kept = ensureTicket(ensured.state, { ...base, sessionId: 'session-a' })
+  assert.equal(kept.ticket.title, ensured.ticket.title)
+  // Le titre change sur la forge → rafraîchi, sans événement d'histoire ni nouveau cycle.
+  const historyBefore = ensured.ticket.history.length
+  const refreshed = ensureTicket(kept.state, { ...base, sessionId: 'session-a', title: 'Titre corrigé sur la forge' })
+  assert.equal(refreshed.ticket.title, 'Titre corrigé sur la forge')
+  assert.equal(refreshed.ticket.history.length, historyBefore)
+  assert.equal(refreshed.action, 'reuse')
+  // La projection sert le titre au panneau.
+  assert.equal(projectRuntime(refreshed.state, { health: [] }).records.records[0].title, 'Titre corrigé sur la forge')
+})

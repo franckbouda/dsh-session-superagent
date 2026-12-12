@@ -127,8 +127,13 @@ const snapshot = {
     modular: {
       actions: true, locale: previewLocale,
       records: {
-        total: 1, counts: { open: 0, assigned: 1, waiting: 0, ended: 0 },
-        records: [{ id: 'ticket:github:MYCF711/dsh-session-superagent#67', threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2 }],
+        total: 2, counts: { open: 1, assigned: 1, waiting: 0, ended: 0 },
+        records: [
+          // Issue 147 : le titre de la forge est le libellé principal ; le second ticket
+          // est « ancien » (pas de titre) — le panneau lui garde un repère lisible.
+          { id: 'ticket:github:MYCF711/dsh-session-superagent#67', title: sample('Finaliser la reprise des correctifs UI', 'Finaliser la reprise des correctifs UI'), threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2 },
+          // Issue 147 : ticket « ancien » — pas de titre ; repère lisible dépôt#numéro.
+          { id: 'ticket:github:acme/widgets#41', threadKey: 'github:acme/widgets#41', status: 'open', ownerSessionId: null, workdir: null, assignmentId: null, resumeCount: 0, historyCount: 0 }],
         subscriptions: { active: 1, inactive: 0 },
         assignments: { total: 1, counts: { assigned: 1, waiting: 0, ended: 0 } },
         outbox: { total: 1, records: [{ id: 'ack:67', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', channel: { type: 'ack' }, body: sample('处理完成，准备回写。', 'Traitement terminé. La réponse est prête à être envoyée.'), status: 'failed', attempts: 1, nextAt: iso(-5000), createdAt: iso(60000), updatedAt: iso(5000), lastError: sample('网络超时：已按退避保留，恢复后可重试。', 'Délai réseau dépassé. La réponse reste en attente et pourra être renvoyée.') }], counts: { pending: 0, sending: 0, sent: 0, failed: 1, gone: 0 } },
@@ -247,9 +252,20 @@ function render(node) {
   const parts = []
   if (props.className) parts.push(attr('class', props.className))
   if (props.style) parts.push(attr('style', styleToCss(props.style)))
+  // #129 : 标识与 label/champ  association —— htmlFor 在 HTML 里叫 for，控件的 id 决定关联是否成立。
+  if (props.id !== undefined && props.id !== false) parts.push(attr('id', props.id))
+  if (props.htmlFor !== undefined && props.htmlFor !== false) parts.push(attr('for', props.htmlFor))
+  if (props.name !== undefined && props.name !== false) parts.push(attr('name', props.name))
+  // #129 : data-* / aria-* 是枚举属性，全部序列化 —— data-scope 标记会话上下文，
+  // aria-labelledby / aria-controls / aria-describedby / aria-live 等保留状态。
+  // 以前是固定白名单，没列到的属性（尤其 data-scope）被静默丢弃，
+  // 于是「会话右栏专属 CSS」在预览里永远不生效。
+  for (const key of Object.keys(props)) {
+    if (/^(data-|aria-)/.test(key) && props[key] !== undefined && props[key] !== false) parts.push(attr(key, props[key]))
+  }
   // svg 的 width/height/viewBox 必须在白名单里：否则图标拿不到尺寸，量出来的按钮高 28px、内容 89px
   // （T2 出图时发现的工装缺陷 —— 面板没问题，是预览工具把它画坏了）
-  for (const key of ['data-tone', 'data-state', 'data-open', 'data-stage', 'role', 'title', 'aria-label', 'aria-current', 'aria-selected', 'aria-pressed', 'aria-expanded', 'aria-checked', 'aria-modal', 'aria-hidden', 'type', 'placeholder', 'value', 'disabled', 'width', 'height', 'viewBox', 'fill', 'stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'd', 'x', 'y', 'rx', 'ry', 'cx', 'cy', 'r', 'points', 'transform', 'xmlns']) {
+  for (const key of ['role', 'title', 'type', 'placeholder', 'value', 'disabled', 'width', 'height', 'viewBox', 'fill', 'stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'd', 'x', 'y', 'rx', 'ry', 'cx', 'cy', 'r', 'points', 'transform', 'xmlns']) {
     if (props[key] !== undefined && props[key] !== false) parts.push(attr(key, props[key]))
   }
   if (keyIsVoid(tag)) return '<' + tag + parts.join('') + '>'
@@ -370,6 +386,26 @@ const stalledSnapshot = {
   }),
 }
 
+/**
+ * Issue 148 : premier poll sur un profil sans compte gh — l'invitation standard de gh
+ * (reproduite avec gh 2.106.1, GH_CONFIG_DIR vide) est classée auth ; le panneau guide
+ * vers gh auth login / Réglages → Identifiants, puis « Vérifier maintenant ».
+ */
+const ghMissingSnapshot = {
+  loading: false, error: null,
+  body: baseBody({
+    credentials: { token: 'none', sshKeyPath: 'none' },
+    watchers: [baseWatcher({
+      lastPoll: iso(28 * 60000),
+      lastError: 'To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.',
+      lastErrorKind: 'auth',
+      lastErrorAt: iso(28 * 60000),
+      consecutiveFailures: 1,
+      history: [],
+    })],
+  }),
+}
+
 // hook 槽顺序必须与 client.js 里 SuperagentPage 的 useState 顺序完全一致：
 // snap, tab, notice, form, token, goalDraft, goalTouched, [], editing, draft, search,
 // glossary, update, checking, settingsSection
@@ -388,19 +424,29 @@ const editingHooks = (dirty = false, snap = snapshot) => {
   hooks[9] = { ...editDraft, goal: dirty ? sample('修改后的目标', 'Objectif modifié') : editDraft.goal }
   return hooks
 }
-const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = sample('主理鱼', 'SuperAgent') } = {}) => [
-  snap, tab, notice, blankForm, '', '', false, [], null, {}, '', glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // 末尾：ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
+const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = sample('主理鱼', 'SuperAgent'), search = '' } = {}) => [
+  snap, tab, notice, blankForm, '', '', false, [], null, {}, search, glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // 末尾：ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
   tabName,
   '',
 ]
 
 const ONLY_NAME = (process.argv.find((a) => a.startsWith('--only=')) || '').slice('--only='.length)
+// --only=Nom sous-chaîne ; --only==Nom exact. Le mode exact sert aux captures ciblées :
+// un sous-ensemble de scénarios sans le dialog de confirmation, dont le voile fixed
+// assombrirait toute la page dans une capture pleine hauteur.
+const matchesOnly = (name) => (ONLY_NAME.startsWith('=') ? name === ONLY_NAME.slice(1) : name.includes(ONLY_NAME))
+// Issue 145 : largeur de cadre imposée pour les captures statiques (390 / 700 / 1366 px).
+const FRAME_WIDTH_ARG = process.argv.find((a) => a.startsWith('--width=')) || ''
+const FRAME_WIDTH = /^\d+$/.test(FRAME_WIDTH_ARG.slice('--width='.length)) ? FRAME_WIDTH_ARG.slice('--width='.length) : ''
 
-const modularHooks = ({ detail = false, confirm = false, snap = snapshot } = {}) => {
-  const hooks = deskHooks({ tab: 'modular', snap })
-  hooks[24] = 'all'
-  hooks[25] = detail ? 'ticket:github:MYCF711/dsh-session-superagent#67' : null
-  if (confirm) hooks[26] = true
+const modularHooks = ({ detail = false, confirm = false, snap = snapshot, search = '' } = {}) => {
+  const hooks = deskHooks({ tab: 'modular', snap, search })
+  // SuperagentPage consomme 25 états (0–24) ; les hooks de ModularView commencent donc
+  // à 25 (ticketFilter) puis 26 (selectedTicketId). L'ancien 24/25 désalignait la vue :
+  // le filtre lisait null et la liste Salles des aperçus affichait « Aucun ticket ».
+  hooks[25] = 'all'
+  hooks[26] = detail ? 'ticket:github:MYCF711/dsh-session-superagent#67' : null
+  if (confirm) hooks[27] = true
   return hooks
 }
 const scenarios = [
@@ -411,6 +457,9 @@ const scenarios = [
   { name: sample('模块化任务', 'Salles'), hooks: modularHooks() },
   { name: sample('模块化任务（Ticket 详情）', 'Salles · Détail du ticket'), hooks: modularHooks({ detail: true }) },
   { name: sample('模块化任务（停止确认）', 'Salles · Confirmation de l’arrêt'), hooks: modularHooks({ confirm: true }) },
+  // Issue 146 : la recherche du panneau s'applique aux tickets de Salles — ici sans
+  // résultat : état vide explicite + « Effacer la recherche ».
+  { name: sample('模块化任务（搜索无结果）', 'Salles · Recherche sans résultat'), hooks: modularHooks({ search: 'introuvable' }) },
   { name: sample('触发', 'Déclencheurs'), hooks: deskHooks({ tab: 'trigger' }) },
   // 页签名称：这一帧展示「已保存」的样子（输入框里就是生效中的名字；保存按钮因无改动而禁用、
   // 恢复默认可点）。不注入 toast：成功提示走 useToast 的 toastView 槽，不能拿错误色的 notice 冒充。
@@ -429,6 +478,8 @@ const scenarios = [
   // 空态 / 错误态 / 暂停态：这三态以前没有出过图，各自出 shot-empty / shot-error / shot-paused
   { name: sample('空态（无守）', 'Aucun suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
   { name: sample('错误态（守失败）', 'Suivi en erreur'), hooks: deskHooks({ snap: errorSnapshot }) },
+  // Issue 148 : gh non connecté au premier poll — guidance vers les identifiants.
+  { name: sample('gh 未连接（首次轮询）', 'gh non connecté (premier poll)'), hooks: deskHooks({ snap: ghMissingSnapshot }) },
   { name: sample('暂停态（已停用）', 'Suivi suspendu'), hooks: deskHooks({ snap: pausedSnapshot }) },
   { name: sample('轮询停摆（headless）', 'Vérifications interrompues en mode sans interface'), hooks: deskHooks({ snap: stalledSnapshot }) },
   { name: sample('读取失败', 'Échec du chargement'), hooks: [{ loading: false, error: 'Failed to fetch', body: null }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
@@ -441,7 +492,7 @@ const orbitWatchers = [
   { repo: 'acme/web', sessionId: 'session-7f7155cf-20f0-4d9a', title: sample('前端修 bug', 'Corriger un défaut de l’interface'), enabled: true, intervalSec: 60, lastPoll: new Date(Date.now() - 5000).toISOString(), consecutiveFailures: 2, nextAt: new Date(Date.now() + 45000).toISOString(), lastError: sample('GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）', 'API GitHub : 401. Reconnectez-vous avec gh auth login ou saisissez un jeton dans le panneau.') },
 ]
 
-const shown = ONLY_NAME ? scenarios.filter((s) => s.name.includes(ONLY_NAME)) : scenarios
+const shown = ONLY_NAME ? scenarios.filter((s) => matchesOnly(s.name)) : scenarios
 const sessionSnapshot = {
   ...snapshot,
   body: {
@@ -455,7 +506,7 @@ const sessionScenarios = [
   { name: sample('会话右栏 · 行内编辑', 'Panneau de session · Édition sur place'), hooks: editingHooks(false, sessionSnapshot) },
   { name: sample('会话右栏 · 空态', 'Panneau de session sans suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
 ]
-const sessionShown = ONLY_NAME ? sessionScenarios.filter((s) => s.name.includes(ONLY_NAME)) : sessionScenarios
+const sessionShown = ONLY_NAME ? sessionScenarios.filter((s) => matchesOnly(s.name)) : sessionScenarios
 
 // 兜底 token：**必须用真名**（旧版这里写的是 --dsw-alias-border-default / success-500 / accent-primary，
 // 宿主机上根本没有这些名字，所以预览一直是"没上色"的假象）。浅色/深色两套，供离线看布局用。
@@ -509,7 +560,10 @@ const sessionSectionsForTheme = sessionShown.map((scenario) => {
   hookQueue = scenario.hooks
   hookIndex = 0
   const tree = SessionDesk({ sessionId: 's1' })
-  return '<h2 class="preview-title">' + scenario.name + '</h2>' + '<div class="preview-frame">' + render(tree) + '</div>'
+  // #129 : le volet de session est un cadre à part — il reprend sa largeur réelle
+  // (520 px en bureau, 350 px en mode étroit, d'après le banc de session du dépôt)
+  // pour que ses sélecteurs CSS dédiés s'appliquent enfin dans l'aperçu.
+  return '<h2 class="preview-title">' + scenario.name + '</h2>' + '<div class="preview-frame preview-frame--session">' + render(tree) + '</div>'
 }).join('')
 
 const headerSection = (() => {
@@ -555,6 +609,17 @@ const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板
   + (process.argv.includes('--mobile') ? '.preview-frame{width:600px !important}' : '')
   + '.preview-frame{width:900px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l3);'
   + 'border-radius:12px;min-height:120px;max-height:820px;overflow:auto;color:var(--dsw-alias-label-primary)}'
+  // #129 : largeur réelle du volet de session — 520 px en bureau (banc de session : minmax(0,520px)) ;
+  // en mode étroit le banc passe à 50vw, soit 350 px à 700 px de viewport. La règle sans !important
+  // suit .preview-frame ; la règle mobile suit la règle 600px !important et gagne à l'ordre source.
+  + '.preview-frame--session{width:520px}'
+  + (process.argv.includes('--mobile') ? '.preview-frame--session{width:350px !important}' : '')
+  // Issue 145 : --width=N impose la largeur de tous les cadres (captures statiques).
+  + (FRAME_WIDTH ? '.preview-frame{width:' + FRAME_WIDTH + 'px !important}' : '')
+  // Captures de formulaires longs : le cadre a max-height:820px + overflow:auto (comme le
+  // volet réel) — --frame-tall lève cette limite pour qu'une capture statique montre
+  // l'intégralité du formulaire (sinon le contrôle concerné reste sous le repli).
+  + (process.argv.includes('--frame-tall') ? '.preview-frame{max-height:none!important}' : '')
   + '.dt-page{height:auto!important;max-height:none!important}'
   + '.preview-popover svg{width:20px;height:20px;display:block}'
   + '.preview-popover button{height:20px}'
@@ -576,6 +641,12 @@ const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板
     ? (process.argv.includes('--dark') ? themePopover(sample('深色主题', 'Thème sombre'), darkTokens) : themePopover(sample('浅色主题', 'Thème clair'), lightTokens) + themePopover(sample('深色主题', 'Thème sombre'), darkTokens))
     : (process.argv.includes('--dark') ? themeBlock(sample('深色主题', 'Thème sombre'), darkTokens) : themeBlock(sample('浅色主题', 'Thème clair'), lightTokens) + themeBlock(sample('深色主题', 'Thème sombre'), darkTokens)))
 
-writeFileSync(outArg, html)
+// #129 : chaque cadre reçoit un identifiant distinct (preview-frame-N), attribué dans l'ordre
+// du document — les deux thèmes partagent le même fichier, les identifiants restent donc uniques.
+// Les outils de mesure ciblent ainsi un cadre précis sans deviner sa position.
+let frameSerial = 0
+const identifiedHtml = html.replace(/<div class="preview-frame/g, () => '<div id="preview-frame-' + (++frameSerial) + '" class="preview-frame')
+
+writeFileSync(outArg, identifiedHtml)
 console.log(sample('已写出：', 'Fichier généré : ') + outArg)
-console.log(sample('字节：', 'Taille en octets : ') + Buffer.byteLength(html))
+console.log(sample('字节：', 'Taille en octets : ') + Buffer.byteLength(identifiedHtml))

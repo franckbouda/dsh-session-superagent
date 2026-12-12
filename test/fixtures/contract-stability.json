@@ -285,5 +285,23 @@
       "moved": "stable",
       "error": "optional"
     }
+  },
+  "modular_records": {
+    "record": {
+      "id": "stable",
+      "threadKey": "stable",
+      "status": "stable",
+      "ownerSessionId": "stable",
+      "workdir": "stable",
+      "assignmentId": "stable",
+      "resumeCount": "stable",
+      "createdAt": "stable",
+      "updatedAt": "stable",
+      "endedAt": "stable",
+      "endReason": "stable",
+      "title": "stable",
+      "history": "stable",
+      "historyCount": "stable"
+    }
   }
 }

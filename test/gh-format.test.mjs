@@ -19,6 +19,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { classifyGhError, parseGhInclude, paginateGhIssues } from '../lib/gh-format.js'
+import { serverCopy } from '../lib/server-copy.js'
 
 // 真实 Gitee 404 页的骨架（原页 7187 字节，这里只留分类要用的那几行，其余是 CSS / JS / 页脚）。
 const GITEE_HTML_404 = [
@@ -92,6 +93,33 @@ test('Gitee 429：只有状态行也要归 ratelimit（不是「没归类」）'
     assert.ok(why.hint.length > 0, text + ' 缺下一步')
     assert.match(why.hint, /等/, text + ' 的提示要告诉客户「等」：' + why.hint)
   }
+})
+
+// #148 : l'invitation standard de gh quand le profil n'a aucun compte (premier poll sur
+// un profil de test sans connexion gh). Reproduction réelle 2026-12-11, gh 2.106.1 avec
+// GH_CONFIG_DIR vide — les trois commandes (api / pr / issue) répondent :
+//   To get started with GitHub CLI, please run:  gh auth login
+//   Alternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.
+// Avant correctif ce message tombait dans le repli « other » : le panneau affichait
+// « Erreur non classée » au lieu de guider vers les identifiants.
+test('#148 : l’invitation standard de gh sans compte est classée auth', () => {
+  const standard = 'To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.'
+  const why = classifyGhError(standard)
+  assert.equal(why.kind, 'auth', 'l’invitation gh sans compte doit être classée auth, réel ' + why.kind)
+  assert.ok(why.hint.includes('gh auth login'), 'l’indication doit pointer gh auth login：' + why.hint)
+  // L'explication française existe dans le catalogue serveur — sinon le panneau affiche du chinois.
+  const fr = classifyGhError(standard, serverCopy('fr'))
+  assert.equal(fr.kind, 'auth')
+  assert.notEqual(fr.hint, why.hint, 'l’explication française manque')
+  assert.ok(!/\p{Script=Han}/u.test(fr.hint), 'l’indication française ne doit pas contenir de chinois：' + fr.hint)
+})
+
+test('#148 : les erreurs réseau et quota gardent leurs catégories (la règle auth ne déborde pas)', () => {
+  assert.equal(classifyGhError('EOF').kind, 'network')
+  assert.equal(classifyGhError('dial tcp: lookup api.github.com: no such host').kind, 'network')
+  assert.equal(classifyGhError('HTTP 429').kind, 'ratelimit')
+  assert.equal(classifyGhError('429 Too Many Requests').kind, 'ratelimit')
+  assert.equal(classifyGhError('HTTP 401: Bad credentials').kind, 'auth')
 })
 
 test('GitHub 的报错不能被 Gitee 规则抢走（措辞边界）', () => {
