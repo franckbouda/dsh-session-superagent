@@ -24,7 +24,7 @@ function registeredToolNames() {
   return names
 }
 
-test('skill-pack：严格解析 frontmatter，CRLF 归一且返回冻结对象', () => {
+test('skill-pack : analyse stricte du frontmatter, CRLF normalisé et objet gelé en retour', () => {
   const pack = parseSkillPack(sourceWith('Use `github` for reads.\nNext line.\n').replaceAll('\n', '\r\n'))
   assert.equal(pack.name, GITHUB_SKILL_NAME)
   assert.equal(pack.description, 'Test GitHub operations.')
@@ -33,7 +33,7 @@ test('skill-pack：严格解析 frontmatter，CRLF 归一且返回冻结对象',
   assert.equal(Object.isFrozen(pack), true)
 })
 
-test('skill-pack：空文件、形状漂移、非法名称与空正文都明确失败', () => {
+test('skill-pack : fichier vide, dérive de forme, nom invalide et corps vide échouent explicitement', () => {
   assert.throws(() => parseSkillPack('  '), (error) => error.code === 'SKILL_EMPTY')
   assert.throws(() => parseSkillPack('name: github'), (error) => error.code === 'SKILL_FRONTMATTER_INVALID')
   assert.throws(() => parseSkillPack(sourceWith('body', 'Bad_Name')), (error) => error.code === 'SKILL_NAME_INVALID')
@@ -42,7 +42,7 @@ test('skill-pack：空文件、形状漂移、非法名称与空正文都明确�
   assert.throws(() => parseSkillPack(extraField), (error) => error.code === 'SKILL_FRONTMATTER_INVALID')
 })
 
-test('skill-pack：磁盘读取通过显式端口注入，读取异常保留 cause', () => {
+test('skill-pack : la lecture disque passe par un port injecté explicitement, les exceptions de lecture conservent la cause', () => {
   const pack = loadSkillPack('virtual/SKILL.md', (path, encoding) => {
     assert.equal(path, 'virtual/SKILL.md')
     assert.equal(encoding, 'utf8')
@@ -58,7 +58,7 @@ test('skill-pack：磁盘读取通过显式端口注入，读取异常保留 cau
   assert.throws(() => loadSkillPack('x'), /requires readFile/)
 })
 
-test('skill-pack：工具引用去重并校验 available tools，不存在的名字 fail loud', () => {
+test('skill-pack : les références d’outils sont dédupliquées et validées contre les outils disponibles ; un nom inexistant échoue bruyamment', () => {
   const pack = parseSkillPack(sourceWith('Use `github`, then `watch_ack`; `github` may be repeated.'))
   assert.deepEqual(skillToolReferences(pack), ['github', 'watch_ack'])
   const result = validateSkillPack(pack, new Set(['github', 'watch_ack']), { requiredTools: ['watch_ack'] })
@@ -77,10 +77,10 @@ test('skill-pack：工具引用去重并校验 available tools，不存在的名
   })
 })
 
-test('GitHub skill：真实随包文本只引用 lib/index.js 实际注册的工具', () => {
+test('Skill GitHub : le vrai texte embarqué ne référence que les outils réellement enregistrés par lib/index.js', () => {
   const available = registeredToolNames()
   for (const name of ['github', 'repo_here', 'watch_ack', 'watch_pr_ack', 'watch_status', 'watch_trace']) {
-    assert.equal(available.has(name), true, `test probe must discover registered tool ${name}`)
+    assert.equal(available.has(name), true, 'La sonde de test doit découvrir l’outil enregistré ' + name)
   }
   const pack = loadSkillPack(GITHUB_SKILL_PATH, (path, encoding) => {
     return readFileSync(new URL('../' + path, import.meta.url), encoding)
@@ -91,7 +91,7 @@ test('GitHub skill：真实随包文本只引用 lib/index.js 实际注册的工
   assert.deepEqual([...checked.tools].sort(), ['github', 'repo_here', 'watch_ack', 'watch_pr_ack', 'watch_status', 'watch_trace'].sort())
 })
 
-test('GitHub skill：名称契约不能被其他 skill 混用', () => {
+test('Skill GitHub : le contrat de nom ne peut pas être brouillé par un autre skill', () => {
   const pack = parseSkillPack(sourceWith('Use `github`.'))
   assert.throws(() => validateGithubSkillPack({ ...pack, name: 'other-skill' }, ['github']), (error) => {
     assert.equal(error.code, 'SKILL_NAME_MISMATCH')
