@@ -431,6 +431,10 @@ const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary 
 ]
 
 const ONLY_NAME = (process.argv.find((a) => a.startsWith('--only=')) || '').slice('--only='.length)
+// --only=Nom sous-chaîne ; --only==Nom exact. Le mode exact sert aux captures ciblées :
+// un sous-ensemble de scénarios sans le dialog de confirmation, dont le voile fixed
+// assombrirait toute la page dans une capture pleine hauteur.
+const matchesOnly = (name) => (ONLY_NAME.startsWith('=') ? name === ONLY_NAME.slice(1) : name.includes(ONLY_NAME))
 // Issue 145 : largeur de cadre imposée pour les captures statiques (390 / 700 / 1366 px).
 const FRAME_WIDTH_ARG = process.argv.find((a) => a.startsWith('--width=')) || ''
 const FRAME_WIDTH = /^\d+$/.test(FRAME_WIDTH_ARG.slice('--width='.length)) ? FRAME_WIDTH_ARG.slice('--width='.length) : ''
@@ -488,7 +492,7 @@ const orbitWatchers = [
   { repo: 'acme/web', sessionId: 'session-7f7155cf-20f0-4d9a', title: sample('前端修 bug', 'Corriger un défaut de l’interface'), enabled: true, intervalSec: 60, lastPoll: new Date(Date.now() - 5000).toISOString(), consecutiveFailures: 2, nextAt: new Date(Date.now() + 45000).toISOString(), lastError: sample('GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）', 'API GitHub : 401. Reconnectez-vous avec gh auth login ou saisissez un jeton dans le panneau.') },
 ]
 
-const shown = ONLY_NAME ? scenarios.filter((s) => s.name.includes(ONLY_NAME)) : scenarios
+const shown = ONLY_NAME ? scenarios.filter((s) => matchesOnly(s.name)) : scenarios
 const sessionSnapshot = {
   ...snapshot,
   body: {
@@ -502,7 +506,7 @@ const sessionScenarios = [
   { name: sample('会话右栏 · 行内编辑', 'Panneau de session · Édition sur place'), hooks: editingHooks(false, sessionSnapshot) },
   { name: sample('会话右栏 · 空态', 'Panneau de session sans suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
 ]
-const sessionShown = ONLY_NAME ? sessionScenarios.filter((s) => s.name.includes(ONLY_NAME)) : sessionScenarios
+const sessionShown = ONLY_NAME ? sessionScenarios.filter((s) => matchesOnly(s.name)) : sessionScenarios
 
 // 兜底 token：**必须用真名**（旧版这里写的是 --dsw-alias-border-default / success-500 / accent-primary，
 // 宿主机上根本没有这些名字，所以预览一直是"没上色"的假象）。浅色/深色两套，供离线看布局用。
@@ -612,6 +616,10 @@ const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板
   + (process.argv.includes('--mobile') ? '.preview-frame--session{width:350px !important}' : '')
   // Issue 145 : --width=N impose la largeur de tous les cadres (captures statiques).
   + (FRAME_WIDTH ? '.preview-frame{width:' + FRAME_WIDTH + 'px !important}' : '')
+  // Captures de formulaires longs : le cadre a max-height:820px + overflow:auto (comme le
+  // volet réel) — --frame-tall lève cette limite pour qu'une capture statique montre
+  // l'intégralité du formulaire (sinon le contrôle concerné reste sous le repli).
+  + (process.argv.includes('--frame-tall') ? '.preview-frame{max-height:none!important}' : '')
   + '.dt-page{height:auto!important;max-height:none!important}'
   + '.preview-popover svg{width:20px;height:20px;display:block}'
   + '.preview-popover button{height:20px}'
