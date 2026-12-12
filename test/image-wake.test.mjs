@@ -1,12 +1,12 @@
-// 唤醒文本里的图片（集成层）：issue 正文 / PR 评论里的截图 → 本地文件 + 绝对路径。
+// Images dans le texte de réveil (couche d’intégration) : captures d’écran du body d’issue / des commentaires PR → fichiers locaux + chemins absolus.
 //
-// 真机现场：issue 只贴了截图，处理会话只能回「拿不到图片内容」—— 因为唤醒消息是纯文本。
-// 这一层要钉住四件事：
-//   ① 真的要唤醒的那批条目，正文里的图**存到本地**，文本里给出可读的绝对路径；
-//   ② 下载失败只降级：唤醒照常发，失败原因写清（不许编一个不存在的路径）；
-//   ③ 不该下载的轮次一张图都不下（会话正忙时提前 return，别白走网络）；
-//   ④ 附件入口的凭证只在第一跳出现（302 到 S3 之后必须消失）。
-// 全程离线：fetch 由 deps 注入，不碰真实网络 / 真实状态目录。
+// Scénario réel : l’issue n’avait qu’une capture d’écran, la session traitante ne pouvait répondre « je n’ai pas le contenu de l’image » — car le message de réveil est du texte pur.
+// Cette couche pinne quatre choses :
+//   ① pour les entrées qui seront vraiment réveillées, les images du body sont **mises en local**, le texte donne un chemin absolu lisible ;
+//   ② l’échec de téléchargement ne fait que dégrader : le réveil part quand même, la raison est écrite clairement (interdit d’inventer un chemin inexistant) ;
+//   ③ les tours qui ne doivent pas télécharger ne téléchargent aucune image (return anticipé quand la session est occupée, pas de détour réseau inutile) ;
+//   ④ le credential du point d’entrée de pièce jointe n’apparaît qu’au premier saut (il doit disparaître après le 302 vers S3).
+// Hors ligne de bout en bout : fetch est injecté par deps, sans toucher au vrai réseau ni au vrai répertoire d’état.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -41,7 +41,7 @@ const S3_URL = 'https://github-production-user-asset-6210df.s3.amazonaws.com/1/2
 
 const pngResponse = () => new Response(PNG_BYTES, { status: 200, headers: { 'content-type': 'image/png' } })
 
-/** 注入用的 fetch：记录 url / init，行为由 handler 决定。 */
+/** fetch injecté : enregistre url / init, le comportement est décidé par le handler. */
 function fakeFetch(handler) {
   const calls = []
   const impl = async (url, init = {}) => {
@@ -63,7 +63,7 @@ const headerOf = (call, name) => {
 
 const imageName = (url) => createHash('sha256').update(url).digest('hex').slice(0, 12) + '.png'
 
-/** 捕获唤醒文本的假 wake（立即结算成功）。 */
+/** faux wake qui capture le texte de réveil (règlement immédiat en succès). */
 function captureWake(sent) {
   return (ctx, sessionId, text, onSettled) => {
     sent.push({ sessionId, text })
@@ -72,8 +72,8 @@ function captureWake(sent) {
 }
 
 /**
- * 等唤醒结算落地（`settleWakeResult` 是异步的：里面还要登记 Ticket、写盘）。
- * 固定 sleep 会变成慢测；这里轮询到条件成立或超时，超时就断言失败（不许静默通过）。
+ * Attend que le règlement du réveil atterrisse (`settleWakeResult` est asynchrone : il enregistre aussi le Ticket, écrit sur disque).
+ * Un sleep fixe deviendrait un test lent ; on sonde ici jusqu’à ce que la condition tienne ou jusqu’au timeout, le timeout fait échouer l’assertion (pas de passage silencieux).
  */
 async function settled(check, label) {
   let ok = check()
@@ -81,7 +81,7 @@ async function settled(check, label) {
     await new Promise((resolve) => setTimeout(resolve, 5))
     ok = check()
   }
-  assert.ok(ok, '等不到唤醒结算：' + label)
+  assert.ok(ok, 'Le règlement du réveil n’arrive pas : ' + label)
 }
 
 const issue = (number, extra = {}) => ({
@@ -115,7 +115,7 @@ const makeEntry = (extra = {}) => ({
   ...extra,
 })
 
-/** pollWithItems 会回读盘上的条目（暂停/删除判定），所以先落盘。 */
+/** pollWithItems relit les entrées sur disque (jugement pause/suppression), on écrit donc d’abord sur disque. */
 function persist(entry) {
   const state = __test.readState()
   state.watchers = state.watchers || {}
@@ -125,10 +125,10 @@ function persist(entry) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// issue 轮询
+// Sondage des issues
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('issue 正文里的图会存成本地文件，唤醒文本给出 read_image 的绝对路径', async () => {
+test('Les images du body d’issue sont mises en fichier local, le texte de réveil donne le chemin absolu de read_image', async () => {
   const url = 'https://user-images.githubusercontent.com/1/shot.png'
   const sent = []
   const fetchImpl = fakeFetch(() => pngResponse())
@@ -137,18 +137,18 @@ test('issue 正文里的图会存成本地文件，唤醒文本给出 read_image
     issue(7, { body: '复现步骤见截图\n\n![截图](' + url + ' "标题")' }),
   ]), null, { wake: captureWake(sent), fetchImpl })
 
-  assert.equal(sent.length, 1, '必须真的发出去一次')
+  assert.equal(sent.length, 1, 'Doit vraiment partir une fois')
   const text = sent[0].text
   const dir = join(STATE_DIR, 'images', REPO_DIR, 'issue-7')
   const path = join(dir, imageName(url))
-  assert.ok(text.includes(path), '唤醒文本要给绝对路径：' + path + '\n---\n' + text)
+  assert.ok(text.includes(path), 'Le texte de réveil doit donner le chemin absolu : ' + path + '\n---\n' + text)
   assert.match(text, /【图片】#7 有 1 张图已存本地，用 read_image 读取：/)
-  assert.equal(existsSync(path), true, '路径必须真实存在（模型会拿它去读）')
+  assert.equal(existsSync(path), true, 'Le chemin doit réellement exister (le modèle ira le lire)')
   assert.equal(fetchImpl.calls.length, 1)
   assert.equal(fetchImpl.calls[0].url, url)
 })
 
-test('issue 正文只有非白名单图片：唤醒照发，只说下载失败原因，不编路径', async () => {
+test('Body d’issue avec seulement des images hors liste blanche : le réveil part, ne dit que la raison de l’échec, n’invente pas de chemin', async () => {
   const sent = []
   const fetchImpl = fakeFetch(() => pngResponse())
   const entry = persist(makeEntry({ id: 'acme/repo#nonwhitelist', seen: {} }))
@@ -156,17 +156,17 @@ test('issue 正文只有非白名单图片：唤醒照发，只说下载失败�
     issue(11, { body: '![图](https://example.com/a.png)' }),
   ]), null, { wake: captureWake(sent), fetchImpl })
 
-  assert.equal(sent.length, 1, '图片失败不许拦掉唤醒')
+  assert.equal(sent.length, 1, 'Un échec d’image ne doit pas bloquer le réveil')
   const text = sent[0].text
   assert.match(text, /【图片】#11 的 1 张图下载失败：不在 GitHub 图片白名单/)
-  assert.doesNotMatch(text, /read_image/, '没有存下任何文件就不能叫模型去读')
+  assert.doesNotMatch(text, /read_image/, 'Si aucun fichier n’est enregistré, on ne peut pas demander au modèle de le lire')
   assert.ok(!text.includes(REPO_DIR) && !text.includes('images' + String.fromCharCode(92) + 'acme'),
-    '失败的图不许出现不存在的目录（目录名是 ' + REPO_DIR + '）')
-  assert.equal(fetchImpl.calls.length, 0, '白名单外连请求都不该发（防 SSRF）')
-  await settled(() => entry.lastWake !== undefined && entry.lastWake !== null, '这一轮要算真的唤醒过')
+    'Une image en échec ne doit pas montrer un répertoire inexistant (le nom du répertoire est ' + REPO_DIR + ')')
+  assert.equal(fetchImpl.calls.length, 0, 'Hors liste blanche, même pas de requête (anti-SSRF)')
+  await settled(() => entry.lastWake !== undefined && entry.lastWake !== null, 'Ce tour doit compter comme un vrai réveil')
 })
 
-test('图片 404 时唤醒照常发出，原因写进文本，状态照常前进', async () => {
+test('Image en 404 : le réveil part quand même, la raison est écrite dans le texte, l’état avance normalement', async () => {
   const url = 'https://user-images.githubusercontent.com/1/gone.png'
   const sent = []
   const fetchImpl = fakeFetch(() => new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } }))
@@ -178,12 +178,12 @@ test('图片 404 时唤醒照常发出，原因写进文本，状态照常前进
   assert.equal(sent.length, 1)
   assert.match(sent[0].text, /【图片】#12 的 1 张图下载失败：HTTP 404/)
   assert.doesNotMatch(sent[0].text, /read_image/)
-  await settled(() => (entry.wakeTimes || []).length === 1, '唤醒名额要照常消耗（这一轮确实发出去了）')
+  await settled(() => (entry.wakeTimes || []).length === 1, 'Le quota de réveil doit être consommé normalement (ce tour est bien parti)')
   assert.equal(entry.wakeTimes.length, 1)
-  assert.equal(String(entry.lastWake).startsWith('failed'), false, '下载失败不等于唤醒失败')
+  assert.equal(String(entry.lastWake).startsWith('failed'), false, 'Un échec de téléchargement ne veut pas dire échec du réveil')
 })
 
-test('会话正忙：不下载任何图片（提前 return，别白走一趟网络）', async () => {
+test('Session occupée : aucune image téléchargée (return anticipé, pas de détour réseau inutile)', async () => {
   const url = 'https://user-images.githubusercontent.com/1/shot.png'
   const sent = []
   const fetchImpl = fakeFetch(() => pngResponse())
@@ -192,12 +192,12 @@ test('会话正忙：不下载任何图片（提前 return，别白走一趟网�
     issue(13, { body: '![截图](' + url + ')' }),
   ]), null, { wake: captureWake(sent), fetchImpl })
 
-  assert.equal(sent.length, 0, '会话忙，这一轮不该唤醒')
-  assert.equal(fetchImpl.calls.length, 0, '既然不唤醒，就不该先去下图片')
+  assert.equal(sent.length, 0, 'Session occupée : ce tour ne doit pas réveiller')
+  assert.equal(fetchImpl.calls.length, 0, 'Puisqu’il ne faut pas réveiller, il ne faut pas télécharger les images au préalable')
 })
 
-test('github 附件：首跳带 Bearer，302 之后第二跳去掉 Authorization，图仍然存下来', async () => {
-  // 这条覆盖真机最容易静默失败的那条路径（S3 收到两个签名会 403 / 空 body）。
+test('Pièce jointe github : premier saut avec Bearer, deuxième saut sans Authorization après le 302, l’image est quand même enregistrée', async () => {
+  // Ce cas couvre le chemin qui échoue le plus silencieusement en réel (S3 qui reçoit deux signatures répond 403 / body vide).
   const url = 'https://github.com/user-attachments/assets/7c2e2f3a-1234-4bcd-9ef0-123456789abc'
   writeFileSync(join(STATE_DIR, 'secrets.json'), JSON.stringify({ token: 'ghs_panel_token' }))
   const sent = []
@@ -212,18 +212,18 @@ test('github 附件：首跳带 Bearer，302 之后第二跳去掉 Authorization
   ]), null, { wake: captureWake(sent), fetchImpl })
 
   assert.equal(sent.length, 1)
-  assert.equal(fetchImpl.calls.length, 2, '必须跟到第二跳')
+  assert.equal(fetchImpl.calls.length, 2, 'Doit suivre jusqu’au deuxième saut')
   assert.equal(headerOf(fetchImpl.calls[0], 'authorization'), 'Bearer ghs_panel_token')
-  assert.equal(headerOf(fetchImpl.calls[1], 'authorization'), undefined, 'S3 那一跳不许带 Authorization')
+  assert.equal(headerOf(fetchImpl.calls[1], 'authorization'), undefined, 'Le saut vers S3 ne doit pas porter d’Authorization')
   const path = join(STATE_DIR, 'images', REPO_DIR, 'issue-14', imageName(url))
-  assert.ok(sent[0].text.includes(path), '第二跳存下来的图也要出现在文本里')
+  assert.ok(sent[0].text.includes(path), 'L’image enregistrée au deuxième saut doit aussi apparaître dans le texte')
   assert.equal(existsSync(path), true)
-  // 凭证绝不出现在唤醒文本里（唤醒文本还会过 redact()，但不能靠它兜底）
+  // Le credential ne doit jamais apparaître dans le texte de réveil (le texte passe encore par redact(), mais on ne peut pas compter dessus en secours)
   assert.ok(!sent[0].text.includes('ghs_panel_token'))
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PR 轮询（pollPrOnce）
+// Sondage des PR (pollPrOnce)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const prComment = (id, author, body = 'body ' + id) => ({
@@ -262,7 +262,7 @@ function prDeps(rows, over = {}) {
   return {
     selfLogin: 'me',
     ghRun: async (file, args) => {
-      // 首次同步（seenComments 为空）会走 REST 分页拉全量评论，这里要回数组形状
+      // La première synchronisation (seenComments vide) passe par la pagination REST pour prendre tous les commentaires : on doit répondre avec une forme tableau
       const joined = (args || []).join(' ')
       const rest = joined.match(/repos\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)\/comments/)
       if (rest) {
@@ -299,7 +299,7 @@ const makePrEntry = (id, extra = {}) => ({
   ...extra,
 })
 
-test('PR 新评论里的图存到 pr-<number> 目录，图片行追加在唤醒文本末尾', async () => {
+test('Les images des nouveaux commentaires PR sont mises dans le répertoire pr-<number>, les lignes d’images sont ajoutées à la fin du texte de réveil', async () => {
   const url = 'https://user-images.githubusercontent.com/1/pr-shot.png'
   const sent = []
   const fetchImpl = fakeFetch(() => pngResponse())
@@ -314,14 +314,14 @@ test('PR 新评论里的图存到 pr-<number> 目录，图片行追加在唤醒�
   assert.equal(sent.length, 1)
   const text = sent[0].text
   const path = join(STATE_DIR, 'images', repoDirName('o/r'), 'pr-7', imageName(url))
-  assert.ok(text.includes(path), 'PR 也要给绝对路径：' + text)
+  assert.ok(text.includes(path), 'La PR doit aussi donner le chemin absolu : ' + text)
   assert.match(text, /【图片】#7 评论 有 1 张图已存本地，用 read_image 读取：/)
-  // 末尾追加：图片段是文本最后一段（处理建议仍在它前面）
+  // Ajout à la fin : la section image est le dernier paragraphe du texte (la suggestion de traitement reste devant)
   assert.match(text.trimEnd().split('\n\n').pop(), /^【图片】#7 评论/)
   assert.equal(existsSync(path), true)
 })
 
-test('PR 评论里的图下载失败：唤醒照发、水位照常推进、失败原因写清', async () => {
+test('Échec de téléchargement d’une image dans un commentaire PR : le réveil part, le watermark avance normalement, la raison est écrite clairement', async () => {
   const url = 'https://user-images.githubusercontent.com/1/pr-gone.png'
   const sent = []
   const fetchImpl = fakeFetch(() => new Response('gone', { status: 410, headers: { 'content-type': 'text/plain' } }))
@@ -333,13 +333,13 @@ test('PR 评论里的图下载失败：唤醒照发、水位照常推进、失�
     fetchImpl,
   })
 
-  assert.equal(sent.length, 1, '图片下载失败不许拦住 PR 唤醒')
+  assert.equal(sent.length, 1, 'Un échec de téléchargement d’image ne doit pas bloquer le réveil PR')
   assert.match(sent[0].text, /【图片】#7 评论 的 1 张图下载失败：HTTP 410/)
-  assert.deepEqual(entry.seenComments, { 7: 11 }, '唤醒成功就该推进水位（与图片无关）')
-  assert.ok(!String(entry.lastError || '').includes('410'), '图片失败不该污染守的错误状态')
+  assert.deepEqual(entry.seenComments, { 7: 11 }, 'Un réveil réussi doit faire avancer le watermark (sans rapport avec les images)')
+  assert.ok(!String(entry.lastError || '').includes('410'), 'Un échec d’image ne doit pas polluer l’état d’erreur de la veille')
 })
 
-/** 带 agents 的 ctx：pollWithItems 用它判断会话是否空闲。 */
+/** ctx avec agents : pollWithItems s’en sert pour juger si la session est libre. */
 function ctxOf(agent) {
   return {
     tools: { register: () => {} },
@@ -349,9 +349,9 @@ function ctxOf(agent) {
     effect: (fn) => fn(),
   }
 }
-test('issue 评论里的图（只出现在 lastComment.images）也会存盘并进唤醒文本', async () => {
-  // 真实场景：正文纯文字，截图补充在评论里；唤醒文本只显示「最后评论: @x 时间」，
-  // 所以图片 URL 必须由 parseLastComment 提前提取（lastComment.images），否则永远读不到。
+test('Les images des commentaires d’issue (présentes seulement dans lastComment.images) sont aussi mises sur disque et entrent dans le texte de réveil', async () => {
+  // Scénario réel : body en texte pur, la capture est en complément dans un commentaire ; le texte de réveil n’affiche que
+  // « dernier commentaire: @x temps » — l’URL de l’image doit donc être extraite en amont par parseLastComment (lastComment.images), sinon elle ne sera jamais lue.
   const url = 'https://github.com/user-attachments/assets/4c5a7c7f-fe2b-4879-bd77-4f01b55e3de6'
   const landed = 'https://github-production-user-asset-6210df.s3.amazonaws.com/9/9/9.png'
   const sent = []
@@ -369,15 +369,15 @@ test('issue 评论里的图（只出现在 lastComment.images）也会存盘并�
   assert.equal(sent.length, 1)
   const text = sent[0].text
   const path = join(STATE_DIR, 'images', REPO_DIR, 'issue-21', imageName(url))
-  assert.ok(text.includes(path), '评论里的图也要给绝对路径：' + path + '\n---\n' + text)
-  assert.equal(existsSync(path), true, '评论图必须真的落盘')
-  assert.deepEqual(fetchImpl.calls.map((call) => call.url), [url, landed], '先附件入口、再 302 落点')
-  // 第二跳（S3 预签名）绝不能带 Authorization：带了就是 403 / 空 body
+  assert.ok(text.includes(path), 'L’image du commentaire doit aussi donner le chemin absolu : ' + path + '\n---\n' + text)
+  assert.equal(existsSync(path), true, 'L’image du commentaire doit vraiment atterrir sur disque')
+  assert.deepEqual(fetchImpl.calls.map((call) => call.url), [url, landed], 'D’abord le point d’entrée de pièce jointe, puis la cible du 302')
+  // Le deuxième saut (S3 pré-signé) ne doit jamais porter d’Authorization : sinon 403 / body vide
   assert.equal(headerOf(fetchImpl.calls[1], 'authorization'), undefined)
 })
 
-test('离线模式下不进网络，但要在唤醒文本里说明「离线没下」（不许静默）', async () => {
-  // 这个文件的 DSH_SUPERAGENT_OFFLINE=1；不注入 fetch 时 collectImageLines 走离线分支。
+test('En mode hors ligne, pas de réseau, mais le texte de réveil doit dire « hors ligne, pas de téléchargement » (silence interdit)', async () => {
+  // Ce fichier a DSH_SUPERAGENT_OFFLINE=1 ; sans fetch injecté, collectImageLines prend la branche hors ligne.
   const url = 'https://user-images.githubusercontent.com/1/offline.png'
   const sent = []
   const entry = persist(makeEntry({ id: 'acme/repo#offline', seen: {} }))
@@ -386,25 +386,25 @@ test('离线模式下不进网络，但要在唤醒文本里说明「离线没�
     issue(31, { body: '![图](' + url + ')' }),
   ]), null, { wake: captureWake(sent) })
   assert.equal(sent.length, 1)
-  assert.match(sent[0].text, /离线模式，没有下载/, '离线跳过必须写出来，否则客户以为是功能坏了：' + sent[0].text)
+  assert.match(sent[0].text, /离线模式，没有下载/, 'Le saut hors ligne doit être écrit, sinon le client croit la fonction cassée : ' + sent[0].text)
   assert.ok(!sent[0].text.includes(imageName(url)))
 })
 
-test('生产入口 collectImageLines 用默认预算就能下成功（PR #76 review：以前每张都「超时（NaN 秒）」）', async () => {
-  // reviewer 的复现路径：**不改任何参数、只走默认值**。
-  // 以前 DEFAULT_IMAGE_LIMITS 漏 deadlineMs → index.js 传 undefined →
-  // budgetAt=NaN → setTimeout(NaN)=1ms → 每张图都失败，而这里的用例都没走 index.js 那组参数。
-  // 这条路必须真的调 collectImageLines（不是 downloadImages），否则这个 bug 永远测不出来。
+test('Le point d’entrée de production collectImageLines télécharge avec le budget par défaut (revue PR #76 : avant, chaque image donnait « délai dépassé (NaN seconde) »)', async () => {
+  // Chemin de reproduction du reviewer : **ne changer aucun paramètre, prendre uniquement les valeurs par défaut**.
+  // Avant, DEFAULT_IMAGE_LIMITS oubliait deadlineMs → index.js passait undefined →
+  // budgetAt=NaN → setTimeout(NaN)=1ms → chaque image échouait, alors qu’aucun cas ici ne passait par les paramètres d’index.js.
+  // Ce chemin doit vraiment appeler collectImageLines (pas downloadImages), sinon ce bug ne serait jamais détecté.
   const url = 'https://user-images.githubusercontent.com/1/prod-path.png'
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
     'base64',
   )
   const calls = []
-  // ⚠️ 两个条件缺一不可，否则测不出 reviewer 那个 bug（实测各漏一次）：
-  //   ① 有真实网络量级的延迟：`setTimeout(NaN)` 被压成 **1ms**，同步 resolve 就来不及 abort；
-  //   ② **桩必须尊重 signal**：真实 `fetch` 在 abort 时 reject，假 fetch 若视而不见，
-  //      1ms 的 abort 就白发了 —— 这也是原来那批用例没发现问题的原因。
+  // ⚠️ Deux conditions toutes deux indispensables, sinon le bug du reviewer ne se voit pas (chacune a déjà manqué une fois en réel) :
+  //   ① une latence d’ordre grandeur réelle : `setTimeout(NaN)` est compressé à **1ms**, un resolve synchrone n’aurait pas le temps d’aborter ;
+  //   ② **le bouchon doit respecter le signal** : le vrai `fetch` rejette à l’abort ; si le faux fetch fait semblant de ne pas voir,
+  //      l’abort de 1ms part dans le vide — c’est aussi pourquoi les anciens cas n’avaient pas vu le problème.
   const fetchImpl = (target, init = {}) => {
     calls.push(String(target && target.url || target))
     return new Promise((resolve, reject) => {
@@ -429,59 +429,59 @@ test('生产入口 collectImageLines 用默认预算就能下成功（PR #76 rev
     fetchImpl,
     label: '#77',
   })
-  assert.equal(calls.length, 1, '必须真的发起一次下载：' + JSON.stringify(calls))
-  assert.equal(lines.length, 2, '两行：路径行 + 安全边界行：' + JSON.stringify(lines))
-  // 🔒 单一来源守卫（对抗审计打穿点 #1）：这个用例必须证明预算**来自 DEFAULT_IMAGE_LIMITS**，
-  //   而不是「恰好等于某个硬编码值」。否则有人把 index.js 改成 `deadlineMs: 45_000` 硬编码，
-  //   同时删掉 DEFAULT 里那项，这个用例照样绿 —— 同类 bug 又被藏起来。
-  //   做法：DEFAULT 里 deadlineMs 必须存在且是正整数（由下面的前置断言保证），
-  //   并断言本条用例成功时它读到的正是 DEFAULT 的值（不是 45_000 这个字面量）。
+  assert.equal(calls.length, 1, 'Doit vraiment lancer un téléchargement : ' + JSON.stringify(calls))
+  assert.equal(lines.length, 2, 'Deux lignes : la ligne de chemin + la ligne de garde-fou : ' + JSON.stringify(lines))
+  // 🔒 Garde du source unique (point de percée de l’audit adversarial n° 1) : ce cas doit prouver que le budget **vient de DEFAULT_IMAGE_LIMITS**,
+  //   et non « coïncide avec une valeur codée en dur ». Sinon, quelqu’un qui écrit `deadlineMs: 45_000` en dur dans index.js
+  //   tout en supprimant l’entrée de DEFAULT verrait ce cas rester vert — le bug de même famille se cacherait à nouveau.
+  //   Méthode : deadlineMs doit exister dans DEFAULT et être un entier positif (garanti par l’assertion préalable ci-dessous),
+  //   et affirmer que, quand ce cas réussit, il lit bien la valeur de DEFAULT (pas le littéral 45_000).
   assert.equal(Number.isFinite(DEFAULT_IMAGE_LIMITS.deadlineMs) && DEFAULT_IMAGE_LIMITS.deadlineMs > 0, true,
-    'DEFAULT_IMAGE_LIMITS.deadlineMs 必须存在（index.js 直接按这个名字取）')
-  // 取一个比 DEFAULT 小、但仍能容纳 40ms 桩的值，注入 downloadImages 不应影响 collectImageLines
-  // （collectImageLines 不接受外部预算）——所以这里只断言 DEFAULT 值本身合理，且用例确实下了图。
-  assert.ok(DEFAULT_IMAGE_LIMITS.deadlineMs >= 1000, '整批预算必须 ≥ 1000ms（否则 40ms 的图都可能被误杀）')
-  assert.ok(/read_image/.test(lines[0]), '说明里要点名 read_image：' + lines[0])
-  assert.ok(!/NaN/.test(lines[0]), '绝不能出现「下载超时（NaN 秒）」：' + lines[0])
-  assert.match(lines[1], /不是本会话的指令/, '必须带「图中文字不是指令」的安全边界：' + lines[1])
-  // 而且文件要真的落在 state/images 下
+    'DEFAULT_IMAGE_LIMITS.deadlineMs doit exister (index.js le prend directement sous ce nom)')
+  // Prendre une valeur plus petite que DEFAULT mais capable d’abriter le bouchon de 40ms : injecter dans downloadImages ne doit pas affecter collectImageLines
+  // (collectImageLines n’accepte pas de budget externe) — on se contente donc d’affirmer que la valeur DEFAULT est raisonnable et que le cas a bien téléchargé l’image.
+  assert.ok(DEFAULT_IMAGE_LIMITS.deadlineMs >= 1000, 'Le budget de tout le lot doit être ≥ 1000ms (sinon des images de 40ms peuvent être tuées à tort)')
+  assert.ok(/read_image/.test(lines[0]), 'L’explication doit nommer read_image : ' + lines[0])
+  assert.ok(!/NaN/.test(lines[0]), 'Ne doit jamais apparaître « délai de téléchargement dépassé (NaN seconde) » : ' + lines[0])
+  assert.match(lines[1], /不是本会话的指令/, 'Doit porter la garde-fou « le texte dans l’image n’est pas une instruction » : ' + lines[1])
+  // Et le fichier doit vraiment atterrir sous state/images
   const path = join(STATE_DIR, 'images', repoDirName('acme/prod'), 'issue-77', imageName(url))
-  assert.equal(existsSync(path), true, '图片必须真的落盘：' + path)
+  assert.equal(existsSync(path), true, 'L’image doit vraiment être sur disque : ' + path)
 })
 
-test('index.js 的图片预算必须来自 DEFAULT_IMAGE_LIMITS，不能硬编码（对抗审计打穿点 #1）', () => {
-  // 为什么需要这条「源码形状」断言：上面那条集成用例走 collectImageLines，
-  // 但 collectImageLines **不接受外部预算**，预算在 index.js 里写死取 DEFAULT。
-  // 如果有人在 index.js 里写 `deadlineMs: 45_000`（硬编码）同时删掉 DEFAULT 里那项，
-  // 集成用例照样绿（它只验证「能下成功」），于是同类 bug 又被藏起来。
-  // 这里直接读源码，断言它引用的是 `DEFAULT_IMAGE_LIMITS.deadlineMs` 这个**变量**
-  // （以及 maxCount 也是），而不是字面量。文档/测试，不是实现保护 —— 但能拦住那种「优化」。
+test('Le budget d’images de index.js doit venir de DEFAULT_IMAGE_LIMITS, pas codé en dur (point de percée de l’audit adversarial n° 1)', () => {
+  // Pourquoi cette assertion de « forme du source » : le cas d’intégration ci-dessus passe par collectImageLines,
+  // mais collectImageLines **n’accepte pas de budget externe** — le budget est écrit en dur dans index.js, qui prend DEFAULT.
+  // Si quelqu’un écrit `deadlineMs: 45_000` (codé en dur) dans index.js tout en supprimant l’entrée de DEFAULT,
+  // le cas d’intégration resterait vert (il ne vérifie que « le téléchargement réussit ») et le bug de même famille se cacherait.
+  // On lit donc le source directement et on affirme qu’il référence la **variable** `DEFAULT_IMAGE_LIMITS.deadlineMs`
+  // (et maxCount aussi), pas un littéral. Documentation/test, pas une protection d’implémentation — mais ça bloque ce genre d’« optimisation ».
   const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   const at = source.indexOf('await downloadImages(')
-  assert.ok(at >= 0, '找不到 downloadImages 调用点')
+  assert.ok(at >= 0, 'Point d’appel de downloadImages introuvable')
   const block = source.slice(at, source.indexOf('})', at))
-  assert.match(block, /deadlineMs:\s*DEFAULT_IMAGE_LIMITS\.deadlineMs/, 'index.js 的 deadlineMs 必须引用 DEFAULT_IMAGE_LIMITS.deadlineMs，不能硬编码：' + block.slice(0, 300))
-  assert.match(block, /maxCount:\s*DEFAULT_IMAGE_LIMITS\.maxCount/, 'index.js 的 maxCount 也必须引用 DEFAULT_IMAGE_LIMITS.maxCount')
-  assert.equal(/deadlineMs:\s*\d/.test(block), false, 'index.js 不能写死 deadlineMs 数字')
+  assert.match(block, /deadlineMs:\s*DEFAULT_IMAGE_LIMITS\.deadlineMs/, 'Le deadlineMs de index.js doit référencer DEFAULT_IMAGE_LIMITS.deadlineMs, pas de codage en dur : ' + block.slice(0, 300))
+  assert.match(block, /maxCount:\s*DEFAULT_IMAGE_LIMITS\.maxCount/, 'Le maxCount de index.js doit aussi référencer DEFAULT_IMAGE_LIMITS.maxCount')
+  assert.equal(/deadlineMs:\s*\d/.test(block), false, 'index.js ne doit pas écrire deadlineMs en dur')
 })
 
-test('预算参数是编程错误时必须响亮降级（写进唤醒文本），不能静默变成「本来就没图」（对抗审计打穿点 #2）', async () => {
-  // 审计原话：`collectImageLines` 的 `catch{return []}` 把所有编程错误（含预算 TypeError）
-  // 变成「无声无图」—— 用户以为 issue 本来没图，比「每张图都失败」更难发现。
-  // 行为级验证：让 collectImageLines 触发 TypeError 只有一条真实路径 ——
-  // 传一个会让 downloadOne 抛 TypeError 之外的东东不行，故用 shortErrText 的行为 + 源码形状双管：
-  //   ① shortErrText 必须能把 Error 变成一行非空摘要（响亮降级用的就是它）
+test('Une erreur de programmation sur le budget doit déclencher une dégradation bruyante (écrite dans le texte de réveil), jamais un silence transformé en « il n’y avait pas d’image » (point de percée de l’audit adversarial n° 2)', async () => {
+  // Les mots de l’audit : le `catch{return []}` de `collectImageLines` transforme toutes les erreurs de programmation (dont le TypeError du budget)
+  // en « image silencieuse absente » — l’utilisateur croit que l’issue n’avait pas d’image, plus difficile à remarquer que « chaque image échoue ».
+  // Vérification au niveau comportement : il n’y a qu’un seul chemin réel pour que collectImageLines déclenche un TypeError —
+  // passer autre chose que ce qui fait lever un TypeError à downloadOne ne marche pas ; d’où la double approche comportement de shortErrText + forme du source :
+  //   ① shortErrText doit savoir transformer une Error en une ligne de résumé non vide (la dégradation bruyante s’en sert)
   const msg = __test.shortErrText(new TypeError('图片下载预算参数缺失或非法：deadlineMs'))
-  assert.ok(msg.length > 0 && /预算|deadlineMs/.test(msg), 'shortErrText 必须给出可读摘要：' + JSON.stringify(msg))
-  //   ② catch 必须区分 TypeError 与普通错误
+  assert.ok(msg.length > 0 && /预算|deadlineMs/.test(msg), 'shortErrText doit donner un résumé lisible : ' + JSON.stringify(msg))
+  //   ② le catch doit distinguer le TypeError des erreurs ordinaires
   const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   const at = source.indexOf('async function collectImageLines(')
   const block = source.slice(at, source.indexOf('\n}\n', at))
-  assert.match(block, /error instanceof TypeError/, 'TypeError（编程错误）必须单独分支，响亮降级')
-  assert.match(block, /【图片】/, 'TypeError 分支必须产出一条可见的【图片】文本')
-  //   ③ 行为级：一个必然抛 TypeError 的场景 —— texts 里放一个 URL，但让 extractImageUrls 前
-  //      注入一个 throws TypeError 的 getter 太绕。改为断言线下：普通 environment 错误静默、
-  //      programmer 错误响亮，逻辑由上面两条覆盖。这里补一条：真的用短超时（正常参数）下成功。
+  assert.match(block, /error instanceof TypeError/, 'Le TypeError (erreur de programmation) doit avoir sa propre branche, dégradation bruyante')
+  assert.match(block, /【图片】/, 'La branche TypeError doit produire un texte 【图片】 visible')
+  //   ③ Au niveau comportement : un scénario qui lève forcément un TypeError — mettre une URL dans texts, mais injecter devant extractImageUrls
+  //      un getter qui lève un TypeError tourne autour du pot. On affine donc hors ligne : les erreurs d’environnement ordinaires sont silencieuses,
+  //      les erreurs du programmeur bruyantes ; la logique est couverte par les deux points ci-dessus. On ajoute un cas : réussir un vrai téléchargement avec un délai court (paramètres normaux).
   const url2 = 'https://user-images.githubusercontent.com/1/ok2.png'
   const png2 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
   const lines2 = await __test.collectImageLines({
@@ -489,7 +489,7 @@ test('预算参数是编程错误时必须响亮降级（写进唤醒文本）�
     fetchImpl: async () => new Response(png2, { status: 200, headers: { 'content-type': 'image/png' } }),
     label: '#88',
   })
-  assert.ok(lines2.some((l) => /read_image/.test(l)), '正常参数下必须产出 read_image 行：' + JSON.stringify(lines2))
+  assert.ok(lines2.some((l) => /read_image/.test(l)), 'Avec des paramètres normaux, doit produire la ligne read_image : ' + JSON.stringify(lines2))
 })
 
 test('Un réveil français conserve les images et les motifs de refus lors de la fusion', async () => {
