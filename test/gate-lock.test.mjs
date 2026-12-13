@@ -1,8 +1,8 @@
-// 门禁互斥锁：会「改坏再还原」的检查必须独占，否则两个进程交错会把注入当原件写回去。
-// 真机事故（2026-11-05）：client.js 永久留下 ZZ_DUP 两行、package.json 的 files 少两项、README 单测数变 9999。
+// Verrou exclusif des portes : les vérifications qui « cassent puis restaurent » doivent être exclusives, sinon deux processus entrelacés réécrivent l’injection comme s’il s’agissait de l’original.
+// Incident réel (2026-11-05) : deux lignes ZZ_DUP laissées en permanence dans client.js, deux entrées manquantes dans files de package.json, nombre de tests unitaires du README passé à 9999.
 //
-// 审核 M4：**这些用例绝不能碰仓库根的生产锁** —— `preflight` 的第一项就是 `node --test`，
-// 并行跑两次时第二次会删掉第一次正持有的锁（等于把事故重演一遍）。所以每条用例都显式传临时目录。
+// Audit M4 : **ces cas ne doivent jamais toucher au verrou de production à la racine du dépôt** — le premier élément de `preflight` est `node --test`,
+// et lorsqu’il est lancé deux fois en parallèle, la seconde exécution supprime le verrou que la première détient encore (ce qui revient à rejouer l’incident). Chaque cas passe donc explicitement un répertoire temporaire.
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,66 +12,66 @@ import test from 'node:test'
 
 import { acquireGate } from '../scripts/gate-lock.mjs'
 
-// 统一走 tempDir()（退出时自动清理）：本机规则要求测试不许自己 mkdtemp
+// tout passe par tempDir() (nettoyage automatique à la sortie) : les règles locales exigent que les tests ne fassent pas de mkdtemp eux-mêmes
 const tmpLock = () => join(tempDir('gate-lock-'), '.gate-lock')
 
-test('拿锁 → 目录存在 → 释放后消失', () => {
+test('acquisition du verrou → le répertoire existe → disparaît après libération', () => {
   const lockPath = tmpLock()
   const release = acquireGate('unit-basic', { quiet: true, lockPath })
-  assert.ok(existsSync(lockPath), '持锁期间锁目录必须存在')
+  assert.ok(existsSync(lockPath), 'le répertoire du verrou doit exister pendant qu’il est détenu')
   release()
-  assert.ok(!existsSync(lockPath), '释放后锁目录必须消失')
+  assert.ok(!existsSync(lockPath), 'le répertoire du verrou doit disparaître après libération')
 })
 
-test('重复释放不抛（finally 里会调两次）', () => {
+test('une libération répétée ne lève pas (elle est appelée deux fois dans finally)', () => {
   const release = acquireGate('unit-double', { quiet: true, lockPath: tmpLock() })
   release()
-  assert.doesNotThrow(() => release(), '第二次释放要静默')
+  assert.doesNotThrow(() => release(), 'la seconde libération doit être silencieuse')
 })
 
-test('陈旧锁（持有者进程已死）能被自动清理', () => {
+test('un verrou périmé (processus détenteur mort) doit pouvoir être nettoyé automatiquement', () => {
   const lockPath = tmpLock()
   mkdirSync(lockPath)
   writeFileSync(join(lockPath, 'owner.json'), JSON.stringify({
     name: 'stale', pid: 999999, at: new Date(Date.now() - 3600_000).toISOString(),
   }))
   const release = acquireGate('unit-stale', { quiet: true, timeoutMs: 3000, lockPath })
-  // 审核 T23：以前只断言 existsSync —— 那个目录是**测试自己**刚 mkdir 的，恒真。
-  // 真正的判据是「owner.json 换成了当前进程」。
+  // Audit T23 : auparavant on n’assertait que existsSync — ce répertoire venait d’être créé en mkdir par **le test lui-même**, donc toujours vrai.
+  // le vrai critère est « owner.json a été remplacé par le processus courant ».
   const owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8'))
-  assert.equal(Number(owner.pid), process.pid, '陈旧锁应该被本进程接管')
+  assert.equal(Number(owner.pid), process.pid, 'le verrou périmé doit être repris par ce processus')
   assert.equal(owner.name, 'unit-stale')
   release()
 })
 
-test('单测不许再碰生产锁（M4 回归）', () => {
+test('les tests unitaires ne doivent plus toucher au verrou de production (régression M4)', () => {
   const src = readFileSync(new URL('./gate-lock.test.mjs', import.meta.url), 'utf8')
-  assert.ok(!/rmSync\(\s*GATE_LOCK_PATH/.test(src), '不许删除生产锁路径 —— 那会拆掉别人的锁')
-  assert.ok(!/GATE_LOCK_PATH\s*\)/.test(src.split('import')[1] || ''), '生产锁路径不该出现在用例里')
+  assert.ok(!/rmSync\(\s*GATE_LOCK_PATH/.test(src), 'ne doit pas supprimer le chemin du verrou de production — cela retirerait le verrou des autres')
+  assert.ok(!/GATE_LOCK_PATH\s*\)/.test(src.split('import')[1] || ''), 'le chemin du verrou de production ne doit pas apparaître dans les cas')
 })
 
-test('释放时只删自己的锁（旧进程醒来不许拆新持有者的锁）', () => {
+test('à la libération, ne supprimer que son propre verrou (un ancien processus qui se réveille ne doit pas retirer le verrou du nouveau détenteur)', () => {
   const lockPath = tmpLock()
   const release = acquireGate('owner-test', { quiet: true, lockPath })
-  // 模拟「锁已经归别人」：把 owner.json 改成另一个 pid
+  // simuler « le verrou appartient déjà à quelqu’un d’autre » : remplacer owner.json par un autre pid
   writeFileSync(join(lockPath, 'owner.json'), JSON.stringify({
     name: 'owner-test', pid: process.pid === 1 ? 2 : 1, at: new Date().toISOString(),
   }))
   release()
-  assert.ok(existsSync(lockPath), '不是自己的锁，不能删')
+  assert.ok(existsSync(lockPath), 'ce n’est pas son propre verrou, ne doit pas le supprimer')
   rmSync(lockPath, { recursive: true, force: true })
 })
 
-test('重入判据是 token，不是「固定名字的环境变量」（T18：export 一下就静默失效）', async () => {
+test('le critère de réentrance est un token, pas une « variable d’environnement au nom fixe » (T18 : un simple export la désactivait en silence)', async () => {
   const { acquireGate } = await import('../scripts/gate-lock.mjs')
-  // 假 token：不该被当成重入
+  // faux token : ne doit pas être pris pour une entrée réentrante
   process.env.DSH_GATE_LOCK_TOKEN = 'forged-token-not-ours'
   try {
-    // 真拿锁（会建目录），说明假 token 没有绕过
+    // acquisition réelle du verrou (crée le répertoire), ce qui montre que le faux token ne contourne pas
     const tmpLock = tempDir('gate-lock-token-')
     const lockPath = join(tmpLock, 'lock')
     const release = acquireGate('test-forged', { timeoutMs: 2000, quiet: true, lockPath })
-    assert.ok(process.env.DSH_GATE_LOCK_TOKEN !== 'forged-token-not-ours', '不该沿用伪造的 token')
+    assert.ok(process.env.DSH_GATE_LOCK_TOKEN !== 'forged-token-not-ours', 'ne doit pas conserver le token forgé')
     release()
   } finally {
     delete process.env.DSH_GATE_LOCK_TOKEN
