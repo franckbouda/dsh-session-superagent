@@ -1,48 +1,48 @@
-// 「水位在安全时机推进」用例（2026-12-06，task-41）。
+// Cas « le watermark avance aux moments sûrs » (2026-12-06, task-41).
 //
-// ## 现场
+// ## Scene
 //
-// Hub 连续三轮叫醒同一批条目，而它们的 `acked` 里早有处理标记、`obs` 里也有 `handled`：
+// Le Hub a réveillé trois cycles de suite le même lot d’entrées, alors que leurs `acked` contenaient déjà les marques de traitement et que `obs` avait aussi `handled` :
 //
 // ```
 // magpie-croli       acked 3,4,5,6,7,13   cursor: null
 // magpie-monkeycode  acked 11,13          cursor: null
 // ```
 //
-// ## 真根因（**不是** `cursor: null`）
+// ## Vraie cause racine (**ce n’est pas** `cursor: null`)
 //
-// `docs/设计-水位v2与房间划分.md` 公理 1 说得很清楚：条目是否新鲜，**只由该条自己的
-// cursor 与交付/处置记录决定**；全局水位只用于首次同步。所以 `entry.cursor === null`
-// 是 v2 的正常形态，`grep 'entry.cursor = ' lib/index.js` 零命中**不是**缺陷。
+// L’axiome 1 de `docs/设计-水位v2与房间划分.md` est clair : si une entrée est fraîche, **cela ne dépend
+// que du cursor de cette entrée elle-même et de ses enregistrements de livraison/traitissement** ; le watermark global ne sert qu’à la première synchronisation. Donc `entry.cursor === null`
+// est la forme normale de la v2 ; le zéro résultat de `grep 'entry.cursor = ' lib/index.js` **n’est pas** un défaut.
 //
-// 真正的故障在「读」那一半：`watch_ack` 走 `readState()` → 改盘 → `writeState()`，
-// 拿的是盘上那份条目，**从不碰定时器闭包里的 `entry` 对象**；而 issue 轮询路径只在
-// 唤醒成功后写盘、**判定前从不回读**。于是：
+// La vraie panne est dans la moitié « lecture » : `watch_ack` passe par `readState()` → modifie le disque → `writeState()`,
+// il prend l’entrée sur le disque, **ne touche jamais à l’objet `entry` dans la fermeture du timer** ; tandis que le chemin de sondage issue n’écrit
+// qu’après un réveil réussi et **ne relit jamais avant de juger**. D’où :
 //
 // ```
-// 01:07:07  唤醒 #11              → 内存 obs: delivered={cursor:C, round:8}, handled=null
-// 01:08:31  会话 watch_ack #11    → 只写盘：handled={cursor:C, round:8}
-// 01:26:48  冷却(180s)后的下一轮  → 判定读的是那份过期内存快照 ⇒ handled 看不见
-//                                   ⇒ 同 cursor 落进 retry ⇒ 再叫醒一次
-// 01:27:16  第二次唤醒            → 同 cursor 重复投递，retries 1→2、delivered.round 顶高
-// 之后      retries 打满 ⇒ exhausted ⇒ 这一条从此永久静默
+// 01:07:07  réveil #11             → obs mémoire : delivered={cursor:C, round:8}, handled=null
+// 01:08:31  watch_ack #11 de la session → écrit seul le disque : handled={cursor:C, round:8}
+// 01:26:48  cycle suivant après cooldown (180 s) → le jugement lit ce snapshot mémoire périmé ⇒ handled invisible
+//                                   ⇒ le même cursor tombe dans retry ⇒ réveil une fois de plus
+// 01:27:16  deuxième réveil        → livraison en double du même cursor, retries 1→2, delivered.round poussé
+// ensuite      retries épuisés ⇒ exhausted ⇒ cette entrée devient silencieuse pour toujours
 // ```
 //
-// 真机 `watchers.json` 就是这个形状：`issue:13` 同时有
-// `handled.round=7` 和 `delivered.round=19, retries=2`；`history` 里 01:07:07 与
-// 01:26:48 两次唤醒的是**同一批编号**。PR 守路径（`pollPrOnce`）早就有 `afterFlush`
-// 回读 `obs`/`round`，issue 路径漏了 —— 同一份状态在两条路径上有两种新鲜度。
+// Le vrai `watchers.json` en machine a exactement cette forme : `issue:13` a à la fois
+// `handled.round=7` et `delivered.round=19, retries=2` ; dans `history`, les réveils de 01:07:07 et
+// 01:26:48 concernent **les mêmes numéros**. Le chemin des gardes PR (`pollPrOnce`) a depuis longtemps un `afterFlush`
+// qui relit `obs`/`round` ; le chemin issue l’avait oublié — le même état a deux fraîcheurs selon les deux chemins.
 //
-// ## 三条不变式（本文件逐条锁死）
+// ## Trois invariants (verrouillés un par un dans ce fichier)
 //
-// 1. **整批列出 + 全部 ack ⇒ 下一轮判 `unchanged`**，不再唤醒（`retries` 不增长）。
-// 2. **#131 场景不重现**：单条 ack 不得让「本轮只在『另有 N 条』里出现」的条目永久静默
-//    （2026-11-20 真机：ack #133 把 cursor 推到 17:30，而 #131 的 updated_at 是 13:09）。
-// 3. **cap / busy 挡住时不得推进水位**：那一轮 fresh 一条都没消费，
-//    推进等于「攒着 = 丢掉」。
+// 1. **lot entier listé + tout ack ⇒ le cycle suivant juge `unchanged`**, plus de réveil (`retries` ne grandit pas).
+// 2. **le scénario #131 ne se reproduit pas** : un ack unitaire ne doit pas rendre silencieuses pour toujours les entrées qui ce cycle « n’apparaissent que dans 另有 N 条 »
+//    (2026-11-20 en vrai : l’ack #133 a poussé le cursor à 17:30, alors que le updated_at de #131 est 13:09).
+// 3. **quand cap / busy bloque, le watermark ne doit pas avancer** : ce cycle-là, aucun fresh n’a été consommé,
+//    avancer revient à « accumuler = jeter ».
 //
-// 三条都直接打 `__test.pollWithItems`（生产入口）：判定、交付、结算同一套代码，
-// 不另造一条平行实现来测。
+// Les trois tapent directement `__test.pollWithItems` (entrée de production) : jugement, livraison, règlement — le même code,
+// sans construire une implémentation parallèle pour tester.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -86,7 +86,7 @@ function makeCtx() {
   }
 }
 
-/** `pollWithItems` 会回读盘上的条目（暂停 / 删除 / 水位判定），每条守先落盘。 */
+/** `pollWithItems` relit les entrées sur le disque (pause / suppression / jugement du watermark) : chaque veille est d’abord écrite sur le disque. */
 function makeEntry(id, over = {}) {
   const entry = {
     id,
@@ -117,8 +117,8 @@ function makeEntry(id, over = {}) {
 }
 
 /**
- * 唤醒桩：**同步**回调 `onSettled`，并用短延迟避开 `WAKE_WINDOW_MS` 的合并窗口。
- * 三个入参缺一不可 —— 少传 `onSettled` 就等于「永远没有回执」，`advanceWatermark` 不成立。
+ * Stub de réveil : rappelle `onSettled` de façon **synchrone**, avec un court délai pour éviter la fenêtre de fusion `WAKE_WINDOW_MS`.
+ * Les trois paramètres sont indispensables — omettre `onSettled` équivaut à « jamais d’accusé de réception », `advanceWatermark` ne tient pas.
  */
 function captureWake(sent) {
   return (ctx, sessionId, text, onSettled) => {
@@ -129,20 +129,20 @@ function captureWake(sent) {
 }
 
 /**
- * 模拟真实的 `watch_ack`：**只写盘**，不碰定时器闭包里的那个 `entry`。
+ * Simule le vrai `watch_ack` : **écrit seulement le disque**, ne touche pas à l’`entry` dans la fermeture du timer.
  *
- * 这一点是本次故障的关键，必须如实用真实路径复现 —— 直接 `Object.assign(entry, handle(...))`
- * 会把「内存 entry 落后于盘」这个前提消掉，用例就永远绿（挡不住回归）。
- * 这里走 `readState()` / `writeState()`，与 `watch_ack` 的 `live = readState().watchers[id]`
- * 完全同一形状。
+ * C’est le point clé de cette panne : il faut le reproduire fidèlement par le chemin réel — faire directement `Object.assign(entry, handle(...))`
+ * supprimerait la prémisse « l’entry mémoire est en retard sur le disque » et le cas resterait vert pour toujours (il ne bloquerait pas la régression).
+ * Ici on passe par `readState()` / `writeState()`,
+ * exactement la même forme que le `live = readState().watchers[id]` de `watch_ack`.
  */
 function ackOnDisk(id, numbers, cursors) {
   const disk = __test.readState()
   const live = disk.watchers[id]
-  assert.ok(live, 'ack 前这条守必须已经在盘上')
+  assert.ok(live, 'avant l’ack, cette veille doit déjà être sur le disque')
   for (const number of numbers) {
     const cursor = cursors[number]
-    assert.ok(cursor, '#' + number + ' 必须有已知 cursor')
+    assert.ok(cursor, '#' + number + ' doit avoir un cursor connu')
     live.acked = { ...(live.acked || {}), [String(number)]: { at: new Date().toISOString(), note: 'ok' } }
     Object.assign(live, handle(live, 'issue:' + number, cursor, { round: live.round + 1 }))
   }
@@ -154,7 +154,7 @@ const cursorsOf = (items) => Object.fromEntries(
   items.map((item) => [item.number, issueCursor(item, { ackLabel: DEFAULT_ACK_LABEL })]),
 )
 
-test('水位推进：整批列出 + 全部 ack ⇒ 下一轮判 unchanged，不再唤醒', async () => {
+test('avancée du watermark : lot entier listé + tout ack ⇒ le cycle suivant juge unchanged, plus de réveil', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -162,68 +162,68 @@ test('水位推进：整批列出 + 全部 ack ⇒ 下一轮判 unchanged，不�
   const items = [issue(11), issue(13), issue(17)]
   const cursors = cursorsOf(items)
 
-  // 轮 1：三条都列进正文并送达 ⇒ delivered 写进各自那一行（commitV2Listed）。
+  // tour 1 : les trois sont listés dans le corps et livrés ⇒ delivered est écrit dans leur propre ligne (commitV2Listed).
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
-  assert.equal(sent.length, 1, '轮 1 应当唤醒一次：' + (sent[0] || '').split('\n')[0])
+  assert.equal(sent.length, 1, 'le tour 1 doit réveiller une fois : ' + (sent[0] || '').split('\n')[0])
   assert.deepEqual(
     Object.keys(entry.obs || {}).sort(),
     ['issue:11', 'issue:13', 'issue:17'],
-    '整批都列出去 ⇒ 三条都要提交 delivered',
+    'lot entier listé ⇒ les trois doivent soumettre delivered',
   )
   const roundsAfterWake = Object.fromEntries(
     Object.entries(entry.obs).map(([key, row]) => [key, Number(row.delivered && row.delivered.round) || 0]),
   )
 
-  // 会话把这批全部 ack —— 走真实的「只写盘」路径。
+  // la session acke tout ce lot — par le chemin réel « écriture disque seule ».
   const afterAck = ackOnDisk(entry.id, [11, 13, 17], cursors)
   for (const number of [11, 13, 17]) {
     const row = afterAck.obs['issue:' + number]
-    assert.ok(row.handled, '#' + number + ' 的 ack 必须写进 handled')
-    assert.equal(row.handled.cursor, cursors[number], '#' + number + ' 的 handled.cursor 是处置那一刻的指纹')
+    assert.ok(row.handled, '#' + number + ' : son ack doit être écrit dans handled')
+    assert.equal(row.handled.cursor, cursors[number], '#' + number + ' : le handled.cursor est l’empreinte de l’instant du traitement')
   }
-  // 前提断言：定时器闭包里那份 entry **确实落后于盘**（否则这个用例测不到真故障）。
+  // assertion de prémisse : l’entry dans la fermeture du timer **est bien en retard sur le disque** (sinon ce cas ne testerait pas la vraie panne).
   assert.equal(
     Object.values(entry.obs).filter((row) => row.handled).length,
     0,
-    '前提：ack 不碰 tick 内存里的 entry —— 内存里此时应该一条 handled 都没有',
+    'prémisse : l’ack ne touche pas à l’entry mémoire du tick — il ne devrait y avoir aucune ligne handled en mémoire à ce stade',
   )
 
-  // 轮 2：GitHub 上什么都没再更新。**必须一条都不叫醒。**
+  // tour 2 : plus rien de nouveau sur GitHub. **aucun réveil ne doit se produire.**
   sent.length = 0
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
-  assert.equal(sent.length, 0, '整批都已 ack ⇒ 下一轮必须判 unchanged，实际又叫醒了一次：'
+  assert.equal(sent.length, 0, 'lot entier déjà acké ⇒ le cycle suivant doit juger unchanged ; en réalité, un réveil a eu lieu une fois de plus : '
     + (sent[0] || '').split('\n')[0])
-  assert.equal(entry.deferReason, null, '零唤醒不是「被推迟」，deferReason 应当保持 null')
+  assert.equal(entry.deferReason, null, 'zéro réveil ne veut pas dire « reporté » : deferReason doit rester null')
 
-  // 轮 2 不许把 retries 顶高：那是「重复投递」的信号。修复前这里会从 1 涨到 2。
-  // `row.round` 会因为 ack 合并（行级 LWW 取更晚的处置轮次）正常前进，所以这里比
-  // **delivered.round** —— 它才只在真的重投时被顶高。
+  // le tour 2 ne doit pas pousser retries : c’est le signal d’une « livraison en double ». Avant le correctif, il passait de 1 à 2 ici.
+  // `row.round` avance normalement avec la fusion des ack (LWW par ligne : on prend le tour de traitement le plus tardif), donc on compare ici
+  // **delivered.round** — lui, ne pousse que lors d’une vraie livraison en double.
   for (const number of [11, 13, 17]) {
     const row = entry.obs['issue:' + number]
-    assert.equal(Number(row.retries) || 0, 0, '#' + number + ' 的 retries 不许增长（重复投递会把它推向 exhausted）')
+    assert.equal(Number(row.retries) || 0, 0, '#' + number + ' : les retries ne doivent pas grandir (une livraison en double les pousserait vers exhausted)')
     assert.equal(Number(row.delivered && row.delivered.round) || 0, roundsAfterWake['issue:' + number],
-      '#' + number + ' 的 delivered.round 不许被重复投递顶高')
-    assert.ok(row.handled, '#' + number + ' 应当保持 handled（ack 结论不许被下一轮抹掉）')
+      '#' + number + ' : le delivered.round ne doit pas être poussé par une livraison en double')
+    assert.ok(row.handled, '#' + number + ' : doit rester handled (la conclusion de l’ack ne doit pas être effacée par le cycle suivant)')
   }
 
-  // 轮 3：再跑一轮，仍不许唤醒 —— 「一次没唤醒」可能只是冷却，两轮都不唤醒才是稳定收敛。
+  // tour 3 : un cycle de plus, toujours pas de réveil — « un cycle sans réveil » peut n’être qu’un cooldown ; deux cycles sans réveil, c’est la convergence stable.
   sent.length = 0
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
-  assert.equal(sent.length, 0, '连续两轮都必须判 unchanged')
+  assert.equal(sent.length, 0, 'les deux cycles consécutifs doivent juger unchanged')
 })
 
-test('水位推进：#131 场景不重现 —— 单条 ack 不得让未列出的条目永久静默', async () => {
-  // 2026-11-20 真机（iJetLi/dsh-providers-hub）：一条守 batchLimit=2，一轮 5 条动态
-  // 只把前两条铺进正文，PR #131 只出现在「（另有 3 条：…）」那一行。会话处理完正文
-  // 里的 #133 后 ack，水位被推到当下（17:30），而 #131 的 updated_at 是 13:09
-  // ⇒ 从此永久静默，一个标签都没打上。
+test('avancée du watermark : le scénario #131 ne se reproduit pas — un ack unitaire ne doit pas rendre silencieuses pour toujours les entrées non listées', async () => {
+  // 2026-11-20 en vrai (iJetLi/dsh-providers-hub) : une veille batchLimit=2, un cycle avec 5 activités
+  // ne met que les deux premières dans le corps ; la PR #131 n’apparaît que dans la ligne « （另有 3 条：…） ». Une fois le traitement du corps terminé,
+  // la session acke le #133, le watermark est poussé à l’instant (17:30), alors que le updated_at de #131 est 13:09
+  // ⇒ silencieuse pour toujours dès lors, sans qu’aucune étiquette ne soit posée.
   //
-  // 本用例守两件事：
-  //   (a) 单条 ack **不推进任何**整页水位（`entry.cursor` 仍为 null、别的行不动）；
-  //   (b) 只出现在「另有」里的条目，下一轮**必须**重新进正文。
+  // Ce cas garde deux choses :
+  //   (a) un ack unitaire **ne pousse aucun** watermark de page entière (`entry.cursor` reste null, les autres lignes ne bougent pas) ;
+  //   (b) les entrées qui n’apparaissent que dans « 另有 » **doivent** revenir dans le corps au cycle suivant.
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -239,11 +239,11 @@ test('水位推进：#131 场景不重现 —— 单条 ack 不得让未列出�
 
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
-  assert.equal(sent.length, 1, '轮 1 必须唤醒一次')
-  assert.match(sent[0], /另有 3 条/, '现场形态：#131 只出现在「另有 N 条」那一行')
-  assert.equal(entry.obs['issue:131'], undefined, '未列出的 #131 不得提前写 delivered')
+  assert.equal(sent.length, 1, 'le tour 1 doit réveiller une fois')
+  assert.match(sent[0], /另有 3 条/, 'forme de la scene réelle : #131 n’apparaît que dans la ligne « 另有 N 条 »')
+  assert.equal(entry.obs['issue:131'], undefined, '#131 non listé ne doit pas écrire delivered en avance')
 
-  // 会话只处理正文里的那两条（#134 / #133）—— 真实场景里没人会去 ack 没看见的条目。
+  // la session ne traite que les deux entrées du corps (#134 / #133) — dans la vraie vie, personne n’acke une entrée qu’il n’a pas vue.
   const cursorBefore = entry.cursor
   ackOnDisk(entry.id, [134, 133], cursors)
 
@@ -251,26 +251,26 @@ test('水位推进：#131 场景不重现 —— 单条 ack 不得让未列出�
   assert.equal(
     afterAck.cursor,
     cursorBefore,
-    '单条（这里两条）ack 不许抬整页水位 —— v2 里根本没有「整页 cursor」这个动作，它必须保持原值',
+    'un ack unitaire (ici deux) ne doit pas lever le watermark de toute la page — dans la v2, l’action « cursor de page entière » n’existe pas ; il doit garder sa valeur',
   )
-  assert.equal(afterAck.obs['issue:131'], undefined, 'ack 不许给没列出的条目凭空写基线')
-  assert.ok(afterAck.obs['issue:134'].handled, '#134 的 ack 正常写进自己那一行')
+  assert.equal(afterAck.obs['issue:131'], undefined, 'l’ack ne doit pas écrire une baseline sortie de nulle part pour une entrée non listée')
+  assert.ok(afterAck.obs['issue:134'].handled, 'l’ack de #134 s’écrit normalement dans sa propre ligne')
 
-  // 轮 2：GitHub 上没有新动态。**只出现在「另有」里的 #131 / #132 / #130 必须回到正文。**
+  // tour 2 : aucune nouvelle activité sur GitHub. **#131 / #132 / #130 qui n’apparaissent que dans « 另有 » doivent revenir dans le corps.**
   sent.length = 0
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
-  assert.equal(sent.length, 1, '轮 2 必须为没列出的条目再唤醒一次（否则就是永久静默）')
-  assert.match(sent[0], /#131 \[open\]/, '#131 必须重新进正文行 —— 单条 ack 不得把它判成旧闻')
+  assert.equal(sent.length, 1, 'le tour 2 doit réveiller une fois de plus pour les entrées non listées (sinon c’est le silence permanent)')
+  assert.match(sent[0], /#131 \[open\]/, '#131 doit revenir dans une ligne du corps — un ack unitaire ne doit pas le juger comme ancienne')
   assert.ok(entry.obs['issue:131'] && entry.obs['issue:131'].delivered,
-    '轮 2 之后 #131 才提交 delivered')
+    'ce n’est qu’après le tour 2 que #131 soumet delivered')
 })
 
-test('水位推进：cap 挡住时不得推进水位，下一轮照常交付', async () => {
+test('avancée du watermark : quand cap bloque, le watermark ne doit pas avancer ; le cycle suivant livre normalement', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
-  // 每小时上限 1 次、已经用掉 1 次 ⇒ 这一轮必然被 cap-watcher 挡下。
+  // limite horaire de 1, déjà consommée ⇒ ce cycle sera forcément bloqué par cap-watcher.
   const entry = makeEntry('o/cap#s1', { maxWakesPerHour: 1, wakeTimes: [Date.now()] })
   const items = [issue(21), issue(22)]
   const cursors = cursorsOf(items)
@@ -278,19 +278,19 @@ test('水位推进：cap 挡住时不得推进水位，下一轮照常交付', a
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
 
-  assert.equal(sent.length, 0, 'cap 用满时不许唤醒')
-  assert.equal(entry.deferReason, 'cap-watcher', '必须记下真实原因（面板靠它区分「等待中」与「需要关注」）')
-  // 一条都不许提交 delivered：那一轮 fresh 一条都没消费，推了就是「攒着 = 丢掉」
-  // （AGENTS 坑表第 2 条的同类问题）。
+  assert.equal(sent.length, 0, 'cap plein : aucun réveil ne doit se produire')
+  assert.equal(entry.deferReason, 'cap-watcher', 'la vraie raison doit être notée (le panneau s’en sert pour distinguer « en attente » et « demande attention »)')
+  // aucune ligne delivered ne doit être soumise : ce cycle-là, aucun fresh n’a été consommé ; pousser revient à « accumuler = jeter »
+  // (même famille de problème que le piège nº 2 d’AGENTS).
   assert.deepEqual(
     Object.keys(entry.obs || {}),
     [],
-    'cap 挡住时不得给任何条目写 delivered —— 水位必须原地不动：' + JSON.stringify(entry.obs || {}),
+    'quand cap bloque, aucune entrée ne doit recevoir de delivered — le watermark doit rester sur place : ' + JSON.stringify(entry.obs || {}),
   )
 
-  // 会话此时 ack 一条**它根本没被通知过**的条目（真机出现过：收件箱里另有线索）。
-  // 这不该把整批一起吞掉。修复前这里的注释写着「pending 为空才推」，而 cap 挡住的
-  // 那一轮 pending 本来就是空的 ⇒ 一次任意 ack 就把整页判成旧闻。
+  // la session acke à ce moment une entrée **dont elle n’a jamais été notifiée** (déjà vu en vrai : un autre indice dans la boîte de réception).
+  // Cela ne doit pas avaler tout le lot. Avant le correctif, le commentaire ici disait « ne pousser que si pending est vide », or le cycle bloqué par cap
+  // avait de toute façon un pending vide ⇒ un ack quelconque suffisait à juger toute la page comme ancienne.
   const disk = __test.readState()
   const live = disk.watchers[entry.id]
   live.acked = { 21: { at: new Date().toISOString(), note: 'manual' } }
@@ -299,17 +299,17 @@ test('水位推进：cap 挡住时不得推进水位，下一轮照常交付', a
   assert.deepEqual(
     Object.keys(__test.readState().watchers[entry.id].obs || {}).sort(),
     ['issue:21'],
-    'ack 只写自己那一行，不许给同页其它条目建行',
+    'l’ack n’écrit que sa propre ligne ; il ne doit pas créer de ligne pour les autres entrées de la même page',
   )
 
-  // 上限窗口过去之后，两条都必须照常交付 —— 尤其 #22，它从没被通知过。
+  // après la fenêtre de limite, les deux doivent être livrés normalement — surtout #22, qui n’a jamais été notifié.
   entry.wakeTimes = []
   sent.length = 0
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
-  assert.equal(sent.length, 1, 'cap 窗口过去后必须照常唤醒：' + (sent[0] || '').split('\n')[0])
-  assert.match(sent[0], /#22 \[open\]/, '#22 从没被交付过，必须出现在正文里（不许被 ack 影响吞掉）')
-  // #21 已 ack 到「当前指纹」⇒ 应当判 handled，不再重复通知。
-  assert.doesNotMatch(sent[0], /#21 \[open\]/, '#21 已 ack 到当前指纹，不该再被列一次')
-  assert.ok(entry.obs['issue:22'] && entry.obs['issue:22'].delivered, '#22 这一轮才提交 delivered')
+  assert.equal(sent.length, 1, 'après la fenêtre de cap, le réveil doit se produire normalement : ' + (sent[0] || '').split('\n')[0])
+  assert.match(sent[0], /#22 \[open\]/, '#22 n’a jamais été livré : il doit apparaître dans le corps (sans être avalé par l’effet de l’ack)')
+  // #21 est déjà acké jusqu’à « l’empreinte courante » ⇒ il doit être jugé handled, plus de notification en double.
+  assert.doesNotMatch(sent[0], /#21 \[open\]/, '#21 est déjà acké jusqu’à l’empreinte courante : il ne devrait plus être listé une fois de plus')
+  assert.ok(entry.obs['issue:22'] && entry.obs['issue:22'].delivered, 'ce n’est qu’à ce cycle que #22 soumet delivered')
 })

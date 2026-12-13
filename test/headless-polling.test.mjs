@@ -20,26 +20,26 @@ const headlessCtx = (tools) => ({
 })
 const enabledEntry = (id, repo, extra = {}) => ({ id, repo, provider: 'github', sessionId: 'session-boot', enabled: true, intervalSec: 60, ...extra })
 
-test('pollHealth：重启后从未轮询 → boot-miss', () => {
+test('pollHealth : après un redémarrage, jamais sondé → boot-miss', () => {
   const now = Date.parse('2026-11-22T16:00:00Z')
   const bootAt = now - 24 * 3600 * 1000
   assert.equal(pollHealth({ lastPoll: '2026-11-21T15:09:34.424Z', intervalSec: 300, enabled: true }, { now, bootAt }).state, 'boot-miss')
 })
 
-test('pollHealth：刚轮询为 ok，启动豁免期为 grace', () => {
+test('pollHealth : sondage récent = ok, période de grâce au démarrage = grace', () => {
   const now = Date.parse('2026-11-22T16:00:00Z')
   const bootAt = now - 60 * 1000
   assert.equal(pollHealth({ lastPoll: new Date(now - 60 * 1000).toISOString(), intervalSec: 300, enabled: true }, { now, bootAt }).state, 'ok')
   assert.equal(pollHealth({ lastPoll: new Date(now - 3600 * 1000).toISOString(), intervalSec: 300, enabled: true }, { now, bootAt }).state, 'grace')
 })
 
-test('pollHealth：进程跑了很久但轮询停在半路 → stalled', () => {
+test('pollHealth : le processus tourne depuis longtemps mais le sondage s’est arrêté en route → stalled', () => {
   const now = Date.parse('2026-11-22T16:00:00Z')
   const bootAt = now - 24 * 3600 * 1000
   assert.equal(pollHealth({ lastPoll: new Date(now - 2 * 3600 * 1000).toISOString(), intervalSec: 300, enabled: true }, { now, bootAt }).state, 'stalled')
 })
 
-test('pollHealth：暂停、从未轮询和非法时间都不冒充故障', () => {
+test('pollHealth : pause, jamais sondé et heure invalide ne simulent pas une panne', () => {
   const now = Date.parse('2026-11-22T16:00:00Z')
   const bootAt = now - 24 * 3600 * 1000
   assert.equal(pollHealth({ lastPoll: null, intervalSec: 300, enabled: true }, { now, bootAt }).state, 'never')
@@ -47,7 +47,7 @@ test('pollHealth：暂停、从未轮询和非法时间都不冒充故障', () =
   assert.equal(pollHealth({ lastPoll: 'not-a-date', intervalSec: 300, enabled: true }, { now, bootAt }).state, 'never')
 })
 
-test('pollHealth：未来退避、活跃时段外和业务 defer 都是正常等待', () => {
+test('pollHealth : backoff futur, hors plages actives et defer métier sont des attentes normales', () => {
   const now = Date.parse('2026-11-22T16:00:00Z')
   const bootAt = now - 24 * 3600 * 1000
   const base = { lastPoll: new Date(now - 2 * 3600 * 1000).toISOString(), intervalSec: 300, enabled: true }
@@ -56,7 +56,7 @@ test('pollHealth：未来退避、活跃时段外和业务 defer 都是正常等
   assert.equal(pollHealth({ ...base, deferReason: 'session-busy' }, { now, bootAt }).state, 'deferred')
 })
 
-test('pollHealth：false/0/no/off 都与调度器一样算暂停', () => {
+test('pollHealth : false/0/no/off comptent comme une pause, comme le scheduleur', () => {
   const now = Date.parse('2026-11-22T16:00:00Z')
   const bootAt = now - 24 * 3600 * 1000
   for (const enabled of [false, 0, '0', 'false', 'no', 'off']) {
@@ -64,14 +64,14 @@ test('pollHealth：false/0/no/off 都与调度器一样算暂停', () => {
   }
 })
 
-test('pollHealth：新守首轮豁免，创建已久仍无首轮则报 boot-miss', () => {
+test('pollHealth : nouvelle veille dispensée au premier cycle ; créée depuis longtemps sans premier cycle, elle signale boot-miss', () => {
   const now = Date.parse('2026-11-22T16:00:00Z')
   const bootAt = now - 24 * 3600 * 1000
   assert.equal(pollHealth({ lastPoll: null, createdAt: new Date(now - 60 * 1000).toISOString(), enabled: true }, { now, bootAt }).state, 'never')
   assert.equal(pollHealth({ lastPoll: null, createdAt: new Date(now - 2 * 24 * 3600 * 1000).toISOString(), enabled: true }, { now, bootAt }).state, 'boot-miss')
 })
 
-test('headless 重启必须挂载 enabled 守，paused 不挂载', async () => {
+test('le redémarrage headless doit monter les veilles enabled, pas les paused', async () => {
   const dir = tempDir('zhuli-headless-boot-')
   process.env.DSH_SUPERAGENT_STATE = dir
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
@@ -92,7 +92,7 @@ test('headless 重启必须挂载 enabled 守，paused 不挂载', async () => {
   await tools.find((tool) => tool.name === 'watch_pr_stop').execute({ repo: 'o/live-pr' })
 })
 
-test('watch_doctor：重启后还没轮询过必须指出启动挂载可能失败', async () => {
+test('watch_doctor : après un redémarrage sans sondage, il doit signaler que le montage au démarrage a pu échouer', async () => {
   const dir = tempDir('zhuli-headless-doctor-')
   process.env.DSH_SUPERAGENT_STATE = dir
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
@@ -117,7 +117,7 @@ test('watch_doctor：重启后还没轮询过必须指出启动挂载可能失�
   }
 })
 
-test('单守挂载异常不连累其他守，且 lastError 真实落盘', async () => {
+test('un échec de montage d’une veille seule ne contamine pas les autres, et lastError est réellement écrit sur le disque', async () => {
   const dir = tempDir('zhuli-headless-isolation-')
   process.env.DSH_SUPERAGENT_STATE = dir
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
@@ -158,7 +158,7 @@ function nodeText(node) {
   return nodeText(node.props && node.props.children)
 }
 
-test('停摆守必须进入异常/问题筛选，不能继续只显示主理中', () => {
+test('une veille à l’arrêt doit entrer dans les filtres « 异常 » / « 有问题 » au lieu de continuer à n’afficher que « 主理中 »', () => {
   const client = loadClient()
   const desk = client.registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
   const snap = { loading: false, error: null, body: { credentials: {}, watchers: [watcher('acme/stall', {
@@ -168,11 +168,11 @@ test('停摆守必须进入异常/问题筛选，不能继续只显示主理中'
   const hasOpen = (nodes) => nodes.some((node) => String(node.props && node.props.className || '').includes('dt-open') && nodeText(node).includes('acme/stall'))
   queue[18] = 'error'
   const errorNodes = walk(client.render(desk, queue, { sessionId: 's1' }))
-  assert.equal(hasOpen(errorNodes), true, '异常筛选必须保留停摆守')
-  assert.ok(errorNodes.some((node) => String(node.props && node.props.className || '').includes('dt-tag') && nodeText(node) === '异常'), '状态标签必须是异常')
-  assert.ok(errorNodes.some((node) => String(node.props && node.props.className || '').includes('dt-state-dot') && node.props && node.props['data-state'] === 'error'), '按仓库汇总也必须是错误点：' + JSON.stringify(errorNodes.filter((node) => node.props && node.props['data-state']).map((node) => ({ type: node.type, className: node.props.className, state: node.props['data-state'] }))))
+  assert.equal(hasOpen(errorNodes), true, 'le filtre « 异常 » doit conserver la veille à l’arrêt')
+  assert.ok(errorNodes.some((node) => String(node.props && node.props.className || '').includes('dt-tag') && nodeText(node) === '异常'), 'le tag d’état doit être « 异常 »')
+  assert.ok(errorNodes.some((node) => String(node.props && node.props.className || '').includes('dt-state-dot') && node.props && node.props['data-state'] === 'error'), 'l’agrégation par dépôt doit aussi être un point d’erreur : ' + JSON.stringify(errorNodes.filter((node) => node.props && node.props['data-state']).map((node) => ({ type: node.type, className: node.props.className, state: node.props['data-state'] }))))
   queue[18] = null
   queue[17] = true
   const problemNodes = walk(client.render(desk, queue, { sessionId: 's1' }))
-  assert.equal(hasOpen(problemNodes), true, '只看有问题也必须保留停摆守')
+  assert.equal(hasOpen(problemNodes), true, 'le filtre « 有问题 » doit aussi conserver la veille à l’arrêt')
 })

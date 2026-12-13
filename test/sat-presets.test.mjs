@@ -1,21 +1,24 @@
-// sat_presets 的产品承诺：读得到就列全、读不到就明说，且**绝不编造**。
+// Promesse produit de sat_presets : s’il peut lire, il liste tout ; s’il ne peut pas lire, il le dit
+// clairement, et **n’invente jamais**.
 //
-// 主线②要求：「预设的可选项不写死，改为动态读取 DSH 当前可选的 agent 预设
-// （能拿到就列出、拿不到就明确说拿不到，绝不编造）」。
+// Exigence de l’axe ② : « les options du preset ne doivent pas être figées, mais lues dynamiquement
+// parmi les presets d’agents que DSH propose actuellement (s’ils sont accessibles, les lister ; sinon,
+// dire clairement qu’ils ne le sont pas ; jamais inventer) ».
 //
-// 这里只测「全都读不到」这一档 —— 「缺 config.name」那一档已由
-// test/watch.test.mjs 的「sat_presets：缺显示名时必须显式标注」覆盖，
-// 那条守的是刻意决策：**不拿 id 冒充显示名**，只加 hasName=false 标注。
+// Ici, on ne teste que le cas « tout est illisible » — le cas « config.name manquant » est déjà
+// couvert par « sat_presets : un nom d’affichage manquant doit être explicitement signalé, pas
+// seulement laissé vide » dans test/watch.test.mjs, qui défend une décision délibérée : **ne pas
+// passer l’id pour un nom affiché**, seulement ajouter la mention hasName=false.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { tempDir } from './fixtures/tmpdir.mjs'
 
-test('sat_presets：完全读不到时说清「试过什么」，只列自带预设且标 built-in', async () => {
+test('sat_presets : quand rien ne se lit, dit clairement « ce qui a été tenté » et ne liste que les presets embarqués, marqués built-in', async () => {
   const dir = tempDir('preset-none-')
   process.env.DSH_SUPERAGENT_STATE = dir
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
-  // 仅供测试：关掉 patch 来源，模拟「宿主服务也没有、patch 也读不到」
+  // Pour test seulement : coupe la source patch, simule « le service de l’hôte ne l’a pas non plus et le patch est illisible »
   process.env.DSH_SUPERAGENT_NO_PATCH_PRESETS = '1'
   try {
     const mod = await import('../lib/index.js?presetnone=' + Date.now())
@@ -27,10 +30,10 @@ test('sat_presets：完全读不到时说清「试过什么」，只列自带预
     })
     const j = JSON.parse(String(await bag.find((x) => x.name === 'sat_presets').execute({ format: 'json' })))
 
-    assert.equal(j.ok, false, '读不到就要报 ok:false，不能假装成功')
-    assert.equal(j.partial, true, '要标出这不是完整列表')
+    assert.equal(j.ok, false, 'S’il ne peut pas lire, il doit renvoyer ok:false, pas feindre le succès')
+    assert.equal(j.partial, true, 'Doit marquer qu’il ne s’agit pas d’une liste complète')
     assert.ok(/agentPresets/.test(j.reason || ''),
-      '要把试过的候选名列出来，实际：' + String(j.reason).slice(0, 80))
+      'Doit lister les noms candidats qui ont été tentés, réel :' + String(j.reason).slice(0, 80))
 
     const presets = j.presets || []
     assert.deepEqual(presets.map(({ id, source }) => ({ id, source })), [

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { checkRooms, inspectRoomImports } from '../scripts/check-rooms.mjs'
 
-test('房间边界：二十个真实房间没有非法依赖回边', () => {
+test('Frontières des salles : vingt salles réelles sans arête de dépendance illégale', () => {
   const reports = checkRooms()
   assert.equal(reports.length, 20)
   assert.deepEqual(reports.filter((report) => !report.ok), [])
 })
 
-test('房间边界：交付房偷读决策实现必须被点名', () => {
+test('Frontières des salles : la salle de livraison qui pique dans l’implémentation des décisions doit être dénoncée', () => {
   const report = inspectRoomImports('delivery.js', "import { decideWatermark } from './watermark-decision.js'\n")
   assert.equal(report.ok, false)
   assert.deepEqual(report.violations, ['./watermark-decision.js'])

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tempDir, assertTempStateDir } from './fixtures/tmpdir.mjs'
 import { migrateState, migratePrWatchers, CURRENT_STATE_SCHEMA } from '../lib/state-migration.js'
 
-test('v0 历史状态只补 schemaVersion，已有 watcher 与扩展字段原样保留', () => {
+test('Un état historique v0 ne reçoit que schemaVersion ; les watchers existants et les champs étendus sont conservés tels quels', () => {
   const legacy = { watchers: { 'a/b#s1': { repo: 'a/b', enabled: true } }, custom: { keep: 1 } }
   const result = migrateState(legacy)
   assert.equal(result.changed, true)
@@ -13,10 +13,10 @@ test('v0 历史状态只补 schemaVersion，已有 watcher 与扩展字段原样
   assert.equal(result.state.schemaVersion, CURRENT_STATE_SCHEMA)
   assert.equal(result.state.custom.keep, 1)
   assert.equal(result.state.watchers['a/b#s1'].repo, 'a/b')
-  assert.equal(legacy.schemaVersion, undefined, '迁移不能原地篡改调用方对象')
+  assert.equal(legacy.schemaVersion, undefined, 'la migration ne doit pas altérer sur place l’objet de l’appelant')
 })
 
-test('当前版本不重复迁移；未来版本与非法版本明确拒绝', () => {
+test('La version courante n’est pas migrée deux fois ; les versions futures et invalides sont refusées explicitement', () => {
   const current = { schemaVersion: CURRENT_STATE_SCHEMA, watchers: {} }
   const result = migrateState(current)
   assert.equal(result.changed, false)
@@ -25,7 +25,7 @@ test('当前版本不重复迁移；未来版本与非法版本明确拒绝', ()
   assert.throws(() => migrateState({ schemaVersion: 'abc' }), /invalid state schemaVersion/)
 })
 
-test('当前版本也会补齐 watcher 字段（手改 watchers.json 的主路径）', () => {
+test('La version courante complète aussi les champs des watchers (chemin principal après une modification manuelle de watchers.json)', () => {
   const current = {
     schemaVersion: CURRENT_STATE_SCHEMA,
     watchers: {
@@ -34,11 +34,11 @@ test('当前版本也会补齐 watcher 字段（手改 watchers.json 的主路�
     },
   }
   const result = migrateState(current)
-  assert.equal(result.changed, false, '字段补齐不算版本迁移')
+  assert.equal(result.changed, false, 'compléter les champs ne compte pas comme une migration de version')
   assert.equal(result.state.watchers['pr:o/r#s1'].kind, 'pr')
   assert.deepEqual(result.state.watchers['pr:o/r#s1'].seenComments, {})
   assert.equal(result.state.watchers['o/r#s2'].kind, 'issue')
-  assert.equal(current.watchers['pr:o/r#s1'].kind, undefined, '迁移不能原地篡改调用方对象')
+  assert.equal(current.watchers['pr:o/r#s1'].kind, undefined, 'la migration ne doit pas altérer sur place l’objet de l’appelant')
 })
 
 const STATE_DIR = tempDir('zhuli-state-migration-')
@@ -48,7 +48,7 @@ assertTempStateDir('state-migration.test.mjs')
 const { __test } = await import('../lib/index.js?migration=' + Date.now())
 const file = join(STATE_DIR, 'watchers.json')
 
-test('readState 先迁移再归一，writeState 落盘当前 schemaVersion', () => {
+test('readState migre puis normalise d’abord ; writeState écrit le schemaVersion courant sur le disque', () => {
   writeFileSync(file, JSON.stringify({ watchers: { 'a/b#s1': { repo: 'a/b', provider: 'github', enabled: true } } }))
   const state = __test.readState()
   assert.equal(state.schemaVersion, CURRENT_STATE_SCHEMA)
@@ -59,7 +59,7 @@ test('readState 先迁移再归一，writeState 落盘当前 schemaVersion', () 
   assert.equal(disk.watchers['a/b#s1'].repo, 'a/b')
 })
 
-test('主文件是未来版本时退回可读备份，并把迁移后的备份写回主文件', () => {
+test('Quand le fichier principal est d’une version future, on revient à une sauvegarde lisible et on réécrit la sauvegarde migrée dans le fichier principal', () => {
   writeFileSync(file, JSON.stringify({ schemaVersion: 999, watchers: {} }))
   writeFileSync(file + '.bak', JSON.stringify({ watchers: { 'a/b#s1': { repo: 'a/b', provider: 'github', enabled: true } } }))
   const state = __test.readState()
@@ -70,24 +70,24 @@ test('主文件是未来版本时退回可读备份，并把迁移后的备份�
   assert.equal(repaired.watchers['a/b#s1'].repo, 'a/b')
 })
 
-test('migratePrWatchers 给老 watcher 补 kind:issue', () => {
+test('migratePrWatchers complète kind:issue aux anciens watchers', () => {
   const out = migratePrWatchers({ watchers: { 'o/r#s1': { repo: 'o/r' } } })
   assert.equal(out.watchers['o/r#s1'].kind, 'issue')
 })
 
-test('migratePrWatchers 给 pr: 前缀补 kind:pr 与 seenComments', () => {
+test('migratePrWatchers complète kind:pr et seenComments aux préfixes pr:', () => {
   const out = migratePrWatchers({ watchers: { 'pr:o/r#s1': { repo: 'o/r' } } })
   assert.equal(out.watchers['pr:o/r#s1'].kind, 'pr')
   assert.deepEqual(out.watchers['pr:o/r#s1'].seenComments, {})
 })
 
-test('migratePrWatchers 幂等', () => {
+test('migratePrWatchers est idempotent', () => {
   const once = migratePrWatchers({ watchers: { 'pr:o/r#s1': { repo: 'o/r', kind: 'pr', seenComments: { 1: 2 } } } })
   const twice = migratePrWatchers(once)
   assert.deepEqual(twice, once)
 })
 
-test('migratePrWatchers 保留未知字段', () => {
+test('migratePrWatchers préserve les champs inconnus', () => {
   const out = migratePrWatchers({ watchers: { 'o/r#s1': { repo: 'o/r', custom: 1 } } })
   assert.equal(out.watchers['o/r#s1'].custom, 1)
 })

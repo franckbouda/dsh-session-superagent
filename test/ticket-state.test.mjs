@@ -23,7 +23,7 @@ function assignedTicket(fields = {}) {
   return assign(openTicket(), { ...ASSIGNMENT, at: T1, ...fields })
 }
 
-test('Ticket：create 生成共享 DTO，默认派生 id，输入不被修改且输出深冻结', () => {
+test('Ticket : create génère un DTO partagé, id dérivé par défaut, entrée non modifiée et sortie gelée en profondeur', () => {
   const input = { threadKey: THREAD, at: T0 }
   const ticket = create(input)
   assert.deepEqual(ticket, {
@@ -51,7 +51,7 @@ test('Ticket：create 生成共享 DTO，默认派生 id，输入不被修改且
   assert.equal(create({ id: 'custom', threadKey: THREAD, at: T0 }).id, 'custom')
 })
 
-test('Ticket：open→assigned 写入执行归属，旧快照和历史均不被原地修改', () => {
+test('Ticket : open→assigned écrit l’affectation d’exécution ; l’ancien instantané et l’historique ne sont pas modifiés sur place', () => {
   const open = openTicket()
   const before = structuredClone(open)
   const assigned = assign(open, { ...ASSIGNMENT, at: T1, detail: 'claimed' })
@@ -67,7 +67,7 @@ test('Ticket：open→assigned 写入执行归属，旧快照和历史均不被�
   assert.notEqual(assigned.history[0], open.history[0])
 })
 
-test('Ticket：assigned→waiting→ended 保留执行归属并记录结束原因', () => {
+test('Ticket : assigned→waiting→ended conserve l’affectation d’exécution et journalise la raison de fin', () => {
   const assigned = assignedTicket()
   const waiting = wait(assigned, { at: T2, detail: 'waiting for input' })
   assert.equal(waiting.status, 'waiting')
@@ -84,7 +84,7 @@ test('Ticket：assigned→waiting→ended 保留执行归属并记录结束原�
   assert.equal(waiting.status, 'waiting')
 })
 
-test('Ticket：open 可以直接 end，waiting 可以重新 assign', () => {
+test('Ticket : open peut passer directement à end ; waiting peut être réaffecté', () => {
   const cancelled = end(openTicket(), { at: T1, reason: 'cancelled' })
   assert.equal(cancelled.status, 'ended')
   assert.equal(cancelled.endReason, 'cancelled')
@@ -100,7 +100,7 @@ test('Ticket：open 可以直接 end，waiting 可以重新 assign', () => {
   assert.deepEqual(reassigned.history.map((event) => event.type), ['created', 'assigned', 'waiting', 'assigned'])
 })
 
-test('Ticket：只有显式人类 resume 能重开 ended，并清空归属、保留全部历史', () => {
+test('Ticket : seul un resume humain explicite peut rouvrir ended, en vidant l’affectation et en conservant tout l’historique', () => {
   const ended = end(wait(assignedTicket(), { at: T2 }), { at: T3, reason: 'done' })
   assert.throws(() => resume(ended, { at: T4 }), /human/)
   assert.throws(() => resume(ended, { actor: 'system', at: T4 }), /human/)
@@ -121,7 +121,7 @@ test('Ticket：只有显式人类 resume 能重开 ended，并清空归属、保
   assert.throws(() => resume(resumed, { actor: 'human' }), /ended status/)
 })
 
-test('Ticket：非法迁移被拒绝，终态不能被 assign/wait 暗中复活', () => {
+test('Ticket : les transitions invalides sont refusées ; un état terminal ne peut pas être rouvert en douce par assign/wait', () => {
   const open = openTicket()
   assert.throws(() => wait(open, { at: T1 }), /assigned status/)
   const ended = end(assignedTicket(), { at: T2 })
@@ -129,7 +129,7 @@ test('Ticket：非法迁移被拒绝，终态不能被 assign/wait 暗中复活'
   assert.throws(() => wait(ended, { at: T3 }), /assigned status/)
 })
 
-test('Ticket：eventId 重放不重复追加历史，旧事件晚到也不覆盖新状态', () => {
+test('Ticket : la rejouaison d’un eventId n’ajoute pas deux fois l’historique ; un ancien événement tardif n’écrase pas le nouvel état', () => {
   const open = openTicket({ eventId: 'create-1' })
   const assigned = assign(open, { ...ASSIGNMENT, at: T1, eventId: 'assign-1' })
   const waiting = wait(assigned, { at: T2, eventId: 'wait-1' })
@@ -141,7 +141,7 @@ test('Ticket：eventId 重放不重复追加历史，旧事件晚到也不覆盖
   assert.throws(() => end(waiting, { at: T3, eventId: 'wait-1' }), /already consumed as waiting/)
 })
 
-test('Ticket：无 eventId 的同内容命令与重复 end 也幂等', () => {
+test('Ticket : les commandes à contenu identique sans eventId et le end répété sont aussi idempotents', () => {
   const assigned = assignedTicket()
   assert.equal(assign(assigned, { ...ASSIGNMENT, at: T2 }), assigned)
   const waiting = wait(assigned, { at: T2 })
@@ -152,7 +152,7 @@ test('Ticket：无 eventId 的同内容命令与重复 end 也幂等', () => {
   assert.equal(ended.updatedAt, T3)
 })
 
-test('Ticket：history 返回深冻结副本，调用方无法改写状态历史', () => {
+test('Ticket : history renvoie une copie gelée en profondeur ; l’appelant ne peut pas réécrire l’historique d’état', () => {
   const ticket = assignedTicket()
   const view = history(ticket)
   assert.deepEqual(view, ticket.history)
@@ -164,7 +164,7 @@ test('Ticket：history 返回深冻结副本，调用方无法改写状态历史
   assert.equal(ticket.history[0].type, 'created')
 })
 
-test('Ticket：JSON 重启快照保留 eventId 幂等性，后续转换仍不改旧快照', () => {
+test('Ticket : l’instantané JSON de redémarrage préserve l’idempotence des eventIds ; les transitions suivantes ne modifient pas l’ancien instantané', () => {
   const assigned = assignedTicket({ eventId: 'assign-restart-1' })
   const restored = JSON.parse(JSON.stringify(assigned))
   const duplicate = assign(restored, { ...ASSIGNMENT, at: T2, eventId: 'assign-restart-1' })
@@ -179,14 +179,14 @@ test('Ticket：JSON 重启快照保留 eventId 幂等性，后续转换仍不改
   assert.deepEqual(history(waiting).map((event) => event.eventId), [undefined, 'assign-restart-1', 'wait-restart-1'])
 })
 
-test('Ticket：缺省时间只取一次，结束状态、更新时间与历史事件一致', () => {
+test('Ticket : l’heure par défaut n’est prise qu’une fois ; état de fin, heure de mise à jour et événements d’historique concordent', () => {
   const ended = end(openTicket(), { reason: 'done' })
   assert.equal(ended.endedAt, ended.updatedAt)
   assert.equal(ended.history.at(-1).at, ended.updatedAt)
   assert.equal(Number.isNaN(Date.parse(ended.updatedAt)), false)
 })
 
-test('Ticket：必要标识与恢复参数有明确校验', () => {
+test('Ticket : les identifiants requis et les paramètres de reprise sont validés explicitement', () => {
   assert.throws(() => create(), /threadKey/)
   assert.throws(() => create({ threadKey: THREAD, id: '' }), /id/)
   assert.throws(() => assign(openTicket(), { sessionId: 's' }), /assignmentId/)
@@ -194,74 +194,77 @@ test('Ticket：必要标识与恢复参数有明确校验', () => {
   assert.throws(() => history(null), /ticket/)
 })
 
-// ── waiting 必须能区分「执行器空闲」与「等人给东西」──────────────────
-// 原来 waiting 是复合语义：executor-host.js:70 把宿主 idle 映射成 waiting
-// （执行器空闲，等它接活），而 ticket-state.wait 是从 assigned 转过来（等人/等外部条件）。
-// 下游分不清 —— 一个不该告警，一个超时该告警。
-// 取经 OpenAI Assistants 的 requires_action（独立状态 + 结构化 required_action）。
-test('waiting 带 waitReason：合法值保留，非法值收敛成 needs-input', () => {
+// ── waiting doit distinguer « exécuteur inactif » et « attente d’une entrée humaine » ──────────
+// À l’origine, waiting avait une sémantique composite : executor-host.js:70 mappe l’idle de l’hôte
+// en waiting (exécuteur inactif, en attente de travail), tandis que ticket-state.wait vient de
+// assigned (attente d’une personne / d’une condition externe).
+// L’amont ne pouvait pas distinguer — l’un ne doit pas alerter, l’autre doit alerter en timeout.
+// Inspiré de requires_action d’OpenAI Assistants (état indépendant + required_action structuré).
+test('waiting avec waitReason : les valeurs valides sont conservées, les invalides convergent vers needs-input', () => {
   const base = create({ ticketId: 't1', threadKey: 'tk', source: { eventId: 'e1' } })
   const a = assign(base, { eventId: 'e2', sessionId: 's1', assignmentId: 'a1' })
 
   for (const r of ['needs-human', 'executor-idle', 'needs-approval']) {
     const w = wait(a, { eventId: 'e-' + r, waitReason: r })
-    assert.equal((w.state || w).waitReason, r, '合法 waitReason 要原样保留：' + r)
-    assert.equal((w.state || w).status, 'waiting', '状态值本身不变')
+    assert.equal((w.state || w).waitReason, r, 'Un waitReason valide doit être conservé tel quel : ' + r)
+    assert.equal((w.state || w).status, 'waiting', 'La valeur de statut elle-même ne change pas')
   }
 
-  // 非法值不能抛（会打断轮询），要收敛到一个明确的默认值
+  // Une valeur invalide ne doit pas lever (elle interromprait la boucle de polling) ; elle doit converger vers une valeur par défaut explicite
   const odd = wait(a, { eventId: 'e-odd', waitReason: 'whatever' })
   assert.equal((odd.state || odd).waitReason, 'needs-input')
 })
 
-test('waiting 与 executor-idle 可被下游区分（这是加 waitReason 的全部意义）', () => {
+test('waiting et executor-idle sont distinguables en aval (c’est tout l’intérêt de waitReason)', () => {
   const base = create({ ticketId: 't1', threadKey: 'tk', source: { eventId: 'e1' } })
   const a = assign(base, { eventId: 'e2', sessionId: 's1', assignmentId: 'a1' })
   const human = wait(a, { eventId: 'e3', waitReason: 'needs-human' })
   const idle = wait(a, { eventId: 'e4', waitReason: 'executor-idle' })
   const h = (human.state || human).waitReason
   const i = (idle.state || idle).waitReason
-  assert.notEqual(h, i, '两种等待必须能分开，否则告警策略无从下手')
+  assert.notEqual(h, i, 'Les deux attentes doivent être séparables, sinon la stratégie d’alerte n’a pas de prise')
   assert.equal(h, 'needs-human')
   assert.equal(i, 'executor-idle')
 })
 
-// ── A5：ended 只能人类 resume，系统任何路径都不得回退（取经文档 A5 项）──
-// 为什么必须反向锁死：Ticket 一旦被系统自己「复活」，就会绕过人的判断去重新派工，
-// 而 it 曾经已经判定结束 —— 这会静默消耗执行资源，且从面板上看不出是谁按的。
-// 这类约束只写注释不够，必须有断言钉住，否则下次重构很容易顺手放宽。
-test('resume：系统 actor 一律拒绝，只有 human 能复活 ended Ticket', async () => {
+// ── A5 : ended ne peut être repris que par un humain, aucune voie système ne doit rebrousser chemin (doc A5) ──
+// Pourquoi verrouiller en sens inverse : si le système « rouvre » lui-même un Ticket, il contourne le
+// jugement humain pour le ré-affecter, alors qu’il avait déjà été jugé terminé — cela consommerait
+// des ressources d’exécution en silence, sans que le panneau montre qui a déclenché.
+// Une telle contrainte ne suffit pas en commentaire ; une assertion doit la fixer, sinon un prochain
+// refactor la relâcherait trop facilement par inattention.
+test('resume : tout actor système est refusé ; seul human peut rouvrir un Ticket ended', async () => {
   const { create, end, resume } = await import('../lib/rooms/ticket-state.js')
   const base = create({ id: 't1', source: 'github', threadKey: 'o/r#1', title: 'x' })
   const ended = end(base, { actor: 'system', at: '2026-12-04T00:00:00Z', reason: 'done' })
-  assert.equal(ended.status, 'ended', '前置：Ticket 已结束')
-  // 反向：所有非 human 的 actor 都必须被拒
+  assert.equal(ended.status, 'ended', 'Prérequis : le Ticket est terminé')
+  // Cas négatif : tout actor non humain doit être refusé
   for (const actor of ['system', 'agent', 'executor', 'worker', 'automation', '']) {
     assert.throws(
       () => resume(ended, { actor, at: '2026-12-04T01:00:00Z' }),
       /explicit actor: human/,
-      '非 human 的 actor「' + actor + '」必须被拒绝，否则系统能自己复活 Ticket',
+      'L’actor non humain « ' + actor + ' » doit être refusé, sinon le système peut rouvrir un Ticket tout seul',
     )
   }
-  // 反向：actor 缺失也必须拒（不能默认放行）
+  // Cas négatif : un actor manquant doit aussi être refusé (pas de passage par défaut)
   assert.throws(() => resume(ended, { at: '2026-12-04T01:00:00Z' }), /explicit actor: human/,
-    'actor 缺失时必须拒绝，不能默认当成 human')
-  // 正向：human 可以
+    'Un actor manquant doit être refusé, on ne peut pas le prendre pour human par défaut')
+  // Cas positif : human peut
   const back = resume(ended, { actor: 'human', at: '2026-12-04T01:00:00Z' })
-  assert.equal(back.status, 'open', 'human 可以复活')
-  assert.equal(back.resumeCount, 1, '要记录复活次数')
+  assert.equal(back.status, 'open', 'human peut rouvrir')
+  assert.equal(back.resumeCount, 1, 'Le nombre de réouvertures doit être journalisé')
 })
 
-test('resume：非 ended 状态不能被 resume（终态不可越级）', async () => {
+test('resume : un état non ended ne peut pas être repris (pas de saut par-dessus un état terminal)', async () => {
   const { create, end, resume } = await import('../lib/rooms/ticket-state.js')
   const base = create({ id: 't2', source: 'github', threadKey: 'o/r#2', title: 'y' })
   assert.throws(() => resume(base, { actor: 'human', at: '2026-12-04T01:00:00Z' }),
-    /ended status is required/, '只有 ended 能 resume')
+    /ended status is required/, 'Seul ended peut être repris')
   const ended = end(base, { actor: 'human', at: '2026-12-04T00:00:00Z', reason: 'done' })
   const back = resume(ended, { actor: 'human', at: '2026-12-04T01:00:00Z' })
-  // 复活后再 resume 应该又要求 ended —— 不能连续走两次
+  // Après la réouverture, un resume devrait encore exiger ended — pas deux réouvertures d’affilée
   assert.throws(() => resume(back, { actor: 'human', at: '2026-12-04T02:00:00Z' }),
-    /ended status is required/, '已复活的 Ticket 不能再次 resume')
+    /ended status is required/, 'Un Ticket déjà rouvert ne peut pas être repris une seconde fois')
 })
 
 // Issue 147 : le titre de la forge voyage avec le ticket — transmis à la création,

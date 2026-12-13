@@ -1,10 +1,10 @@
-// Gitee / GitHub 错误文本分类的单元测试：只测纯函数 classifyGhError，不联网。
+// Tests unitaires de la classification des textes d’erreur Gitee / GitHub : uniquement la fonction pure classifyGhError, sans réseau.
 //
-// 为什么单独一个文件：Gitee 的报错**没有** `HTTP <code>` 前缀，形状和 GitHub 完全不同，
-// 而 classifyGhError 原来是照着 GitHub 的形状写的 —— 于是 Gitee 的 404 / 401 / 429
-// 全落到 other，客户看到「没归类的错误」，根本想不到是标签名写错了。
+// Pourquoi un fichier à part : les erreurs de Gitee **n’ont pas** le préfixe `HTTP <code>`, leur forme est tout autre que celle de GitHub,
+// et classifyGhError était écrit d’après la forme GitHub — alors les 404 / 401 / 429 de Gitee
+// tombaient tous dans other ; le client voyait « erreur non classée… » et ne songeait pas à une faute de frappe dans le nom du label.
 //
-// 真实响应（2026-11-05 本机 curl 复刻，可原样重放）：
+// Réponses réelles (reproduction curl locale du 2026-11-05, rejouables telles quelles) :
 //   $ curl -sS -o /dev/null -w 'HTTP %{http_code} | %{size_download} bytes | %{content_type}\n' \
 //       https://gitee.com/MYCF711/workbuddy-pro/labels/__no_such__
 //   HTTP 404 | 7187 bytes | text/html; charset=utf-8
@@ -12,16 +12,16 @@
 //     <h3>你所访问的页面不存在！</h3>
 //   $ curl -sS https://gitee.com/api/v5/repos/MYCF711/workbuddy-pro/labels/__no_such__
 //   HTTP 404 | 27 bytes | {"message":"404 Not Found"}
-//   同一天另一个接口回的正文是 {"message":"Not Found Project"}（31 bytes）
-//   token 失效：HTTP 401 | {"message":"401 Unauthorized: Access token does not exist"}
-//   限流：      HTTP 429（只有状态行，没有正文）
+//   Le même jour, un autre endpoint répondait {"message":"Not Found Project"} (31 bytes)
+//   Jeton invalide :  HTTP 401 | {"message":"401 Unauthorized: Access token does not exist"}
+//   Limitation :      HTTP 429 (ligne de statut seule, sans corps)
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { classifyGhError, parseGhInclude, paginateGhIssues } from '../lib/gh-format.js'
 import { serverCopy } from '../lib/server-copy.js'
 
-// 真实 Gitee 404 页的骨架（原页 7187 字节，这里只留分类要用的那几行，其余是 CSS / JS / 页脚）。
+// Squelette de la vraie page 404 de Gitee (7187 octets à l’origine ; on ne garde ici que les lignes utiles à la classification, le reste étant CSS / JS / pied de page).
 const GITEE_HTML_404 = [
   '<!DOCTYPE html>',
   '<html>',
@@ -41,29 +41,29 @@ const GITEE_HTML_404 = [
   '</html>',
 ].join('\n')
 
-/** Gitee 的「标签/仓库/编号不存在」必须三个词都说到，否则客户还是不知道该去改哪。 */
+/** Le « label / dépôt / numéro inexistant » de Gitee doit nommer les trois mots, sinon le client ne sait toujours pas quoi corriger. */
 function assertGiteeNotFound(why, label) {
-  assert.equal(why.kind, 'notfound', label + ' 应归 notfound，实际 ' + why.kind + '（' + why.hint + '）')
-  assert.match(why.hint, /Gitee/, label + ' 的提示要点名 Gitee：' + why.hint)
+  assert.equal(why.kind, 'notfound', label + ' doit retomber sur notfound, obtenu ' + why.kind + ' (' + why.hint + ')')
+  assert.match(why.hint, /Gitee/, label + ' : le hint doit nommer Gitee : ' + why.hint)
   for (const word of ['标签', '仓库', '编号']) {
-    assert.ok(why.hint.includes(word), label + ' 的提示要提到「' + word + '」：' + why.hint)
+    assert.ok(why.hint.includes(word), label + ' : le hint doit mentionner « ' + word + ' » : ' + why.hint)
   }
-  assert.ok(why.hint.includes('不存在'), label + ' 的提示要说清是「不存在」：' + why.hint)
-  assert.ok(why.short.length > 0, label + ' 缺可读描述')
+  assert.ok(why.hint.includes('不存在'), label + ' : le hint doit bien dire « inexistant » : ' + why.hint)
+  assert.ok(why.short.length > 0, label + ' : description lisible manquante')
 }
 
-test('Gitee 404 的 HTML 页：标签不存在要归 notfound，而不是「没归类」', () => {
-  // 改之前这条是红的：整段 HTML 里既没有 `HTTP 404` 也没有 `Not Found`（只有「404」和「页面不存在」），
-  // 于是命中文件末尾的兜底 → kind: 'other'，客户看到「（没归类的错误…）」。
+test('Page HTML 404 de Gitee : « label inexistant » doit retomber sur notfound, pas sur « non classé »', () => {
+  // Avant correctif, ce cas était rouge : dans tout le HTML, il n’y avait ni `HTTP 404` ni `Not Found` (seulement « 404 » et « page inexistante »),
+  // si bien que le repli de fin de fichier s’appliquait → kind: 'other' ; le client voyait « (erreur non classée…) ».
   const why = classifyGhError(GITEE_HTML_404)
-  assertGiteeNotFound(why, 'Gitee HTML 404 页')
+  assertGiteeNotFound(why, 'Page HTML 404 de Gitee')
 })
 
-test('Gitee 404 的 JSON 正文：Not Found Project 也要指向标签/仓库/编号', () => {
+test('Corps JSON du 404 Gitee : Not Found Project doit aussi pointer vers label/dépôt/numéro', () => {
   const shapes = [
     '{"message":"Not Found Project"}',
     '{"message":"404 Not Found"}',
-    // 真机把状态行、字节数、正文拼成一行时也要认（curl -w 那种输出）
+    // Il faut aussi reconnaître le cas où le vrai serveur met la ligne de statut, le nombre d’octets et le corps sur une seule ligne (sortie façon curl -w)
     'HTTP 404 | 31 bytes | {"message":"Not Found Project"}',
     'HTTP 404 | 27 bytes | {"message":"404 Not Found"}',
   ]
@@ -73,25 +73,25 @@ test('Gitee 404 的 JSON 正文：Not Found Project 也要指向标签/仓库/�
   }
 })
 
-test('Gitee 401：Access token does not exist 要归 auth，并指向 Gitee 私人令牌', () => {
+test('Gitee 401 : Access token does not exist doit être classé auth et pointer vers le jeton privé Gitee', () => {
   const shapes = [
     '{"message":"401 Unauthorized: Access token does not exist"}',
     'HTTP 401 | 65 bytes | {"message":"401 Unauthorized: Access token does not exist"}',
   ]
   for (const text of shapes) {
     const why = classifyGhError(text)
-    assert.equal(why.kind, 'auth', text + ' 应归 auth，实际 ' + why.kind)
-    assert.match(why.hint, /Gitee/, text + ' 的提示要点名 Gitee：' + why.hint)
-    assert.ok(why.hint.includes('私人令牌'), text + ' 的提示要指向「Gitee 私人令牌」：' + why.hint)
+    assert.equal(why.kind, 'auth', text + ' doit être classé auth, obtenu ' + why.kind)
+    assert.match(why.hint, /Gitee/, text + ' : le hint doit nommer Gitee : ' + why.hint)
+    assert.ok(why.hint.includes('私人令牌'), text + ' : le hint doit pointer vers le « jeton privé Gitee » : ' + why.hint)
   }
 })
 
-test('Gitee 429：只有状态行也要归 ratelimit（不是「没归类」）', () => {
+test('Gitee 429 : la seule ligne de statut doit aussi retomber sur ratelimit (pas « non classé »)', () => {
   for (const text of ['HTTP 429', 'HTTP 429 | 0 bytes', '429 Too Many Requests']) {
     const why = classifyGhError(text)
-    assert.equal(why.kind, 'ratelimit', text + ' 应归 ratelimit，实际 ' + why.kind)
-    assert.ok(why.hint.length > 0, text + ' 缺下一步')
-    assert.match(why.hint, /等/, text + ' 的提示要告诉客户「等」：' + why.hint)
+    assert.equal(why.kind, 'ratelimit', text + ' doit retomber sur ratelimit, obtenu ' + why.kind)
+    assert.ok(why.hint.length > 0, text + ' : étape suivante manquante')
+    assert.match(why.hint, /等/, text + ' : le hint doit dire au client d’« attendre » : ' + why.hint)
   }
 })
 
@@ -122,21 +122,21 @@ test('#148 : les erreurs réseau et quota gardent leurs catégories (la règle a
   assert.equal(classifyGhError('HTTP 401: Bad credentials').kind, 'auth')
 })
 
-test('GitHub 的报错不能被 Gitee 规则抢走（措辞边界）', () => {
-  // 401：GitHub 的正文是 Bad credentials，不是 401 Unauthorized
+test('Les erreurs GitHub ne doivent pas être détournées par les règles Gitee (frontière de formulation)', () => {
+  // 401 : le corps GitHub est Bad credentials, pas 401 Unauthorized
   const auth = classifyGhError('HTTP 401: Bad credentials')
   assert.equal(auth.kind, 'auth')
-  assert.ok(auth.hint.includes('gh auth login'), 'GitHub 401 仍要指向 gh auth login：' + auth.hint)
+  assert.ok(auth.hint.includes('gh auth login'), 'Le 401 GitHub doit quand même pointer vers gh auth login : ' + auth.hint)
 
-  // 404：GitHub 的正文是 Not Found（没有 Project / 没有前缀 404）
+  // 404 : le corps GitHub est Not Found (pas de Project / pas de préfixe 404)
   for (const text of ['HTTP 404: Not Found', '{"message":"Not Found"}']) {
     const why = classifyGhError(text)
     assert.equal(why.kind, 'notfound', text + ' → ' + why.kind)
-    assert.ok(why.hint.includes('owner/name'), 'GitHub 404 仍要指向 owner/name：' + why.hint)
-    assert.ok(!why.hint.includes('Gitee'), 'GitHub 的 404 不该提 Gitee：' + why.hint)
+    assert.ok(why.hint.includes('owner/name'), 'Le 404 GitHub doit quand même pointer vers owner/name : ' + why.hint)
+    assert.ok(!why.hint.includes('Gitee'), 'Le 404 GitHub ne doit pas mentionner Gitee : ' + why.hint)
   }
 
-  // 这几条老分类完全不变
+  // Ces anciennes classifications ne changent pas du tout
   assert.equal(classifyGhError('gh: command not found').kind, 'nogh')
   assert.equal(classifyGhError('HTTP 403: API rate limit exceeded').kind, 'ratelimit')
   assert.equal(classifyGhError('HTTP 502 Bad Gateway').kind, 'gateway')
@@ -145,76 +145,76 @@ test('GitHub 的报错不能被 Gitee 规则抢走（措辞边界）', () => {
   assert.equal(classifyGhError('Get "https://api.github.com/repos/a/b/issues?per_page=20": EOF').kind, 'network')
 })
 
-test('Gitee 的中文 401 也要归 auth（真机回的是中文）', async () => {
+test('Le 401 en chinois de Gitee doit aussi être classé auth (le vrai serveur répond en chinois)', async () => {
   const { classifyGhError } = await import('../lib/gh-format.js')
-  // 真机实测：{"message":"登录失效，无权限访问该资源","code":40001}
+  // Mesuré en réel : {"message":"登录失效，无权限访问该资源","code":40001}
   assert.equal(classifyGhError('{"message":"登录失效，无权限访问该资源","code":40001}').kind, 'auth')
   assert.equal(classifyGhError('登录失效').kind, 'auth')
 })
 
-test('Gitee 的 403 限流不能判成「凭证失效」（会让人去重生成 token）', async () => {
+test('Le 403 de limitation de débit Gitee ne doit pas être jugé « identifiants invalides » (cela enverrait quelqu’un régénérer son token)', async () => {
   const { classifyGhError } = await import('../lib/gh-format.js')
-  // 线上真机形状：HTTP/1.1 403 + 正文 "403 Forbidden (Rate Limit Exceeded)"
+  // Forme réelle en production : HTTP/1.1 403 + corps « 403 Forbidden (Rate Limit Exceeded) »
   assert.equal(classifyGhError('403 Forbidden (Rate Limit Exceeded)').kind, 'ratelimit')
-  // 纯 403（无正文）仍按「没权限」处理（不是限流）
+  // Un 403 pur (sans corps) reste traité comme « pas la permission » (pas une limitation de débit)
   assert.equal(classifyGhError('HTTP 403 Forbidden').kind, 'permission')
 })
 
-test('`gh` 找不到的判据不能宽到抢走 404', async () => {
+test('Le critère « `gh` introuvable » ne doit pas être assez large pour voler le 404', async () => {
   const { classifyGhError } = await import('../lib/gh-format.js')
-  // 以前 /not found.*gh/ 会把这条判成 nogh（安装 gh 命令）
+  // Avant, /not found.*gh/ classait ceci en nogh (installez la commande gh)
   assert.notEqual(classifyGhError('HTTP 404: Not Found for owner/ghost-repo').kind, 'nogh')
-  // 真正的「命令不存在」仍然要认
+  // Le vrai « commande inexistante » doit toujours être reconnu
   assert.equal(classifyGhError('gh: command not found').kind, 'nogh')
 })
 
-// ── Issue #39 Bug 2：REST 兜底取「最后一条评论」 ─────────────────────────────
-// 旧写法 `comments?per_page=1&sort=created&direction=desc` + `.[0]` 是错的：
-// GitHub 的 issue comments 接口**不支持** `sort` / `direction`（那是 issue 列表的参数），
-// 传了会被静默忽略，`per_page=1` 于是恒返回**最早**一条 —— 唤醒消息里的
-// 「最后评论」永远停在第一条，会话误判成「对方没回复」后继续 ack 掉。
+// ── Issue #39 Bug 2 : le repli REST pour « le dernier commentaire » ─────────────────────────────
+// L’ancienne écriture `comments?per_page=1&sort=created&direction=desc` + `.[0]` est fausse :
+// l’endpoint issue comments de GitHub **ne supporte pas** `sort` / `direction` (ce sont des paramètres de la liste des issues) ;
+// passés, ils sont silencieusement ignorés, et `per_page=1` renvoie donc toujours le plus **ancien** — le
+// « dernier commentaire » du message de réveil restait bloqué au premier, et la session, croyant « l’autre n’a pas répondu », continuait d’acquitter.
 //
-// 正确取法（lib/gh-format.js · lastCommentArgs）：`per_page=100` + `--paginate`，
-// 再用 `--jq '.[-1] | {login: .user.login, at: .created_at}'`。`--paginate` 下
-// `--jq` 是**逐页**执行的，stdout 每页一行，所以解析（parseLastComment）必须取
-// **最后一行有效记录**，否则评论超过 100 条时只能看到第 100 条。
+// La bonne façon (lib/gh-format.js · lastCommentArgs) : `per_page=100` + `--paginate`, puis
+// `--jq '.[-1] | {login: .user.login, at: .created_at}'`. Avec `--paginate`, `--jq` est exécuté **page par page**,
+// le stdout fait une ligne par page ; l’analyse (parseLastComment) doit donc prendre le **dernier enregistrement
+// valide en fin de ligne**, sinon au-delà de 100 commentaires on ne voit que le 100e.
 
-test('latestIdFromJqLines：--paginate 多行输出取**最后一行**（不是第一行）', async () => {
+test('latestIdFromJqLines : la sortie multi-lignes de --paginate prend la **dernière ligne** (pas la première)', async () => {
   const { latestIdFromJqLines } = await import('../lib/gh-format.js')
-  // 单页：一行
+  // Page unique : une ligne
   assert.equal(latestIdFromJqLines('7300382428'), 7300382428)
-  // 多页：`--paginate` 对每页各跑一次 jq ⇒ 多行；最后一行才是最新的
+  // Multi-pages : `--paginate` lance jq une fois par page ⇒ plusieurs lignes ; la dernière est la plus récente
   assert.equal(latestIdFromJqLines('111\n222\n333'), 333)
-  assert.equal(latestIdFromJqLines('111\r\n222\r\n'), 222, 'CRLF 也要认（gh 在 Windows 下会带 \\r）')
-  // 空数组：jq 输出 null；空输出同理 —— 都不能变成 NaN 或 0
+  assert.equal(latestIdFromJqLines('111\r\n222\r\n'), 222, 'Les CRLF doivent aussi être reconnus (gh embarque \\r sous Windows)')
+  // Tableau vide : jq sort null ; idem pour une sortie vide — ni l’un ni l’autre ne doit devenir NaN ou 0
   assert.equal(latestIdFromJqLines('null'), null)
   assert.equal(latestIdFromJqLines(''), null)
   assert.equal(latestIdFromJqLines('   \n  '), null)
-  // 中间夹 null（某页空）：仍要取后面的有效 id
+  // null en cours de route (page vide) : il faut quand même prendre l’id valide qui suit
   assert.equal(latestIdFromJqLines('null\n999'), 999)
 })
 
-test('PR 最新评论 id：不能再依赖 `direction=desc`（GitHub issues comments 端点忽略它）', async () => {
-  // 实证（2026-12-02，iJetLi/dsh-providers-hub#191）：
-  //   comments?per_page=100 最后一条 → Endericedragon 2026-12-02T08:45:15Z
-  //   comments?per_page=1&sort=created&direction=desc 第 1 条 → iJetLi 2026-11-28T13:54:47Z
-  // 也就是说「倒序取第一条」实际拿到的是**最旧**那条，会把 PR 评论水位推回最旧。
-  // 这里钉住实现方式：用 `per_page=100 --paginate --jq '.[-1].id'` 取最后一页最后一条。
+test('id du dernier commentaire PR : ne plus dépendre de `direction=desc` (l’endpoint issues comments de GitHub l’ignore)', async () => {
+  // Preuve (2026-12-02, iJetLi/dsh-providers-hub#191) :
+  //   comments?per_page=100, dernier → Endericedragon 2026-12-02T08:45:15Z
+  //   comments?per_page=1&sort=created&direction=desc, premier → iJetLi 2026-11-28T13:54:47Z
+  // Autrement dit, « prendre le premier en ordre inverse » obtient en réalité le plus **ancien**, et renvoie le watermark des commentaires PR au plus ancien.
+  // On pinne ici le mode implémentation : `per_page=100 --paginate --jq '.[-1].id'` prend le dernier de la dernière page.
   const { latestIdFromJqLines } = await import('../lib/gh-format.js')
   const src = await import('node:fs').then((fs) => fs.readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8'))
   const fn = src.slice(src.indexOf('async function fetchLatestPrCommentId'))
   const body = fn.slice(0, fn.indexOf('\n\nasync function fetchLastComments'))
-  assert.ok(body.includes("'--paginate'"), '必须翻页，不能只看第一页')
-  assert.ok(body.includes("'.[-1].id'"), '必须取最后一页的最后一条')
-  assert.ok(!body.includes('per_page=1&sort=created&direction=desc'), '不许再用「倒序取第一条」的写法')
-  // 行为兜底：多页输出取最后一行 = 最新
+  assert.ok(body.includes("'--paginate'"), 'Doit paginer, pas seulement regarder la première page')
+  assert.ok(body.includes("'.[-1].id'"), 'Doit prendre le dernier de la dernière page')
+  assert.ok(!body.includes('per_page=1&sort=created&direction=desc'), 'L’écriture « premier en ordre inverse » ne doit plus revenir')
+  // Repli comportemental : en sortie multi-pages, la dernière ligne = la plus récente
   assert.equal(latestIdFromJqLines('100\n200\n300'), 300)
 })
 
-test('REST 兜底取最后评论：参数形状严格锁死（per_page=100 + --paginate + .[-1]）', async () => {
+test('Repli REST pour le dernier commentaire : forme des paramètres verrouillée strictement (per_page=100 + --paginate + .[-1])', async () => {
   const mod = await import('../lib/gh-format.js')
-  assert.equal(typeof mod.lastCommentArgs, 'function', '缺少 lastCommentArgs 纯函数（Issue #39 Bug 2）')
-  // 严格相等：URL、分页、jq 表达式一个字都不许多、一个字都不许少
+  assert.equal(typeof mod.lastCommentArgs, 'function', 'Fonction pure lastCommentArgs manquante (Issue #39 Bug 2)')
+  // Égalité stricte : URL, pagination, expression jq — pas un caractère de trop, pas un caractère en moins
   assert.deepEqual(mod.lastCommentArgs('owner/repo', 89), [
     'api',
     'repos/owner/repo/issues/89/comments?per_page=100',
@@ -222,49 +222,49 @@ test('REST 兜底取最后评论：参数形状严格锁死（per_page=100 + --p
     '--jq',
     '.[-1] | {login: .user.login, at: .created_at, body: .body}',
   ])
-  // 查询串只允许 per_page 一个参数，且值必须是 100（接口上限）
+  // La chaîne de requête n’autorise que per_page, et la valeur doit être 100 (plafond de l’endpoint)
   const search = mod.lastCommentArgs('owner/repo', 89)[1].split('?')[1] || ''
   const params = new URLSearchParams(search)
-  assert.deepEqual([...params.keys()], ['per_page'], '查询串只该有 per_page：' + search)
-  assert.equal(params.get('per_page'), '100', '一页必须拉满 100 条，否则多页之间会漏评论')
+  assert.deepEqual([...params.keys()], ['per_page'], 'La chaîne de requête ne doit avoir que per_page : ' + search)
+  assert.equal(params.get('per_page'), '100', 'Une page doit prendre les 100 entrées, sinon des commentaires seront manqués entre les pages')
 })
 
-test('REST 兜底取最后评论：反向锁住 sort / direction / per_page=1 / .[0] 四种旧写法', async () => {
+test('Repli REST pour le dernier commentaire : verrouillage inverse des quatre anciennes écritures sort / direction / per_page=1 / .[0]', async () => {
   const mod = await import('../lib/gh-format.js')
-  assert.equal(typeof mod.lastCommentArgs, 'function', '缺少 lastCommentArgs 纯函数（Issue #39 Bug 2）')
+  assert.equal(typeof mod.lastCommentArgs, 'function', 'Fonction pure lastCommentArgs manquante (Issue #39 Bug 2)')
   const args = mod.lastCommentArgs('owner/repo', 89)
   const joined = args.join(' ')
-  // 这四种写法每一种单独出现都会让「最后评论」退化（sort/direction 被忽略、per_page=1 取最早、.[0] 取首条）
-  assert.ok(!joined.includes('sort='), '不许再带 sort=（comments 接口不认）：' + joined)
-  assert.ok(!joined.includes('direction='), '不许再带 direction=（comments 接口不认）：' + joined)
-  assert.ok(!/[?&]per_page=1(?:&|$)/.test(joined), '不许再出现 per_page=1（恒返回最早一条）：' + joined)
-  assert.ok(!joined.includes('.[0]'), '不许再用 .[0]（取的是第一页第一条）：' + joined)
-  assert.ok(joined.includes('--paginate'), '必须有 --paginate，否则超过 100 条时看不到最后一条：' + joined)
-  assert.ok(joined.includes('.[-1]'), '必须用 .[-1] 取每页最后一条：' + joined)
+  // Chacune de ces quatre écritures, même seule, fait régresser le « dernier commentaire » (sort/direction ignorés, per_page=1 prend le plus ancien, .[0] prend le premier)
+  assert.ok(!joined.includes('sort='), 'Ne plus porter sort= (l’endpoint comments ne le connaît pas) : ' + joined)
+  assert.ok(!joined.includes('direction='), 'Ne plus porter direction= (l’endpoint comments ne le connaît pas) : ' + joined)
+  assert.ok(!/[?&]per_page=1(?:&|$)/.test(joined), 'per_page=1 ne doit plus réapparaître (renvoie toujours le plus ancien) : ' + joined)
+  assert.ok(!joined.includes('.[0]'), '.[0] ne doit plus revenir (prend le premier de la première page) : ' + joined)
+  assert.ok(joined.includes('--paginate'), '--paginate est obligatoire, sinon au-delà de 100 entrées le dernier est invisible : ' + joined)
+  assert.ok(joined.includes('.[-1]'), 'Doit employer .[-1] pour prendre le dernier de chaque page : ' + joined)
 })
 
-test('REST 兜底取最后评论：多页 stdout 取最后一条有效记录（含 CRLF / 空行 / 空页 null）', async () => {
+test('Repli REST pour le dernier commentaire : le stdout multi-pages prend le dernier enregistrement valide (avec CRLF / lignes vides / page vide null)', async () => {
   const mod = await import('../lib/gh-format.js')
-  assert.equal(typeof mod.parseLastComment, 'function', '缺少 parseLastComment 纯函数（Issue #39 Bug 2）')
+  assert.equal(typeof mod.parseLastComment, 'function', 'Fonction pure parseLastComment manquante (Issue #39 Bug 2)')
   const page1 = '{"login":"first","at":"2026-11-09T02:19:11Z"}'
   const page2 = '{"login":"middle","at":"2026-11-09T03:00:00Z"}'
   const page3 = '{"login":"last","at":"2026-11-09T04:30:44Z"}'
   const last = { login: 'last', at: '2026-11-09T04:30:44Z', images: [] }
-  // 三页（LF）：第 3 页的最后一条才是全线程最后一条
+  // Trois pages (LF) : le dernier de la page 3 est le dernier de toute la discussion
   assert.deepEqual(mod.parseLastComment([page1, page2, page3].join('\n')), last)
-  // Windows / 真机 gh 可能吐 CRLF；行尾差异不能改变结果
+  // Windows / le gh réel peut cracher des CRLF ; une différence de fin de ligne ne doit pas changer le résultat
   assert.deepEqual(mod.parseLastComment([page1, page2, page3].join('\r\n')), last)
-  // 空行、行尾空白、末尾多一个换行都不该被当成一条记录
+  // Lignes vides, espaces de fin de ligne, saut de ligne final en trop : rien de tout cela ne doit compter comme un enregistrement
   assert.deepEqual(mod.parseLastComment([page1, '', page2, '  ', page3, '', ''].join('\r\n')), last)
-  // --paginate 的最后一页为空时 jq 会输出 null：跳过它，取上一页的最后一条
+  // Quand la dernière page de --paginate est vide, jq sort null : on la saute et on prend le dernier de la page précédente
   assert.deepEqual(mod.parseLastComment([page1, page2, page3, 'null', ''].join('\n')), last)
-  // 单页只有一行：原样返回
+  // Page unique avec une seule ligne : renvoyée telle quelle
   assert.deepEqual(mod.parseLastComment(page3 + '\n'), last)
-  // 缺 at：login 仍然可用，at 补空串（消息里只显示人）
+  // at manquant : login reste utilisable, at complété par une chaîne vide (le message n’affiche que la personne)
   assert.deepEqual(mod.parseLastComment('{"login":"helper"}'), { login: 'helper', at: '', images: [] })
 })
 
-test('REST 兜底取最后评论：评论正文里的图片 URL 必须带出来（issue 评论图的唯一来源）', async () => {
+test('Repli REST pour le dernier commentaire : les URL d’images du corps du commentaire doivent être remontrées (seule source des images des commentaires d’issue)', async () => {
   const mod = await import('../lib/gh-format.js')
   const body = '复现步骤：\n<img width="1114" src="https://github.com/user-attachments/assets/4c5a7c7f-fe2b-4879-bd77-4f01b55e3de6" />\n'
     + '再补一张 ![shot](https://private-user-images.githubusercontent.com/123/a.png?jwt=x)'
@@ -274,14 +274,14 @@ test('REST 兜底取最后评论：评论正文里的图片 URL 必须带出来�
   assert.deepEqual(parsed.images, [
     'https://github.com/user-attachments/assets/4c5a7c7f-fe2b-4879-bd77-4f01b55e3de6',
     'https://private-user-images.githubusercontent.com/123/a.png?jwt=x',
-  ], 'HTML img 与 markdown 两种写法都要提取，且保持出现顺序')
-  // 没有 body 时必须是空数组而不是 undefined：调用方不该写 ?? [] 兜底
+  ], 'Les deux écritures, img HTML et markdown, doivent être extraites, dans l’ordre d’apparition')
+  // Sans body, ce doit être un tableau vide et pas undefined : l’appelant ne devrait pas écrire ?? [] en repli
   assert.deepEqual(mod.parseLastComment(JSON.stringify({ login: 'x', at: 't' })).images, [])
 })
 
-test('REST 兜底取最后评论：空 / 坏 JSON / login 为空一律 null（不抛、不阻断唤醒）', async () => {
+test('Repli REST pour le dernier commentaire : vide / JSON cassé / login vide renvoient tous null (sans lever, sans bloquer le réveil)', async () => {
   const mod = await import('../lib/gh-format.js')
-  assert.equal(typeof mod.parseLastComment, 'function', '缺少 parseLastComment 纯函数（Issue #39 Bug 2）')
+  assert.equal(typeof mod.parseLastComment, 'function', 'Fonction pure parseLastComment manquante (Issue #39 Bug 2)')
   const cases = [
     '', '   ', '\r\n\r\n', 'null', 'undefined',
     'not json', '{"login":', '[]', '"just a string"', '123',
@@ -289,85 +289,85 @@ test('REST 兜底取最后评论：空 / 坏 JSON / login 为空一律 null（�
     undefined, null,
   ]
   for (const bad of cases) {
-    assert.equal(mod.parseLastComment(bad), null, '输入 ' + JSON.stringify(bad) + ' 应返回 null')
+    assert.equal(mod.parseLastComment(bad), null, 'Entrée ' + JSON.stringify(bad) + ' doit renvoyer null')
   }
-  // 尾部坏 JSON 时不回退到上一条：宁可少一行，也不展示可能已经过期的评论
+  // En cas de JSON cassé en queue, on ne revient pas à l’enregistrement précédent : mieux vaut une ligne de moins qu’un commentaire peut-être périmé
   assert.equal(mod.parseLastComment('{"login":"old","at":"2026-11-09T02:19:11Z"}\nnot json'), null)
 })
 
-test('额度推迟：deferReason 必须是稳定原因，时间只能出现在人读的那句话里（T20 真 bug 回归）', async () => {
+test('Report de quota : deferReason doit être une raison stable, l’heure ne doit apparaître que dans la phrase lisible par un humain (régression du vrai bug T20)', async () => {
   const { quotaDeferText, DEFER_REASONS } = await import('../lib/gh-format.js')
   const t = quotaDeferText(10, 30 * 60 * 1000, Date.parse('2026-11-05T09:00:00Z'))
-  // 旧 bug：'quota' + '09:30' + 'Z' = 'quota09:30Z' —— 面板按 DEFER_LABELS 查不到，筛选永远空
+  // Ancien bug : 'quota' + '09:30' + 'Z' = 'quota09:30Z' — le panneau ne trouve rien dans DEFER_LABELS, le filtre reste toujours vide
   assert.equal(t.reason, 'quota')
-  assert.ok(DEFER_REASONS.includes(t.reason), 'reason 必须是已知的稳定值')
-  assert.ok(!t.reason.includes(':'), 'reason 里不许掺时间')
-  assert.ok(t.text.includes('09:30'), '时间里该在人读的那句里')
-  assert.ok(t.text.includes('剩余 10'), '要说清还剩多少')
-  // 负数/非法不该崩
+  assert.ok(DEFER_REASONS.includes(t.reason), 'reason doit être une valeur stable connue')
+  assert.ok(!t.reason.includes(':'), 'reason ne doit pas mélanger de l’heure')
+  assert.ok(t.text.includes('09:30'), 'L’heure doit être dans la phrase lisible par un humain')
+  assert.ok(t.text.includes('剩余 10'), 'Doit dire clairement ce qu’il reste')
+  // Négatif / invalide ne doit pas faire planter
   assert.equal(quotaDeferText(1, -5000, Date.parse('2026-11-05T09:00:00Z')).reason, 'quota')
   assert.equal(quotaDeferText(1, 'x', 0).reason, 'quota')
 })
 
-// ── Task 2：PR 搜索的 GraphQL 构造与解析 ─────────────────────────────────────
-// 为什么评论 id 必须用 `databaseId`：GraphQL 的 `id` 是 base64 的 node id
-// （`PRRC_kwDO…`），既不能转数字也不能比大小；水位（seenComments）只认能排序的整数。
-// 真机返回（2026-11-13 实测，PR #48）：`databaseId: 6843186090`。
+// ── Task 2 : construction et analyse GraphQL de la recherche PR ─────────────────────────────────────
+// Pourquoi l’id de commentaire doit être `databaseId` : l’`id` GraphQL est un node id base64
+// (`PRRC_kwDO…`), ni convertible en nombre ni comparable ; le watermark (seenComments) ne connaît que des entiers ordonnables.
+// Réponse réelle (mesure du 2026-11-13, PR #48) : `databaseId: 6843186090`.
 
-test('buildPrSearchQuery 带 repo 与 author:@me', async () => {
+test('buildPrSearchQuery avec repo et author:@me', async () => {
   const { buildPrSearchQuery } = await import('../lib/gh-format.js')
-  assert.equal(typeof buildPrSearchQuery, 'function', '缺少 buildPrSearchQuery 纯函数（Task 2）')
+  assert.equal(typeof buildPrSearchQuery, 'function', 'Fonction pure buildPrSearchQuery manquante (Task 2)')
   const q = buildPrSearchQuery({ base: 'MYCF711/repo' })
   assert.match(q, /repo:MYCF711\/repo/)
   assert.match(q, /is:pr/)
   assert.match(q, /author:@me/)
-  assert.match(q, /databaseId/)          // 必须是 databaseId，不是 id
-  // 「包含某段文字」不算验证：查询串是对上游的固定契约，逐字符锁死（改一个字符就可能静默查不到）
+  assert.match(q, /databaseId/)          // Doit être databaseId, pas id
+  // « contient un morceau de texte » ne vaut pas vérification : la chaîne de requête est un contrat figé avec l’amont, verrouillée caractère par caractère (un caractère changé et la recherche peut silencieusement ne rien trouver)
   assert.equal(
     q,
     'query{search(query:"repo:MYCF711/repo is:pr is:open author:@me",type:ISSUE,first:20)'
       + '{pageInfo{hasNextPage}'
       + 'nodes{... on PullRequest{number title isDraft headRefName headRepository{nameWithOwner}'
       + ' baseRepository{nameWithOwner}'
-      // headRefOid + commits(last:1)：sha 变化 + 作者，用于「对方推了新 commit」判定
-      // （只有 sha 会被我们自己的 push 触发自唤醒，必须带作者）。
-      // ⚠️ oid / author 在 `commit` 子对象里：PullRequestCommit 节点上没有这两个字段，
-      // 写错会让 GitHub 整条查询报错（2026-12-01 线上事故）。
+      // headRefOid + commits(last:1) : changement de sha + auteur, pour le jugement « l’autre a poussé un nouveau commit »
+      // (le sha seul serait déclenché en auto-réveil par notre propre push ; l’auteur est obligatoire).
+      // ⚠️ oid / author sont dans le sous-objet `commit` : le nœud PullRequestCommit n’a pas ces deux champs,
+      // et une erreur ici fait échouer toute la requête GitHub (incident de production du 2026-12-01).
       + ' headRefOid commits(last:1){nodes{commit{oid author{user{login}}}}}'
       + ' comments(last:100){pageInfo{hasPreviousPage} nodes{databaseId author{login}'
       + ' createdAt body}}'
-      // reviews：Request changes / Approve 不产生 issue comment，必须单独查。
-      // last:5 是查配额定的：嵌套 comments{totalCount} 的计点按父级条目数相乘。
+      // reviews : Request changes / Approve ne produisent pas d’issue comment, il faut les requêter à part.
+      // last:5 est fixé par le quota : les points imbriqués comments{totalCount} se multiplient par le nombre d’entrées parentes.
       + ' reviews(last:5){pageInfo{hasPreviousPage} nodes{databaseId state submittedAt'
       + ' author{login} comments{totalCount}}}}}}}',
-    '查询串与实测形状不一致：' + q,
+    'La chaîne de requête ne correspond pas à la forme mesurée : ' + q,
   )
-  // first 默认 20（搜索页一次够用），传了就用传的
+  // first vaut 20 par défaut (une page de recherche suffit), et la valeur fournie est utilisée si presente
   assert.equal(buildPrSearchQuery({ base: 'a/b' }), buildPrSearchQuery({ base: 'a/b', first: 20 }))
   assert.match(buildPrSearchQuery({ base: 'a/b', first: 5 }), /first:5\)\{pageInfo\{hasNextPage\}nodes/)
 })
 
-test('buildPrSearchQuery 夹取 first 并转义仓库名', async () => {
+test('buildPrSearchQuery bornne first et échappe le nom du dépôt', async () => {
   const { buildPrSearchQuery } = await import('../lib/gh-format.js')
-  // GitHub 搜索一页上限 100，超了直接 400 —— 整轮轮询会因此失败，必须夹住
-  assert.match(buildPrSearchQuery({ base: 'a/b', first: 500 }), /first:100\)\{pageInfo\{hasNextPage\}nodes/, '超上限要夹到 100')
-  assert.match(buildPrSearchQuery({ base: 'a/b', first: 0 }), /first:1\)\{pageInfo\{hasNextPage\}nodes/, '下限夹到 1')
-  assert.match(buildPrSearchQuery({ base: 'a/b', first: -3 }), /first:1\)\{pageInfo\{hasNextPage\}nodes/, '负数也夹到 1')
-  // 非数字回落 20：传了 NaN / 字符串时不能拼出 `first:NaN` 让整条查询语法错
+  // La recherche GitHub plafonne à 100 par page, au-delà c’est un 400 direct — tout le tour de sondage échouerait : il faut borner
+  assert.match(buildPrSearchQuery({ base: 'a/b', first: 500 }), /first:100\)\{pageInfo\{hasNextPage\}nodes/, 'Au-dessus du plafond, borner à 100')
+  assert.match(buildPrSearchQuery({ base: 'a/b', first: 0 }), /first:1\)\{pageInfo\{hasNextPage\}nodes/, 'Borne inférieure bornée à 1')
+  assert.match(buildPrSearchQuery({ base: 'a/b', first: -3 }), /first:1\)\{pageInfo\{hasNextPage\}nodes/, 'Un négatif est aussi borné à 1')
+  // Retour à 20 si non numérique : avec NaN / une chaîne, on ne doit pas assembler `first:NaN` qui casserait la syntaxe de toute la requête
   assert.match(buildPrSearchQuery({ base: 'a/b', first: Number.NaN }), /first:20\)\{pageInfo\{hasNextPage\}nodes/)
   assert.match(buildPrSearchQuery({ base: 'a/b', first: 'abc' }), /first:20\)\{pageInfo\{hasNextPage\}nodes/)
-  // 小数截断：GraphQL Int 不收 2.5
+  // Troncature des décimaux : GraphQL Int n’accepte pas 2.5
   assert.match(buildPrSearchQuery({ base: 'a/b', first: 2.9 }), /first:2\)\{pageInfo\{hasNextPage\}nodes/)
-  // 仓库名里的 `"` 与 `\` 会把 GraphQL 字符串字面量提前闭合，gh 只回一句 "Expected Name"
+  // Les `"` et `\` du nom du dépôt ferment trop tôt le littéral GraphQL ; gh ne répond alors qu’un « Expected Name »
   const escaped = buildPrSearchQuery({ base: 'a"b\\c' })
-  assert.ok(escaped.includes('a\\"b\\\\c'), '双引号与反斜杠都要转义：' + escaped)
-  // 空 base 不能让查询串缺 repo: 之外还带出 undefined
-  assert.ok(buildPrSearchQuery({}).includes('repo: is:pr'), '空 base 输出空仓库名，不能出现 undefined')
+  assert.ok(escaped.includes('a\\"b\\\\c'), 'Guillemets doubles et antislash doivent tous deux être échappés : ' + escaped)
+  // Un base vide ne doit pas produire autre chose qu’un repo: vide — pas d’undefined qui traîne
+  assert.ok(buildPrSearchQuery({}).includes('repo: is:pr'), 'Un base vide donne un nom de dépôt vide, sans undefined')
 })
 
-test('parsePrSearch 解析真实返回形状', async () => {
+test('parsePrSearch analyse la vraie forme de réponse', async () => {
   const { parsePrSearch } = await import('../lib/gh-format.js')
-  assert.equal(typeof parsePrSearch, 'function', '缺少 parsePrSearch 纯函数（Task 2）')
+  assert.equal(typeof parsePrSearch, 'function', 'Fonction pure parsePrSearch manquante (Task 2)')
   const stdout = JSON.stringify({ data: { search: { nodes: [{
     number: 48, title: 'fix', isDraft: false, headRefName: 'fix/a',
     headRepository: { nameWithOwner: 'iJetLi/repo' },
@@ -375,16 +375,16 @@ test('parsePrSearch 解析真实返回形状', async () => {
     comments: { nodes: [{ databaseId: 6843186090, author: { login: 'MYCF711' }, createdAt: '2026-11-13T03:46:07Z', body: 'ok' }] },
   }] } } })
   const out = parsePrSearch(stdout)
-  assert.equal(out.ok, true, '合法返回应 ok:true：' + JSON.stringify(out))
+  assert.equal(out.ok, true, 'Une réponse valide doit donner ok:true : ' + JSON.stringify(out))
   assert.equal(out.prs.length, 1)
   assert.equal(out.prs[0].number, 48)
   assert.equal(out.prs[0].title, 'fix')
   assert.equal(out.prs[0].isDraft, false)
   assert.equal(out.prs[0].headRepo, 'iJetLi/repo')
   assert.equal(out.prs[0].baseRepo, 'MYCF711/repo')
-  // 分支名：唤醒消息里要显示（Gitee 侧对应 head.ref）
+  // Nom de branche : doit s’afficher dans le message de réveil (côté Gitee : head.ref)
   assert.equal(out.prs[0].headRef, 'fix/a')
-  // 缺 headRefName 时给 null，不能抛（fork 已删除 / 权限不足时上游可能不给）
+  // headRefName manquant : renvoyer null, sans lever (l’amont peut ne pas le donner si le fork est supprimé / permissions insuffisantes)
   assert.equal(parsePrSearch(JSON.stringify({ data: { search: { nodes: [{ number: 1, title: 't' }] } } })).prs[0].headRef, null)
   assert.equal(out.prs[0].comments[0].id, 6843186090)   // databaseId → id
   assert.equal(out.prs[0].comments[0].author, 'MYCF711')
@@ -392,12 +392,12 @@ test('parsePrSearch 解析真实返回形状', async () => {
   assert.equal(out.prs[0].comments[0].body, 'ok')
 })
 
-test('parsePrSearch 读真实 commits 形状：oid / 作者在 nodes[0].commit 里（2026-12-01 线上事故回归）', async () => {
+test('parsePrSearch lit la vraie forme des commits : oid / auteur dans nodes[0].commit (régression de l’incident de production du 2026-12-01)', async () => {
   const { parsePrSearch, buildPrSearchQuery } = await import('../lib/gh-format.js')
-  // 真实响应：`gh api graphql -f query="$(buildPrSearchQuery …)"` 在 PR #85 上的返回片段。
-  // 当时的 bug 是把 oid / author 直接挂在 PullRequestCommit 上，GitHub 报
-  // 「Field 'oid' doesn't exist on type 'PullRequestCommit'」—— 整条查询失败、PR 守每轮都红、
-  // 面板显示「轮询失败」。本地 fixture 照着想当然的形状写，所以测试全绿也没挡住。
+  // Réponse réelle : fragment renvoyé par `gh api graphql -f query="$(buildPrSearchQuery …)"` sur la PR #85.
+  // Le bug de l’époque accrochait oid / author directement sur PullRequestCommit ; GitHub répondait
+  // « Field 'oid' doesn't exist on type 'PullRequestCommit' » — toute la requête échouait, le suivi PR était rouge à chaque tour,
+  // le panneau affichait « échec du sondage ». Les fixtures locales avaient été écrites sur la forme supposée, si bien que des tests tous verts n’ont pas suffi à bloquer.
   const live = JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
     number: 85,
     title: 'fix(watch): 已 ack 的同一 cursor 不再唤醒',
@@ -413,50 +413,50 @@ test('parsePrSearch 读真实 commits 形状：oid / 作者在 nodes[0].commit �
   const out = parsePrSearch(live)
   assert.equal(out.ok, true, JSON.stringify(out))
   assert.equal(out.prs[0].headOid, '51bac5713ee77dd20f2fe5a8bb3577b1b56f9c20')
-  assert.equal(out.prs[0].headAuthor, 'iJetLi', '作者在 commit.author.user.login 上')
+  assert.equal(out.prs[0].headAuthor, 'iJetLi', 'L’auteur est sur commit.author.user.login')
 
-  // 反向：把 oid / author 挂在节点上（线上踩的错形状）必须读不出 —— 不能靠猜字段位置，
-  // 只能退回 headRefOid，并把作者判成「认不出」（该通道保守关闭）。
+  // Inverse : accrocher oid / author au nœud (la mauvaise forme rencontrée en production) doit rester illisible — on ne peut pas deviner la position des champs,
+  // on ne peut que revenir à headRefOid et juger l’auteur « méconnaissable » (ce canal se ferme prudemment).
   const wrong = JSON.parse(live)
   wrong.data.search.nodes[0].commits = { nodes: [{ oid: 'deadbeef', author: { user: { login: 'alice' } } }] }
   const bad = parsePrSearch(JSON.stringify(wrong))
-  assert.equal(bad.prs[0].headOid, '51bac5713ee77dd20f2fe5a8bb3577b1b56f9c20', '退回 headRefOid，不读节点上的 oid')
-  assert.equal(bad.prs[0].headAuthor, '', '节点上没有 author → 认不出作者')
+  assert.equal(bad.prs[0].headOid, '51bac5713ee77dd20f2fe5a8bb3577b1b56f9c20', 'Retour à headRefOid, sans lire l’oid du nœud')
+  assert.equal(bad.prs[0].headAuthor, '', 'Pas d’auteur sur le nœud → auteur méconnaissable')
 
-  // 查询串本身也要把 commit 包一层（这条断言是给「改查询的人」的）
+  // La chaîne de requête elle-même doit aussi envelopper une couche commit (cette assertion s’adresse à « celui qui modifie la requête »)
   const q = buildPrSearchQuery({ base: 'X/Y' })
-  assert.ok(q.includes('commits(last:1){nodes{commit{oid author{user{login}}}}}'), '查询串形状不对：' + q)
+  assert.ok(q.includes('commits(last:1){nodes{commit{oid author{user{login}}}}}'), 'Forme de la chaîne de requête incorrecte : ' + q)
 })
 
-test('parsePrSearch 坏 JSON 返回 ok:false', async () => {
+test('parsePrSearch renvoie ok:false sur JSON cassé', async () => {
   const { parsePrSearch } = await import('../lib/gh-format.js')
   assert.equal(parsePrSearch('not json').ok, false)
   assert.equal(parsePrSearch('').ok, false)
-  // 空/坏输入必须带可读原因，否则面板只能显示「失败了」而不知道下一步
+  // Une entrée vide / cassée doit porter une raison lisible, sinon le panneau ne peut afficher que « échoué » sans savoir quoi faire ensuite
   assert.ok(parsePrSearch('not json').error.length > 0)
   assert.ok(parsePrSearch('').error.length > 0)
-  // GraphQL 部分失败（仓库不可见 / 限流）时上游给的是 errors，不是 data.search
+  // En cas d’échec partiel GraphQL (dépôt invisible / limitation de débit), l’amont donne errors, pas data.search
   const failed = parsePrSearch(JSON.stringify({ errors: [{ message: 'Could not resolve to a Repository' }] }))
   assert.equal(failed.ok, false)
   assert.match(failed.error, /Could not resolve/)
 })
 
-test('parsePrSearch GraphQL 部分响应（errors + nodes）：不得宣布列表完整（#58）', async () => {
+test('parsePrSearch réponse GraphQL partielle (errors + nodes) : ne pas annoncer la liste complète (#58)', async () => {
   const { parsePrSearch } = await import('../lib/gh-format.js')
-  // issue #58 的精确载荷：errors 非空 + data.search 在但 nodes 全是 null。
-  // GraphQL 部分失败时 null 节点意味着 API 没把东西给全，errors 是唯一的信号。
-  // 这时 hasNextPage 必须为 true —— 否则调用方以为「列表完整」，把只是被省略的 PR
-  // 的水位剪掉，那些 PR 回窗后按 seenId=0 全部重报（历史评论洪水）。
+  // Charge exacte de l’issue #58 : errors non vides + data.search présent mais nodes tous à null.
+  // En échec partiel GraphQL, un nœud null signifie que l’API n’a rien donné en entier ; errors est le seul signal.
+  // hasNextPage doit alors être true — sinon l’appelant croit la « liste complète » et coupe le watermark des PR
+  // simplement omises ; ces PR, revenue en fenêtre, seraient toutes re-signalées avec seenId=0 (déluge de commentaires historiques).
   const issuePayload = JSON.stringify({
     errors: [{ message: 'Could not resolve to a PullRequest with the number of 123.' }],
     data: { search: { nodes: [null], pageInfo: { hasNextPage: false } } },
   })
   const out = parsePrSearch(issuePayload)
-  assert.equal(out.ok, true, 'data.search 在就照常解析（部分结果可用）：' + JSON.stringify(out))
-  assert.deepEqual(out.prs, [], 'null 节点仍然跳过，不产出脏 PR')
-  assert.equal(out.hasNextPage, true, 'errors 非空 → 列表不得宣布完整（否则剪水位、重报历史）')
+  assert.equal(out.ok, true, 'Si data.search est présent, on analyse normalement (résultat partiel exploitable) : ' + JSON.stringify(out))
+  assert.deepEqual(out.prs, [], 'Les nœuds null sont toujours sautés, pas de PR sale produite')
+  assert.equal(out.hasNextPage, true, 'errors non vides → la liste ne doit pas être annoncée complète (sinon : coupe du watermark, re-signalement de l’historique)')
 
-  // 变体（triage 58b）：nodes=[pr, null] + errors → 那一个 PR 照常返回，但列表同样不完整。
+  // Variante (triage 58b) : nodes=[pr, null] + errors → cette PR est renvoyée normalement, mais la liste reste de même incomplète.
   const mixed = JSON.stringify({
     errors: [{ message: 'Could not resolve to a PullRequest.' }],
     data: { search: { nodes: [
@@ -468,26 +468,26 @@ test('parsePrSearch GraphQL 部分响应（errors + nodes）：不得宣布列�
   assert.equal(mixedOut.ok, true)
   assert.equal(mixedOut.prs.length, 1)
   assert.equal(mixedOut.prs[0].number, 7)
-  assert.equal(mixedOut.hasNextPage, true, '列表里有 PR 也一样：errors 非空 → 部分结果')
+  assert.equal(mixedOut.hasNextPage, true, 'Idem avec une PR dans la liste : errors non vides → résultat partiel')
 
-  // 反例 1：errors 是空数组 —— 没有部分失败信号，行为不变。
+  // Contre-exemple 1 : errors est un tableau vide — aucun signal d’échec partiel, comportement inchangé.
   const clean = parsePrSearch(JSON.stringify({ errors: [], data: { search: { nodes: [], pageInfo: { hasNextPage: false } } } }))
   assert.equal(clean.ok, true)
-  assert.equal(clean.hasNextPage, false, 'errors 空数组不得当成部分失败')
-  // 反例 2：完整响应（无 errors）→ 仍由 pageInfo 决定截断，行为不变。
+  assert.equal(clean.hasNextPage, false, 'Un tableau errors vide ne doit pas compter comme échec partiel')
+  // Contre-exemple 2 : réponse complète (sans errors) → c’est toujours pageInfo qui décide de la troncature, comportement inchangé.
   const complete = parsePrSearch(JSON.stringify({ data: { search: { nodes: [], pageInfo: { hasNextPage: false } } } }))
   assert.equal(complete.ok, true)
-  assert.equal(complete.hasNextPage, false, '无 errors 的完整响应 → 列表照旧完整')
+  assert.equal(complete.hasNextPage, false, 'Réponse complète sans errors → liste complète comme avant')
   const truncated = parsePrSearch(JSON.stringify({ data: { search: { nodes: [], pageInfo: { hasNextPage: true } } } }))
-  assert.equal(truncated.hasNextPage, true, 'pageInfo 截断信号不变')
+  assert.equal(truncated.hasNextPage, true, 'Le signal de troncature pageInfo ne change pas')
 })
 
-test('parsePrSearch 子列表窗口截断信号：commentsTruncated / reviewsTruncated（#35）', async () => {
+test('parsePrSearch signaux de troncature de fenêtre des sous-listes : commentsTruncated / reviewsTruncated (#35)', async () => {
   const { parsePrSearch } = await import('../lib/gh-format.js')
-  // issue #35 : comments(last:100) / reviews(last:5) 的 pageInfo.hasPreviousPage 是
-  // 「窗口外还有更早的条目」的唯一信号（>100 条评论 / >5 条评审时最旧的拿不到）。
-  // 归一后必须逐 PR 带出来 —— 调用方（pollPrOnce）靠它决定「本轮能不能剪水位」。
-  // reviews 的信号以前被 normalizePrReviews 直接扔掉（pageInfo 没读）。
+  // issue #35 : pageInfo.hasPreviousPage de comments(last:100) / reviews(last:5) est le seul signal
+  // « il reste des entrées plus anciennes hors fenêtre » (au-delà de 100 commentaires / 5 revues, les plus anciennes sont inaccessibles).
+  // Après normalisation, ils doivent être remontrés par PR — l’appelant (pollPrOnce) s’en sert pour décider s’il peut couper le watermark ce tour.
+  // Le signal des reviews était auparavant jeté tel quel par normalizePrReviews (pageInfo non lu).
   const payload = JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [
     { number: 7, title: 't', isDraft: false,
       comments: { pageInfo: { hasPreviousPage: true }, nodes: [
@@ -500,34 +500,34 @@ test('parsePrSearch 子列表窗口截断信号：commentsTruncated / reviewsTru
   ] } } })
   const out = parsePrSearch(payload)
   assert.equal(out.ok, true)
-  assert.equal(out.prs[0].commentsTruncated, true, 'comments(last:100) hasPreviousPage → 评论窗口截断')
-  assert.equal(out.prs[0].reviewsTruncated, true, 'reviews(last:5) hasPreviousPage → 评审窗口截断（#35 前这个信号被 normalizePrReviews 扔掉）')
+  assert.equal(out.prs[0].commentsTruncated, true, 'comments(last:100) hasPreviousPage → fenêtre des commentaires tronquée')
+  assert.equal(out.prs[0].reviewsTruncated, true, 'reviews(last:5) hasPreviousPage → fenêtre des revues tronquée (avant #35, ce signal était jeté par normalizePrReviews)')
 
-  // 反例 1：窗口完整（hasPreviousPage=false）→ 两个信号都必须是 false。
+  // Contre-exemple 1 : fenêtre complète (hasPreviousPage=false) → les deux signaux doivent être false.
   const complete = parsePrSearch(JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [
     { number: 7, title: 't', comments: { pageInfo: { hasPreviousPage: false }, nodes: [] },
       reviews: { pageInfo: { hasPreviousPage: false }, nodes: [] } },
   ] } } }))
   assert.equal(complete.prs[0].commentsTruncated, false)
   assert.equal(complete.prs[0].reviewsTruncated, false)
-  // 反例 2：pageInfo 整个缺失（老形状 / 防御性归一）→ 不得臆造截断信号。
+  // Contre-exemple 2 : pageInfo entièrement absent (ancienne forme / normalisation défensive) → ne pas inventer de signal de troncature.
   const missing = parsePrSearch(JSON.stringify({ data: { search: { nodes: [
     { number: 7, title: 't', comments: { nodes: [] }, reviews: { nodes: [] } },
   ] } } }))
-  assert.equal(missing.prs[0].commentsTruncated, false, '缺 pageInfo → 无截断信号')
-  assert.equal(missing.prs[0].reviewsTruncated, false, '缺 pageInfo → 无截断信号')
+  assert.equal(missing.prs[0].commentsTruncated, false, 'pageInfo manquant → aucun signal de troncature')
+  assert.equal(missing.prs[0].reviewsTruncated, false, 'pageInfo manquant → aucun signal de troncature')
 })
 
-test('parsePrSearch 防御性归一：null 仓库 / 缺 comments / 非 PR 节点 / databaseId 转数值', async () => {
+test('parsePrSearch normalisation défensive : dépôt null / comments manquant / nœud non-PR / databaseId converti en nombre', async () => {
   const { parsePrSearch } = await import('../lib/gh-format.js')
   const payload = { data: { search: { nodes: [
-    // type:ISSUE 的搜索结果是 union：Issue 上内联片段不成立，节点里没有 number —— 必须跳过
+    // Le résultat d’une recherche type:ISSUE est une union : les fragments inline ne tiennent pas sur Issue, le nœud n’a pas de number — doit être sauté
     {},
-    // number 显式为 null 也要跳过：Number(null) 是 0（有限值），用 Number() 会收成 number=0 的脏 PR
+    // number explicitement null doit aussi être sauté : Number(null) vaut 0 (fini), avec Number() on collecterait une PR sale avec number=0
     { number: null },
-    // fork 被删除：headRepository / baseRepository 都是 null（Review Focus 1），不能抛
+    // fork supprimé : headRepository / baseRepository sont tous les deux null (Review Focus 1), sans lever
     { number: 7, title: 'deleted fork', isDraft: true, headRepository: null, baseRepository: null },
-    // comments 整个字段缺失（GraphQL 部分失败时会出现）→ 输出 []
+    // Le champ comments entièrement absent (arrive en échec partiel GraphQL) → sortie []
     {
       number: 8, title: 'string id', isDraft: false,
       headRepository: { nameWithOwner: 'iJetLi/r' },
@@ -537,27 +537,27 @@ test('parsePrSearch 防御性归一：null 仓库 / 缺 comments / 非 PR 节点
   ] } } }
   const out = parsePrSearch(JSON.stringify(payload))
   assert.equal(out.ok, true)
-  assert.equal(out.prs.length, 2, '没有 number 的非 PR 节点要被跳过：' + JSON.stringify(out.prs))
-  assert.equal(out.prs[0].headRepo, null, 'headRepository 为 null 时输出 null，不能抛')
+  assert.equal(out.prs.length, 2, 'Les nœuds non-PR sans number doivent être sautés : ' + JSON.stringify(out.prs))
+  assert.equal(out.prs[0].headRepo, null, 'headRepository null → sortie null, sans lever')
   assert.equal(out.prs[0].baseRepo, null)
-  assert.deepEqual(out.prs[0].comments, [], 'comments.nodes 缺失时输出 []')
-  assert.equal(typeof out.prs[1].comments[0].id, 'number', 'databaseId 必须归一成 Number')
+  assert.deepEqual(out.prs[0].comments, [], 'comments.nodes manquant → sortie []')
+  assert.equal(typeof out.prs[1].comments[0].id, 'number', 'databaseId doit être normalisé en Number')
   assert.equal(out.prs[1].comments[0].id, 6843186090)
-  assert.equal(out.prs[1].comments[0].author, '', 'author 为 null 时输出空串，不能抛')
+  assert.equal(out.prs[1].comments[0].author, '', 'author null → sortie chaîne vide, sans lever')
 })
 
-test('formatPrCommentLine 压成单行：@作者 时间: 正文', async () => {
+test('formatPrCommentLine compresse en une ligne : @auteur horodatage: corps', async () => {
   const { formatPrCommentLine } = await import('../lib/gh-format.js')
-  assert.equal(typeof formatPrCommentLine, 'function', '缺少 formatPrCommentLine 纯函数（Task 2）')
+  assert.equal(typeof formatPrCommentLine, 'function', 'Fonction pure formatPrCommentLine manquante (Task 2)')
   const line = formatPrCommentLine({ author: 'MYCF711', createdAt: '2026-11-13T03:46:07Z', body: 'ok' })
   assert.equal(line, '@MYCF711 2026-11-13T03:46:07Z: ok')
-  // 正文里的换行/连续空白必须压平：让它占一行，否则第二行会被当成独立指令
+  // Les sauts de ligne / espaces successifs du corps doivent être aplatés : sinon la deuxième ligne serait prise pour une instruction indépendante
   const multi = formatPrCommentLine({ author: 'a', createdAt: 't', body: '第一行\n\n  第二行  ' })
   assert.equal(multi, '@a t: 第一行 第二行')
-  assert.ok(!multi.includes('\n'), '结果只能是单行：' + JSON.stringify(multi))
-  // 作者缺失（账号被删）时只留时间与正文，不输出 `@` 空壳
+  assert.ok(!multi.includes('\n'), 'Le résultat ne peut être qu’une seule ligne : ' + JSON.stringify(multi))
+  // Auteur absent (compte supprimé) : ne garder que l’horodatage et le corps, sans coquille `@` vide
   assert.equal(formatPrCommentLine({ author: null, createdAt: 't', body: 'ok' }), 't: ok')
-  // 空正文 / 非对象都不能抛
+  // Corps vide / non-objet ne doivent pas lever
   assert.equal(formatPrCommentLine({ author: 'a', createdAt: 't', body: '' }), '@a t')
   assert.equal(formatPrCommentLine(null), '')
   assert.equal(formatPrCommentLine(undefined), '')

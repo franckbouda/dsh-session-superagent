@@ -1,10 +1,12 @@
-// 会话创建：把「插件能建会话」钉成契约。
+// Création de session : verrouiller « le plugin sait créer des sessions » comme contrat.
 //
-// 用户 2026-12-05 指出：工作区里有全套 MD 和 GitHub 仓库文件，却还要人工在 GUI 里
-// 一个个新建会话 —— 这个能力应该由插件提供。
+// L’utilisateur a signalé le 5 décembre 2026 : le workspace contient toute la documentation MD et
+// les fichiers du dépôt GitHub, mais il faut encore créer les sessions une par une à la main dans la
+// GUI — cette capacité devrait être fournie par le plugin.
 //
-// 这里测的是规则本身（不需要真宿主）：id 生成、绝对路径校验、
-// 以及**六种失败各自报什么**（不静默降级成「假装建好了」）。
+// Ce qui est testé ici, ce sont les règles elles-mêmes (sans hôte réel) : génération de l’id,
+// validation du chemin absolu, et **ce que chacun des six échecs signale** (pas de dégradation
+// silencieuse en « faisant semblant d’être créé »).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -12,66 +14,66 @@ import {
   missingServiceReason, createSessionCreator, DEFAULT_CREATE_PRESET,
 } from '../lib/rooms/session-create.js'
 
-test('sessionIdForRepo：同样的仓库名得到同样的 id（可复现、可手填）', () => {
+test('sessionIdForRepo : le même nom de dépôt donne le même id (reproductible, saisissable à la main)', () => {
   assert.equal(sessionIdForRepo('MYCF711/dsh-session-superagent'), 'agent-mycf711-dsh-session-superagent')
   assert.equal(sessionIdForRepo('MYCF711/dsh-session-superagent'), 'agent-mycf711-dsh-session-superagent')
   assert.equal(sessionIdForRepo('gitee:o/r'), 'agent-gitee-o-r')
-  // 空 / 全是分隔符要报错，不能静默返回一个空 id
+  // Vide / composé uniquement de séparateurs : doit lever une erreur, pas renvoyer silencieusement un id vide
   assert.throws(() => sessionIdForRepo(''), /repo is required/)
   assert.throws(() => sessionIdForRepo('///'), /没有可用字符/)
 })
 
-test('sessionIdForRepo：超长时截断但保持合法', () => {
+test('sessionIdForRepo : tronque quand c’est trop long, tout en restant légal', () => {
   const id = sessionIdForRepo('a'.repeat(20) + '/' + 'b'.repeat(80))
-  assert.ok(id.length <= 63, 'id 不能超长：' + id.length)
-  assert.match(id, /^[a-z0-9][a-z0-9-]*$/, '截断后仍要合法：' + id)
+  assert.ok(id.length <= 63, 'L’id ne doit pas dépasser la limite :' + id.length)
+  assert.match(id, /^[a-z0-9][a-z0-9-]*$/, 'Doit rester légal après troncature :' + id)
 })
 
-test('planCreateSession：workdir 必须是绝对路径（相对路径会相对宿主 cwd 解析）', () => {
+test('planCreateSession : workdir doit être un chemin absolu (un chemin relatif se résout par rapport au cwd de l’hôte)', () => {
   assert.throws(() => planCreateSession({ repo: 'o/r', workdir: 'some/rel' }),
     /必须是绝对路径/)
-  // 三种绝对路径都认
+  // Les trois formes de chemin absolu sont reconnues
   for (const dir of ['D:\\a\\b', 'D:/a/b', '/posix/a', '\\\\server\\share']) {
     const plan = planCreateSession({ repo: 'o/r', workdir: dir })
     assert.equal(plan.workdir, dir)
   }
 })
 
-test('planCreateSession：默认 preset 是 standard（能干活，不是只读的 Hub）', () => {
+test('planCreateSession : le preset par défaut est standard (qui travaille, pas un Hub en lecture seule)', () => {
   const plan = planCreateSession({ repo: 'o/r', workdir: 'D:/x' })
   assert.equal(plan.preset, DEFAULT_CREATE_PRESET)
   assert.equal(plan.preset, 'standard')
-  // 显式指定就用指定的
+  // S’il est explicitement fourni, on utilise celui qui a été fourni
   assert.equal(planCreateSession({ repo: 'o/r', workdir: 'D:/x', preset: 'shu' }).preset, 'shu')
 })
 
-test('planCreateSession：sessionId 非法字符要拦下来', () => {
+test('planCreateSession : les caractères illégaux dans sessionId doivent être rejetés', () => {
   assert.throws(() => planCreateSession({ repo: 'o/r', workdir: 'D:/x', sessionId: 'a b' }), /不合法/)
   assert.throws(() => planCreateSession({ repo: 'o/r', workdir: 'D:/x', sessionId: '-lead' }), /不合法/)
 })
 
-test('interpretCreateResult：已存在就说「本来就有」，不假装新建成功', () => {
+test('interpretCreateResult : s’il existe déjà, dit « il était déjà là », sans feindre une création réussie', () => {
   const r = interpretCreateResult({ sessionId: 'x', createResult: { exists: true } })
   assert.equal(r.ok, true)
   assert.equal(r.reused, true)
-  // 宿主用 session/exists 表达同一件事，也要认
+  // L’hôte exprime la même chose avec session/exists : il faut aussi le reconnaître
   const r2 = interpretCreateResult({ sessionId: 'x', createResult: { error: { code: 'session/exists' } } })
   assert.equal(r2.ok, true)
   assert.equal(r2.reused, true)
 })
 
-test('interpretCreateResult：建了但解析不到 ⇒ 不算成功（最难查的假成功）', () => {
+test('interpretCreateResult : créé mais introuvable ⇒ pas un succès (le faux succès le plus difficile à diagnostiquer)', () => {
   const r = interpretCreateResult({
     sessionId: 'x',
     createResult: { ok: true, workspaceId: 'ws' },
     resolveResult: { error: { code: 'session/not-found', message: '没有' } },
   })
-  assert.equal(r.ok, false, '拿不到 agent 绝不能算成功')
+  assert.equal(r.ok, false, 'S’il n’obtient pas l’agent, ne surtout pas compter comme un succès')
   assert.equal(r.code, 'created-but-unresolvable')
   assert.match(r.reason, /不算成功/)
 })
 
-test('interpretCreateResult：宿主拒绝创建时原样带回 code 与原因', () => {
+test('interpretCreateResult : quand l’hôte refuse la création, renvoie le code et la raison tels quels', () => {
   const r = interpretCreateResult({
     sessionId: 'x',
     createResult: { error: { code: 'session/quota', message: '会话数到上限' } },
@@ -82,7 +84,7 @@ test('interpretCreateResult：宿主拒绝创建时原样带回 code 与原因',
   assert.match(r.reason, /配置没有改动/)
 })
 
-test('createSessionCreator：宿主缺服务就点名，不静默失败', async () => {
+test('createSessionCreator : nomme le service manquant quand l’hôte n’en a pas, sans échec silencieux', async () => {
   const c = createSessionCreator({})
   const cap = c.capability()
   assert.equal(cap.ready, false)
@@ -91,11 +93,11 @@ test('createSessionCreator：宿主缺服务就点名，不静默失败', async 
   const r = interpretCreateResult({ sessionId: 'x', ...out })
   assert.equal(r.ok, false)
   assert.equal(r.code, 'host-capability-missing')
-  // 报的是具体服务名，不是「版本不支持」这种查不下去的说法
+  // Signale le nom du service précis, pas une formule impasses du type « la version ne le gère pas »
   assert.match(r.reason, /workspaceRegistry\.create/)
 })
 
-test('createSessionCreator：完整流程建出会话并解析回来', async () => {
+test('createSessionCreator : le parcours complet crée la session et la résout en retour', async () => {
   const calls = []
   const agents = new Map()
   const ctx = {
@@ -119,12 +121,12 @@ test('createSessionCreator：完整流程建出会话并解析回来', async () 
   const r = interpretCreateResult({ sessionId: 'agent-x', ...out })
   assert.equal(r.ok, true)
   assert.equal(r.reused, false)
-  // 参数要原样传到宿主，不能自己改写
+  // Les paramètres doivent atteindre l’hôte tels quels, sans être réécrits
   assert.deepEqual(calls.find((x) => x[0] === 'workspace'), ['workspace', 'D:/repo'])
   assert.deepEqual(calls.find((x) => x[0] === 'create'), ['create', 'agent-x', 'ws-1', 'standard'])
 })
 
-test('createSessionCreator：会话已存在时不覆盖、不重建工作区', async () => {
+test('createSessionCreator : quand la session existe déjà, ni écrasement ni recréation du workspace', async () => {
   const calls = []
   const ctx = {
     workspaceRegistry: { async create(cwd) { calls.push(['workspace', cwd]); return { id: 'ws-1' } } },
@@ -137,16 +139,16 @@ test('createSessionCreator：会话已存在时不覆盖、不重建工作区', 
   const r = interpretCreateResult({ sessionId: 'agent-x', ...out })
   assert.equal(r.ok, true)
   assert.equal(r.reused, true)
-  assert.ok(!calls.some((x) => x[0] === 'create'), '不能覆盖已有会话')
-  assert.ok(!calls.some((x) => x[0] === 'workspace'), '已存在就不该再建工作区')
+  assert.ok(!calls.some((x) => x[0] === 'create'), 'Ne doit pas écraser une session existante')
+  assert.ok(!calls.some((x) => x[0] === 'workspace'), 'S’il existe déjà, ne devrait pas recréer de workspace')
 })
 
-test('createSessionCreator：解析阶段的非 not-found 错误要上抛，不硬建', async () => {
+test('createSessionCreator : les erreurs non not-found de la phase de résolution remontent, sans forcer la création', async () => {
   const ctx = {
     workspaceRegistry: { async create() { return { id: 'ws' } } },
     sessionController: {
       async resolveAgent() { return { error: { code: 'auth/denied', message: '没权限' } } },
-      async create() { throw new Error('不该走到这里') },
+      async create() { throw new Error('Ne devrait jamais arriver ici') },
     },
   }
   const out = await createSessionCreator(ctx).create({ sessionId: 'x', workdir: 'D:/x', preset: 'standard' })
@@ -155,7 +157,7 @@ test('createSessionCreator：解析阶段的非 not-found 错误要上抛，不�
   assert.equal(r.code, 'auth/denied')
 })
 
-test('missingServiceReason：空链返回空串，不产生半句话', () => {
+test('missingServiceReason : une chaîne vide renvoie une chaîne vide, pas une demi-phrase', () => {
   assert.equal(missingServiceReason([]), '')
   assert.equal(missingServiceReason(null), '')
   assert.match(missingServiceReason(['a', 'b']), /a \/ b/)

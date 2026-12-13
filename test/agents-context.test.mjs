@@ -1,9 +1,10 @@
-// 真机复验抓到的事故：定时器回调跑在「非活跃上下文」里，直接读 `ctx.agents` 会抛
+// Incident attrapé lors d’une revalidation sur machine réelle : le rappel du minutier
+// s’exécute dans un « contexte inactif » ; lire `ctx.agents` directement lève
 //   cannot get required service "agents" in inactive context
-// 于是轮询永远失败、且不进退避（每秒都在打 GitHub）。
-// 修复后所有取法都走 agentsService()：优先 ctx.get('agents')（不抛），其次兜底。
+// Le polling échouait donc toujours, sans backoff (GitHub interrogé chaque seconde).
+// Après correctif, tout passage par agentsService() : ctx.get('agents') d’abord (ne lève pas), repli ensuite.
 //
-// 这个用例用一个「读 ctx.agents 就抛」的宿主替身，验证插件仍能正常工作。
+// Ce cas utilise un substitut d’hôte qui « lève dès qu’on lit ctx.agents » pour vérifier que le plugin reste fonctionnel.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { tmpdir } from 'node:os'
@@ -24,7 +25,7 @@ const agentsService = { get: (id) => (id === agent.id ? agent : undefined), curr
 const ctx = {
   tools: { register: (tool) => tools.push(tool) },
   webServer: { register: () => () => {} },
-  // 关键：直接读这个属性会抛（模拟 inactive context）
+  // Clé : la lecture directe de cette propriété lève (simulation d’un contexte inactif)
   get agents() {
     throw new Error('cannot get required service "agents" in inactive context')
   },
@@ -34,8 +35,8 @@ const ctx = {
 }
 apply(ctx)
 
-test('宿主在 inactive context 里拒读 ctx.agents 时，插件仍然能用', async () => {
-  // 直接读会抛——这是宿主的真实行为，确认替身是可信的
+test('Quand l’hôte refuse la lecture de ctx.agents dans un contexte inactif, le plugin reste utilisable', async () => {
+  // La lecture directe lève — c’est le comportement réel de l’hôte ; on confirme que le substitut est fiable
   assert.throws(() => ctx.agents, /inactive context/)
 
   const start = tools.find((t) => t.name === 'watch_start')
@@ -44,15 +45,15 @@ test('宿主在 inactive context 里拒读 ctx.agents 时，插件仍然能用',
 
   const raw = JSON.parse(readFileSync(join(STATE_DIR, 'watchers.json'), 'utf8'))
   const entry = Object.values(raw.watchers).find((w) => w.repo === 'o/inactive')
-  assert.ok(entry, 'watcher 应该被建出来')
-  assert.equal(entry.sessionId, 'session-inactive', 'currentInitiator 也要能通过 ctx.get 取到')
+  assert.ok(entry, 'Le watcher doit avoir été créé')
+  assert.equal(entry.sessionId, 'session-inactive', 'currentInitiator doit aussi être accessible via ctx.get')
 
   const status = tools.find((t) => t.name === 'watch_status')
   const text = await status.execute({})
-  assert.match(String(text), /o\/inactive/, '状态查询也要正常')
-  assert.doesNotMatch(String(text), /inactive context/, '不应该把宿主的上下文错误当成轮询错误')
+  assert.match(String(text), /o\/inactive/, 'La requête d’état doit aussi fonctionner')
+  assert.doesNotMatch(String(text), /inactive context/, 'Ne pas prendre l’erreur de contexte de l’hôte pour une erreur de polling')
 })
 
-test('cleanup', () => {
+test('nettoyage', () => {
   rmSync(STATE_DIR, { recursive: true, force: true })
 })

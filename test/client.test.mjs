@@ -1,10 +1,10 @@
 /**
- * 客户端渲染冒烟测试：不用浏览器，用假 React 跑真实 client.js。
+ * Test de fumée du rendu client : sans navigateur, exécute le vrai client.js avec un faux React.
  *
- * 覆盖三件在 0.3.1 之前踩过的事：
- *   1. 组件真的被注册进槽位（不是"代码在、注册没跑"）；
- *   2. 无主理鱼时不占位（dock 行里不留死图标）；
- *   3. 卫星数 = 主理鱼数（上限 6），错误态进详情面板。
+ * Couvre trois pièges rencontrés avant la 0.3.1 :
+ *   1. les composants sont vraiment enregistrés dans les slots (pas « le code est là, l’enregistrement n’a pas tourné ») ;
+ *   2. sans suivi, aucune place n’est réservée (pas d’icône morte dans la rangée du dock) ;
+ *   3. nombre de satellites = nombre de suivis (plafond 6), l’état d’erreur va dans le panneau de détails.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -21,7 +21,7 @@ import { tempDir } from './fixtures/tmpdir.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-test('client.js 注册全局/会话入口与 composer dock，不再注册旧中栏', () => {
+test('client.js enregistre les entrées globales/de session et le dock du compositeur, sans réenregistrer l’ancienne colonne centrale', () => {
   const { id, registrations } = loadClient()
   // Issue #20 : l'id du module navigateur suit le nom du paquet publié (manifeste hôte).
   assert.equal(id, 'dabou-dsh-superagent')
@@ -32,80 +32,80 @@ test('client.js 注册全局/会话入口与 composer dock，不再注册旧中�
   assert.ok(names.includes('sidebar.right.pane.tab.title#dsh-session-superagent/session'), names.join(','))
   assert.ok(names.includes('conversation.session.header.utilities#session-superagent-current'), names.join(','))
   assert.ok(names.includes('conversation.composer.dock#session-superagent-orbit'), names.join(','))
-  assert.equal(registrations.some((r) => r.opts.name === 'conversation.view'), false, '旧中栏注册必须删除')
-  assert.ok(!names.some((n) => n.includes('header.actions')), '旧头部徽章保持移除')
+  assert.equal(registrations.some((r) => r.opts.name === 'conversation.view'), false, 'L’ancien enregistrement de colonne centrale doit être supprimé')
+  assert.ok(!names.some((n) => n.includes('header.actions')), 'L’ancien badge d’en-tête reste retiré')
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
-  assert.ok(orbit.opts.order < 0, 'order 要是负数，才能排在 activity(0)/usage(1) 左边')
+  assert.ok(orbit.opts.order < 0, 'order doit être négatif pour se classer à gauche de activity(0)/usage(1)')
 })
 
-test('0 个主理鱼也占位：灰色空环、没有卫星、不转', () => {
+test('Zéro suivi réserve quand même sa place : anneau vide gris, pas de satellite, pas de rotation', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const tree = render(orbit, [[]])
-  assert.ok(tree, '0 主理鱼不该整条消失，否则看着像功能坏了')
+  assert.ok(tree, 'Avec 0 suivi, la rangée ne doit pas disparaître entièrement, sinon on croirait la fonction cassée')
   const nodes = walk(tree)
   const circles = nodes.filter((n) => n.type === 'circle')
-  assert.equal(circles.length, 1, '只有一个环，没有卫星')
-  assert.equal(circles[0].props.stroke, 'currentColor', '空态用继承色（灰）')
-  assert.equal(circles[0].props.opacity, 0.38, '空态压暗')
-  assert.equal(nodes.filter((n) => n.type === 'animateTransform' || n.type === 'animate').length, 0, '空态不该有动画')
+  assert.equal(circles.length, 1, 'Un seul anneau, pas de satellite')
+  assert.equal(circles[0].props.stroke, 'currentColor', 'L’état vide utilise la couleur héritée (gris)')
+  assert.equal(circles[0].props.opacity, 0.38, 'État vide atténué')
+  assert.equal(nodes.filter((n) => n.type === 'animateTransform' || n.type === 'animate').length, 0, 'L’état vide ne doit pas avoir d’animation')
   assert.match(String(tree.props.title), /还没有主理鱼/)
 })
 
-test('空态点开面板显示引导文案', () => {
+test('En état vide, le panneau ouvert affiche le texte d’accompagnement', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const nodes = walk(render(orbit, [[], null, true, { x: 720, y: 860 }]))
   const panel = nodes.find((n) => n.props && n.props.role === 'dialog')
-  assert.ok(panel, '空态也要能展开面板')
+  assert.ok(panel, 'En état vide, le panneau doit aussi pouvoir s’ouvrir')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('0 主理中'), '空态指标要写成 0 主理中：' + text.slice(0, 120))
-  assert.ok(text.includes('主理鱼') && text.includes('owner/name'), '空态要告诉人去哪加：' + text.slice(0, 120))
-  assert.ok(!text.includes('暂停'), '没有主理鱼时不该出现暂停/删除的说明')
-  assert.equal(panel.props.style.width, 252, '空态面板要比常规面板窄')
+  assert.ok(text.includes('0 主理中'), 'L’indicateur en état vide doit indiquer « 0 主理中 » : ' + text.slice(0, 120))
+  assert.ok(text.includes('主理鱼') && text.includes('owner/name'), 'L’état vide doit indiquer où ajouter : ' + text.slice(0, 120))
+  assert.ok(!text.includes('暂停'), 'Sans suivi, la notice pause/suppression ne doit pas apparaître')
+  assert.equal(panel.props.style.width, 252, 'Le panneau d’état vide doit être plus étroit que le panneau ordinaire')
 })
 
-test('卫星数跟随主理鱼数，超过 6 个截断', () => {
+test('Le nombre de satellites suit celui des suivis, au-delà de 6 il est tronqué', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const circlesOf = (list) => walk(render(orbit, [list])).filter((n) => n.type === 'circle').length
-  assert.equal(circlesOf([watcher('a/b')]), 2, '环 + 1 颗卫星')
-  assert.equal(circlesOf(['a/b', 'c/d', 'e/f'].map((r) => watcher(r))), 4, '环 + 3 颗卫星')
-  assert.equal(circlesOf(['a/b', 'c/d', 'e/f', 'g/h', 'i/j', 'k/l', 'm/n'].map((r) => watcher(r))), 7, '最多 6 颗')
+  assert.equal(circlesOf([watcher('a/b')]), 2, 'Anneau + 1 satellite')
+  assert.equal(circlesOf(['a/b', 'c/d', 'e/f'].map((r) => watcher(r))), 4, 'Anneau + 3 satellites')
+  assert.equal(circlesOf(['a/b', 'c/d', 'e/f', 'g/h', 'i/j', 'k/l', 'm/n'].map((r) => watcher(r))), 7, '6 au maximum')
 })
 
-test('主理中才转：靠 SVG 自带的 SMIL，不靠外部样式表', () => {
+test('Seul le suivi actif tourne : grâce au SMIL intégré au SVG, pas à une feuille de style externe', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const animsOf = (list) => {
     const group = walk(render(orbit, [list])).find((n) => n.type === 'g')
     return (group.props.children || []).filter((c) => c && c.type === 'animateTransform')
   }
-  assert.equal(animsOf([watcher('a/b', { enabled: false })]).length, 0, '暂停不该转')
-  assert.equal(animsOf([watcher('a/b', { lastError: 'boom' })]).length, 0, '异常不该转')
+  assert.equal(animsOf([watcher('a/b', { enabled: false })]).length, 0, 'En pause, ne doit pas tourner')
+  assert.equal(animsOf([watcher('a/b', { lastError: 'boom' })]).length, 0, 'En anomalie, ne doit pas tourner')
   const active = animsOf([watcher('a/b')])
-  assert.equal(active.length, 1, '主理中必须有一个旋转动画')
+  assert.equal(active.length, 1, 'Un suivi actif doit avoir une animation de rotation')
   assert.equal(active[0].props.type, 'rotate')
-  assert.equal(active[0].props.from, '0 8 8', '旋转中心必须是环心')
+  assert.equal(active[0].props.from, '0 8 8', 'Le centre de rotation doit être le centre de l’anneau')
   assert.equal(active[0].props.repeatCount, 'indefinite')
-  // 没有主理鱼时仍然渲染，只是灰环没卫星（见空态那条用例）
+  // Toujours rendu sans suivi, seulement l’anneau gris sans satellite (voir le cas d’état vide)
 })
 
-test('异常卫星呼吸、正常卫星不呼吸，环自己在呼吸', () => {
+test('Le satellite en anomalie respire, le satellite normal non, l’anneau lui respire', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const opacityDurs = (list) => walk(render(orbit, [list]))
     .filter((n) => n.type === 'animate' && n.props.attributeName === 'opacity')
     .map((n) => n.props.dur)
-  // 异常：只有红点呼吸（1.6s），环不呼吸（没有 active）
+  // Anomalie : seul le point rouge respire (1,6 s), l’anneau ne respire pas (pas d’active)
   assert.deepEqual(opacityDurs([watcher('a/b', { lastError: 'boom' })]), ['1.6s'])
-  // 正常主理鱼：只有环在呼吸（2.6s），点不呼吸
+  // Suivi normal : seul l’anneau respire (2,6 s), le point ne respire pas
   assert.deepEqual(opacityDurs([watcher('a/b')]), ['2.6s'])
-  // 暂停：全静止
+  // Pause : tout est immobile
   assert.deepEqual(opacityDurs([watcher('a/b', { enabled: false })]), [])
 })
 
-test('点击展开的面板逐条列出仓库 / 会话 / 间隔 / 轮询 / 状态', () => {
+test('Le panneau déplié au clic liste repo / session / intervalle / interrogation / état, entrée par entrée', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [
@@ -114,23 +114,23 @@ test('点击展开的面板逐条列出仓库 / 会话 / 间隔 / 轮询 / 状�
   ]
   const nodes = walk(render(orbit, [list, null, true, { x: 720, y: 860 }]))
   const panel = nodes.find((n) => n.props && n.props.role === 'dialog')
-  assert.ok(panel, '面板没有渲染')
+  assert.ok(panel, 'Le panneau n’est pas rendu')
   assert.equal(panel.props.style.position, 'fixed')
-  assert.equal(panel.props.style.width, 368, '弹层宽度：344 会把 MYCF711/dsh-go 这类仓库名截掉')
+  assert.equal(panel.props.style.width, 368, 'Largeur de la couche : 344 tronquerait des noms de repo comme MYCF711/dsh-go')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   const needles = [
     '主理鱼', '2 主理中', 'a/b', 'c/d', '主理中', '异常', '每 30s', '401 bad credentials',
-    // 会话名优先显示标题（客户认得出的那个），同时保留 8 位后缀去重
+    // Le nom de session affiche d’abord le titre (celui que l’on reconnaît), tout en gardant le suffixe de 8 caractères pour dédupliquer
     '1e82afca', '7f7155cf',
   ]
-  for (const needle of needles) assert.ok(text.includes(needle), '面板缺少「' + needle + '」：' + text.slice(0, 240))
-  // 细节（goal / 过滤 / 退避 / 历史）进 title，鼠标悬停可读，不再挤占行内
+  for (const needle of needles) assert.ok(text.includes(needle), 'Le panneau n’a pas « ' + needle + ' » : ' + text.slice(0, 240))
+  // Les détails (goal / filtre / attente / historique) vont dans le title, lisibles au survol de la souris, sans encombrer la rangée
   const titles = nodes.filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || ''))
-  assert.ok(titles.some((t) => t.includes('goal · 让主理鱼实时同步 goal')), 'goal 要在悬停详情里：' + titles.join(' | '))
-  assert.ok(!text.includes('[object Object]'), 'goal 被当成对象直接拼进了文案')
+  assert.ok(titles.some((t) => t.includes('goal · 让主理鱼实时同步 goal')), 'Le goal doit être dans les détails au survol : ' + titles.join(' | '))
+  assert.ok(!text.includes('[object Object]'), 'Le goal a été concaténé dans le texte comme un objet')
 })
 
-test('状态栏面板每行都带暂停/删除，能直接关掉一个主理鱼', () => {
+test('Chaque rangée du panneau de la barre d’état a pause/suppression, on peut arrêter un suivi directement', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b'), watcher('c/d', { enabled: false })]
@@ -138,12 +138,12 @@ test('状态栏面板每行都带暂停/删除，能直接关掉一个主理鱼'
   const labels = nodes
     .filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.includes('暂停'), '运行中的行要有「暂停」：' + labels.join('|'))
-  assert.ok(labels.includes('恢复'), '已暂停的行要有「恢复」：' + labels.join('|'))
-  assert.ok(labels.includes('删除'), '每行都要能删除：' + labels.join('|'))
+  assert.ok(labels.includes('暂停'), 'La rangée en cours doit avoir le « 暂停 » : ' + labels.join('|'))
+  assert.ok(labels.includes('恢复'), 'La rangée déjà en pause doit avoir le « 恢复 » : ' + labels.join('|'))
+  assert.ok(labels.includes('删除'), 'Chaque rangée doit pouvoir supprimer : ' + labels.join('|'))
 })
 
-test('主理鱼面板：总览有统计与每行操作（移植官方 GUI 后）', () => {
+test('Panneau des suivis : la vue d’ensemble a les statistiques et les actions par rangée (après la migration vers la GUI officielle)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -161,16 +161,16 @@ test('主理鱼面板：总览有统计与每行操作（移植官方 GUI 后）
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   for (const needle of ['主理鱼', '总览', '触发', '设置', '条主理鱼', '主理中', '已暂停', '全部暂停']) {
-    assert.ok(text.includes(needle), '面板缺少「' + needle + '」：' + text.slice(0, 200))
+    assert.ok(text.includes(needle), 'Le panneau n’a pas « ' + needle + ' » : ' + text.slice(0, 200))
   }
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
   for (const want of ['立刻', '暂停', '删除']) {
-    assert.ok(labels.includes(want), '缺按钮「' + want + '」：' + labels.join('|'))
+    assert.ok(labels.includes(want), 'Bouton « ' + want + ' » manquant : ' + labels.join('|'))
   }
 })
 
-test('主理鱼面板：退避中与隔离状态以标签形式出现', () => {
+test('Panneau des suivis : l’attente en cours et l’état d’isolation apparaissent sous forme d’étiquettes', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -188,11 +188,11 @@ test('主理鱼面板：退避中与隔离状态以标签形式出现', () => {
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(/退避 \d+s/.test(text), '要显示退避：' + text.slice(0, 240))
-  assert.ok(text.includes('隔离 · '), '要显示隔离：' + text.slice(0, 240))
+  assert.ok(/退避 \d+s/.test(text), 'L’attente doit s’afficher : ' + text.slice(0, 240))
+  assert.ok(text.includes('隔离 · '), 'L’isolation doit s’afficher : ' + text.slice(0, 240))
 })
 
-test('面板显示过滤器与失败退避', () => {
+test('Le panneau affiche le filtre et l’attente en cas d’échec', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', {
@@ -203,12 +203,12 @@ test('面板显示过滤器与失败退避', () => {
   const nodes = walk(render(orbit, [list, null, true, { x: 720, y: 860 }]))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   const titles = nodes.filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || '')).join(' | ')
-  assert.ok(titles.includes('标签: ai-fix'), '悬停详情要含标签白名单：' + titles.slice(0, 200))
-  assert.ok(titles.includes('排除: wontfix'), '悬停详情要含排除标签')
-  assert.ok(/退避 \d+s/.test(titles), '悬停详情要含退避剩余秒数：' + titles.slice(0, 200))
+  assert.ok(titles.includes('标签: ai-fix'), 'Les détails au survol doivent contenir la liste blanche d’étiquettes : ' + titles.slice(0, 200))
+  assert.ok(titles.includes('排除: wontfix'), 'Les détails au survol doivent contenir les étiquettes exclues')
+  assert.ok(/退避 \d+s/.test(titles), 'Les détails au survol doivent contenir les secondes d’attente restantes : ' + titles.slice(0, 200))
 })
 
-test('面板显示隔离执行状态与活跃时段', () => {
+test('Le panneau affiche l’état d’exécution isolée et la plage active', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', {
@@ -219,13 +219,13 @@ test('面板显示隔离执行状态与活跃时段', () => {
   })]
   const nodes = walk(render(orbit, [list, null, true, { x: 720, y: 860 }]))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('时段 09:00-23:00'), '活跃时段要留在行内副行：' + text.slice(0, 200))
+  assert.ok(text.includes('时段 09:00-23:00'), 'La plage active doit rester dans la sous-rangée en ligne : ' + text.slice(0, 200))
   const titles = nodes.filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || '')).join(' | ')
-  assert.ok(titles.includes('隔离'), '悬停详情要含隔离状态：' + titles.slice(0, 200))
-  assert.ok(titles.includes('dsh-zhuli/a-b-123'), '悬停详情要含上次 worktree 尾段')
+  assert.ok(titles.includes('隔离'), 'Les détails au survol doivent contenir l’état d’isolation : ' + titles.slice(0, 200))
+  assert.ok(titles.includes('dsh-zhuli/a-b-123'), 'Les détails au survol doivent contenir le dernier segment du worktree')
 })
 
-test('值守台有全部暂停/全部恢复按钮', () => {
+test('La console de veille a les boutons tout mettre en pause/tout reprendre', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -243,7 +243,7 @@ test('值守台有全部暂停/全部恢复按钮', () => {
   assert.ok(labels.includes('全部恢复'), labels.join('|'))
 })
 
-test('面板显示最近一次唤醒的结果', () => {
+test('Le panneau affiche le résultat du dernier réveil', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const at = new Date(Date.now() - 120000).toISOString()
@@ -259,7 +259,7 @@ test('面板显示最近一次唤醒的结果', () => {
   assert.ok(failedTitles.includes('上次唤醒失败 #7'), failedTitles.slice(0, 220))
 })
 
-test('主理鱼面板：失败会在「需要关注」里变成一条可读问题', () => {
+test('Panneau des suivis : un échec devient un problème lisible dans « 需要关注 »', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -273,12 +273,12 @@ test('主理鱼面板：失败会在「需要关注」里变成一条可读问�
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('需要关注'), '要有 problems 区块：' + text.slice(0, 200))
-  assert.ok(text.includes('轮询失败'), '要把 lastError 变成人话')
-  assert.ok(text.includes('未配置 token'), '凭证提示也算一条问题')
+  assert.ok(text.includes('需要关注'), 'La zone problems doit exister : ' + text.slice(0, 200))
+  assert.ok(text.includes('轮询失败'), 'lastError doit être traduit en langage humain')
+  assert.ok(text.includes('未配置 token'), 'L’invite d’identifiant compte aussi comme un problème')
 })
 
-test('主理鱼面板：每行有「编辑」按钮（点开后可改间隔/过滤/时段/隔离）', () => {
+test('Panneau des suivis : chaque rangée a un bouton « 编辑 » (après ouverture : intervalle/filtre/plage/isolation modifiables)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -291,23 +291,23 @@ test('主理鱼面板：每行有「编辑」按钮（点开后可改间隔/过�
   }
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
   const nodes = walk(render(desk, deskQueue(snapshot)))
-  // 对齐官方 TicketLine：点标题（dt-open 按钮）展开，而不是另设一个「编辑」按钮
+  // Aligné sur le TicketLine officiel : on déplie en cliquant sur le titre (bouton dt-open), au lieu d’un bouton « 编辑 » séparé
   const opens = nodes.filter((n) => n.type === 'button' && String(n.props.className || '').includes('dt-open'))
-  assert.equal(opens.length, 1, '每行应该有一个可点标题（dt-open）')
-  assert.equal(opens[0].props['aria-expanded'], false, '未展开时 aria-expanded=false')
-  assert.ok(String(opens[0].props.children).includes('a/b'), '标题就是仓库名')
+  assert.equal(opens.length, 1, 'Chaque rangée doit avoir un titre cliquable (dt-open)')
+  assert.equal(opens[0].props['aria-expanded'], false, 'Non déplié, aria-expanded=false')
+  assert.ok(String(opens[0].props.children).includes('a/b'), 'Le titre est le nom du repo')
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.includes('立刻') && labels.includes('暂停'), '行内操作仍在：' + labels.join('|'))
-  // 打开编辑态：editing === id 时出现保存/放弃
+  assert.ok(labels.includes('立刻') && labels.includes('暂停'), 'Les actions en ligne sont toujours là : ' + labels.join('|'))
+  // Ouverture de l’édition : sauvegarder/abandonner apparaissent quand editing === id
   const editing = walk(render(desk, deskQueue(snapshot, 'a/b#session-a/b', { intervalSec: '60', labels: '', activeHours: '', isolated: false })))
   const editingLabels = editing.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(editingLabels.includes('保存'), '编辑态要有保存：' + editingLabels.join('|'))
-  assert.ok(editingLabels.includes('放弃'), '编辑态要有放弃')
+  assert.ok(editingLabels.includes('保存'), 'En édition, sauvegarder doit être là : ' + editingLabels.join('|'))
+  assert.ok(editingLabels.includes('放弃'), 'En édition, abandonner doit être là')
 })
 
-test('主理鱼面板：仅观察标签 + 最近被过滤清单', () => {
+test('Panneau des suivis : l’étiquette observation seule + la liste des derniers éléments filtrés', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -326,13 +326,13 @@ test('主理鱼面板：仅观察标签 + 最近被过滤清单', () => {
   }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('仅观察'), '要有仅观察标签：' + text.slice(0, 200))
-  assert.ok(text.includes('最近被过滤'), '要有过滤清单')
-  assert.ok(text.includes('机器人'), '要显示过滤原因')
-  assert.ok(text.includes('#7'), '要显示被过滤的编号')
+  assert.ok(text.includes('仅观察'), 'L’étiquette « 仅观察 » doit exister : ' + text.slice(0, 200))
+  assert.ok(text.includes('最近被过滤'), 'La liste de filtrage doit exister')
+  assert.ok(text.includes('机器人'), 'La cause de filtrage doit s’afficher')
+  assert.ok(text.includes('#7'), 'Le numéro de l’élément filtré doit s’afficher')
 })
 
-test('主理鱼面板：搜索能过滤，术语表能打开，设置页有来源卡片', () => {
+test('Panneau des suivis : la recherche filtre, le glossaire s’ouvre, la page réglages a la carte des sources', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -346,22 +346,22 @@ test('主理鱼面板：搜索能过滤，术语表能打开，设置页有来�
   }
   const filtered = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', 'a/b')))
   const filteredText = filtered.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(filteredText.includes('a/b'), '命中项要留着')
-  assert.ok(!filteredText.includes('c/d'), '不命中的要被过滤掉：' + filteredText.slice(0, 160))
-  assert.ok(filteredText.includes('搜索结果'), '搜索时标题变成搜索结果')
+  assert.ok(filteredText.includes('a/b'), 'L’élément correspondant doit rester')
+  assert.ok(!filteredText.includes('c/d'), 'L’élément non correspondant doit être filtré : ' + filteredText.slice(0, 160))
+  assert.ok(filteredText.includes('搜索结果'), 'Pendant la recherche, le titre devient « résultats de recherche »')
 
   const settings = walk(render(desk, deskQueue(snapshot, null, {}, 'settings')))
   const settingsText = settings.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(settingsText.includes('来源'), '设置页要有来源卡片')
-  assert.ok(settingsText.includes('gh version'), '要显示 gh CLI 版本：' + settingsText.slice(0, 200))
+  assert.ok(settingsText.includes('来源'), 'La page réglages doit avoir la carte des sources')
+  assert.ok(settingsText.includes('gh version'), 'La version de la CLI gh doit s’afficher : ' + settingsText.slice(0, 200))
 
   const glossary = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', '', true)))
   const glossaryText = glossary.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(glossaryText.includes('主理鱼术语表'), '术语表要能打开')
-  assert.ok(glossaryText.includes('盯') && glossaryText.includes('办'), '术语表要有「盯」「办」两条')
+  assert.ok(glossaryText.includes('主理鱼术语表'), 'Le glossaire doit pouvoir s’ouvrir')
+  assert.ok(glossaryText.includes('盯') && glossaryText.includes('办'), 'Le glossaire doit avoir les deux entrées « 盯 » et « 办 »')
 })
 
-test('主理鱼面板：「判定」页把每轮结果和原因列出来', () => {
+test('Panneau des suivis : la page « 判定 » liste le résultat et la cause de chaque cycle', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = new Date(Date.now() - 60000).toISOString()
@@ -383,12 +383,12 @@ test('主理鱼面板：「判定」页把每轮结果和原因列出来', () =>
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'judge')))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   assert.ok(text.includes('判定日志'), text.slice(0, 200))
-  assert.ok(text.includes('已唤醒'), '成功的要显示已唤醒')
-  assert.ok(text.includes('仅观察（未唤醒）'), 'observe 的要标出来')
-  assert.ok(text.includes('#13'), '要显示编号')
+  assert.ok(text.includes('已唤醒'), 'Un cycle réussi doit afficher « 已唤醒 »')
+  assert.ok(text.includes('仅观察（未唤醒）'), 'Les observe doivent être signalés')
+  assert.ok(text.includes('#13'), 'Le numéro doit s’afficher')
 })
 
-test('删除按钮必须保留 dt-btn 基类（第二轮审核发现 className 被 ...rest 覆盖过）', () => {
+test('Le bouton de suppression doit conserver la classe de base dt-btn (la revue a trouvé className écrasée par ...rest)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -403,13 +403,13 @@ test('删除按钮必须保留 dt-btn 基类（第二轮审核发现 className �
   const buttons = nodes.filter((n) => n.type === 'button')
   const labels = buttons.map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
   const deleteIndex = labels.indexOf('删除')
-  assert.ok(deleteIndex >= 0, '找不到删除按钮：' + labels.join('|'))
+  assert.ok(deleteIndex >= 0, 'Bouton de suppression introuvable : ' + labels.join('|'))
   const deleteClass = String(buttons[deleteIndex].props.className || '')
-  assert.ok(deleteClass.includes('dt-btn '), '删除按钮丢了 dt-btn 基类：' + deleteClass)
-  assert.ok(deleteClass.includes('dt-btn-sm'), '删除按钮丢了尺寸类：' + deleteClass)
+  assert.ok(deleteClass.includes('dt-btn '), 'Le bouton de suppression a perdu la classe de base dt-btn : ' + deleteClass)
+  assert.ok(deleteClass.includes('dt-btn-sm'), 'Le bouton de suppression a perdu la classe de taille : ' + deleteClass)
 })
 
-test('面板恢复显示会话标题与每行 goal', () => {
+test('Le panneau affiche de nouveau le titre de session et le goal de chaque rangée', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === 'dsh-session-superagent/session')
   const snapshot = {
@@ -423,11 +423,11 @@ test('面板恢复显示会话标题与每行 goal', () => {
   }
   const nodes = walk(render(desk, deskQueue(snapshot), { sessionId: 's1' }))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('会话：主理鱼重构'), '头部要显示会话标题：' + text.slice(0, 180))
-  assert.ok(text.includes('目标: 把 widget 的 issue'), '每行要显示目标/规则：' + text.slice(0, 240))
+  assert.ok(text.includes('会话：主理鱼重构'), 'L’en-tête doit afficher le titre de session : ' + text.slice(0, 180))
+  assert.ok(text.includes('目标: 把 widget 的 issue'), 'Chaque rangée doit afficher l’objectif/la règle : ' + text.slice(0, 240))
 })
 
-test('删除按钮 armed 态仍然保留 dt-btn 基类（并变成危险色）', () => {
+test('Le bouton de suppression en état armé conserve la classe de base dt-btn (et prend la couleur danger)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -438,18 +438,18 @@ test('删除按钮 armed 态仍然保留 dt-btn 基类（并变成危险色）',
       watchers: [watcher('a/b', { id: 'a/b#s1' })],
     },
   }
-  // 第 13 个 hook 槽是 ConfirmBtn 的 armed
+  // Le 13e slot de hook est l’armed du ConfirmBtn
   const armed = walk(render(desk, [...deskQueue(snapshot), true]))
   const buttons = armed.filter((n) => n.type === 'button')
   const labels = buttons.map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
   const index = labels.indexOf('确认删除')
-  assert.ok(index >= 0, 'armed 态文案应变成「确认删除」：' + labels.join('|'))
+  assert.ok(index >= 0, 'En état armé, le texte doit devenir « 确认删除 » : ' + labels.join('|'))
   const className = String(buttons[index].props.className || '')
-  assert.ok(className.includes('dt-btn '), 'armed 态丢了 dt-btn 基类：' + className)
-  assert.ok(className.includes('dt-danger'), 'armed 态要标危险：' + className)
+  assert.ok(className.includes('dt-btn '), 'L’état armé a perdu la classe de base dt-btn : ' + className)
+  assert.ok(className.includes('dt-danger'), 'L’état armé doit être marqué danger : ' + className)
 })
 
-test('有新版本时面板顶部给一条横幅，点进去看升级命令', () => {
+test('Quand une nouvelle version existe, le haut du panneau affiche une bannière, on clique pour voir la commande de mise à niveau', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -459,19 +459,19 @@ test('有新版本时面板顶部给一条横幅，点进去看升级命令', ()
   const update = { current: '0.8.38', latest: '0.9.0', hasUpdate: true, command: 'dsh plugin add dsh-session-superagent@0.9.0' }
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', '', false, update)))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('有新版本 0.9.0'), '横幅要写明新版本：' + text.slice(0, 200))
-  assert.ok(text.includes('去更新'), '要有入口')
+  assert.ok(text.includes('有新版本 0.9.0'), 'La bannière doit nommer la nouvelle version : ' + text.slice(0, 200))
+  assert.ok(text.includes('去更新'), 'L’entrée doit exister')
 
-  // 没有新版本时不该出现横幅
+  // Sans nouvelle version, la bannière ne doit pas apparaître
   const quiet = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', '', false, { current: '0.8.38', latest: '0.8.38', hasUpdate: false })))
   const quietText = quiet.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!quietText.includes('有新版本'), '没新版本就别打扰')
+  assert.ok(!quietText.includes('有新版本'), 'Sans nouvelle version, ne pas déranger')
 })
 
-test('活跃时段之外的 watcher 不再谎报「主理中」（改显示「时段外」）', () => {
+test('Un veilleur hors plage active ne signale plus à tort « 主理中 » (affiche « 时段外 » à la place)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
-  // 造一个一定落在窗口外的时段：把「当前时间」往后推一小时当起点，跨度一小时
+  // Créer une plage forcément hors fenêtre : décaler d’une heure le « moment présent » comme départ, sur une heure d’amplitude
   const now = new Date()
   const pad = (n) => String(n).padStart(2, '0')
   const from = (now.getHours() + 2) % 24
@@ -487,11 +487,11 @@ test('活跃时段之外的 watcher 不再谎报「主理中」（改显示「�
   }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('时段外'), '窗口外应显示「时段外」，实际：' + text.slice(0, 200))
-  assert.ok(text.includes('时段 ' + window), '时段本身仍然要显示给人看')
+  assert.ok(text.includes('时段外'), 'Hors fenêtre, « 时段外 » doit s’afficher ; obtenu : ' + text.slice(0, 200))
+  assert.ok(text.includes('时段 ' + window), 'La plage elle-même doit quand même être affichée')
 })
 
-test('设置页用官方左栏导航（dt-settings + dt-settings-nav）', () => {
+test('La page réglages utilise la navigation officielle du volet gauche (dt-settings + dt-settings-nav)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -500,14 +500,14 @@ test('设置页用官方左栏导航（dt-settings + dt-settings-nav）', () => 
   }
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'settings')))
   const grid = nodes.filter((n) => String(n.props && n.props.className || '').includes('dt-settings'))
-  assert.ok(grid.length >= 1, '设置页要用 dt-settings 网格')
+  assert.ok(grid.length >= 1, 'La page réglages doit utiliser la grille dt-settings')
   const links = nodes.filter((n) => String(n.props && n.props.className || '').includes('dt-settings-link'))
-  assert.equal(links.length, 7, '左栏应有 7 个分区（来源/凭证/门禁/版本与更新/诊断/goal/术语表）')
+  assert.equal(links.length, 7, 'Le volet gauche doit avoir 7 sections (sources/identifiants/gate/versions et mise à jour/diagnostic/goal/glossaire)')
   const current = links.filter((n) => n.props['aria-current'] === 'page')
-  assert.equal(current.length, 1, '当前分区要有 aria-current=page')
+  assert.equal(current.length, 1, 'La section courante doit avoir aria-current=page')
 })
 
-test('空态不是白屏：三步引导 + 一个能直接开始的动作', () => {
+test('L’état vide n’est pas un écran blanc : guide en trois étapes + une action pour démarrer directement', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -516,18 +516,18 @@ test('空态不是白屏：三步引导 + 一个能直接开始的动作', () =>
   }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('三步'), '空态要给出上手路径：' + text.slice(0, 160))
-  // 0.9.152 起不再用「①」字符：列表符号和步骤号重复，改成圆形步骤号 + 标题 + 说明
+  assert.ok(text.includes('三步'), 'L’état vide doit donner un chemin de démarrage : ' + text.slice(0, 160))
+  // Depuis la 0.9.152, plus de caractère « ① » : la puce de liste doublait le numéro d’étape ; remplacé par un numéro d’étape circulaire + titre + explication
   const steps = nodes.filter((n) => n.props && n.props.className === 'dt-step')
-  assert.equal(steps.length, 3, '三步都要在，实际 ' + steps.length)
+  assert.equal(steps.length, 3, 'Les trois étapes doivent être là, obtenu ' + steps.length)
   const nums = nodes.filter((n) => n.props && n.props.className === 'dt-step-num').map((n) => String((n.props.children || []).join('')))
-  assert.deepEqual(nums, ['1', '2', '3'], '步骤号要连号：' + nums.join(','))
+  assert.deepEqual(nums, ['1', '2', '3'], 'Les numéros d’étape doivent être consécutifs : ' + nums.join(','))
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.some((l) => l.includes('去添加第一条')), '要有一个直接开始的按钮：' + labels.join('|'))
+  assert.ok(labels.some((l) => l.includes('去添加第一条')), 'Un bouton pour démarrer directement doit exister : ' + labels.join('|'))
 })
 
-test('判定页：点跳过原因标签可只看这一类（知识库里的"还没做"补上）', () => {
+test('Page 判定 : cliquer une étiquette de cause de saut ne montre que cette catégorie (comble le « pas encore fait » de la base de connaissances)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -544,17 +544,17 @@ test('判定页：点跳过原因标签可只看这一类（知识库里的"还�
   }
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'judge')))
   const pills = nodes.filter((n) => String(n.props && n.props.className || '').includes('dt-pill'))
-  assert.ok(pills.length >= 1, '原因应该渲染成可点的 Pill')
+  assert.ok(pills.length >= 1, 'La cause doit être rendue en Pill cliquable')
   const labels = pills.map((p) => (p.props.children || []).filter((c) => typeof c === 'string').join(''))
   assert.ok(labels.some((l) => l.includes('不在标签白名单') && l.includes('7')), labels.join('|'))
 
-  // 选中某个原因后，列表里应出现该类条目
+  // Après sélection d’une cause, les entrées de cette catégorie doivent apparaître dans la liste
   const filtered = walk(render(desk, deskQueue(snapshot, null, {}, 'judge').map((v, i) => (i === 15 ? '不在标签白名单: ai-fix' : v))))
   const text = filtered.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('#42'), '筛选后要列出该类条目：' + text.slice(0, 200))
+  assert.ok(text.includes('#42'), 'Après filtrage, les entrées de la catégorie doivent être listées : ' + text.slice(0, 200))
 })
 
-test('能力徽章可点：点「只读」只剩只读的守', () => {
+test('Les badges de capacité sont cliquables : cliquer « 只读 » ne laisse que les suivis en lecture seule', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -568,20 +568,20 @@ test('能力徽章可点：点「只读」只剩只读的守', () => {
       ],
     },
   }
-  // 未筛选：两条都在
+  // Sans filtre : les deux sont là
   const all = walk(render(desk, deskQueue(snapshot)))
   const allText = all.filter((n) => typeof n.text === 'string').map((n) => n.text).join('|')
-  assert.ok(allText.includes('ok/one') && allText.includes('ro/two'), '未筛选应显示两条')
+  assert.ok(allText.includes('ok/one') && allText.includes('ro/two'), 'Sans filtre, les deux doivent s’afficher')
 
-  // 选中「只读」：只剩 ro/two
+  // « 只读 » sélectionné : il ne reste que ro/two
   const filtered = walk(render(desk, deskQueue(snapshot).map((v, i) => (i === 16 ? '只读' : v))))
   const filteredText = filtered.filter((n) => typeof n.text === 'string').map((n) => n.text).join('|')
-  assert.ok(filteredText.includes('ro/two'), '只读筛选要留下 ro/two：' + filteredText.slice(0, 160))
-  assert.ok(!filteredText.includes('ok/one'), '只读筛选不该留下 ok/one')
-  assert.ok(filteredText.includes('只看 只读 的守'), '要有明确的状态提示')
+  assert.ok(filteredText.includes('ro/two'), 'Le filtre lecture seule doit laisser ro/two : ' + filteredText.slice(0, 160))
+  assert.ok(!filteredText.includes('ok/one'), 'Le filtre lecture seule ne doit pas laisser ok/one')
+  assert.ok(filteredText.includes('只看 只读 的守'), 'Un invite d’état clair doit exister')
 })
 
-test('中间态：有守但从未唤醒过，要给"在等"的引导而不是沉默', () => {
+test('État intermédiaire : un suivi existe mais jamais réveillé — donner l’invite « en attente » au lieu du silence', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -594,20 +594,20 @@ test('中间态：有守但从未唤醒过，要给"在等"的引导而不是沉
   }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('还没有唤醒过'), '要说明"在等"：' + text.slice(0, 200))
-  assert.ok(text.includes('立刻'), '要给出可以马上试一下的动作')
+  assert.ok(text.includes('还没有唤醒过'), 'L’état « en attente » doit être expliqué : ' + text.slice(0, 200))
+  assert.ok(text.includes('立刻'), 'Une action à essayer tout de suite doit être proposée')
 
-  // 已经唤醒过的不该再显示这句
+  // Un suivi déjà réveillé ne doit plus voir cette phrase
   const woken = {
     loading: false, error: null,
     body: { sessionGoal: null, sessionTitle: '会话', credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/b', { id: 'a/b#s1', lastWake: '2026-11-02T08:00:00Z' })] },
   }
   const after = walk(render(desk, deskQueue(woken))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!after.includes('还没有唤醒过'), '唤醒过就不该再提示')
+  assert.ok(!after.includes('还没有唤醒过'), 'Déjà réveillé, l’invite ne doit plus s’afficher')
 })
 
-test('需要重启时面板顶部要有横幅（"功能看起来没生效"最常见的根因）', () => {
+test('Quand un redémarrage est nécessaire, le haut du panneau doit avoir une bannière (la cause la plus fréquente du « la fonction n’a pas l’air de prendre effet »)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const base = {
@@ -616,28 +616,28 @@ test('需要重启时面板顶部要有横幅（"功能看起来没生效"最常
   }
   const drifted = { loading: false, error: null, body: { ...base, installedVersion: '0.9.0', runningVersion: '0.8.4' } }
   const text = walk(render(desk, deskQueue(drifted))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('需要重启宿主'), '要明确说要重启：' + text.slice(0, 160))
-  assert.ok(text.includes('0.9.0') && text.includes('0.8.4'), '要写出两个版本号')
+  assert.ok(text.includes('需要重启宿主'), 'Il doit être clairement dit qu’il faut redémarrer : ' + text.slice(0, 160))
+  assert.ok(text.includes('0.9.0') && text.includes('0.8.4'), 'Les deux numéros de version doivent être écrits')
 
   const same = { loading: false, error: null, body: { ...base, installedVersion: '0.9.0', runningVersion: '0.9.0' } }
   const quiet = walk(render(desk, deskQueue(same))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!quiet.includes('需要重启宿主'), '一致时不该出现横幅')
+  assert.ok(!quiet.includes('需要重启宿主'), 'Quand tout est aligné, la bannière ne doit pas apparaître')
 })
 
-test('面板自己的错误也要说人话（Failed to fetch 客户看不懂）', () => {
+test('Les erreurs du panneau lui-même doivent parler humain (le client ne comprend pas « Failed to fetch »)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = { loading: false, error: 'Failed to fetch', body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, watchers: [] } }
-  // 四个页签都扫：一个页签干净不代表别的页签干净
+  // Balayer les quatre onglets : un onglet propre ne garantit pas que les autres le soient
   const texts = ['overview', 'queue', 'trigger', 'settings'].map((tab) =>
     walk(render(desk, deskQueue(snap, null, {}, tab))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | '))
   const text = texts.join(' || ')
-  assert.ok(!text.includes('Failed to fetch'), '不该把原始英文丢给客户')
-  assert.ok(text.includes('连不上宿主'), '要说明发生了什么：' + text.slice(0, 200))
-  assert.ok(text.includes('诊断'), '要给出下一步动作')
+  assert.ok(!text.includes('Failed to fetch'), 'Ne doit pas jeter l’anglais brut au client')
+  assert.ok(text.includes('连不上宿主'), 'Ce qui s’est passé doit être expliqué : ' + text.slice(0, 200))
+  assert.ok(text.includes('诊断'), 'L’action suivante doit être proposée')
 })
 
-test('判定页要能看见时间线（"为什么没叫醒我"要有据可查）', () => {
+test('La page 判定 doit montrer la chronologie (« pourquoi je n’ai pas été réveillé » doit être vérifiable)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -649,17 +649,17 @@ test('判定页要能看见时间线（"为什么没叫醒我"要有据可查）
       ] }),
     ] },
   }
-  // 时间线在「判定」页：切 tab 再渲染
+  // La chronologie est sur la page « 判定 » : changer d’onglet puis rendre
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(nodes.some((n) => n.type === 'ol' && n.props.className === 'dt-timeline'), '运行时事件必须用官方 ol.dt-timeline')
-  assert.ok(nodes.filter((n) => n.type === 'li' && n.props.className === 'dt-event').length >= 2, '每个运行时事件必须是独立 li.dt-event')
-  assert.ok(text.includes('运行时事件'), '要有运行时事件区块：' + text.slice(0, 160))
-  assert.ok(text.includes('cap-session'), '要显示事件类型')
-  assert.ok(text.includes('已被唤醒 12 次'), '要显示人话内容')
+  assert.ok(nodes.some((n) => n.type === 'ol' && n.props.className === 'dt-timeline'), 'Les événements d’exécution doivent utiliser l’ol.dt-timeline officiel')
+  assert.ok(nodes.filter((n) => n.type === 'li' && n.props.className === 'dt-event').length >= 2, 'Chaque événement d’exécution doit être un li.dt-event indépendant')
+  assert.ok(text.includes('运行时事件'), 'La zone des événements d’exécution doit exister : ' + text.slice(0, 160))
+  assert.ok(text.includes('cap-session'), 'Le type d’événement doit s’afficher')
+  assert.ok(text.includes('已被唤醒 12 次'), 'Le contenu en langage humain doit s’afficher')
 })
 
-test('"叫醒了没回音"要给出下一步动作：建议规则可以复制（不代写仓库文件）', () => {
+test('« Réveillé sans retour » doit donner l’action suivante : la règle suggérée est copiable (sans écrire les fichiers du repo à leur place)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -668,19 +668,19 @@ test('"叫醒了没回音"要给出下一步动作：建议规则可以复制（
       watcher('a/b', { id: 'a/b#s1', silentWakes: 3 }),
     ] },
   }
-  // 1) 默认不渲染弹层内容（不该占版面）
+  // 1) Par défaut, le contenu de la couche ne rend pas (il ne doit pas prendre de place)
   const closed = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!closed.includes('主理鱼（dsh-session-superagent）处理规则'), '没点开时不该渲染规则文本')
-  assert.ok(closed.includes('没有动作'), '要有那条提示（措辞已从“回音”改成“动作”，更具体）')
+  assert.ok(!closed.includes('主理鱼（dsh-session-superagent）处理规则'), 'Sans ouverture, le texte de la règle ne doit pas être rendu')
+  assert.ok(closed.includes('没有动作'), 'Cet invite doit exister (la formulation est passée de « retour » à « action », plus concrète)')
 
-  // 2) 点开后能看到规则，并且明确"不代写文件"
+  // 2) Ouverte, la règle est visible et « n’écrit pas les fichiers à leur place » est explicite
   const opened = walk(render(desk, deskQueue(snap, null, {}, 'overview', '', 'rules:a/b'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(opened.includes('主理鱼（dsh-session-superagent）处理规则'), '要给出可复制的规则：' + opened.slice(0, 200))
-  assert.ok(opened.includes('watch_ack'), '规则里要强调 ack')
-  assert.ok(opened.includes('复制这段规则'), '要有复制动作')
+  assert.ok(opened.includes('主理鱼（dsh-session-superagent）处理规则'), 'La règle copiable doit être fournie : ' + opened.slice(0, 200))
+  assert.ok(opened.includes('watch_ack'), 'La règle doit insister sur ack')
+  assert.ok(opened.includes('复制这段规则'), 'L’action de copie doit exister')
 })
 
-test('「按仓库」汇总里的仓库名可以点（点一下只看这个仓库）', () => {
+test('Dans le résumé « par repo », le nom du repo est cliquable (un clic ne montre que ce repo)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -692,15 +692,15 @@ test('「按仓库」汇总里的仓库名可以点（点一下只看这个仓�
   }
   const nodes = walk(render(desk, deskQueue(snap)))
   const buttons = nodes.filter((n) => n.type === 'button' && n.props && typeof n.props.onClick === 'function' && n.props.title === '点一下只看这个仓库（再点取消）')
-  assert.equal(buttons.length, 2, '每个仓库一个可点名字')
-  // 搜索已命中某仓库时，只应看到它的明细
+  assert.equal(buttons.length, 2, 'Un nom cliquable par repo')
+  // Quand la recherche a déjà trouvé un repo, seuls ses détails doivent être visibles
   const filtered = walk(render(desk, deskQueue(snap, null, {}, 'overview', 'a/b')))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(filtered.includes('a/b'), '命中的要留下')
-  assert.ok(!filtered.includes('c/d'), '不命中的要过滤掉：' + filtered.slice(0, 200))
+  assert.ok(filtered.includes('a/b'), 'L’élément correspondant doit rester')
+  assert.ok(!filtered.includes('c/d'), 'L’élément non correspondant doit être filtré : ' + filtered.slice(0, 200))
 })
 
-test('「只看有问题的」：一键筛掉健康的守，并且能一键回到全部', () => {
+test('« Ne voir que les problèmes » : un clic écarte les suivis sains, un clic revient à tout', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -712,19 +712,19 @@ test('「只看有问题的」：一键筛掉健康的守，并且能一键回�
     ] },
   }
   const all = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(all.includes('只看有问题的 (2)'), '要有入口并带上数量：' + all.slice(0, 200))
+  assert.ok(all.includes('只看有问题的 (2)'), 'L’entrée doit exister avec le nombre : ' + all.slice(0, 200))
 
-  // problemsOnly = true（第 18 个槽）
+  // problemsOnly = true (le 18e slot)
   const only = walk(render(desk, deskQueue(snap, null, {}, 'overview', '', '', null, false))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   const filteredQueue = deskQueue(snap)
   filteredQueue[17] = true
   const onlyBad = walk(render(desk, filteredQueue)).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(onlyBad.includes('bad/error') && onlyBad.includes('bad/silent'), '有问题的要留下')
-  assert.ok(!onlyBad.includes('ok/healthy'), '健康的不该出现：' + onlyBad.slice(0, 240))
-  assert.ok(onlyBad.includes('全部'), '要能一键回到全部')
+  assert.ok(onlyBad.includes('bad/error') && onlyBad.includes('bad/silent'), 'Les problèmes doivent rester')
+  assert.ok(!onlyBad.includes('ok/healthy'), 'Les sains ne doivent pas apparaître : ' + onlyBad.slice(0, 240))
+  assert.ok(onlyBad.includes('全部'), 'Un clic doit pouvoir revenir à tout')
 })
 
-test('只读仓库要在「需要关注」里出现（不能只靠行内一个小徽章）', () => {
+test('Un repo en lecture seule doit apparaître dans « 需要关注 » (pas seulement un petit badge en ligne)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -735,12 +735,12 @@ test('只读仓库要在「需要关注」里出现（不能只靠行内一个�
     ] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('只有读权限'), '要有人话说明：' + text.slice(0, 240))
-  assert.ok(text.includes('换有写权限的 token'), '要给出下一步')
-  assert.ok(!text.includes('你对 me/writable 只有读权限'), '有写权限的仓库不该出现这条')
+  assert.ok(text.includes('只有读权限'), 'Une explication en langage humain doit être là : ' + text.slice(0, 240))
+  assert.ok(text.includes('换有写权限的 token'), 'L’étape suivante doit être donnée')
+  assert.ok(!text.includes('你对 me/writable 只有读权限'), 'Un repo avec droit d’écriture ne doit pas voir cette entrée')
 })
 
-test('gh 不可用要说清后果与下一步（不能只显示原始错误）', () => {
+test('gh indisponible : les conséquences et l’étape suivante doivent être claires (pas seulement l’erreur brute)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -753,14 +753,14 @@ test('gh 不可用要说清后果与下一步（不能只显示原始错误）',
   }
   const text = walk(render(desk, deskQueue(snap, null, {}, 'settings', '', false, null, false, 'source')))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('gh auth login'), '要给出下一步命令：' + text.slice(0, 300))
-  assert.ok(text.includes('填 token'), '要给备选方案')
+  assert.ok(text.includes('gh auth login'), 'La commande suivante doit être donnée : ' + text.slice(0, 300))
+  assert.ok(text.includes('填 token'), 'Une solution de repli doit être donnée')
 
   const overviewText = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(overviewText.includes('所有轮询都会失败'), '总览要说明后果：' + overviewText.slice(0, 300))
+  assert.ok(overviewText.includes('所有轮询都会失败'), 'La vue d’ensemble doit expliquer les conséquences : ' + overviewText.slice(0, 300))
 })
 
-test('token 告警与来源指引都进入「凭证」，不再误指「来源」', () => {
+test('L’alerte token et l’guide source pointent tous vers « identifiants », plus vers « sources » par erreur', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -773,18 +773,18 @@ test('token 告警与来源指引都进入「凭证」，不再误指「来源�
   }
   const overviewText = walk(render(desk, deskQueue(snap)))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(overviewText.includes('设置 → 凭证'), 'token 告警必须指向凭证：' + overviewText.slice(0, 400))
-  assert.ok(!overviewText.includes('设置 → 来源'), 'token 告警不得再指向来源：' + overviewText.slice(0, 400))
+  assert.ok(overviewText.includes('设置 → 凭证'), 'L’alerte token doit pointer vers les identifiants : ' + overviewText.slice(0, 400))
+  assert.ok(!overviewText.includes('设置 → 来源'), 'L’alerte token ne doit plus pointer vers les sources : ' + overviewText.slice(0, 400))
 
   const sourceQueue = deskQueue(snap, null, {}, 'settings')
   sourceQueue[14] = 'source'
   const sourceText = walk(render(desk, sourceQueue))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(sourceText.includes('「凭证」填 token'), '来源页的 token 指引必须点明凭证分区：' + sourceText.slice(0, 500))
-  assert.ok(!sourceText.includes('下面填 token'), '来源页下面没有 token 表单，不能使用位置误导：' + sourceText.slice(0, 500))
+  assert.ok(sourceText.includes('「凭证」填 token'), 'L’guide token de la page sources doit nommer la section identifiants : ' + sourceText.slice(0, 500))
+  assert.ok(!sourceText.includes('下面填 token'), 'Sous la page sources, il n’y a pas de formulaire token : ne pas induire en erreur sur la position : ' + sourceText.slice(0, 500))
 })
 
-test('归档 / 禁用仓库也要在「需要关注」里说清（客户端之前漏了这两条）', () => {
+test('Les repos archivés / désactivés doivent aussi être expliqués dans « 需要关注 » (le client ommitait ces deux cas)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -795,31 +795,31 @@ test('归档 / 禁用仓库也要在「需要关注」里说清（客户端之�
     ] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('已归档'), '归档要说：' + text.slice(0, 240))
-  assert.ok(text.includes('已被禁用'), '禁用要说')
-  assert.ok(text.includes('只能看、不能回写'), '归档要说明后果')
+  assert.ok(text.includes('已归档'), 'L’archivage doit être dit : ' + text.slice(0, 240))
+  assert.ok(text.includes('已被禁用'), 'La désactivation doit être dite')
+  assert.ok(text.includes('只能看、不能回写'), 'L’archivage doit expliquer les conséquences')
 })
 
-test('面板显示本会话用量，到上限时给出可执行的建议', () => {
+test('Le panneau affiche l’usage de cette session et, à la limite, donne un conseil exécutable', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const base = { sessionGoal: null, sessionTitle: 'x', credentials: {}, watchers: [watcher('a/b', { id: 'a/b#s1' })] }
 
   const half = walk(render(desk, deskQueue({ loading: false, error: null, body: { ...base, sessionUsage: { used: 3, cap: 12, capped: 0 } } })))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  // 0.9.164 起用量也是 Stat（数值 3 / 12 + 单位「本会话近一小时唤醒」），断言两者都在
-  assert.ok(half.includes('3 / 12'), '要有用量数值：' + half.slice(0, 200))
-  assert.ok(half.includes('本会话近一小时唤醒'), '要有单位说明：' + half.slice(0, 200))
-  assert.ok(!half.includes('已到上限'), '没用满时不该报警')
+  // Depuis la 0.9.164, l’usage est aussi un Stat (valeur 3 / 12 + unité « 本会话近一小时唤醒 ») ; on vérifie que les deux sont là
+  assert.ok(half.includes('3 / 12'), 'La valeur d’usage doit être là : ' + half.slice(0, 200))
+  assert.ok(half.includes('本会话近一小时唤醒'), 'L’explication de l’unité doit être là : ' + half.slice(0, 200))
+  assert.ok(!half.includes('已到上限'), 'Sans épuisement, pas d’alerte')
 
   const full = walk(render(desk, deskQueue({ loading: false, error: null, body: { ...base, sessionUsage: { used: 12, cap: 12, capped: 2, suggest: 24 } } })))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(full.includes('已到上限'), '到上限要提示')
-  assert.ok(full.includes('调到 24'), '要给出具体数字而不是只说“调大”：' + full.slice(0, 260))
-  assert.ok(full.includes('2 条守正因上限暂停'), '要说清影响')
+  assert.ok(full.includes('已到上限'), 'À la limite, un invite doit s’afficher')
+  assert.ok(full.includes('调到 24'), 'Un chiffre concret doit être donné au lieu de seulement « augmenter » : ' + full.slice(0, 260))
+  assert.ok(full.includes('2 条守正因上限暂停'), 'L’impact doit être clairement dit')
 })
 
-test('暂停原因可以按原因码筛选（点 Pill 只看那一类）', () => {
+test('Les causes de pause se filtrent par code de cause (un clic sur la Pill ne montre que cette catégorie)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -829,20 +829,20 @@ test('暂停原因可以按原因码筛选（点 Pill 只看那一类）', () =>
       watcher('b/rate', { id: 'b/rate#s2', sessionId: 's2', deferReason: 'ratelimit', lastDeferred: '被 GitHub 限流' }),
     ] },
   }
-  // 判定页要列出原因码与人话
+  // La page 判定 doit lister les codes de cause et le langage humain
   const judge = walk(render(desk, deskQueue(snap, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(judge.includes('撞会话上限'), '原因码要翻成人话：' + judge.slice(0, 240))
-  assert.ok(judge.includes('被 GitHub 限流'), '另一个原因也要在')
+  assert.ok(judge.includes('撞会话上限'), 'Le code de cause doit être traduit en langage humain : ' + judge.slice(0, 240))
+  assert.ok(judge.includes('被 GitHub 限流'), 'L’autre cause doit aussi être là')
 
-  // 选中 defer:cap-session 后，明细只剩那一类
+  // Après sélection de defer:cap-session, les détails ne laissent que cette catégorie
   const filtered = deskQueue(snap, null, {}, 'overview')
   filtered[15] = 'defer:cap-session'
   const text = walk(render(desk, filtered)).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('a/cap'), '命中原因的要留下')
-  assert.ok(!text.includes('b/rate'), '别的原因不该出现：' + text.slice(0, 240))
+  assert.ok(text.includes('a/cap'), 'L’élément correspondant à la cause doit rester')
+  assert.ok(!text.includes('b/rate'), 'Les autres causes ne doivent pas apparaître : ' + text.slice(0, 240))
 })
 
-test('判定页：搜索框输入编号后可追溯（点它问服务端要结论）', () => {
+test('Page 判定 : après saisie d’un numéro dans la recherche, on peut remonter (un clic demande la conclusion au serveur)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -850,15 +850,15 @@ test('判定页：搜索框输入编号后可追溯（点它问服务端要结�
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, watchers: [watcher('a/b', { id: 'a/b#s1' })] },
   }
   const empty = walk(render(desk, deskQueue(snap, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(empty.includes('追溯一条'), '要有追溯区块')
-  assert.ok(empty.includes('输入编号'), '没输入时要提示怎么用')
+  assert.ok(empty.includes('追溯一条'), 'La zone de remontée doit exister')
+  assert.ok(empty.includes('输入编号'), 'Sans saisie, comment utiliser doit être indiqué')
 
   const filled = walk(render(desk, deskQueue(snap, null, {}, 'judge', '42'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(filled.includes('追溯 #42'), '输入编号后要出现追溯按钮：' + filled.slice(0, 200))
-  assert.ok(filled.includes('在 a/b 里查'), '只有一条守时应说明在哪个仓库查')
+  assert.ok(filled.includes('追溯 #42'), 'Après saisie du numéro, le bouton de remontée doit apparaître : ' + filled.slice(0, 200))
+  assert.ok(filled.includes('在 a/b 里查'), 'S’il y a un seul suivi, il doit dire dans quel repo chercher')
 })
 
-test('面板显示近几天的累计（来自每条守的 daily）', () => {
+test('Le panneau affiche le cumulé des derniers jours (depuis le daily de chaque suivi)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -867,10 +867,10 @@ test('面板显示近几天的累计（来自每条守的 daily）', () => {
       watchers: [watcher('a/b', { id: 'a/b#s1', daily: { days: 3, total: 9, avg: 3 } })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('过去 3 天：共 9 次'), '要显示历史累计：' + text.slice(0, 240))
+  assert.ok(text.includes('过去 3 天：共 9 次'), 'Le cumulé historique doit s’afficher : ' + text.slice(0, 240))
 })
 
-test('"今天明显比平时忙"只有 busy=true 时才提示（阈值判断在服务端）', () => {
+test('« Aujourd’hui nettement plus occupé qu’à l’habitude » ne s’affiche que si busy=true (le seuil est jugé côté serveur)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const mk = (busy) => ({
@@ -879,13 +879,13 @@ test('"今天明显比平时忙"只有 busy=true 时才提示（阈值判断在�
       watchers: [watcher('a/b', { id: 'a/b#s1', daily: { days: 4, total: 12, avg: 3, today: 9 }, busy })] },
   })
   const calm = walk(render(desk, deskQueue(mk(false)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!calm.includes('明显比平时忙'), '不该提示：' + calm.slice(0, 200))
+  assert.ok(!calm.includes('明显比平时忙'), 'Ne doit pas l’afficher : ' + calm.slice(0, 200))
   const hot = walk(render(desk, deskQueue(mk(true)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(hot.includes('今天明显比平时忙'), '该提示时要提示')
-  assert.ok(hot.includes('上限可能不够用'), '要说明为什么值得注意')
+  assert.ok(hot.includes('今天明显比平时忙'), 'Quand il faut l’afficher, il l’affiche')
+  assert.ok(hot.includes('上限可能不够用'), 'Pourquoi c’est à surveiller doit être expliqué')
 })
 
-test('面板与唤醒消息说的是同一套规则（AGENTS.md → 修/回/待定 → ack）', () => {
+test('Le panneau et les messages de réveil parlent la même règle (AGENTS.md → réparer/répondre/en attente → ack)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -893,21 +893,21 @@ test('面板与唤醒消息说的是同一套规则（AGENTS.md → 修/回/待�
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, watchers: [watcher('a/b', { id: 'a/b#s1' })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' ')
-  // 规则不再常驻主面板（四行灰字会把右栏挤成一团），但必须能在面板里查到：
-  // 挂在「判定」页问号提示上，客户问「叫醒之后会发生什么」时有据可依。
-  assert.ok(!text.includes('AGENTS.md'), '主面板不再常驻这段规则，避免挤成一团')
+  // La règle n’est plus en permanence dans le panneau principal (quatre lignes de texte gris compresseraient le volet droit), mais elle doit rester consultable dans le panneau :
+  // elle est accrochée à l’invite d’interrogation de la page « 判定 », pour répondre quand le client demande « qu’est-ce qui se passe après le réveil ».
+  assert.ok(!text.includes('AGENTS.md'), 'Le panneau principal n’a plus cette règle en permanence, pour éviter la compression')
   const tips = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' ')
-  assert.ok(tips.includes('AGENTS.md'), '判定页提示要提到按仓库规则判断')
-  assert.ok(tips.includes('修 / 回 / 待定'), '判定页提示要给出三种处理方式')
-  assert.ok(tips.includes('watch_ack'), '判定页提示要说明最后要 ack')
-  assert.ok(tips.includes('不会扩大范围'), '判定页提示要说清只处理列出的那几条')
-  // 隔离执行的说明在「触发」页，单独渲染一次
+  assert.ok(tips.includes('AGENTS.md'), 'L’invite de la page 判定 doit mentionner le juge selon la règle du repo')
+  assert.ok(tips.includes('修 / 回 / 待定'), 'L’invite de la page 判定 doit donner les trois modes de traitement')
+  assert.ok(tips.includes('watch_ack'), 'L’invite de la page 判定 doit dire qu’il faut finir par ack')
+  assert.ok(tips.includes('不会扩大范围'), 'L’invite de la page 判定 doit dire clairement que seules les entrées listées sont traitées')
+  // L’explication de l’exécution isolée est sur la page « 触发 », rendue une fois à part
   const triggerText = walk(render(desk, deskQueue(snap, null, {}, 'trigger'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' ')
-  assert.ok(triggerText.includes('自动回收'), '隔离执行要说明用完会回收：' + triggerText.slice(0, 200))
+  assert.ok(triggerText.includes('自动回收'), 'L’exécution isolée doit dire qu’elle est recyclée après usage : ' + triggerText.slice(0, 200))
 })
 
-test('只读提示必须说出仓库名（不能是"你对 这个仓库 只有读权限"）', () => {
+test('L’invite lecture seule doit citer le nom du repo (pas le texte générique « 你对 这个仓库 »)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -916,11 +916,11 @@ test('只读提示必须说出仓库名（不能是"你对 这个仓库 只有�
       watchers: [watcher('acme/widgets', { id: 'acme/widgets#s1', repoAccess: { repo: undefined, push: false } })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('你对 acme/widgets 只有读权限'), '要带上仓库名：' + text.slice(0, 240))
-  assert.ok(!text.includes('你对 这个仓库'), '不该出现占位文案')
+  assert.ok(text.includes('你对 acme/widgets 只有读权限'), 'Le nom du repo doit être inclus : ' + text.slice(0, 240))
+  assert.ok(!text.includes('你对 这个仓库'), 'Le texte générique ne doit pas apparaître')
 })
 
-test('术语表覆盖客户会在面板上遇到的词（含"上限"这种歧义词）', () => {
+test('Le glossaire couvre les mots que le client rencontre dans le panneau (y compris les ambigus comme « limite »)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -929,13 +929,13 @@ test('术语表覆盖客户会在面板上遇到的词（含"上限"这种歧义
   }
   const text = walk(render(desk, deskQueue(snap, null, {}, 'overview', '', true))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   for (const term of ['主理鱼', '唤醒', '隔离', 'ack', '上限', '没有动作', '临时副本']) {
-    assert.ok(text.includes(term), '术语表缺「' + term + '」')
+    assert.ok(text.includes(term), 'Au glossaire, il manque « ' + term + ' »')
   }
-  // "上限"必须有歧义澄清：会话上限 vs GitHub 限流
-  assert.ok(text.includes('GitHub 的限流'), '要说清"上限"和 GitHub 限流不是一回事')
+  // « Limite » doit avoir une clarification d’ambigu : limite de session vs limitation de débit GitHub
+  assert.ok(text.includes('GitHub 的限流'), 'Il doit être clair que « limite » et la limitation de débit GitHub ne sont pas la même chose')
 })
 
-test('长错误不能把建议切掉（截断曾恰好切掉最有用的一段）', () => {
+test('Une longue erreur ne doit pas couper le conseil (la troncature coupait justement le passage le plus utile)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const longMain = '轮询失败：' + 'x'.repeat(200)
@@ -946,11 +946,11 @@ test('长错误不能把建议切掉（截断曾恰好切掉最有用的一段�
       watchers: [watcher('a/b', { id: 'a/b#s1', lastError: longMain + hint })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('已按退避自动重试'), '建议必须完整出现：' + text.slice(0, 300))
-  assert.ok(!text.includes('x'.repeat(150)), '现象部分要截断，避免占满版面')
+  assert.ok(text.includes('已按退避自动重试'), 'Le conseil doit apparaître en entier : ' + text.slice(0, 300))
+  assert.ok(!text.includes('x'.repeat(150)), 'La partie phénomène doit être tronquée, pour ne pas remplir la mise en page')
 })
 
-test('首次使用（空态）不能露出内部字段名，并且要给出三步引导', () => {
+test('Première utilisation (état vide) : pas de noms de champs internes, et un guide en trois étapes', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const empty = {
@@ -958,14 +958,14 @@ test('首次使用（空态）不能露出内部字段名，并且要给出三�
     body: { sessionGoal: null, sessionTitle: null, credentials: {}, sessionUsage: null, watchers: [] },
   }
   const text = walk(render(desk, deskQueue(empty))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('三步让这个会话开始盯办'), '空态要有引导：' + text.slice(0, 200))
+  assert.ok(text.includes('三步让这个会话开始盯办'), 'L’état vide doit avoir le guide : ' + text.slice(0, 200))
   for (const leaked of ['deferReason', 'silentWakes', 'cursor', 'filterCounts', 'watch_ack']) {
-    assert.ok(!text.includes(leaked), '空态露出了内部字段：' + leaked)
+    assert.ok(!text.includes(leaked), 'L’état vide a exposé un champ interne : ' + leaked)
   }
-  assert.ok(!text.includes('需要会话上下文'), '「需要会话上下文」是内部说法，客户看不懂')
+  assert.ok(!text.includes('需要会话上下文'), '« 需要会话上下文 » est un terme interne, le client ne comprend pas')
 })
 
-test('空态三步里提到的控件，必须在「触发」页真实存在（改名会让引导失效）', () => {
+test('Les contrôles cités dans les trois étapes du guide doivent exister réellement sur la page « 触发 » (un renommage casserait le guide)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === 'dsh-session-superagent/session')
   const empty = {
@@ -976,20 +976,20 @@ test('空态三步里提到的控件，必须在「触发」页真实存在（�
   const overview = text(render(desk, deskQueue(empty), { sessionId: 's1' }))
   const trigger = text(render(desk, deskQueue(empty, null, {}, 'trigger'), { sessionId: 's1' }))
 
-  // 从引导里抽出所有「…」引号内的控件名/标签名
+  // Extraire du guide tous les noms de contrôle/libellés entre guillemets « … »
   const quoted = [...overview.matchAll(/「([^」]{2,12})」/g)].map((m) => m[1])
-  assert.ok(quoted.length >= 3, '引导里应该有若干可引用的控件名：' + quoted.join('/'))
+  assert.ok(quoted.length >= 3, 'Le guide doit contenir plusieurs noms de contrôle citables : ' + quoted.join('/'))
   for (const name of quoted) {
-    // 只查「触发」页：引导文本自己就含这个词，用整页文本会把自引用当通过（第一版就是这么假通过的）
-    assert.ok(trigger.includes(name), '引导提到的「' + name + '」在「触发」页找不到（可能改名了）')
+    // Ne vérifier que la page « 触发 » : le texte du guide contient lui-même ce mot, utiliser tout le texte de page ferait passer l’auto-référence (c’est ainsi que la première version a faux-passé)
+    assert.ok(trigger.includes(name), 'Le « ' + name + ' » cité par le guide est introuvable sur la page « 触发 » (peut-être renommé)')
   }
-  // 三个步骤里的关键词也要能对上真实字段
+  // Les mots-clés des trois étapes doivent aussi correspondre aux champs réels
   for (const word of ['仓库', '间隔']) {
-    assert.ok(trigger.includes(word), '「触发」页缺字段：' + word)
+    assert.ok(trigger.includes(word), 'À la page « 触发 », il manque le champ : ' + word)
   }
 })
 
-test('「需要关注」按严重程度排序：会丢消息的排最前，静态提示排后', () => {
+test('« 需要关注 » est trié par gravité : ce qui perd des messages en premier, les invites statiques après', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1010,13 +1010,13 @@ test('「需要关注」按严重程度排序：会丢消息的排最前，静�
   const silentPos = at('没有动作')
   const structurePos = at('已归档')
   const readonlyPos = at('只有读权限')
-  assert.ok(errPos >= 0 && silentPos >= 0 && structurePos >= 0 && readonlyPos >= 0, '四类提示都要在：' + text.slice(0, 300))
-  assert.ok(errPos < structurePos, '轮询失败要排在"已归档"前面')
-  assert.ok(errPos < readonlyPos, '轮询失败要排在"只读"前面')
-  assert.ok(silentPos < structurePos, '"没回音"要排在"已归档"前面')
+  assert.ok(errPos >= 0 && silentPos >= 0 && structurePos >= 0 && readonlyPos >= 0, 'Les quatre catégories d’invites doivent être là : ' + text.slice(0, 300))
+  assert.ok(errPos < structurePos, 'L’échec de sondage doit précéder « 已归档 » (archivé)')
+  assert.ok(errPos < readonlyPos, 'L’échec de sondage doit précéder « lecture seule »')
+  assert.ok(silentPos < structurePos, '« Sans retour » doit précéder « 已归档 »')
 })
 
-test('判定页的日志标题要说清"最近 5 次唤醒"（数据早就有，只是名字看不出来）', () => {
+test('Le titre du journal de la page 判定 doit dire clairement « les 5 derniers réveils » (la donnée existait déjà, le nom ne le disait pas)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1030,12 +1030,12 @@ test('判定页的日志标题要说清"最近 5 次唤醒"（数据早就有，
       ] })] },
   }
   const text = walk(render(desk, deskQueue(snap, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('最近 5 次唤醒'), '标题要能看出这是最近几次：' + text.slice(0, 240))
-  assert.ok(text.includes('#3 #4'), '要能看到最近一次唤醒的条目')
-  assert.ok(text.includes('agent busy'), '失败原因要显示')
+  assert.ok(text.includes('最近 5 次唤醒'), 'Le titre doit montrer qu’il s’agit des derniers cycles : ' + text.slice(0, 240))
+  assert.ok(text.includes('#3 #4'), 'Les entrées du dernier réveil doivent être visibles')
+  assert.ok(text.includes('agent busy'), 'La cause de l’échec doit s’afficher')
 })
 
-test('同一仓库被多个会话守着时，面板要说清"还有谁在守"', () => {
+test('Quand plusieurs session gardent le même repo, le panneau doit dire « qui d’autre veille »', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1044,16 +1044,16 @@ test('同一仓库被多个会话守着时，面板要说清"还有谁在守"', 
       watchers: [watcher('a/b', { id: 'a/b#s1', lastWake: '2026-11-02T09:00:00.000Z', otherSessions: ['session-2', 'session-3'] })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('还有 2 个会话也在守这个仓库'), '总览行要说清还有谁：' + text.slice(0, 300))
-  assert.ok(text.includes('ack 标签是仓库级的'), '要说清 ack 标签是共享的：' + text.slice(0, 400))
+  assert.ok(text.includes('还有 2 个会话也在守这个仓库'), 'La ligne de vue d’ensemble doit dire qui d’autre : ' + text.slice(0, 300))
+  assert.ok(text.includes('ack 标签是仓库级的'), 'Il doit être clair que l’étiquette ack est partagée : ' + text.slice(0, 400))
 
-  // 没有别的会话时不显示
+  // Sans autre session, ne pas afficher
   const solo = { ...snap, body: { ...snap.body, watchers: [watcher('a/b', { id: 'a/b#s1', lastWake: '2026-11-02T09:00:00.000Z', otherSessions: [] })] } }
   const soloText = walk(render(desk, deskQueue(solo, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!soloText.includes('也在守这个仓库'), '独占时不显示')
+  assert.ok(!soloText.includes('也在守这个仓库'), 'En exclusivité, ne pas afficher')
 })
 
-test('错误旁边要有「下一步」按钮（登录失效 → 去填 token；改名 → 改仓库地址）', () => {
+test('À côté d’une erreur, un bouton « étape suivante » doit exister (connexion expirée → saisir le token ; renommage → changer l’adresse du repo)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1068,35 +1068,35 @@ test('错误旁边要有「下一步」按钮（登录失效 → 去填 token；
   const text = (snap) => walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
 
   const auth = text(base('auth', 'GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）'))
-  assert.ok(auth.includes('去填 token'), '登录失效要给「去填 token」：' + auth.slice(0, 300))
+  assert.ok(auth.includes('去填 token'), 'Si la connexion a expiré, « saisir le token » doit être proposé : ' + auth.slice(0, 300))
 
   const moved = text(base('moved', 'GitHub API 请求: 301（仓库改名或转移了：用新地址重新添加）'))
-  assert.ok(moved.includes('改仓库地址'), '改名要给「改仓库地址」')
+  assert.ok(moved.includes('改仓库地址'), 'En cas de renommage, « changer l’adresse du repo » doit être proposé')
 
   const net = text(base('network', 'GitHub API 请求: EOF（网络抖动：已按退避自动重试）'))
-  assert.ok(net.includes('立刻重试'), '网络问题要给「立刻重试」')
+  assert.ok(net.includes('立刻重试'), 'En cas de problème réseau, « réessayer maintenant » doit être proposé')
 
   const other = text(base('other', 'GitHub API 请求: 418 我是茶壶'))
-  assert.ok(!other.includes('去填 token') && !other.includes('改仓库地址') && !other.includes('立刻重试'), '未归类的错误不给乱指路的按钮')
+  assert.ok(!other.includes('去填 token') && !other.includes('改仓库地址') && !other.includes('立刻重试'), 'Aux erreurs non classées, ne pas donner de boutons qui orientent mal')
 })
 
-// 造一个「此刻一定在窗口外」的时段：从当前小时 +6 开始，长度 1 小时（跨夜也能算）
+// Créer une plage « forcément hors fenêtre à cet instant » : à partir de l’heure courante +6, sur 1 heure (le passage minuit se calcule aussi)
 function outsideWindow() {
   const start = (new Date().getHours() + 6) % 24
   const pad = (n) => String(n).padStart(2, '0')
   return pad(start) + ':00-' + pad((start + 1) % 24) + ':00'
 }
 
-test('顶部四个计数必须加得上总数（互斥，不重复数）', () => {
+test('Les quatre compteurs du haut doivent additionner le total (mutuellement exclusifs, pas de double comptage)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
-  // 四种状态各一条 + 一条"已暂停且出错"（以前会被数两次）
+  // Une entrée par état (quatre) + une « en pause et en erreur » (qui était comptée deux fois)
   const list = [
     watcher('a/active', { id: 'a/active#s1', lastWake: at(10) }),
     watcher('a/paused', { id: 'a/paused#s1', enabled: false, lastWake: at(10) }),
     watcher('a/error', { id: 'a/error#s1', lastError: 'GitHub API 请求: EOF（网络抖动）', lastWake: at(10) }),
-    // 时段要「此刻一定不在窗口内」——写死 03:00-04:00 会在凌晨跑测试时变成 inside（真踩过）
+    // La plage doit « forcément être hors fenêtre à cet instant » — écrire 03:00-04:00 en dur devient inside quand on lance les tests à l’aube (vécu)
     watcher('a/dormant', { id: 'a/dormant#s1', activeHours: outsideWindow(), lastWake: at(10) }),
     watcher('a/both', { id: 'a/both#s1', enabled: false, lastError: 'GitHub API 请求: EOF（网络抖动）', lastWake: at(10) }),
   ]
@@ -1110,11 +1110,11 @@ test('顶部四个计数必须加得上总数（互斥，不重复数）', () =>
   }
   const total = value('条主理鱼')
   const sum = value('主理中') + value('已暂停') + value('异常') + value('时段外')
-  assert.equal(total, 5, '总数 5 条：' + text.slice(0, 200))
-  assert.equal(sum, total, '分项之和要等于总数（实际 ' + sum + ' vs ' + total + '）')
+  assert.equal(total, 5, 'Total : 5 entrées : ' + text.slice(0, 200))
+  assert.equal(sum, total, 'La somme des sous-totaux doit égaler le total (obtenu ' + sum + ' vs ' + total + ')')
 })
 
-test('历史数据里残留的 304 不该被算成「异常」', () => {
+test('Un 304 résiduel dans les données historiques ne doit pas être compté comme « anomalie »', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1125,10 +1125,10 @@ test('历史数据里残留的 304 不该被算成「异常」', () => {
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   const counters = text.match(/(\d+)\s*\|\s*异常/) || []
-  assert.ok(!/\|\s*1\s*\|\s*异常/.test(text), '304 不该算进异常：' + text.slice(0, 200))
+  assert.ok(!/\|\s*1\s*\|\s*异常/.test(text), 'Un 304 ne doit pas compter dans les anomalies : ' + text.slice(0, 200))
 })
 
-test('错误要标出「多久之前」，超过一小时标「旧记录」', () => {
+test('Les erreurs datent « il y a … » ; au-delà d’une heure, l’étiquette « 旧记录 » apparaît', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1143,14 +1143,14 @@ test('错误要标出「多久之前」，超过一小时标「旧记录」', ()
   const text = (mins) => walk(render(desk, deskQueue(snap(mins)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
 
   const fresh = text(3)
-  assert.ok(/\d+ 分钟前/.test(fresh), '新错误要带时间：' + fresh.slice(0, 200))
-  assert.ok(!fresh.includes('旧记录'), '刚发生的错误不该标旧记录')
+  assert.ok(/\d+ 分钟前/.test(fresh), 'Une erreur récente doit porter l’heure : ' + fresh.slice(0, 200))
+  assert.ok(!fresh.includes('旧记录'), 'Une erreur survenant à l’instant ne doit pas porter « 旧记录 »')
 
   const old = text(150)
-  assert.ok(old.includes('旧记录'), '150 分钟前的错误要标「旧记录」：' + old.slice(0, 200))
+  assert.ok(old.includes('旧记录'), 'Une erreur d’il y a 150 minutes doit porter « 旧记录 » : ' + old.slice(0, 200))
 })
 
-test('凭证失效时面板要显眼提示「不会自己恢复」', () => {
+test('Identifiants expirés : le panneau affiche un invite visible disant que ça ne se rétablit pas tout seul', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1164,12 +1164,12 @@ test('凭证失效时面板要显眼提示「不会自己恢复」', () => {
       })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('凭证失效'), '要有凭证失效提示：' + text.slice(0, 300))
-  assert.ok(text.includes('不会自己恢复'), '要说清不会自愈')
-  assert.ok(text.includes('gh auth login'), '要给出具体命令')
+  assert.ok(text.includes('凭证失效'), 'L’invite d’identifiants expirés doit exister : ' + text.slice(0, 300))
+  assert.ok(text.includes('不会自己恢复'), 'Il doit être clair que ça ne s’auto-guérit pas')
+  assert.ok(text.includes('gh auth login'), 'La commande concrète doit être donnée')
 })
 
-test('连续失败时面板要显示「第几次失败 + 下次重试」', () => {
+test('En cas d’échecs consécutifs, le panneau affiche « quel nième échec + prochaine reprise »', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1183,12 +1183,12 @@ test('连续失败时面板要显示「第几次失败 + 下次重试」', () =>
       })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('已连续失败 7 次'), '要报失败次数：' + text.slice(0, 300))
-  assert.ok(/下次重试约 \d+ 分钟后/.test(text), '要说明下次重试时间：' + text.slice(0, 300))
-  assert.ok(text.includes('2 小时档'), '超过预算要说明已放慢')
+  assert.ok(text.includes('已连续失败 7 次'), 'Le nombre d’échecs doit être annoncé : ' + text.slice(0, 300))
+  assert.ok(/下次重试约 \d+ 分钟后/.test(text), 'La prochaine reprise doit être horodatée : ' + text.slice(0, 300))
+  assert.ok(text.includes('2 小时档'), 'Au-delà du budget, il doit être dit que le rythme a été ralenti')
 })
 
-test('「已放慢到 X 小时档」从后端 retryPolicy 算，不是写死的', () => {
+test('« Ralenti au palier de X heures » est calculé depuis le retryPolicy du back-end, pas en dur', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1201,13 +1201,13 @@ test('「已放慢到 X 小时档」从后端 retryPolicy 算，不是写死的'
   })
   const text = (policy) => walk(render(desk, deskQueue(snap(policy)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
 
-  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 120 }).includes('2 小时档'), '默认应是 2 小时档')
-  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 90 }).includes('1.5 小时档'), '改成 90 分钟要跟着变：' + text({ budgetAttempts: 6, slowCapMinutes: 90 }).slice(0, 200))
-  // 预算调大后，8 次还没超预算，就不该说"已放慢"
-  assert.ok(!text({ budgetAttempts: 20, slowCapMinutes: 120 }).includes('已放慢'), '没超预算就不该提放慢')
+  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 120 }).includes('2 小时档'), 'Le palier par défaut doit être 2 heures')
+  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 90 }).includes('1.5 小时档'), 'Passer à 90 minutes doit se répercuter : ' + text({ budgetAttempts: 6, slowCapMinutes: 90 }).slice(0, 200))
+  // Budget élargi, 8 essais ne dépassent pas le budget : il ne faut pas dire « ralenti »
+  assert.ok(!text({ budgetAttempts: 20, slowCapMinutes: 120 }).includes('已放慢'), 'Sans dépassement de budget, ne pas parler de ralentissement')
 })
 
-test('默认值提示从 /state 的 defaults 读，不是写死的 12/3/6', () => {
+test('Les invites de valeurs par défaut se lisent dans les defaults de /state, pas en dur 12/3/6', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const base = (defaults) => ({
@@ -1217,27 +1217,27 @@ test('默认值提示从 /state 的 defaults 读，不是写死的 12/3/6', () =
   })
   const text = (defaults, tab) => walk(render(desk, deskQueue(base(defaults), null, {}, tab))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
 
-  // 审核 T23：这条以前只断言 all.length > 0 —— 名字说「从 defaults 读」，实际什么都没验。
-  // 占位符是**属性**不是文本，得单独收集。
+  // Revue T23 : ce test n’affirmait auparavant que all.length > 0 — le nom dit « lu dans defaults », mais rien n’était vérifié.
+  // Les placeholders sont des **propriétés**, pas du texte : à collecter séparément.
   const attrs = (defaults, tab) => walk(render(desk, deskQueue(base(defaults), null, {}, tab)))
     .map((n) => (n.props && typeof n.props.placeholder === 'string' ? n.props.placeholder : ''))
     .filter(Boolean).join(' | ')
   const customPlaceholders = attrs({ sessionMaxWakes: 30, maxWakesPerHour: 4, isolateKeepDays: 7 }, 'trigger')
   const defaultPlaceholders = attrs({}, 'trigger')
-  assert.ok(customPlaceholders.includes('4（1-60）'), '每小时上限的占位符要跟 defaults 走，实际：' + customPlaceholders)
-  assert.ok(defaultPlaceholders.includes('6（1-60）'), '没有 defaults 时才回落到 6，实际：' + defaultPlaceholders)
-  assert.ok(!/undefined/.test(customPlaceholders + defaultPlaceholders), '占位符不能渲染成 undefined')
+  assert.ok(customPlaceholders.includes('4（1-60）'), 'Le placeholder de la limite horaire doit suivre les defaults ; obtenu : ' + customPlaceholders)
+  assert.ok(defaultPlaceholders.includes('6（1-60）'), 'Sans defaults, seul le repli sur 6 s’applique ; obtenu : ' + defaultPlaceholders)
+  assert.ok(!/undefined/.test(customPlaceholders + defaultPlaceholders), 'Les placeholders ne doivent pas se rendre en undefined')
 })
 
-test('比例条不为 0 的类别画线段（避免 1px 脏点），并保持总段数正确', () => {
+test('La barre de proportion ne trace un segment que pour les catégories non nulles (éviter le point sale de 1 px) et garde le nombre total de segments juste', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const one = [watcher('a/b', { id: 'a/b#s1', enabled: true })]
   const nodes = walk(render(orbit, [one, null, true, { x: 500, y: 700 }]))
   const bar = nodes.find((n) => n.props && n.props.className === 'sa-dock-bar')
-  assert.ok(bar, '有守时要有比例条')
+  assert.ok(bar, 'Avec un suivi, la barre de proportion doit exister')
   const segs = (bar.props.children || []).filter((c) => c && c.props && c.props['data-tone'])
-  assert.equal(segs.length, 1, '只有运行中一种状态时，只该画 1 段（实际 ' + segs.length + '）')
+  assert.equal(segs.length, 1, 'S’il n’y a qu’un seul état « en cours », un seul segment doit être tracé (obtenu ' + segs.length + ')')
   assert.equal(segs[0].props['data-tone'], 'ok')
 
   const mixed = [
@@ -1248,10 +1248,10 @@ test('比例条不为 0 的类别画线段（避免 1px 脏点），并保持总
   const segs2 = walk(render(orbit, [mixed, null, true, { x: 500, y: 700 }]))
     .find((n) => n.props && n.props.className === 'sa-dock-bar').props.children
     .filter((c) => c && c.props && c.props['data-tone'])
-  assert.equal(segs2.length, 3, '三种状态都有时画 3 段')
+  assert.equal(segs2.length, 3, 'Avec les trois états, 3 segments sont tracés')
 })
 
-test('活跃时段用两个原生时间选择器（起 / 止），不再让人手打 09:00-23:00', () => {
+test('La plage active utilise deux sélecteurs d’heure natifs (début / fin), fini la saisie manuelle de 09:00-23:00', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1263,11 +1263,11 @@ test('活跃时段用两个原生时间选择器（起 / 止），不再让人�
   }
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'trigger')))
   const times = nodes.filter((n) => n.type === 'input' && n.props && n.props.type === 'time')
-  assert.ok(times.length >= 2, '要有起止两个时间选择器（实际 ' + times.length + '）')
-  assert.ok(times.some((n) => n.props['aria-label'] === '起始时间'), '要有「起始时间」')
-  assert.ok(times.some((n) => n.props['aria-label'] === '结束时间'), '要有「结束时间」')
+  assert.ok(times.length >= 2, 'Les deux sélecteurs d’heure début/fin doivent exister (obtenu ' + times.length + ')')
+  assert.ok(times.some((n) => n.props['aria-label'] === '起始时间'), 'Le « 起始时间 » (heure de début) doit exister')
+  assert.ok(times.some((n) => n.props['aria-label'] === '结束时间'), 'Le « 结束时间 » (heure de fin) doit exister')
 
-  // 跨夜要写出来（22:00-06:00）
+  // Le passage minuit doit être écrit (22:00-06:00)
   const night = walk(render(desk, deskQueue({
     loading: false, error: null,
     body: { sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [] },
@@ -1275,7 +1275,7 @@ test('活跃时段用两个原生时间选择器（起 / 止），不再让人�
   assert.ok(night.length > 0)
 })
 
-test('issue #58：HoursField 多段渲染 4 个 time input，编辑/添加/删除都规范拼接', () => {
+test('issue #58 : HoursField multi-segments rend 4 time input ; édition/ajout/suppression recollent proprement', () => {
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1286,31 +1286,31 @@ test('issue #58：HoursField 多段渲染 4 个 time input，编辑/添加/删�
   queue[3] = { ...deskForm, activeHours: '09:00-12:00,14:00-23:00' }
   const nodes = walk(render(desk, queue, { sessionId: 's1' }))
   const times = nodes.filter((n) => n.type === 'input' && n.props.type === 'time')
-  assert.equal(times.length, 4, '两段必须是两行、四个原生时间输入')
+  assert.equal(times.length, 4, 'Deux segments = deux rangées et quatre saisies d’heure natives')
   assert.deepEqual(times.map((n) => n.props.value), ['09:00', '12:00', '14:00', '23:00'])
-  assert.equal(times[0].props.id, 'watcher-new-activeHours', '首行起始 id 保持旧契约')
-  assert.equal(times[1].props.id, 'watcher-new-activeHours-end', '首行结束 id 保持旧契约')
-  assert.equal(new Set(times.map((n) => n.props.id)).size, 4, '额外行 id 必须唯一')
-  assert.ok(times.slice(2).every((n) => String(n.props['aria-label']).includes('第 2 段')), '额外行 aria-label 要指明段号')
+  assert.equal(times[0].props.id, 'watcher-new-activeHours', 'L’id de début de la première rangée garde l’ancien contrat')
+  assert.equal(times[1].props.id, 'watcher-new-activeHours-end', 'L’id de fin de la première rangée garde l’ancien contrat')
+  assert.equal(new Set(times.map((n) => n.props.id)).size, 4, 'Les ids des rangées supplémentaires doivent être uniques')
+  assert.ok(times.slice(2).every((n) => String(n.props['aria-label']).includes('第 2 段')), 'L’aria-label des rangées supplémentaires doit indiquer le numéro de segment')
 
   resetStateCalls()
   times[2].props.onChange({ target: { value: '15:00' } })
   assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '09:00-12:00,15:00-23:00')
 
   const remove = nodes.find((n) => n.type === 'button' && n.props['aria-label'] === '删除第 2 段')
-  assert.ok(remove, '第二段要有可访问的删除按钮')
+  assert.ok(remove, 'Le deuxième segment doit avoir un bouton de suppression accessible')
   remove.props.onClick()
-  assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '09:00-12:00', '删除后要拼接剩余段，不留尾逗号')
+  assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '09:00-12:00', 'Après suppression, les segments restants doivent être recollés, sans virgule superflue en fin')
 
   const blankQueue = deskQueue(snap, null, {}, 'trigger')
   const blankNodes = walk(render(desk, blankQueue, { sessionId: 's1' }))
   const add = blankNodes.find((n) => n.type === 'button' && n.props['aria-label'] === '添加时段')
-  assert.ok(add, '空白全天态也要有添加入口，不能只显示空控件')
+  assert.ok(add, 'L’état vide « toute la journée » doit aussi avoir une entrée d’ajout, pas seulement un contrôle vide')
   add.props.onClick()
   assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '09:00-10:00')
 })
 
-test('HoursField 单段起止/全天/跨夜原行为不变', () => {
+test('HoursField : segments unique début/fin, toute la journée, passage minuit — comportement d’origine inchangé', () => {
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [] } }
@@ -1335,7 +1335,7 @@ test('HoursField 单段起止/全天/跨夜原行为不变', () => {
   assert.deepEqual(blank.filter((n) => n.type === 'input' && n.props.type === 'time').map((n) => n.props.value), ['', ''])
 })
 
-test('inWindowNow 多段 some：全在窗外才是时段外，任一非法段整串返回 null', () => {
+test('inWindowNow multi-segments some : hors fenêtre seulement si tout est dehors, un segment invalide fait renvoyer null à toute la chaîne', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const pad = (n) => String(n).padStart(2, '0')
@@ -1356,39 +1356,39 @@ test('inWindowNow 多段 some：全在窗外才是时段外，任一非法段整
       .map((n) => (n.props.children || []).join(''))
   }
   assert.deepEqual(statesFor(windowAt(6) + ',' + windowAt(9)), ['时段外'])
-  assert.deepEqual(statesFor(windowAt(6) + ',' + inside), ['主理中'], '第二段命中就必须 active')
-  assert.deepEqual(statesFor(windowAt(6) + ',bad'), ['主理中'], '非法多段返回 null，不乱标时段外')
-  assert.deepEqual(statesFor('23:60-24:00'), ['主理中'], '非法分钟也返回 null')
+  assert.deepEqual(statesFor(windowAt(6) + ',' + inside), ['主理中'], 'Si le deuxième segment correspond, actif est obligatoire')
+  assert.deepEqual(statesFor(windowAt(6) + ',bad'), ['主理中'], 'Un multi-segments invalide renvoie null, sans marquer à tort « hors plage »')
+  assert.deepEqual(statesFor('23:60-24:00'), ['主理中'], 'Des minutes invalides renvoient aussi null')
 })
 
-test('弹层键盘可达：带 tabIndex=-1 且 role=dialog（打开后可聚焦进去）', () => {
+test('Couche accessible au clavier : tabIndex=-1 et role=dialog (une fois ouverte, le focus peut y entrer)', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const nodes = walk(render(orbit, [[watcher('a/b')], null, true, { x: 720, y: 860 }]))
   const panel = nodes.find((n) => n.props && n.props.role === 'dialog')
-  assert.ok(panel, '弹层没渲染')
-  assert.equal(panel.props.tabIndex, -1, '弹层要能被程序聚焦（tabIndex=-1）')
-  assert.ok(panel.props['aria-label'], '弹层要有 aria-label（读屏能念出概况）')
+  assert.ok(panel, 'La couche n’est pas rendue')
+  assert.equal(panel.props.tabIndex, -1, 'La couche doit pouvoir être mise au focus par programme (tabIndex=-1)')
+  assert.ok(panel.props['aria-label'], 'La couche doit avoir un aria-label (le lecteur d’écran peut en lire le résumé)')
 })
 
-test('窗口很窄时弹层不能溢出屏幕（368 -> 视口宽 - 16）', () => {
+test('Fenêtre très étroite : la couche ne doit pas déborder de l’écran (368 -> largeur du viewport - 16)', () => {
   const { registrations, render, setViewport } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   try {
     setViewport(360)
     const nodes = walk(render(orbit, [[watcher('a/b')], null, true, { x: 180, y: 700 }]))
     const panel = nodes.find((n) => n.props && n.props.role === 'dialog')
-    assert.ok(panel, '弹层没渲染')
-    assert.equal(panel.props.style.width, 344, '360 视口下应该是 344（360-16）')
+    assert.ok(panel, 'La couche n’est pas rendue')
+    assert.equal(panel.props.style.width, 344, 'Sous un viewport de 360, ce doit être 344 (360-16)')
     const left = Number(panel.props.style.left)
-    assert.ok(left >= 8, '左边距不能为负：' + left)
-    assert.ok(left + 344 <= 360, '右边也不能溢出：' + (left + 344))
+    assert.ok(left >= 8, 'La marge gauche ne peut pas être négative : ' + left)
+    assert.ok(left + 344 <= 360, 'À droite non plus, pas de débordement : ' + (left + 344))
   } finally {
     setViewport(1440)
   }
 })
 
-test('判定页事件行两行封顶：仓库 + 右对齐时间，第二行结果带编号', () => {
+test('Ligne d’événement de la page 判定 plafonnée à deux rangées : repo + heure alignée à droite, deuxième rangée avec le résultat et le numéro', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = new Date(Date.now() - 600000).toISOString()
@@ -1402,17 +1402,17 @@ test('判定页事件行两行封顶：仓库 + 右对齐时间，第二行结�
   }
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const head = nodes.find((n) => n.props && n.props.className === 'dt-event-head')
-  assert.ok(head, '事件行要有 dt-event-head（仓库 + 时间同一行）')
+  assert.ok(head, 'La ligne d’événement doit avoir dt-event-head (repo + heure sur la même rangée)')
   const texts = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(texts.includes('#12 #13'), '第二行要带编号：' + texts.slice(0, 240))
-  assert.ok(texts.includes('10 分钟前'), '时间要在行内（右对齐）：' + texts.slice(0, 240))
+  assert.ok(texts.includes('#12 #13'), 'La deuxième rangée doit porter le numéro : ' + texts.slice(0, 240))
+  assert.ok(texts.includes('10 分钟前'), 'L’heure doit être dans la rangée (alignée à droite) : ' + texts.slice(0, 240))
 })
 
-test('判定页时间线按天分组：今天 / 昨天 有分节标题', () => {
+test('Chronologie de la page 判定 groupée par jour : titres de section « 今天 » (aujourd’hui) / « 昨天 » (hier)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const hours = (n) => new Date(Date.now() - n * 3600000).toISOString()
-  // 今天某个时刻（若还没到，就用一分钟前），保证「今天」分组与运行时区无关
+  // Un moment d’aujourd’hui (sinon il y a une minute), pour que le groupage « 今天 » ne dépende pas du fuseau d’exécution
   const todayAt = (h, m) => {
     const d = new Date(); d.setHours(h, m, 0, 0)
     return (d.getTime() > Date.now() ? new Date(Date.now() - 60000) : d).toISOString()
@@ -1424,7 +1424,7 @@ test('判定页时间线按天分组：今天 / 昨天 有分节标题', () => {
         watcher('a/b', {
           id: 'a/b#s1',
           history: [
-            // 「今天」这一条不能写死「半小时前」：凌晨 00:18 跑测试时它会掉到昨天（真发生过）
+            // L’entrée « 今天 » ne doit pas être figée sur « il y a une demi-heure » : à 00:18 du matin, elle tombe la veille (cela s’est produit)
             { at: todayAt(0, 30), numbers: [12], ok: true, reason: null },
             { at: hours(26), numbers: [10], ok: true, reason: null },
             { at: hours(50), numbers: [9], ok: false, reason: 'cap-session' },
@@ -1435,11 +1435,11 @@ test('判定页时间线按天分组：今天 / 昨天 有分节标题', () => {
   }
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const days = nodes.filter((n) => n.props && n.props.className === 'dt-timeline-day').map((n) => String((n.props.children || []).join('')))
-  assert.ok(days.includes('今天'), '要有「今天」分组：' + days.join('|'))
-  assert.ok(days.some((d) => d === '昨天' || /月/.test(d)), '更早的要单独分组：' + days.join('|'))
+  assert.ok(days.includes('今天'), 'Le groupage « 今天 » doit exister : ' + days.join('|'))
+  assert.ok(days.some((d) => d === '昨天' || /月/.test(d)), 'Les plus anciens doivent être groupés à part : ' + days.join('|'))
 })
 
-test('总览每条守都带三个动作按钮（立刻 / 暂停或恢复 / 删除）', () => {
+test('Chaque suivi de la vue d’ensemble a trois boutons d’action (maintenant / pause ou reprise / supprimer)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1452,17 +1452,17 @@ test('总览每条守都带三个动作按钮（立刻 / 暂停或恢复 / 删�
     },
   }
   const nodes = walk(render(desk, deskQueue(snap)))
-  // 每个 dt-ticket-actions 容器里都要有 3 个可点控件（暂停/恢复按状态二选一）
+  // Chaque conteneur dt-ticket-actions doit avoir 3 contrôles cliquables (pause/reprise au choix selon l’état)
   const groups = nodes.filter((n) => n.props && String(n.props.className || '').includes('dt-ticket-actions'))
-  assert.equal(groups.length, 2, '两条守应该有两个动作容器，实际 ' + groups.length)
+  assert.equal(groups.length, 2, 'Les deux suivis doivent avoir deux conteneurs d’action, obtenu ' + groups.length)
   for (const group of groups) {
     const buttons = walk({ type: 'div', props: group.props })
       .filter((n) => n.type === 'button' || (n.props && typeof n.props.onClick === 'function'))
-    assert.ok(buttons.length >= 3, '每个动作容器至少 3 个控件，实际 ' + buttons.length)
+    assert.ok(buttons.length >= 3, 'Chaque conteneur d’action au moins 3 contrôles, obtenu ' + buttons.length)
   }
 })
 
-test('判定页空态也给路径：说明 + 去添加按钮（不是一句「还没有主理鱼」）', () => {
+test('L’état vide de la page 判定 donne aussi un chemin : explication + bouton « aller ajouter » (pas seulement « 还没有主理鱼 »)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1471,28 +1471,28 @@ test('判定页空态也给路径：说明 + 去添加按钮（不是一句「�
   }
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const empty = nodes.find((n) => n.props && n.props.className === 'dt-empty')
-  assert.ok(empty, '判定页空态要有引导块')
+  assert.ok(empty, 'L’état vide de la page 判定 doit avoir un bloc d’accompagnement')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   assert.ok(text.includes('还没有可判定的记录'), text.slice(0, 200))
-  assert.ok(text.includes('每轮判定都会记在这里'), '要说清加一条之后会发生什么：' + text.slice(0, 240))
+  assert.ok(text.includes('每轮判定都会记在这里'), 'Il doit être clair ce qui se passera après l’ajout d’une entrée : ' + text.slice(0, 240))
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.some((l) => l.includes('去添加第一条')), '要能一键去添加：' + labels.join('|'))
+  assert.ok(labels.some((l) => l.includes('去添加第一条')), 'Un clic doit pouvoir ajouter : ' + labels.join('|'))
 })
 
-test('弹层副行显示会话标题（不是只有 8 位 ID）', () => {
+test('La sous-rangée de la couche affiche le titre de session (pas seulement l’ID à 8 caractères)', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', { title: '修复登录过期', intervalSec: 60 })]
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const subs = nodes.filter((n) => n.props && n.props.className === 'sa-dock-sub').map((n) => (n.props.children || []).join(''))
-  assert.ok(subs.length === 1, '应有一行副标题')
-  assert.ok(subs[0].includes('修复登录过期'), '先给客户认得出的会话名：' + subs[0])
-  assert.ok(subs[0].includes('#'), '同时保留短 ID 去重：' + subs[0])
+  assert.ok(subs.length === 1, 'Une rangée de sous-titre doit exister')
+  assert.ok(subs[0].includes('修复登录过期'), 'D’abord le nom de session reconnaissable par le client : ' + subs[0])
+  assert.ok(subs[0].includes('#'), 'Le court ID est conservé en même temps pour dédupliquer : ' + subs[0])
 })
 
-test('弹层显示「最近唤醒的是哪一条」（编号 + 标题 + 时间，条数看本轮新增）', () => {
-  // 客户问的是「现在在处理哪个仓库的哪一条」：只写「主理中」看不出轮到谁。
+test('La couche affiche « quelle entrée a été réveillée en dernier » (numéro + titre + heure ; le nombre vient des nouveaux du cycle)', () => {
+  // Le client demande « quelle entrée de quel repo est en traitement » : « 主理中 » seul ne montre pas à qui c’est le tour.
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', {
@@ -1504,23 +1504,23 @@ test('弹层显示「最近唤醒的是哪一条」（编号 + 标题 + 时间�
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const lines = nodes.filter((n) => n.props && n.props.className === 'sa-dock-wake')
     .map((n) => (n.props.children || []).join(''))
-  assert.equal(lines.length, 1, '应有一行「最近唤醒」：' + JSON.stringify(lines))
-  assert.ok(!lines[0].includes('a/b'), '仓库名由 sa-dock-name 那行给，这里不重复：' + lines[0])
-  // 严格相等：「等 N 条」必须来自 lastWakeCount（本轮新增），不能是条数数组长度。
-  // 用 includes 的话，「等 2 条」写成「等 1 条」这类回归照样绿（AGENTS 坑 7）。
+  assert.equal(lines.length, 1, 'Une rangée « dernier réveil » doit exister : ' + JSON.stringify(lines))
+  assert.ok(!lines[0].includes('a/b'), 'Le nom du repo est donné par la rangée sa-dock-name, pas ici en double : ' + lines[0])
+  // Égalité stricte : « et N autres » doit venir de lastWakeCount (nouveaux du cycle), pas de la longueur du tableau d’entrées.
+  // Avec includes, une régression écrivant « et 1 autre » au lieu de « et 2 autres » resterait verte (piège 7 d’AGENTS).
   assert.equal(lines[0], '最近唤醒 issue #12 登录页 500 等 2 条 · 5 分钟前')
 })
 
-test('弹层没有唤醒记录时不占行（老条目 / 从未唤醒）', () => {
+test('Sans enregistrement de réveil, la couche ne prend pas de rangée (vieille entrée / jamais réveillé)', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', { id: 'a/b#s1', lastWake: null, lastWakeItem: undefined })]
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const lines = nodes.filter((n) => n.props && n.props.className === 'sa-dock-wake')
-  assert.equal(lines.length, 0, '没有唤醒记录就不该多一行空行')
+  assert.equal(lines.length, 0, 'Sans enregistrement de réveil, aucune rangée vide de trop')
 })
 
-test('唤醒失败时保留上一批条目，但不显示「多久前」（失败不是处理过）', () => {
+test('En cas d’échec de réveil, les entrées du lot précédent sont conservées, mais « il y a … » ne s’affiche pas (un échec n’est pas un traitement)', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', {
@@ -1532,26 +1532,26 @@ test('唤醒失败时保留上一批条目，但不显示「多久前」（失�
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const lines = nodes.filter((n) => n.props && n.props.className === 'sa-dock-wake')
     .map((n) => (n.props.children || []).join(''))
-  assert.equal(lines.length, 1, '上一批条目要留着，客户才知道本来轮到谁')
-  // 严格相等：「上次成功唤醒」这个前缀是失败态唯一能区分「上一批」的信号，
-  // 也不能带时间 —— ageText('failed: …') 返回「—」，靠 includes('前') 抓不住。
+  assert.equal(lines.length, 1, 'Les entrées du lot précédent doivent rester, pour que le client sache à qui c’est le tour')
+  // Égalité stricte : le préfixe « dernier réveil réussi » est le seul signal distinguant « le lot précédent » en état d’échec ;
+  // il ne doit pas non plus porter l’heure — ageText('failed: …') renvoie « — », includes('前') ne l’attraperait pas.
   assert.equal(lines[0], '上次成功唤醒 issue #12 登录页 500 等 2 条')
 })
 
-test('弹层指标用官方「数值强 + 单位弱」两段（不是一句 1 / 2 主理中）', () => {
+test('Les métriques de la couche utilisent les deux segments officiels « valeur forte + unité faible » (pas une seule phrase 1 / 2 主理中)', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', { id: 'a/b#s1', enabled: true }), watcher('c/d', { id: 'c/d#s2', enabled: false })]
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
-  // 0.9.155 起不再自造 sa-dock-metric-main/-unit，直接用官方 dt-stat / dt-stat-value
+  // Depuis la 0.9.155, plus de sa-dock-metric-main/-unit maison : on utilise directement le dt-stat / dt-stat-value officiel
   const stat = nodes.find((n) => n.props && String(n.props.className || '') === 'dt-stat sa-dock-metric')
-  assert.ok(stat, '指标要用官方 dt-stat')
+  assert.ok(stat, 'Les métriques doivent utiliser le dt-stat officiel')
   const value = nodes.find((n) => n.props && n.props.className === 'dt-stat-value')
-  assert.ok(value, '要有 dt-stat-value（数值强）')
+  assert.ok(value, 'dt-stat-value (valeur forte) doit exister')
   assert.equal(String((value.props.children || []).join('')), '1 / 2')
 })
 
-test('面板统计条与弹层指标共用同一个 Stat（都是 dt-stat + dt-stat-value）', () => {
+test('La barre de statistiques du panneau et les métriques de la couche partagent le même Stat (dt-stat + dt-stat-value tous les deux)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1565,16 +1565,16 @@ test('面板统计条与弹层指标共用同一个 Stat（都是 dt-stat + dt-s
   }
   const nodes = walk(render(desk, deskQueue(snap)))
   const strip = nodes.filter((n) => n.props && n.props.className === 'dt-stats')
-  assert.equal(strip.length, 1, '总览应有一个统计条')
-  // 只算统计单元本身：className === 'dt-stat' 或以 'dt-stat ' 开头（dt-stat-value 不算）
+  assert.equal(strip.length, 1, 'La vue d’ensemble doit avoir une barre de statistiques')
+  // Ne compter que l’unité statistique elle-même : className === 'dt-stat' ou commençant par 'dt-stat ' (dt-stat-value ne compte pas)
   const isStatUnit = (c) => c === 'dt-stat' || c.startsWith('dt-stat ')
   const stats = nodes.filter((n) => n.props && isStatUnit(String(n.props.className || '')))
-  assert.ok(stats.length >= 3, '统计条至少有 3 个统计单元，实际 ' + stats.length)
+  assert.ok(stats.length >= 3, 'La barre de statistiques a au moins 3 unités, obtenu ' + stats.length)
   const values = nodes.filter((n) => n.props && n.props.className === 'dt-stat-value')
-  assert.ok(values.length >= stats.length, '每个统计单元都要有 dt-stat-value：' + values.length + ' vs ' + stats.length)
+  assert.ok(values.length >= stats.length, 'Chaque unité statistique doit avoir dt-stat-value : ' + values.length + ' vs ' + stats.length)
 })
 
-test('点统计数字能筛选：stateFilter=error 时只剩异常那条，并且「异常」是按下态', () => {
+test('Cliquer un chiffre de statistique filtre : avec stateFilter=error, il ne reste que l’entrée en anomalie, et « anomalie » est à l’état pressé', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1591,37 +1591,37 @@ test('点统计数字能筛选：stateFilter=error 时只剩异常那条，并�
   const nodes = walk(render(desk, queue))
   const pressed = nodes.filter((n) => n.type === 'button' && n.props && n.props['aria-pressed'] === true)
   const pressedText = pressed.map((b) => (b.props.children || []).map((c) => (c && c.props && c.props.children) || c).flat(2).join(''))
-  assert.ok(pressedText.some((t) => String(t).includes('异常')), '「异常」统计要显示为按下：' + pressedText.join('|'))
+  assert.ok(pressedText.some((t) => String(t).includes('异常')), 'La statistique « anomalie » doit s’afficher pressée : ' + pressedText.join('|'))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('bad/one'), '异常那条要留下')
-  assert.ok(!text.includes('ok/one'), '健康那条应被筛掉：' + text.slice(0, 200))
-  // 筛选要有可见提示，并且能一键清掉
-  // 提示文案按「文本块拼接」断言（横跨多个文本节点时要归一化空白再比）
+  assert.ok(text.includes('bad/one'), 'L’entrée en anomalie doit rester')
+  assert.ok(!text.includes('ok/one'), 'L’entrée saine doit être filtrée : ' + text.slice(0, 200))
+  // Le filtrage doit avoir un invite visible et pouvoir s’effacer en un clic
+  // Le texte de l’invite est affirmé par « concaténation de blocs de texte » (normaliser les espaces avant de comparer quand ça traverse plusieurs nœuds de texte)
   const flat = text.replace(/\s+/g, '')
-  assert.ok(flat.includes('只看异常'), '要有筛选提示：' + text.slice(0, 200))
-  assert.ok(flat.includes('的守（1条）'), '提示要说清剩几条：' + text.slice(0, 200))
+  assert.ok(flat.includes('只看异常'), 'L’invite de filtrage doit exister : ' + text.slice(0, 200))
+  assert.ok(flat.includes('的守（1条）'), 'L’invite doit dire combien il en reste : ' + text.slice(0, 200))
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.some((l) => l.includes('异常')), '筛选标签要能单独清掉：' + labels.join('|'))
+  assert.ok(labels.some((l) => l.includes('异常')), 'L’étiquette de filtre doit pouvoir s’effacer seule : ' + labels.join('|'))
 })
 
-test('状态栏圆环单独挂载也要注入样式表（否则弹层是无样式裸文字）', () => {
+test('L’anneau de la barre d’état monté seul doit aussi injecter la feuille de style (sinon la couche est du texte nu sans style)', () => {
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const start = src.indexOf('function StatusOrbit')
-  assert.ok(start > 0, '找不到 StatusOrbit')
-  // 窗口按状态栏组件大小给：0.10.x 加了品牌状态与文案后 2500 字已经不够，
-  // 断言本身不变（挂载副作用与弹层打开时都要调 ensurePortedCss）。
+  assert.ok(start > 0, 'StatusOrbit introuvable')
+  // Fenêtre dimensionnée selon la taille du composant de la barre d’état : depuis que la 0.10.x a ajouté l’état de marque et le texte, 2500 caractères ne suffisent plus ;
+  // l’affirmation elle-même ne change pas (ensurePortedCss doit être appelé au montage et à l’ouverture de la couche).
   const seg = src.slice(start, start + 3200)
-  assert.ok(seg.includes('ensurePortedCss'), 'StatusOrbit 的挂载副作用里必须调 ensurePortedCss')
-  assert.ok(seg.includes('ensurePortedCss(true)'), '弹层打开时要强制重建样式表（兜住建站后被清掉的情况）')
-  assert.ok(!src.slice(src.indexOf('const act = async', start), src.indexOf('const act = async', start) + 500).includes('window.confirm'), '删除只走 ConfirmBtn 二段确认，不能再叠 window.confirm')
-  // 更根本的一道：模块 apply() 里就要注入一次，任何槽位都能用上样式表
+  assert.ok(seg.includes('ensurePortedCss'), 'L’effet de montage de StatusOrbit doit appeler ensurePortedCss')
+  assert.ok(seg.includes('ensurePortedCss(true)'), 'À l’ouverture de la couche, la feuille de style doit être reconstruite de force (par sécurité si elle a été effacée après la mise en place du site)')
+  assert.ok(!src.slice(src.indexOf('const act = async', start), src.indexOf('const act = async', start) + 500).includes('window.confirm'), 'La suppression passe uniquement par la confirmation en deux temps de ConfirmBtn, plus de window.confirm en plus')
+  // Une barrière plus fondamentale : le module doit injecter une fois dans apply(), pour que tout slot puisse utiliser la feuille de style
   const applyAt = src.indexOf('apply(ctx) {')
-  assert.ok(applyAt > 0, '找不到 apply')
-  assert.ok(src.slice(applyAt, applyAt + 600).includes('ensurePortedCss'), 'apply() 里必须有 ensurePortedCss')
+  assert.ok(applyAt > 0, 'apply introuvable')
+  assert.ok(src.slice(applyAt, applyAt + 600).includes('ensurePortedCss'), 'apply() doit contenir ensurePortedCss')
 })
 
-test('弹层副行不出现「秒前前」这种重复后缀（真机看到过）', () => {
+test('La sous-rangée de la couche n’a pas le suffixe répété « secondes avant avant » (vu sur la vraie machine)', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', {
@@ -1631,15 +1631,15 @@ test('弹层副行不出现「秒前前」这种重复后缀（真机看到过�
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const subs = nodes.filter((n) => n.props && n.props.className === 'sa-dock-sub').map((n) => (n.props.children || []).join(''))
   assert.equal(subs.length, 1)
-  assert.ok(!subs[0].includes('前前'), '重复后缀：' + subs[0])
-  assert.ok(subs[0].includes('76 秒前') || subs[0].includes('秒前'), '要有相对时间：' + subs[0])
+  assert.ok(!subs[0].includes('前前'), 'Suffixe répété : ' + subs[0])
+  assert.ok(subs[0].includes('76 秒前') || subs[0].includes('秒前'), 'Un temps relatif doit exister : ' + subs[0])
 })
 
-test('首帧 304 不该把面板卡在「正在读取」：本地没有 body 时必须重取一次全量', async () => {
-  // 真机现象：状态栏圆环每 5 秒全量拉一次 /state，会把模块级 etag 刷成最新；
-  // 主理鱼面板首次挂载时正好带着这个 etag 去问 → 首帧 304。
-  // 旧代码在 304 分支直接 return，从不 setSnap，于是面板永远停在
-  // {loading:true, body:null}：统计条全 0、列表是空态、底下还挂着「正在读取…」。
+test('Un 304 au premier image ne doit pas bloquer le panneau sur « lecture en cours » : sans body local, un rechargement complet est obligatoire', async () => {
+  // Constat sur la vraie machine : l’anneau de la barre d’état tire /state en complet toutes les 5 secondes et rafraîchit l’etag au niveau module vers le plus récent ;
+  // le panneau des suivis, en se montant pour la première fois, arrive justement avec cet etag → 304 au premier image.
+  // L’ancien code faisait un return sec dans la branche 304, sans jamais setSnap : le panneau restait éternellement
+  // sur {loading:true, body:null} : statistiques toutes à 0, liste à l’état vide, et « lecture en cours… » accroché en dessous.
   const stateBody = { routeBase: '/session-superagent', serverVersion: '0.9.167', watchers: [watcher('a/b'), watcher('c/d')] }
   const sessionId = 'session /?&=# 中文'
   const expectedStateUrl = '/session-superagent/state?sessionId=' + encodeURIComponent(sessionId)
@@ -1648,38 +1648,38 @@ test('首帧 304 不该把面板卡在「正在读取」：本地没有 body 时
     const headers = (init && init.headers) || {}
     const etag = headers['if-none-match'] || null
     calls.push({ url, etag })
-    // 带条件头 → 服务端回 304（没有任何正文）
+    // Avec en-têtes conditionnels → le serveur répond 304 (aucun corps)
     if (etag) return Promise.resolve({ ok: false, status: 304, headers: { get: () => etag }, text: () => Promise.resolve('') })
     return Promise.resolve({ ok: true, status: 200, headers: { get: () => 'W/"v1"' }, text: () => Promise.resolve(JSON.stringify(stateBody)) })
   }
-  // query 是契约的一部分：按 pathname 找调用，同时逐条断言完整 URL，不能用 endsWith 把 query 隐藏掉。
+  // La query fait partie du contrat : chercher l’appel par pathname ET affirmer chaque URL complète, pas masquer la query avec endsWith.
   const stateCalls = () => calls.filter((c) => new URL(c.url, 'http://fixture.local').pathname === '/session-superagent/state')
   const { registrations, render } = loadClient({ fetch: fakeFetch })
   const desk = registrations.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === 'dsh-session-superagent/session')
   const findRefresh = (tree) => walk(tree).find((n) => n.props && typeof n.props.onClick === 'function'
     && walk(n).some((x) => x.type === '#text' && x.text === '刷新'))
 
-  // 1) 状态栏圆环那种常规全量拉取：把模块级 etag 写上
+  // 1) Le tirage complet ordinaire de l’anneau de la barre d’état : écrire l’etag au niveau module
   const first = findRefresh(render(desk, deskQueue({ loading: true, error: null, body: null }), { sessionId }))
-  assert.ok(first, '面板上找不到「刷新」按钮')
+  assert.ok(first, 'Bouton « 刷新 » introuvable dans le panneau')
   await first.props.onClick()
-  assert.equal(stateCalls().length, 1, '首拉一次 /state')
-  assert.equal(stateCalls()[0].url, expectedStateUrl, '主面板必须带编码后的当前 sessionId')
-  assert.equal(stateCalls()[0].etag, null, '首次拉取不该带条件头')
+  assert.equal(stateCalls().length, 1, 'Un seul /state au premier tirage')
+  assert.equal(stateCalls()[0].url, expectedStateUrl, 'Le panneau principal doit porter le sessionId courant encodé')
+  assert.equal(stateCalls()[0].etag, null, 'Le premier tirage ne doit pas porter d’en-têtes conditionnels')
 
-  // 2) 面板重新挂载：本地还没有 body，却带着别人的 etag 去问 → 首帧 304
+  // 2) Le panneau se remonte : pas encore de body local, mais il va demander avec l’etag d’un autre → 304 au premier image
   const second = findRefresh(render(desk, deskQueue({ loading: true, error: null, body: null }), { sessionId }))
   const got = await second.props.onClick()
 
-  assert.equal(stateCalls().length, 3, '304 之后必须重取一次全量，不能停在 loading')
-  assert.equal(stateCalls()[1].etag, 'W/"v1"', '第二次是条件请求')
-  assert.equal(stateCalls()[2].etag, null, '重取时不能沿用那个 etag')
+  assert.equal(stateCalls().length, 3, 'Après un 304, un rechargement complet est obligatoire, pas de blocage en loading')
+  assert.equal(stateCalls()[1].etag, 'W/"v1"', 'Le deuxième est une requête conditionnelle')
+  assert.equal(stateCalls()[2].etag, null, 'Le rechargement ne doit pas réutiliser cet etag')
   assert.deepEqual(stateCalls().map((call) => call.url), [expectedStateUrl, expectedStateUrl, expectedStateUrl],
-    '条件请求与 304 重取都不能丢 sessionId')
-  assert.ok(got && Array.isArray(got.watchers) && got.watchers.length === 2, 'load 要拿到能渲染的 body')
+    'La requête conditionnelle et le rechargement après 304 ne doivent pas perdre sessionId')
+  assert.ok(got && Array.isArray(got.watchers) && got.watchers.length === 2, 'load doit recevoir un body rendable')
 })
 
-test('全局主面板显式请求 scope=global，不追加空 sessionId query', async () => {
+test('Le panneau principal global demande explicitement scope=global, sans ajouter une query sessionId vide', async () => {
   for (const props of [{ sessionId: '' }, {}]) {
     const calls = []
     const { registrations, render } = loadClient({
@@ -1692,25 +1692,25 @@ test('全局主面板显式请求 scope=global，不追加空 sessionId query', 
     const tree = render(desk, deskQueue({ loading: true, error: null, body: null }), props)
     const refresh = walk(tree).find((n) => n.props && typeof n.props.onClick === 'function'
       && walk(n).some((x) => x.type === '#text' && x.text === '刷新'))
-    assert.ok(refresh, '面板上找不到「刷新」按钮')
+    assert.ok(refresh, 'Bouton « 刷新 » introuvable dans le panneau')
     await refresh.props.onClick()
     assert.deepEqual(calls.filter((url) => new URL(url, 'http://fixture.local').pathname === '/session-superagent/state'),
-      ['/session-superagent/state?scope=global'], '全局读取必须显式 scope=global，且不得追加空 sessionId')
+      ['/session-superagent/state?scope=global'], 'La lecture globale doit être explicitement scope=global et ne doit pas ajouter de sessionId vide')
   }
 })
 
-test('保存编辑只发改过的字段（M2：全量 PUT 会把别处刚改的值写回旧快照）', async () => {
+test('La sauvegarde d’édition n’envoie que les champs modifiés (M2 : un PUT complet réécrirait ailleurs des valeurs fraîchement modifiées avec un ancien snapshot)', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  // 逐字段编辑必须走 setField（它会记「改过哪些键」）
-  assert.ok(src.includes('const setField = (next) => {'), '缺少 setField 包装')
-  assert.ok(src.includes('touchedRef.current.add(key)'), 'setField 没有记录改过的键')
-  // 保存时必须按 touchedRef 过滤，而不是整份发出去
-  assert.ok(src.includes('for (const key of touchedRef.current)'), '保存没有按 touchedRef 过滤')
-  assert.ok(!/body: JSON\.stringify\(\{\s*\r?\n\s*repo: watcher\.repo/.test(src), '保存体又变回全量 PUT 了')
+  // L’édition champ par champ doit passer par setField (il note « quelles clés ont été modifiées »)
+  assert.ok(src.includes('const setField = (next) => {'), 'L’emballage setField manque')
+  assert.ok(src.includes('touchedRef.current.add(key)'), 'setField n’enregistre pas les clés modifiées')
+  // À la sauvegarde, filtrer d’après touchedRef, au lieu d’envoyer tout
+  assert.ok(src.includes('for (const key of touchedRef.current)'), 'La sauvegarde ne filtre pas d’après touchedRef')
+  assert.ok(!/body: JSON\.stringify\(\{\s*\r?\n\s*repo: watcher\.repo/.test(src), 'Le corps de sauvegarde est retourné en PUT complet')
 })
 
-test('编辑 Gitee 守保存时必须把 `gitee:` 前缀补回 repo（0.10.12 真机：改 600 秒保存仍是 180 秒，还多出一条 gh 404 孪生）', async () => {
+test('Éditer un suivi Gitee : la sauvegarde doit remettre le préfixe `gitee:` dans repo (0.10.12 sur la vraie machine : changer 600 et sauvegarder restait 180, avec un jumeau gh 404 en plus)', async () => {
   const requests = []
   const { registrations, render } = loadClient({
     fetch: async (url, options = {}) => {
@@ -1719,8 +1719,8 @@ test('编辑 Gitee 守保存时必须把 `gitee:` 前缀补回 repo（0.10.12 �
     },
   })
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
-  // 真 /state 的形状：repo 是**规范化后**的 owner/name，provider 单独一个字段，
-  // id 才是带前缀的那个（`gitee:owner/name#session-…`）。
+  // La vraie forme de /state : repo est le owner/name **normalisé**, provider dans un champ à part ;
+  // c’est l’id qui porte le préfixe (`gitee:owner/name#session-…`).
   const repo = 'iJetLi/deepseek-harness-codearts'
   const sessionId = 'session-' + repo
   const snap = {
@@ -1731,42 +1731,42 @@ test('编辑 Gitee 守保存时必须把 `gitee:` 前缀补回 repo（0.10.12 �
       watchers: [watcher(repo, { id: 'gitee:' + repo + '#' + sessionId, provider: 'gitee', sessionId, intervalSec: 180 })],
     },
   }
-  // 行内编辑与服务端都使用 provider + repo + sessionId。
-  // 草稿必须是脏的：SaveBar 在 `!dirty` 时整块不渲染，找不到保存按钮不代表组件坏了。
+  // L’édition en ligne et le serveur utilisent tous deux provider + repo + sessionId.
+  // Le brouillon doit être sale : SaveBar ne rend rien du tout quand `!dirty` ; ne pas trouver le bouton de sauvegarde ne veut pas dire que le composant est cassé.
   const queue = deskQueue(snap, 'gitee:' + repo + '#' + sessionId, { intervalSec: '600' })
   const nodes = walk(render(desk, queue))
   const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
   const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
-  assert.ok(save, '编辑器里要有保存按钮')
+  assert.ok(save, 'L’éditeur doit avoir un bouton de sauvegarde')
   const interval = nodes.find((n) => n.type === 'input' && String(n.props.value) === '600')
-  assert.ok(interval, '编辑器里要有间隔输入框')
-  // 测试桩不重渲染：onChange 只负责把这个字段记进 touched（值必须与草稿不同才会记）。
+  assert.ok(interval, 'L’éditeur doit avoir un champ de saisie d’intervalle')
+  // Le stub de test ne re-rend pas : onChange se contente de noter ce champ dans touched (la valeur doit différer du brouillon pour être notée).
   interval.props.onChange({ target: { value: '900' } })
   await save.props.onClick()
   const saved = requests.find((r) => String(r.url).endsWith('/watch'))
-  assert.ok(saved, '保存必须真的发请求')
+  assert.ok(saved, 'La sauvegarde doit vraiment émettre une requête')
   const body = JSON.parse(saved.options.body)
-  // 判定：服务端 parseRepoSpec 只认前缀/URL 定 provider。repo 一旦丢掉 `gitee:`，
-  // id 就从 `gitee:owner/name#s` 变成 `owner/name#s` —— 匹配不到已有守 ⇒ 静默新建
-  // 一条 provider=github 的孪生守（每轮 gh 404），原守的间隔分毫不动。
-  assert.equal(body.repo, 'gitee:' + repo, 'repo 丢了 gitee: 前缀 ⇒ 会新建一条 GitHub 孪生守，原守改不动')
+  // Verdict : parseRepoSpec côté serveur ne reconnaît le provider que par le préfixe/URL. Dès que repo perd `gitee:`,
+  // l’id passe de `gitee:owner/name#s` à `owner/name#s` — le suivi existant n’est plus matché ⇒ création silencieuse
+  // d’un suivi jumeau provider=github (gh 404 à chaque cycle), l’intervalle du suivi d’origine sans le moindre changement.
+  assert.equal(body.repo, 'gitee:' + repo, 'Si repo perd le préfixe gitee: ⇒ un suivi jumeau GitHub sera créé, le suivi d’origine reste inchangé')
   assert.equal(body.sessionId, sessionId)
-  assert.equal(body.intervalSec, 600, '间隔要真的提交出去（touched 里的字段不能丢）')
+  assert.equal(body.intervalSec, 600, 'L’intervalle doit vraiment être soumis (les champs de touched ne doivent pas se perdre)')
 })
 
-test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同一条守（GitHub / Gitee / GitLab，都不许变成新建）', async () => {
-  // 维护者用例（作者用例只钉了 Gitee 一种输入）：
-  //  ① 严格断言请求体结构 —— 多字段 = 退回全量 PUT（把别处刚改的值写回旧快照），
-  //     少字段 = touched 里的改动丢了；两者都是「门禁绿但功能坏」。
-  //  ② 用服务端自己的 parseRepoSpec 走一遍真实契约：POST /watch 的 id 是
-  //     `(gitee:?)+repo+'#'+sessionId`，解析结果必须和 /state 里这条守的 id 逐字相同，
-  //     否则 created = !state.watchers[id] 为真 ⇒ 静默新建一条孪生守。
+test('Le repo du corps de sauvegarde doit être résolu tel quel par parseRepoSpec du serveur vers le même suivi (GitHub / Gitee / GitLab, aucune ne doit devenir une création)', async () => {
+  // Cas du mainteneur (le cas de l’auteur ne fixait que l’entrée Gitee) :
+  //  ① affirmer strictement la structure du corps — trop de champs = retour au PUT complet (réécriture d’autres valeurs fraîchement modifiées avec un ancien snapshot),
+  //     trop peu = les changements de touched sont perdus ; les deux donnent « la porte est verte mais la fonction est cassée ».
+  //  ② faire une fois le vrai contrat avec le parseRepoSpec du serveur lui-même : l’id de POST /watch est
+  //     `(gitee:?)+repo+'#'+sessionId`, le résultat résolu doit être verbatim identique à l’id de ce suivi dans /state,
+  //     sinon created = !state.watchers[id] est vrai ⇒ création silencieuse d’un suivi jumeau.
   const { parseRepoSpec } = await import('../lib/watch.js')
   const cases = [
     { provider: 'gitee', repo: 'iJetLi/deepseek-harness-codearts' },
     { provider: 'gitlab', repo: 'equipe/groupe/projet' },
-    // GitHub 守不带任何前缀：既不能补成 gitee:，也不该补成 github:（后者靠 parseRepoSpec 恰好能过，
-    // 但请求体里出现 provider 前缀本身就是错的 —— GitHub 使用无前缀名称）。
+    // Un suivi GitHub ne porte aucun préfixe : ni ajouter gitee:, ni github: (ce dernier passerait juste parce que parseRepoSpec le tolère,
+    // mais la présence d’un préfixe provider dans le corps est fausse en soi — GitHub utilise le nom sans préfixe).
     { provider: 'github', repo: 'MYCF711/dsh-session-superagent' },
   ]
   for (const { provider, repo } of cases) {
@@ -1788,46 +1788,46 @@ test('保存体的 repo 必须能被服务端 parseRepoSpec 原样解析回同�
         watchers: [watcher(repo, { id, provider, sessionId, intervalSec: 180 })],
       },
     }
-    // 行 key 与服务端标识一致，包括 GitLab/Gitee 前缀；
-    // 草稿必须是脏的，SaveBar 才会渲染出「保存」。
+    // La clé de la rangée est identique à l’identifiant serveur, préfixes GitLab/Gitee compris ;
+    // le brouillon doit être sale pour que SaveBar rende « sauvegarder ».
     const nodes = walk(render(desk, deskQueue(snap, id, { intervalSec: '600' })))
     const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
     const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
-    assert.ok(save, provider + '：编辑器里要有保存按钮')
+    assert.ok(save, provider + ' : l’éditeur doit avoir un bouton de sauvegarde')
     const interval = nodes.find((n) => n.type === 'input' && String(n.props.value) === '600')
-    assert.ok(interval, provider + '：编辑器里要有间隔输入框')
-    // 测试桩不重渲染：onChange 只负责把 intervalSec 记进 touched（提交的仍是渲染时的草稿 600）。
+    assert.ok(interval, provider + ' : l’éditeur doit avoir un champ de saisie d’intervalle')
+    // Le stub de test ne re-rend pas : onChange se contente de noter intervalSec dans touched (ce qui est soumis reste le brouillon 600 au moment du rendu).
     interval.props.onChange({ target: { value: '900' } })
     await save.props.onClick()
 
     const posts = requests.filter((r) => String(r.url).endsWith('/watch'))
-    assert.equal(posts.length, 1, provider + '：一次保存只能发一条 /watch')
+    assert.equal(posts.length, 1, provider + ' : une sauvegarde ne doit émettre qu’un seul /watch')
     assert.equal(posts[0].options.method, 'POST')
     const body = JSON.parse(posts[0].options.body)
-    // 严格相等：只允许「定位键 + touched 字段」。
-    // watchKind 算定位键的一部分 —— 它决定服务端 id 前缀（`pr:`），和 repo/sessionId 一样
-    // 必须无条件带；而它在编辑态不渲染，touchedRef 里永远没有它。
+    // Égalité stricte : seuls « les clés de localisation + les champs touched » sont autorisés.
+    // watchKind fait partie des clés de localisation — il décide du préfixe id côté serveur (`pr:`) et, comme repo/sessionId,
+    // doit être envoyé inconditionnellement ; or il ne se rend pas en état d’édition, touchedRef ne le contient jamais.
     assert.deepEqual(body, {
       repo: (provider === 'github' ? '' : provider + ':') + repo,
       sessionId,
       watchKind: 'issue',
       intervalSec: 600,
-    }, provider + '：保存体只能是定位键 + touched 字段（全量 PUT 会写回旧快照）')
+    }, provider + ' : le corps de sauvegarde ne peut être que les clés de localisation + les champs touched (un PUT complet réécrit l’ancien snapshot)')
 
-    // 服务端契约（lib/index.js POST /watch）：id = (pr:?)+(gitee:?)+repo+'#'+sessionId。
+    // Contrat serveur (lib/index.js POST /watch) : id = (pr:?)+(gitee:?)+repo+'#'+sessionId.
     const spec = parseRepoSpec(body.repo)
-    assert.equal(spec.ok, true, provider + '：repo 必须是服务端认得的写法')
-    assert.equal(spec.provider, provider, provider + '：provider 被解析错了')
-    assert.equal(spec.repo, repo, provider + '：规范化后的 owner/name 必须原样')
+    assert.equal(spec.ok, true, provider + ' : repo doit être dans une forme reconnue par le serveur')
+    assert.equal(spec.provider, provider, provider + ' : provider résolu en erreur')
+    assert.equal(spec.repo, repo, provider + ' : le owner/name normalisé doit rester tel quel')
     assert.equal((body.watchKind === 'pr' ? 'pr:' : '') + (spec.provider === 'github' ? '' : spec.provider + ':') + spec.repo + '#' + body.sessionId, id,
-      provider + '：解析出的 id 与 /state 里的守不一致 ⇒ 保存会静默新建一条孪生守')
+      provider + ' : l’id résolu ne correspond pas au suivi de /state ⇒ la sauvegarde créerait silencieusement un suivi jumeau')
   }
 })
 
-test('编辑 PR 守：保存体必须带 watchKind=pr，id 仍能解析回 pr: 前缀', async () => {
-  // 回归用例：`watchKind` 控件在编辑态不渲染（modes: ['create']），touchedRef 里永远没有它。
-  // 如果保存体只发 touched 字段，服务端会把 id 算成 `owner/name#session`（没有 `pr:`）——
-  // 于是「保存」变成静默新建一条 issue 守，原来那条 PR 守的参数分毫不动。
+test('Éditer un suivi de PR : le corps de sauvegarde doit porter watchKind=pr, l’id doit encore se résoudre vers le préfixe pr:', async () => {
+  // Cas de régression : le contrôle `watchKind` ne se rend pas en état d’édition (modes: ['create']), touchedRef ne le contient jamais.
+  // Si le corps de sauvegarde n’envoie que les champs touched, le serveur calcule l’id en `owner/name#session` (sans `pr:`) —
+  // « sauvegarder » devient alors la création silencieuse d’un suivi issue, les paramètres du suivi PR d’origine sans le moindre changement.
   const { parseRepoSpec } = await import('../lib/watch.js')
   const { loadClient, walk, watcher, deskQueue } = await import('./fixtures/panel-harness.mjs')
   const repo = 'MYCF711/dsh-session-superagent'
@@ -1855,45 +1855,45 @@ test('编辑 PR 守：保存体必须带 watchKind=pr，id 仍能解析回 pr: �
   const nodes = walk(render(desk, deskQueue(snap, id, { intervalSec: '600' })))
   const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
   const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
-  assert.ok(save, 'PR 守编辑器里要有保存按钮')
+  assert.ok(save, 'L’éditeur de suivi de PR doit avoir un bouton de sauvegarde')
   await save.props.onClick()
 
   const posts = requests.filter((r) => String(r.url).endsWith('/watch'))
-  assert.equal(posts.length, 1, '一次保存只能发一条 /watch')
+  assert.equal(posts.length, 1, 'Une sauvegarde ne doit émettre qu’un seul /watch')
   const body = JSON.parse(posts[0].options.body)
-  assert.equal(body.watchKind, 'pr', '编辑 PR 守必须带 watchKind=pr，否则服务端按 issue 算 id')
-  assert.equal(body.repo, repo, 'PR 守的 repo 不带 pr: 前缀（前缀只进 id）')
+  assert.equal(body.watchKind, 'pr', 'Éditer un suivi de PR doit porter watchKind=pr, sinon le serveur calcule l’id comme une issue')
+  assert.equal(body.repo, repo, 'Le repo d’un suivi de PR ne porte pas le préfixe pr: (le préfixe va seulement dans l’id)')
   const spec = parseRepoSpec(body.repo)
   assert.equal(spec.ok, true)
   assert.equal((body.watchKind === 'pr' ? 'pr:' : '') + (spec.provider === 'gitee' ? 'gitee:' : '') + spec.repo + '#' + body.sessionId, id,
-    '解析出的 id 必须与 /state 里的 PR 守一致')
+    'L’id résolu doit correspondre au suivi de PR de /state')
 })
 
-test('行内编辑保存必须真的带上 filters / priority（T24 M1：控件名与字段名对不上，改了发不出去）', async () => {
+test('La sauvegarde d’édition en ligne doit vraiment porter filters / priority (T24 M1 : noms de contrôles et noms de champs qui ne matchent pas, les changements ne partent jamais)', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  // 控件名 → 字段名的映射必须存在（否则 labels/onlyAssigned/priority* 永远发不出去）
-  assert.ok(src.includes('CONTROL_TO_FIELD'), '缺少「控件名 → 字段名」映射')
+  // Le mapping nom de contrôle → nom de champ doit exister (sinon labels/onlyAssigned/priority* ne partent jamais)
+  assert.ok(src.includes('CONTROL_TO_FIELD'), 'Le mapping « nom de contrôle → nom de champ » manque')
   for (const control of ['labels:', 'onlyAssigned:', 'onlyNewComments:', 'priorityReopened:', 'priorityStale:']) {
-    assert.ok(src.includes(control), '映射里缺 ' + control)
+    assert.ok(src.includes(control), 'Au mapping, il manque ' + control)
   }
-  assert.ok(src.includes('wanted.add(CONTROL_TO_FIELD[key] || key)'), '映射没被用上')
+  assert.ok(src.includes('wanted.add(CONTROL_TO_FIELD[key] || key)'), 'Le mapping n’est pas utilisé')
 })
 
-test('没有 setDeferFilter 这种未定义的 setter（T24 M2：点了直接 ReferenceError）', async () => {
+test('Pas de setter indéfini comme setDeferFilter (T24 M2 : un clic part directement en ReferenceError)', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  assert.ok(!src.includes('setDeferFilter('), '还残留 setDeferFilter —— 组件里没有这个 setter')
+  assert.ok(!src.includes('setDeferFilter('), 'setDeferFilter traîne encore — ce setter n’existe pas dans le composant')
 })
 
-test('「看建议规则」这个 action 必须被渲染（T24 M4：没人消费 = 按钮永不出现）', async () => {
+test('L’action « voir les règles suggérées » doit être rendue (T24 M4 : personne ne la consomme = le bouton n’apparaît jamais)', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  assert.ok(src.includes('item.action ?'), 'item.action 没有被消费')
-  assert.ok(src.includes('setGlossary('), '建议规则弹层的入口丢了')
+  assert.ok(src.includes('item.action ?'), 'item.action n’est pas consommé')
+  assert.ok(src.includes('setGlossary('), 'L’entrée de la couche des règles suggérées a disparu')
 })
 
-test('脏数据（真 /state 的形状）渲染后不许出现 undefined / NaN / [object Object]（T26：桩比真 body 干净）', async () => {
+test('Après rendu de données sales (la vraie forme de /state), undefined / NaN / [object Object] sont interdits (T26 : le stub est plus propre que le vrai body)', async () => {
   const { loadClient } = await import('./fixtures/panel-harness.mjs')
   const { dirtyWatcher, dirtyState } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render } = loadClient()
@@ -1903,16 +1903,16 @@ test('脏数据（真 /state 的形状）渲染后不许出现 undefined / NaN /
     dirtyWatcher('acme/dirty-two', { enabled: false, lastError: 'HTTP 401: Bad credentials' }),
   ])
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.length > 0, '面板要有内容')
+  assert.ok(text.length > 0, 'Le panneau doit avoir du contenu')
   for (const bad of ['undefined', 'NaN', '[object Object]']) {
-    assert.ok(!text.includes(bad), '脏数据渲染出了「' + bad + '」：' + text.slice(0, 400))
+    assert.ok(!text.includes(bad), 'Les données sales ont rendu « ' + bad + ' » : ' + text.slice(0, 400))
   }
-  // 真机上确有的几个值要真的显示出来（而不是因为取不到而静默省略）
-  assert.ok(text.includes('acme/dirty-one'), '仓库名要显示')
-  assert.ok(/不需要|没有 GitHub/.test(text) || text.includes('gh'), 'gh 三态要被正确处理')
+  // Quelques valeurs réellement présentes sur la vraie machine doivent vraiment s’afficher (pas être silencieusement omises faute d’accès)
+  assert.ok(text.includes('acme/dirty-one'), 'Le nom du repo doit s’afficher')
+  assert.ok(/不需要|没有 GitHub/.test(text) || text.includes('gh'), 'Les trois états de gh doivent être correctement traités')
 })
 
-test('两个会话守同一仓库时，「需要关注」不能出现两条一模一样的条目（T34：知识库那条规则从没落地）', async () => {
+test('Quand deux session gardent le même repo, « 需要关注 » ne doit pas contenir deux entrées identiques (T34 : la règle de la base de connaissances n’avait jamais atterri)', async () => {
   const { loadClient, walk, deskQueue, watcher } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
@@ -1931,12 +1931,12 @@ test('两个会话守同一仓库时，「需要关注」不能出现两条一�
   const text = walk(render(desk, deskQueue(snap)))
     .filter((n) => typeof n.text === 'string')
     .map((n) => n.text).join(' | ')
-  // 「需要关注」里那条长句只该出现一次（行内的「已归档」徽章是另一回事，每条守各一个）
+  // La longue phrase dans « 需要关注 » ne doit apparaître qu’une fois (le badge « 已归档 » en ligne est une autre chose, un par suivi)
   const hits = (text.match(/已归档：GitHub 上归档仓库是只读的/g) || []).length
-  assert.equal(hits, 1, '同一条问题只该出现一次，实际 ' + hits + ' 次')
+  assert.equal(hits, 1, 'Le même problème ne doit apparaître qu’une fois, obtenu ' + hits + ' fois')
 })
 
-test('设置页左栏点哪一项，右边就换哪一块（客户实拍：永远停在「来源」）', async () => {
+test('Dans la page réglages, cliquer une entrée du volet gauche change le bloc à droite (constat client : bloqué sur « 来源 »)', async () => {
   const { loadClient, walk, watcher, deskForm } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render } = loadClient()
   const snap = {
@@ -1948,28 +1948,28 @@ test('设置页左栏点哪一项，右边就换哪一块（客户实拍：永�
       watchers: [watcher('a/b')],
     },
   }
-  // 槽位：snapshot / tab / ... / settingsSection（第 15 个）
+  // Slots : snapshot / tab / ... / settingsSection (le 15e)
   const queue = (section) => [snap, 'settings', null, deskForm, '', '', false, [], null, {}, '', false, null, false, section, null, null, false, null, '', '']
   const bodyOf = (section) => {
     const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
     const text = walk(render(desk, queue(section))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-    // 跳过多出来的导航按钮：按**最后一个**导航项定位，再加长按它的字面长度取偏移。
-    // 写死 indexOf('会话 goal |') + 10 会随导航项增减而失效（2.0.59 加了「术语表」就错位了）。
+    // Sauter les boutons de navigation en trop : se positionner sur le **dernier** élément de navigation, puis ajouter la longueur littérale pour l’offset.
+    // Écrire indexOf('会话 goal |') + 10 en dur casse avec l’ajout/retrait d’éléments de navigation (la 2.0.59 a ajouté « 术语表 » et tout s’est décalé).
     const NAV_LAST = '术语表 |'
     const at = text.lastIndexOf(NAV_LAST)
-    // 切掉后续分隔符与空白：导航项之间是 " | "，切完开头会留一个空格。
+    // Couper les séparateurs et espaces suivants : entre les éléments de navigation c’est «  |  », après la coupe il reste un espace au début.
     const BSEP = String.fromCharCode(92)
     const trimSep = new RegExp('^[' + BSEP + 's|]+')
     return at >= 0 ? text.slice(at + NAV_LAST.length).replace(trimSep, '') : text
   }
-  // 根因：React 会把 `key` 从 props 剥掉，靠 `props.key` 找子节点在真机上是 undefined。
-  assert.match(bodyOf('source'), /^来源/, 'source 应显示来源')
-  assert.match(bodyOf('creds'), /^凭证/, 'creds 应显示凭证（以前这里是来源）')
-  assert.match(bodyOf('goal'), /^会话 goal|^目标/, 'goal 应显示会话 goal')
-  assert.notEqual(bodyOf('creds').slice(0, 6), bodyOf('source').slice(0, 6), '两块内容不能一样')
+  // Cause racine : React retire `key` des props ; chercher un enfant via `props.key` donne undefined sur la vraie machine.
+  assert.match(bodyOf('source'), /^来源/, 'source doit afficher « 来源 » (sources)')
+  assert.match(bodyOf('creds'), /^凭证/, 'creds doit afficher « 凭证 » (identifiants) ; c’était « 来源 » avant')
+  assert.match(bodyOf('goal'), /^会话 goal|^目标/, 'goal doit afficher le goal de session')
+  assert.notEqual(bodyOf('creds').slice(0, 6), bodyOf('source').slice(0, 6), 'Les deux blocs ne doivent pas être identiques')
 })
 
-test('设置页左栏点哪一项，就调用哪个 setter（T38：setter 以前是空函数，整条交互链零覆盖）', async () => {
+test('Dans la page réglages, cliquer une entrée du volet gauche appelle le bon setter (T38 : les setters étaient des fonctions vides, toute la chaîne d’interaction sans couverture)', async () => {
   const { loadClient, walk, watcher, deskForm } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const snap = {
@@ -1985,15 +1985,15 @@ test('设置页左栏点哪一项，就调用哪个 setter（T38：setter 以前
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const tree = walk(render(desk, queue('source')))
   const navBtn = tree.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '凭证')
-  assert.equal(navBtn.length, 1, '设置页左栏要有「凭证」这一项')
+  assert.equal(navBtn.length, 1, 'La page réglages doit avoir l’entrée « 凭证 » (identifiants) dans le volet gauche')
   resetStateCalls()
   navBtn[0].props.onClick()
   const calls = stateCalls()
-  assert.equal(calls.length, 1, '点一下应当触发一次 setter，实际 ' + calls.length)
-  assert.equal(calls[0].next, 'creds', '应当写入 creds（分区 key），实际 ' + JSON.stringify(calls[0].next))
+  assert.equal(calls.length, 1, 'Un clic doit déclencher un setter une fois, obtenu ' + calls.length)
+  assert.equal(calls[0].next, 'creds', 'creds (la clé de section) doit être écrit, obtenu ' + JSON.stringify(calls[0].next))
 })
 
-test('页签点哪一项就切到哪一项（T38 M6：把 onChange 改成空函数，82 条用例全绿）', async () => {
+test('Un onglet cliqué amène à l’onglet (T38 M6 : avec onChange vidé en fonction vide, les 82 cas restaient verts)', async () => {
   const { loadClient, walk, watcher, deskQueue } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const snap = {
@@ -2008,15 +2008,15 @@ test('页签点哪一项就切到哪一项（T38 M6：把 onChange 改成空函�
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const tree = walk(render(desk, deskQueue(snap, null, {}, 'overview')))
   const tab = tree.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '判定')
-  assert.equal(tab.length, 1, '要有「判定」页签')
+  assert.equal(tab.length, 1, 'L’onglet « 判定 » doit exister')
   resetStateCalls()
   tab[0].props.onClick()
   const calls = stateCalls()
-  assert.equal(calls.length, 1, '点页签应当触发一次 setter')
-  assert.ok(['queue', 'judge', 'trace', 'trigger', 'settings'].includes(calls[0].next), '应当写入页签名，实际 ' + JSON.stringify(calls[0].next))
+  assert.equal(calls.length, 1, 'Le clic sur l’onglet doit déclencher un setter une fois')
+  assert.ok(['queue', 'judge', 'trace', 'trigger', 'settings'].includes(calls[0].next), 'Le nom d’onglet doit être écrit, obtenu ' + JSON.stringify(calls[0].next))
 })
 
-test('弹层按锚点定位，并在窗口边缘夹住（T38：这 5 个 if 从来没执行过，因为 anchor 恒为 null）', async () => {
+test('La couche se positionne selon l’anchor et reste clampée aux bords de la fenêtre (T38 : ces 5 if n’avaient jamais tourné, anchor étant toujours null)', async () => {
   const { loadClient, walk, watcher } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render, setViewport } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
@@ -2028,16 +2028,16 @@ test('弹层按锚点定位，并在窗口边缘夹住（T38：这 5 个 if 从�
     return panel ? Number(panel.props.style.left) : NaN
   }
   const mid = leftOf({ x: 600, y: 500 }, 1200)
-  assert.ok(Number.isFinite(mid) && mid > 0, '有锚点时要算出 left（不是默认的 8），实际 ' + mid)
-  // 锚点贴右边：必须夹在视口内
+  assert.ok(Number.isFinite(mid) && mid > 0, 'Avec un anchor, left doit être calculé (pas le 8 par défaut), obtenu ' + mid)
+  // Anchor collé à droite : doit rester clampé dans le viewport
   const right = leftOf({ x: 1195, y: 500 }, 1200)
-  assert.ok(right + 240 <= 1200, '贴右边时不能溢出（left=' + right + '）')
-  // 锚点贴左边：也不能溢出
+  assert.ok(right + 240 <= 1200, 'Collé à droite, pas de débordement (left=' + right + ')')
+  // Anchor collé à gauche : pas de débordement non plus
   const leftEdge = leftOf({ x: 3, y: 500 }, 1200)
-  assert.ok(leftEdge >= 8, '贴左边时 left 不能小于 8，实际 ' + leftEdge)
+  assert.ok(leftEdge >= 8, 'Collé à gauche, left ne peut pas descendre sous 8, obtenu ' + leftEdge)
 })
 
-test('面板能设「只理这些人提的」，且不会把已有名单清空（T：官方 Policy 的最小版）', async () => {
+test('Le panneau peut régler « 只理这些人提的 » (ne traiter que les ouvertures de ces personnes) sans vider la liste existante (T : version minimale de la Policy officielle)', async () => {
   const { loadClient, walk, watcher } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
@@ -2050,15 +2050,15 @@ test('面板能设「只理这些人提的」，且不会把已有名单清空�
     },
   }
   const queue = (draft) => [snap, 'overview', null, draft, '', '', false, [], 'a/b#session-a/b', draft, '', false, null, false, 'source', null, null, false, null, '', '']
-  // 打开编辑器时要把已有名单填进输入框（否则一保存就被清空 —— filters 是整块发出去的）
+  // À l’ouverture de l’éditeur, la liste existante doit être remplie dans le champ (sinon elle est vidée à la sauvegarde — filters est envoyé en bloc)
   const filled = { repo: '', intervalSec: '60', goal: '', labels: 'bug', onlyAssigned: false, activeHours: '', isolated: false, workdir: '', allowAuthors: 'alice' }
   const nodes = walk(render(desk, queue(filled)))
   const texts = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(texts.includes('只理这些人提的'), '表单要有这个字段')
-  assert.ok(nodes.some((n) => n.type === 'input' && String(n.props.value) === 'alice'), '已有名单要显示在输入框里')
+  assert.ok(texts.includes('只理这些人提的'), 'Le formulaire doit avoir ce champ')
+  assert.ok(nodes.some((n) => n.type === 'input' && String(n.props.value) === 'alice'), 'La liste existante doit s’afficher dans le champ')
 })
 
-test('总览要显示「有动作率」（《为什么做这个产品》：没有这个数，「不打断」只是信念）', async () => {
+test('La vue d’ensemble doit afficher le « taux d’action » (Pourquoi ce produit : sans ce chiffre, « ne pas interrompre » n’est qu’une croyance)', async () => {
   const { loadClient, walk, watcher, deskQueue } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
@@ -2071,15 +2071,15 @@ test('总览要显示「有动作率」（《为什么做这个产品》：没�
       watchers: [watcher('a/b', { quality: { itemsWoken: 10, itemsAcked: 7, actionRate: 0.7 } })],
     },
   }
-  // 2.0.59 起这个指标从首屏统计卡移到「判定」页（首屏只留：在盯多少 / 有没有异常 / 有没有要我处理的）。
-  // 但它**必须仍然可见** —— 没有这个数，「不打断」就只是信念。所以两页都渲染，断言合计可见。
+  // Depuis la 2.0.59, cette métrique a quitté la carte de statistiques du premier écran pour la page « 判定 » (le premier écran ne garde que : combien sont surveillés / y a-t-il des anomalies / y a-t-il quoi traiter).
+  // mais elle **doit rester visible** — sans ce chiffre, « ne pas interrompre » n’est qu’une croyance. Les deux pages la rendent, l’affirmation vérifie la visibilité au total.
   const textOf = (tab) => walk(render(desk, deskQueue(snap, null, {}, tab))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   const text = textOf('overview') + ' | ' + textOf('judge')
-  assert.match(text, /有动作/, '有动作率必须可见（首屏或判定页）')
-  assert.match(text, /7 \/ 10/, '要显示 ack 数 / 叫醒数：' + text.slice(0, 200))
+  assert.match(text, /有动作/, 'Le taux d’action doit être visible (premier écran ou page 判定)')
+  assert.match(text, /7 \/ 10/, 'Le nombre d’ack / de réveils doit s’afficher : ' + text.slice(0, 200))
 })
 
-test('新建表单能一次设好作者名单、会话上限与隔离保留策略（T40 W2）', async () => {
+test('Le formulaire de création règle d’un coup la liste d’auteurs, la limite de session et la stratégie de rétention d’isolation (T40 W2)', async () => {
   const requests = []
   const { registrations, render } = loadClient({
     fetch: async (url, options = {}) => {
@@ -2108,22 +2108,22 @@ test('新建表单能一次设好作者名单、会话上限与隔离保留策�
   const nodes = walk(render(desk, queue, { sessionId: 's1' }))
   const labels = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   for (const title of ['只理这些人提的', '这条会话每小时最多被唤醒', '隔离区保留天数', '最多保留几个隔离区']) {
-    assert.ok(labels.includes(title), '新建表单缺字段：' + title)
+    assert.ok(labels.includes(title), 'Au formulaire de création, il manque le champ : ' + title)
   }
   const add = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('添加到当前会话'))
-  assert.ok(add, '要有添加按钮')
+  assert.ok(add, 'Le bouton d’ajout doit exister')
   await add.props.onClick()
   const created = requests.find((r) => String(r.url).endsWith('/watch'))
-  assert.ok(created, '点击后必须真的发 /watch')
+  assert.ok(created, 'Après le clic, /watch doit vraiment être émis')
   const body = JSON.parse(created.options.body)
-  assert.deepEqual(body.filters.allowAuthors, ['alice', 'bob'], '@ 前缀要清掉，两个人都要保留')
-  assert.equal(body.filters.onlyNewComments, true, '新建 Switch 的值必须随 filters 提交')
+  assert.deepEqual(body.filters.allowAuthors, ['alice', 'bob'], 'Le préfixe @ doit être retiré, les deux personnes doivent être conservées')
+  assert.equal(body.filters.onlyNewComments, true, 'La valeur du nouveau Switch doit être soumise avec filters')
   assert.equal(body.sessionMaxWakes, 8)
   assert.equal(body.isolateKeepDays, 2)
   assert.equal(body.maxIsolated, 4)
 })
 
-test('编辑过滤字段时，已有作者名单和指派人不能被顺带清空（T40 W3）', async () => {
+test('Éditer un champ de filtre ne doit pas vider au passage la liste d’auteurs et la personne assignée existantes (T40 W3)', async () => {
   const requests = []
   const { registrations, render } = loadClient({
     fetch: async (url, options = {}) => {
@@ -2149,30 +2149,30 @@ test('编辑过滤字段时，已有作者名单和指派人不能被顺带清�
   const queue = deskQueue(snap, 'a/b#session-a/b', draft)
   const nodes = walk(render(desk, queue))
   const ignore = nodes.find((n) => n.type === 'input' && n.props.value === 'old')
-  assert.ok(ignore, '已有排除标签要显示在输入框里')
+  assert.ok(ignore, 'Les étiquettes exclues existantes doivent s’afficher dans le champ')
   ignore.props.onChange({ target: { value: 'skip' } })
   const save = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')) === '保存')
-  assert.ok(save, '编辑器里要有保存按钮')
+  assert.ok(save, 'L’éditeur doit avoir un bouton de sauvegarde')
   await save.props.onClick()
   const saved = requests.find((r) => String(r.url).endsWith('/watch'))
-  assert.ok(saved, '保存必须真的发请求')
+  assert.ok(saved, 'La sauvegarde doit vraiment émettre une requête')
   const body = JSON.parse(saved.options.body)
   assert.deepEqual(body.filters, {
     labels: ['bug'], ignoreLabels: ['old'], onlyAssigned: true, onlyNewComments: true,
     assignee: 'octocat', allowAuthors: ['alice'],
-  }, '只要提交 filters，就必须保留其中所有已有值（测试桩不重渲染，所以不断言输入后的新值）')
+  }, 'Dès que filters est soumis, toutes ses valeurs existantes doivent être préservées (le stub de test ne re-rend pas, donc on n’affirme pas la nouvelle valeur saisie)')
 })
 
-test('只看新评论 Switch：类型显隐、真实打开回读、编辑保存与 siblings 保留', async () => {
+test('Le Switch « ne voir que les nouveaux commentaires » : visibilité par type, relecture à la vraie ouverture, sauvegarde d’édition et siblings préservés', async () => {
   const changes = []
   const issueFields = renderPrFormFields({ intervalSec: '60', watchKind: 'issue', onlyNewComments: false }, (key, next) => changes.push([key, next]))
   const issueSwitch = toggleOf(issueFields, '只看新评论')
-  assert.ok(issueSwitch, '普通 Issue/PR 守必须显示 Switch')
+  assert.ok(issueSwitch, 'Un suivi Issue/PR ordinaire doit afficher le Switch')
   assert.equal(issueSwitch.props['aria-checked'], false)
   issueSwitch.props.onClick()
   assert.deepEqual(changes, [['onlyNewComments', true]])
   assert.equal(toggleOf(renderPrFormFields({ intervalSec: '60', watchKind: 'pr' }), '只看新评论'), undefined,
-    '对外 PR 响应守本来就只跟评论，不渲染无效开关')
+    'Un suivi de réponse de PR externe ne suit déjà que les commentaires, il ne rend pas un interrupteur inutile')
 
   const requests = []
   const client = loadClient({
@@ -2189,22 +2189,22 @@ test('只看新评论 Switch：类型显隐、真实打开回读、编辑保存�
   }
   const closed = walk(client.render(desk, deskQueue(snap)))
   const opener = closed.find((node) => node.type === 'button' && String(node.props.className || '').includes('dt-open'))
-  assert.ok(opener, '要真实点击仓库标题打开编辑器')
+  assert.ok(opener, 'Il faut vraiment cliquer sur le titre du repo pour ouvrir l’éditeur')
   opener.props.onClick()
   const draftCall = client.stateCalls().find((call) => call.index === 9 && call.next && call.next.onlyNewComments === true)
-  assert.ok(draftCall, 'applyWatcherEditor 必须从 watcher.filters 回读 true')
+  assert.ok(draftCall, 'applyWatcherEditor doit relire true depuis watcher.filters')
   const opened = walk(client.render(desk, deskQueue(snap, 'a/b#session-a/b', draftCall.next)))
   assert.equal(toggleOf(opened, '只看新评论').props['aria-checked'], true)
 
-  // 模拟用户已经切换到 false 的受控草稿；同一 render 内记录 touched 并保存。
+  // Simule un brouillon contrôlé déjà basculé à false par l’utilisateur ; dans le même render, noter touched et sauvegarder.
   const editedDraft = { ...draftCall.next, onlyNewComments: false }
   const editing = walk(client.render(desk, deskQueue(snap, 'a/b#session-a/b', editedDraft)))
   toggleOf(editing, '只看新评论').props.onClick()
   const save = editing.find((node) => node.type === 'button' && String((node.props.children || []).join('')) === '保存')
-  assert.ok(save, '修改后必须有保存按钮')
+  assert.ok(save, 'Après modification, le bouton de sauvegarde doit exister')
   await save.props.onClick()
   const saved = requests.find((request) => String(request.url).endsWith('/watch'))
-  assert.ok(saved, 'Switch 保存必须真的 POST /watch')
+  assert.ok(saved, 'La sauvegarde du Switch doit vraiment émettre le POST /watch')
   assert.deepEqual(JSON.parse(saved.options.body), {
     repo: 'a/b', sessionId: 'session-a/b', watchKind: 'issue',
     filters: {
@@ -2214,7 +2214,7 @@ test('只看新评论 Switch：类型显隐、真实打开回读、编辑保存�
   })
 })
 
-test('列表显示作者白名单与 ack 标签，编辑器也能改标签（T40 W3/W4）', () => {
+test('La liste affiche la liste blanche d’auteurs et l’étiquette ack, l’éditeur peut aussi changer l’étiquette (T40 W3/W4)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -2230,20 +2230,20 @@ test('列表显示作者白名单与 ack 标签，编辑器也能改标签（T40
   }
   const textOf = (nodes) => nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   const overview = textOf(walk(render(desk, deskQueue(snap))))
-  assert.match(overview, /作者: alice,bob/, '列表必须显示作者白名单，否则设了也看不出来')
-  assert.match(overview, /回执 team:done/, '列表必须显示实际 ack 标签')
-  assert.match(overview, /排队 2/, '会话忙时排了几条必须可见，不能只在内部 Map 里')
+  assert.match(overview, /作者: alice,bob/, 'La liste doit afficher la liste blanche d’auteurs, sinon le réglage est invisible')
+  assert.match(overview, /回执 team:done/, 'La liste doit afficher l’étiquette ack réelle')
+  assert.match(overview, /排队 2/, 'Le nombre en attente quand la session est occupée doit être visible, pas seulement dans la Map interne')
 
   const draft = {
     intervalSec: '60', labels: '', ignoreLabels: '', onlyAssigned: false,
     assignee: '', allowAuthors: 'alice,bob', ackLabel: 'team:done', activeHours: '', goal: '', isolated: false, workdir: '',
   }
   const editor = walk(render(desk, deskQueue(snap, 'a/b#session-a/b', draft)))
-  assert.ok(textOf(editor).includes('已处理标签'), '编辑器要有 ack 标签字段')
-  assert.ok(editor.some((n) => n.type === 'input' && n.props.value === 'team:done'), '编辑器要显示当前自定义标签')
+  assert.ok(textOf(editor).includes('已处理标签'), 'L’éditeur doit avoir un champ d’étiquette ack')
+  assert.ok(editor.some((n) => n.type === 'input' && n.props.value === 'team:done'), 'L’éditeur doit afficher l’étiquette personnalisée courante')
 })
 
-test('追溯结果进入判定页内联时间线，不再只发一条 Toast（官方 Thread 详情最小吸收）', async () => {
+test('Les résultats de remontée entrent dans la chronologie en ligne de la page 判定, plus un seul Toast (absorption minimale des détails de Thread officiel)', async () => {
   const payload = {
     ok: true,
     text: '#42 @ a/b：被过滤',
@@ -2269,21 +2269,21 @@ test('追溯结果进入判定页内联时间线，不再只发一条 Toast（�
   const queue = deskQueue(snap, null, {}, 'judge', '42')
   const nodes = walk(render(desk, queue))
   const button = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('追溯 #42'))
-  assert.ok(button, '搜索编号后要有追溯按钮')
+  assert.ok(button, 'Après saisie du numéro, le bouton de remontée doit exister')
   await button.props.onClick()
-  assert.ok(stateCalls().some((call) => call.next && Array.isArray(call.next.traces)), '点击后必须把结构化 payload 写入状态')
+  assert.ok(stateCalls().some((call) => call.next && Array.isArray(call.next.traces)), 'Après le clic, le payload structuré doit être écrit dans l’état')
 
   queue[queue.length - 4] = payload
   const traced = walk(render(desk, queue))
   const text = traced.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.equal(traced.filter((n) => n.type === 'li' && n.props.className === 'dt-event').length, 5, '1 个标题 + 4 个事件，每个都必须是独立 li.dt-event')
-  assert.equal(traced.filter((n) => n.props && n.props.className === 'dt-event-text').length, 4, '事件正文使用官方 dt-event-text')
+  assert.equal(traced.filter((n) => n.type === 'li' && n.props.className === 'dt-event').length, 5, '1 titre + 4 événements, chacun doit être un li.dt-event indépendant')
+  assert.equal(traced.filter((n) => n.props && n.props.className === 'dt-event-text').length, 4, 'Le corps des événements utilise le dt-event-text officiel')
   for (const expected of ['#42 @ a/b：被过滤', '被过滤：机器人', '被冷却期吸收', '唤醒成功']) {
-    assert.ok(text.includes(expected), '内联时间线缺：' + expected)
+    assert.ok(text.includes(expected), 'À la chronologie en ligne, il manque : ' + expected)
   }
 })
 
-test('通用图标直接复用 DSH 官方 16×16 path，derived 图标仍保持 24×24', () => {
+test('Les icônes génériques réutilisent directement le path officiel DSH 16×16, les icônes derived restent en 24×24', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -2292,27 +2292,27 @@ test('通用图标直接复用 DSH 官方 16×16 path，derived 图标仍保持 
   }
   const emptySnap = { ...snap, body: { ...snap.body, watchers: [] } }
   const emptyNodes = walk(render(desk, deskQueue(emptySnap)))
-  assert.ok(emptyNodes.some((n) => n.type === 'path' && n.props.d === 'M8 2V14'), '加号必须使用官方 composer/plus-medium path')
-  assert.ok(emptyNodes.some((n) => n.type === 'path' && n.props.d === 'M2 8H14'), '官方加号的第二条 path 也不能丢')
-  assert.ok(emptyNodes.some((n) => n.type === 'svg' && n.props.viewBox === '0 0 16 16'), '官方素材必须用 16×16 viewBox')
+  assert.ok(emptyNodes.some((n) => n.type === 'path' && n.props.d === 'M8 2V14'), 'Le plus doit utiliser le path officiel composer/plus-medium')
+  assert.ok(emptyNodes.some((n) => n.type === 'path' && n.props.d === 'M2 8H14'), 'Le deuxième path du plus officiel non plus ne doit pas se perdre')
+  assert.ok(emptyNodes.some((n) => n.type === 'svg' && n.props.viewBox === '0 0 16 16'), 'Les ressources officielles doivent utiliser le viewBox 16×16')
   const nodes = walk(render(desk, deskQueue(snap)))
-  assert.ok(nodes.some((n) => n.type === 'svg' && n.props.viewBox === '0 0 24 24'), '官方没有的 derived 图标仍用 24×24，不能混坐标系')
+  assert.ok(nodes.some((n) => n.type === 'svg' && n.props.viewBox === '0 0 24 24'), 'Les icônes derived absentes de l’officiel restent en 24×24, pas de mélange de systèmes de coordonnées')
 })
 
-test('升级横幅直达「版本与更新」分区，不只切到设置页（官方 settingsRoute 最小等价）', async () => {
+test('La bannière de mise à niveau va directement à la section « versions et mise à jour », pas juste à la page réglages (équivalent minimal du settingsRoute officiel)', async () => {
   const { registrations, render, stateCalls } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = { loading: false, error: null, body: { credentials: {}, gh: { ok: true }, defaults: {}, watchers: [watcher('a/b')] } }
   const queue = deskQueue(snap, null, {}, 'overview', '', false, { current: '1.0.0', latest: '1.0.1', hasUpdate: true, command: 'dsh plugin update' })
   const nodes = walk(render(desk, queue))
   const button = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('去更新'))
-  assert.ok(button, '有更新时必须出现升级入口')
+  assert.ok(button, 'S’il y a une mise à jour, l’entrée de mise à niveau doit apparaître')
   await button.props.onClick()
-  assert.ok(stateCalls().some((call) => call.next === 'update'), '必须定位 settingsSection=update')
-  assert.ok(stateCalls().some((call) => call.next === 'settings'), '同时切到设置页')
+  assert.ok(stateCalls().some((call) => call.next === 'update'), 'settingsSection=update doit être positionné')
+  assert.ok(stateCalls().some((call) => call.next === 'settings'), 'Et basculer en même temps vers la page réglages')
 })
 
-test('更新检查失败显示「检查失败」，不能误报「已是最新」', () => {
+test('Un échec de vérification de mise à jour affiche « échec de la vérification », sans annoncer à tort « déjà à jour »', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = { loading: false, error: null, body: { credentials: {}, gh: { ok: true }, defaults: {}, watchers: [watcher('a/b')] } }
@@ -2320,37 +2320,37 @@ test('更新检查失败显示「检查失败」，不能误报「已是最新�
   queue[14] = 'update'
   const text = walk(render(desk, queue)).filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
   assert.ok(text.includes('检查失败'), text)
-  assert.ok(!text.includes('已是最新'), '失败不能显示成最新：' + text)
+  assert.ok(!text.includes('已是最新'), 'Un échec ne doit pas s’afficher comme « à jour » : ' + text)
 })
 
-test('Orbit 首次 loading/error 不显示零统计或空态，旧列表失败仍保留并提示', () => {
+test('Le premier loading/error d’Orbit n’affiche ni statistiques à zéro ni état vide ; en cas d’échec, l’ancienne liste est conservée et signalée', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const anchor = { x: 720, y: 860 }
   const textOf = (queue) => walk(render(orbit, queue)).filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
 
   const loading = textOf([null, null, true, anchor])
-  assert.ok(loading.includes('正在读取…'), '首次读取要显示加载状态：' + loading)
-  assert.ok(!loading.includes('0 / 0'), '未知状态不能显示零统计：' + loading)
-  assert.ok(!loading.includes('还没有。在「主理鱼」标签页'), '未知状态不能显示空列表指引：' + loading)
+  assert.ok(loading.includes('正在读取…'), 'La première lecture doit afficher l’état de chargement : ' + loading)
+  assert.ok(!loading.includes('0 / 0'), 'Un état inconnu ne doit pas afficher de statistiques à zéro : ' + loading)
+  assert.ok(!loading.includes('还没有。在「主理鱼」标签页'), 'Un état inconnu ne doit pas afficher l’guide de liste vide : ' + loading)
 
   const failed = textOf([null, '读取失败：offline', true, anchor])
-  assert.ok(failed.includes('读取失败：offline'), '首次失败要显示真实错误：' + failed)
-  assert.ok(!failed.includes('0 / 0'), '首次失败不能显示零统计：' + failed)
-  assert.ok(!failed.includes('还没有。在「主理鱼」标签页'), '首次失败不能伪装成空态：' + failed)
+  assert.ok(failed.includes('读取失败：offline'), 'Le premier échec doit afficher la vraie erreur : ' + failed)
+  assert.ok(!failed.includes('0 / 0'), 'Le premier échec ne doit pas afficher de statistiques à zéro : ' + failed)
+  assert.ok(!failed.includes('还没有。在「主理鱼」标签页'), 'Le premier échec ne doit pas feindre l’état vide : ' + failed)
 
   const stale = textOf([[watcher('a/b')], '读取失败：offline', true, anchor])
-  assert.ok(stale.includes('a/b'), '刷新失败必须保留旧 watcher：' + stale)
-  assert.ok(stale.includes('读取失败：offline'), '旧 watcher 旁必须显示刷新错误：' + stale)
-  assert.ok(!stale.includes('操作失败：读取失败'), '读取失败不能误标成写操作失败：' + stale)
+  assert.ok(stale.includes('a/b'), 'Un échec de rafraîchissement doit conserver l’ancien watcher : ' + stale)
+  assert.ok(stale.includes('读取失败：offline'), 'L’erreur de rafraîchissement doit s’afficher à côté de l’ancien watcher : ' + stale)
+  assert.ok(!stale.includes('操作失败：读取失败'), 'Un échec de lecture ne doit pas être marqué à tort comme échec d’écriture : ' + stale)
 
   const empty = textOf([[], null, true, anchor])
-  assert.ok(empty.includes('0 / 0') && empty.includes('还没有。在「主理鱼」标签页'), '成功返回真空才显示零统计与空态')
+  assert.ok(empty.includes('0 / 0') && empty.includes('还没有。在「主理鱼」标签页'), 'Ce n’est qu’un vrai vide renvoyé avec succès que les statistiques à zéro et l’état vide s’affichent')
 })
 
-test('N2：上一次删除失败不得残留到下一次删除确认框，本次失败仍在框内可见', async () => {
-  // 终审 N2：A 删除失败 → 取消 → 点 B 的「删除」，新确认框一打开就带着「删除失败：A …」，
-  // 而 B 还没发任何请求。修法是「打开删除确认时清掉删除失败（保留读取错误）」。
+test('N2 : l’échec de suppression précédent ne doit pas traîner dans la prochaine boîte de confirmation de suppression ; l’échec courant reste visible dans la boîte', async () => {
+  // Revue finale N2 : échec de suppression de A → annuler → clic sur « 删除 » de B, la nouvelle boîte de confirmation s’ouvrait déjà avec « 删除失败：A … »,
+  // alors que B n’avait encore émis aucune requête. La correction : « effacer l’échec de suppression à l’ouverture de la confirmation (en gardant l’erreur de lecture) ».
   const writes = []
   const { registrations, render, stateCalls } = loadClient({
     fetch: async (url, init) => {
@@ -2371,7 +2371,7 @@ test('N2：上一次删除失败不得残留到下一次删除确认框，本次
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', { id: 'a/b#s1' }), watcher('c/d', { id: 'c/d#s2' })]
   const labelOf = (node) => walk(node).filter((n) => n.type === '#text').map((n) => n.text).join('')
-  // 子树的文本（walk 只展开一层数组，弹层内部要重新走一遍）
+  // Le texte du sous-arbre (walk ne déplie qu’un niveau de tableau ; à l’intérieur de la couche, repasser une fois)
   const textOf = (node) => labelOf(node)
   const modalText = (nodes) => modals(nodes).map(labelOf).join(' | ')
   const modals = (nodes) => nodes.filter((n) => n.type === 'div'
@@ -2386,49 +2386,49 @@ test('N2：上一次删除失败不得残留到下一次删除确认框，本次
 
   let queue = [list, null, true, { x: 700, y: 800 }]
   let nodes = walk(render(orbit, queue))
-  assert.equal(buttons(nodes, '删除').length, 2, '两条守各一个删除按钮')
+  assert.equal(buttons(nodes, '删除').length, 2, 'Un bouton de suppression par suivi (deux au total)')
 
-  // 1) A 删除失败：错误必须留在当前确认框里（本次失败可见）
+  // 1) Échec de suppression de A : l’erreur doit rester dans la boîte de confirmation courante (l’échec courant est visible)
   let mark = stateCalls().length
   buttons(nodes, '删除')[0].props.onClick()
   queue = applyCallsTo(queue, take(mark))
   let opened = walk(render(orbit, queue))
-  assert.equal(modals(opened).length, 1, '点删除必须打开确认框')
+  assert.equal(modals(opened).length, 1, 'Le clic sur supprimer doit ouvrir la boîte de confirmation')
   mark = stateCalls().length
   await buttons(opened, '确认删除')[0].props.onClick()
   queue = applyCallsTo(queue, take(mark))
   nodes = walk(render(orbit, queue))
-  assert.equal(modals(nodes).length, 1, '删除失败后确认框必须保留供重试')
-  assert.ok(modalText(nodes).includes('删除失败：A denied'), '本次失败必须在框内可见：' + modalText(nodes))
+  assert.equal(modals(nodes).length, 1, 'Après un échec de suppression, la boîte de confirmation doit rester pour réessayer')
+  assert.ok(modalText(nodes).includes('删除失败：A denied'), 'L’échec courant doit être visible dans la boîte : ' + modalText(nodes))
 
-  // 2) 取消后用 B 的删除重开：旧失败必须先被清掉
+  // 2) Après annulation, rouvrir avec la suppression de B : l’ancien échec doit d’abord être effacé
   mark = stateCalls().length
   buttons(nodes, '取消')[0].props.onClick()
   queue = applyCallsTo(queue, take(mark))
-  assert.equal(modals(walk(render(orbit, queue))).length, 0, '取消必须关闭确认框')
-  assert.equal(queue[1], '删除失败：A denied', '前置条件：旧错误还在状态里，才测得出打开时有没有清')
+  assert.equal(modals(walk(render(orbit, queue))).length, 0, 'L’annulation doit fermer la boîte de confirmation')
+  assert.equal(queue[1], '删除失败：A denied', 'Précondition : l’ancienne erreur doit encore être dans l’état pour mesurer si elle est effacée à l’ouverture')
 
   mark = stateCalls().length
   buttons(walk(render(orbit, queue)), '删除')[1].props.onClick()
   const opening = take(mark)
   assert.ok(opening.some((call) => call.index === 1 && call.next === null),
-    '打开删除确认时必须清掉上一次的删除失败：' + JSON.stringify(opening))
+    'À l’ouverture de la confirmation de suppression, l’échec de suppression précédent doit être effacé : ' + JSON.stringify(opening))
   queue = applyCallsTo(queue, opening)
   nodes = walk(render(orbit, queue))
-  assert.equal(modals(nodes).length, 1, 'B 的确认框必须打开')
-  assert.ok(!modalText(nodes).includes('删除失败'), 'B 还没发请求，不得显示 A 的删除失败：' + modalText(nodes))
+  assert.equal(modals(nodes).length, 1, 'La boîte de confirmation de B doit être ouverte')
+  assert.ok(!modalText(nodes).includes('删除失败'), 'B n’a encore rien émis, l’échec de suppression de A ne doit pas s’afficher : ' + modalText(nodes))
 
-  // 3) B 删除成功：错误与确认框一起消失
+  // 3) Suppression de B réussie : l’erreur et la boîte de confirmation disparaissent ensemble
   mark = stateCalls().length
-  assert.equal(await buttons(nodes, '确认删除')[0].props.onClick(), true, 'B 删除成功必须返回 true')
+  assert.equal(await buttons(nodes, '确认删除')[0].props.onClick(), true, 'La suppression réussie de B doit renvoyer true')
   queue = applyCallsTo(queue, take(mark))
   nodes = walk(render(orbit, queue))
-  assert.equal(modals(nodes).length, 0, '成功后确认框关闭')
-  assert.equal(queue[1], null, '成功后不得残留删除失败')
+  assert.equal(modals(nodes).length, 0, 'Après succès, la boîte de confirmation se ferme')
+  assert.equal(queue[1], null, 'Après succès, aucun échec de suppression ne doit traîner')
   assert.deepEqual(writes.map((write) => write.action), ['delete', 'delete'])
 })
 
-test('首次 loading/error 不渲染零统计、Onboarding 或业务页；旧快照失败仍保留', () => {
+test('Le premier loading/error ne rend ni statistiques à zéro, ni Onboarding, ni page métier ; en cas d’échec, l’ancien snapshot est conservé', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const scenarios = [
@@ -2438,16 +2438,16 @@ test('首次 loading/error 不渲染零统计、Onboarding 或业务页；旧快
   for (const { snap, expected } of scenarios) {
     const nodes = walk(render(desk, deskQueue(snap)))
     const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
-    assert.ok(text.includes(expected), '缺状态文案：' + expected)
-    assert.ok(!text.includes('三步让这个会话开始盯办'), '首次未成功不能显示 Onboarding：' + text)
-    assert.ok(!text.includes('条主理鱼'), '首次未成功不能显示零统计：' + text)
+    assert.ok(text.includes(expected), 'Le texte d’état manque : ' + expected)
+    assert.ok(!text.includes('三步让这个会话开始盯办'), 'Sans premier succès, l’Onboarding ne doit pas s’afficher : ' + text)
+    assert.ok(!text.includes('条主理鱼'), 'Sans premier succès, les statistiques à zéro ne doivent pas s’afficher : ' + text)
     if (snap.error) {
-      assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('连不上宿主')), '无 body 首败也必须有 alert')
+      assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('连不上宿主')), 'Même en cas de premier échec sans body, il doit y avoir un alert')
     } else {
-      assert.equal(nodes.filter((node) => node.props && node.props.role === 'alert').length, 0, '加载中不得预播错误')
+      assert.equal(nodes.filter((node) => node.props && node.props.role === 'alert').length, 0, 'Pendant le chargement, ne pas prématurément diffuser d’erreur')
     }
-    assert.equal(nodes.filter((n) => n.props && n.props.role === 'tabpanel').length, 0, '没有 body 时不应渲染业务页')
-    assert.equal(nodes.filter((n) => n.props && String(n.props.className || '').includes('dt-stats')).length, 0, '没有 body 时不应渲染统计条')
+    assert.equal(nodes.filter((n) => n.props && n.props.role === 'tabpanel').length, 0, 'Sans body, la page métier ne doit pas être rendue')
+    assert.equal(nodes.filter((n) => n.props && String(n.props.className || '').includes('dt-stats')).length, 0, 'Sans body, la barre de statistiques ne doit pas être rendue')
   }
 
   const stale = {
@@ -2456,13 +2456,13 @@ test('首次 loading/error 不渲染零统计、Onboarding 或业务页；旧快
   }
   const nodes = walk(render(desk, deskQueue(stale)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('读不到面板数据'), '旧快照也要显示刷新失败')
-  assert.ok(text.includes('a/b') && text.includes('条主理鱼'), '刷新失败不能清掉旧数据：' + text)
-  assert.ok(!text.includes('三步让这个会话开始盯办'), '有旧 watcher 时不能显示空态')
+  assert.ok(text.includes('读不到面板数据'), 'L’ancien snapshot doit aussi afficher l’échec de rafraîchissement')
+  assert.ok(text.includes('a/b') && text.includes('条主理鱼'), 'Un échec de rafraîchissement ne doit pas effacer les anciennes données : ' + text)
+  assert.ok(!text.includes('三步让这个会话开始盯办'), 'S’il y a d’anciens watchers, l’état vide ne doit pas s’afficher')
 })
 
-// 竞态回归需要跨 render 保留 useRef；通用 panel-harness 每次 render 都新建 ref，
-// 只适合静态/单次点击断言。这里仍执行完整真实 client.js，只让 state/ref 按 React 语义持久。
+// La régression de course doit conserver useRef à travers les renders ; le panel-harness générique recrée un ref à chaque render,
+// ce ne convient qu’aux affirmations statiques/au clic unique. Ici, le vrai client.js complet est toujours exécuté, seul state/ref persiste selon la sémantique React.
 function loadStatefulPanel({ fetch, queue }) {
   const states = [...queue]
   const refs = []
@@ -2495,7 +2495,7 @@ function loadStatefulPanel({ fetch, queue }) {
   }
   vm.createContext(sandbox)
   vm.runInContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), sandbox)
-  assert.ok(mod, '持久 ref 测试也必须执行真实 client.js')
+  assert.ok(mod, 'Le test de ref persistant doit aussi exécuter le vrai client.js')
 
   const React = {
     Fragment: Symbol('Fragment'),
@@ -2543,7 +2543,7 @@ function loadStatefulPanel({ fetch, queue }) {
     throw new Error('unexpected require: ' + name)
   }).apply(ctx)
   const desk = registrations.find((item) => item.opts.name === 'sidebar.right.pane.tab' && item.opts.key === 'dsh-session-superagent/session')
-  assert.ok(desk, '找不到主面板注册')
+  assert.ok(desk, 'L’enregistrement du panneau principal est introuvable')
   const traceIndex = deskQueue({ loading: true, error: null, body: null }).length - 4
   const render = () => {
     stateCursor = 0
@@ -2554,7 +2554,7 @@ function loadStatefulPanel({ fetch, queue }) {
   const textOf = (node) => walk(node).filter((item) => item.type === '#text').map((item) => item.text).join('')
   const button = (label) => {
     const found = nodes().find((node) => node.type === 'button' && textOf(node).includes(label))
-    assert.ok(found, '找不到按钮：' + label)
+    assert.ok(found, 'Bouton introuvable : ' + label)
     return found
   }
   return {
@@ -2564,7 +2564,7 @@ function loadStatefulPanel({ fetch, queue }) {
     trace: () => states[traceIndex],
     search(value) {
       const input = nodes().find((node) => node.type === 'input' && node.props['aria-label'] === '搜索')
-      assert.ok(input, '找不到搜索框')
+      assert.ok(input, 'Champ de recherche introuvable')
       input.props.onChange({ target: { value } })
     },
   }
@@ -2601,7 +2601,7 @@ function raceSnapshot() {
   }
 }
 
-test('trace A 慢 B 快：新编号立即 loading，慢旧结果不得回盖新编号', async () => {
+test('trace A lente, B rapide : le nouveau numéro passe immédiatement en loading, l’ancien résultat lent ne doit pas réécraser le nouveau numéro', async () => {
   const slowA = raceDeferred()
   const fastB = raceDeferred()
   const requests = []
@@ -2621,7 +2621,7 @@ test('trace A 慢 B 快：新编号立即 loading，慢旧结果不得回盖新�
   assert.equal(panel.trace().number, '1')
   panel.search('2')
   const second = panel.button('追溯 #2').props.onClick()
-  assert.equal(panel.trace().loading, true, '新编号必须立即作废旧结果并进入自己的 loading')
+  assert.equal(panel.trace().loading, true, 'Le nouveau numéro doit immédiatement invalider l’ancien résultat et entrer dans son propre loading')
   assert.equal(panel.trace().number, '2')
 
   const payloadB = { text: '#2 新结果', traces: [{ number: '2', repo: 'a/b', verdict: '新结果' }] }
@@ -2633,11 +2633,11 @@ test('trace A 慢 B 快：新编号立即 loading，慢旧结果不得回盖新�
   slowA.resolve(raceResponse({ text: '#1 旧结果', traces: [{ number: '1', repo: 'a/b', verdict: '旧结果' }] }))
   await first
   assert.deepEqual(requests, ['1', '2'])
-  assert.equal(panel.trace().text, '#2 新结果', 'A 后到也不能把 B 的结果改回 #1')
+  assert.equal(panel.trace().text, '#2 新结果', 'Même arrivée en retard, A ne doit pas remettre le résultat de B à #1')
   assert.equal(panel.trace().traces[0].number, '2')
 })
 
-test('trace 错误后可重试；较慢的旧错误不得覆盖重试成功', async () => {
+test('Après une erreur de trace, il est possible de réessayer ; une ancienne erreur plus lente ne doit pas écraser le succès de la nouvelle tentative', async () => {
   const staleRetry = raceDeferred()
   const latestRetry = raceDeferred()
   let attempt = 0
@@ -2656,10 +2656,10 @@ test('trace 错误后可重试；较慢的旧错误不得覆盖重试成功', as
   assert.equal(panel.trace().error, 'first failed')
   assert.equal(panel.trace().number, '9')
   assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('first failed')),
-    'trace 首败必须插入 alert')
+    'Le premier échec de trace doit insérer un alert')
 
   const stale = button.props.onClick()
-  assert.equal(panel.trace().loading, true, '失败后的重试要清掉旧错误并显示 loading')
+  assert.equal(panel.trace().loading, true, 'La nouvelle tentative après échec doit effacer l’ancienne erreur et afficher le loading')
   const latest = button.props.onClick()
   latestRetry.resolve(raceResponse({ text: '#9 重试成功', traces: [{ number: '9', repo: 'a/b', verdict: '成功' }] }))
   await latest
@@ -2667,13 +2667,13 @@ test('trace 错误后可重试；较慢的旧错误不得覆盖重试成功', as
 
   staleRetry.resolve(raceResponse({ error: 'stale failed' }, 500))
   await stale
-  assert.equal(panel.trace().text, '#9 重试成功', '旧错误不能回盖最新成功')
+  assert.equal(panel.trace().text, '#9 重试成功', 'L’ancienne erreur ne doit pas réécraser le succès le plus récent')
   assert.equal(panel.trace().error, undefined)
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && /first failed|stale failed/.test(a11yText(node))).length, 0,
-    'trace 恢复后必须移除旧 alert')
+    'Après rétablissement de la trace, l’ancien alert doit être retiré')
 })
 
-test('/state 200→500→304：已有快照的最新 304 是成功，必须清掉旧读取错误', async () => {
+test('/state 200→500→304 : avec un snapshot déjà présent, le 304 le plus récent est un succès, l’ancienne erreur de lecture doit être effacée', async () => {
   const requests = []
   let attempt = 0
   const panel = loadStatefulPanel({
@@ -2694,23 +2694,23 @@ test('/state 200→500→304：已有快照的最新 304 是成功，必须清�
   assert.equal(panel.snap().error, null)
 
   await refresh.props.onClick()
-  assert.equal(panel.snap().body.marker, 'fresh', '500 要保留已渲染快照')
+  assert.equal(panel.snap().body.marker, 'fresh', 'Un 500 doit conserver le snapshot déjà rendu')
   assert.equal(panel.snap().error, 'temporary failure')
   assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('temporary failure')),
-    'stale+500 必须有独立 alert')
+    'stale+500 doit avoir un alert indépendant')
 
-  // 重新 render 让 hasBodyRef 看见 200 留下的快照；第三次命中的是 304 早退分支。
+  // Re-rendre pour que hasBodyRef voie le snapshot laissé par le 200 ; le troisième coup porte sur la branche de sortie anticipée 304.
   const retry = panel.button('重试')
   await retry.props.onClick()
   assert.equal(panel.snap().body.marker, 'fresh')
-  assert.equal(panel.snap().error, null, '有快照的 304 是最新成功回读，不能留下 500 的旧错误')
+  assert.equal(panel.snap().error, null, 'Un 304 avec snapshot est la relecture réussie la plus récente, l’ancienne erreur du 500 ne doit pas rester')
   assert.equal(panel.snap().loading, false)
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('temporary failure')).length, 0,
-    '304 恢复后必须移除读取 alert')
+    'Après rétablissement par 304, l’alert de lecture doit être retiré')
   assert.deepEqual(requests.map((request) => request.etag), [null, 'W/"v1"', 'W/"v1"'])
 })
 
-test('/state 并发：旧失败不得覆盖较新的 200 成功与清错结果', async () => {
+test('/state en concurrence : un ancien échec ne doit pas écraser le succès 200 plus récent ni la résolution d’erreur', async () => {
   const older = raceDeferred()
   const newer = raceDeferred()
   const initial = raceSnapshot()
@@ -2729,18 +2729,18 @@ test('/state 并发：旧失败不得覆盖较新的 200 成功与清错结果',
   newer.resolve(raceResponse({ watchers: [watcher('new/state')], marker: 'newest' }))
   await newRequest
   assert.equal(panel.snap().body.marker, 'newest')
-  assert.equal(panel.snap().error, null, '最新 200 必须清掉进入请求前的旧错误')
+  assert.equal(panel.snap().error, null, 'Le 200 le plus récent doit effacer l’ancienne erreur antérieure à la requête')
 
   older.resolve(raceResponse({ error: 'stale failure' }, 500))
   await oldRequest
   assert.equal(panel.snap().body.marker, 'newest')
-  assert.equal(panel.snap().error, null, '旧失败不能重新写回错误')
+  assert.equal(panel.snap().error, null, 'Un ancien échec ne doit pas réécrire l’erreur')
 })
 
-test('N1：保存回读被刷新的新请求顶掉时等最新快照，不得假报回读失败', async () => {
-  // 终审 N1 的真实时序：POST 已成功 → run() 发起回读 GET#1 → 用户点「刷新」→ GET#2（新序号）
-  // → GET#1 先回、被 loadSeqRef 判为旧请求丢弃 → run() 拿到 null，误报「回读失败，请重试」。
-  // 正确语义：被顶掉不是失败，等最新那次的结果；POST200+GET500 仍必须报错（见后面的用例）。
+test('N1 : quand la relecture de sauvegarde est doublée par une nouvelle requête de rafraîchissement, attendre le snapshot le plus récent, sans faux rapport d’échec de relecture', async () => {
+  // Séquence réelle de la revue finale N1 : POST réussi → run() émet la relecture GET#1 → l’utilisateur clique « 刷新 » (rafraîchir) → GET#2 (nouveau numéro)
+  // → GET#1 revient le premier, jugé ancien par loadSeqRef et jeté → run() reçoit null et rapporte à tort « échec de relecture, réessayez ».
+  // Sémantique correcte : être doublé n’est pas un échec, attendre le résultat du plus récent ; POST200+GET500 doit toujours faire une erreur (voir le cas suivant).
   for (const scenario of [
     { label: '保存 goal', success: 'goal 已保存', section: 'goal', setup: (queue) => { queue[5] = '新 goal'; queue[6] = true } },
     { label: '保存凭证', success: '凭证已保存', section: 'creds', setup: (queue) => { queue[4] = 'github-secret' } },
@@ -2755,7 +2755,7 @@ test('N1：保存回读被刷新的新请求顶掉时等最新快照，不得假
       fetch: (url, init) => {
         if (init && init.method === 'POST') return post.promise
         if (!new URL(url, 'http://fixture.local').pathname.endsWith('/state')) return Promise.resolve(raceResponse({ ok: true }))
-        // 只把前两次读取卡住；修复前会多打一次（失败分支的回读），给它一个立即结果，让用例干净失败
+        // Ne bloquer que les deux premières lectures ; avant la correction, un appel de trop partait (la relecture de la branche d’échec) — lui donner un résultat immédiat pour que le cas échoue proprement
         if (reads.length >= 2) return Promise.resolve(raceResponse({ watchers: [watcher('a/b')] }))
         const read = raceDeferred()
         reads.push(read)
@@ -2764,25 +2764,25 @@ test('N1：保存回读被刷新的新请求顶掉时等最新快照，不得假
     })
 
     const saved = panel.button(scenario.label).props.onClick()
-    assert.equal(reads.length, 0, scenario.label + '：POST 未返回前不该回读')
+    assert.equal(reads.length, 0, scenario.label + ' : avant le retour du POST, pas de relecture')
     post.resolve(raceResponse({ ok: true }))
     await new Promise((resolve) => setImmediate(resolve))
-    assert.equal(reads.length, 1, scenario.label + '：POST 成功后必须回读一次')
+    assert.equal(reads.length, 1, scenario.label + ' : après succès du POST, une relecture est obligatoire')
 
     const refreshed = panel.button('刷新').props.onClick()
-    assert.equal(reads.length, 2, scenario.label + '：保存回读与刷新必须并发')
+    assert.equal(reads.length, 2, scenario.label + ' : la relecture de sauvegarde et le rafraîchissement doivent être concurrents')
 
-    // 保存那次（旧序号）先回：数据其实已经成功，但落进「被顶掉」的那一支
+    // La sauvegarde (ancien numéro) revient la première : les données ont en réalité réussi, mais elle tombe dans la branche « doublée »
     reads[0].resolve(raceResponse({ watchers: [watcher('a/b')] }))
     await new Promise((resolve) => setImmediate(resolve))
-    // 最新那次（刷新）后回：保存必须等它，并按成功处理
+    // La plus récente (rafraîchissement) revient après : la sauvegarde doit l’attendre et la traiter comme un succès
     reads[1].resolve(raceResponse({ watchers: [watcher('a/b')] }))
-    assert.equal(await saved, true, scenario.label + '：被顶掉不是失败，保存必须成功返回')
+    assert.equal(await saved, true, scenario.label + ' : être doublé n’est pas un échec, la sauvegarde doit renvoyer le succès')
     await refreshed
 
     const text = panel.nodes().filter((node) => node.type === '#text').map((node) => node.text).join(' | ')
-    assert.ok(text.includes(scenario.success), scenario.label + '：必须 Toast 成功：' + text.slice(0, 300))
-    assert.ok(!text.includes('回读失败'), scenario.label + '：不得出现红色回读失败提示：' + text.slice(0, 300))
+    assert.ok(text.includes(scenario.success), scenario.label + ' : le Toast de succès doit passer : ' + text.slice(0, 300))
+    assert.ok(!text.includes('回读失败'), scenario.label + ' : l’invite rouge d’échec de relecture ne doit pas apparaître : ' + text.slice(0, 300))
   }
 })
 
@@ -2844,9 +2844,9 @@ test('#29 : la sauvegarde envoie gitlabToken ; un champ vide n\'efface rien (T24
   assert.equal(posts2[0].gitlabToken, undefined, 'champ GitLab vide → pas de gitlabToken (pas d\'effacement accidentel)')
 })
 
-test('N3：条件请求的 ETag 按作用域分开，圆环的 /state 不得串给会话面板，两个会话互不复用', async () => {
-  // 终审 N3：模块级 stateEtag 被 Orbit（全局 /state）与主面板（/state?sessionId=…）共用，
-  // 服务端 etag 按整份 body 求值，两个作用域必然对不上 → 面板的条件请求永远打不中 304。
+test('N3 : les ETag des requêtes conditionnelles sont séparés par portée, le /state de l’anneau ne doit pas déborder vers le panneau de session, deux sessions ne se réutilisent pas mutuellement', async () => {
+  // Revue finale N3 : le stateEtag au niveau module est partagé entre Orbit (/state global) et le panneau principal (/state?sessionId=…) ;
+  // l’etag serveur étant évalué sur tout le body, les deux portées ne peuvent pas correspondre → la requête conditionnelle du panneau ne touchait jamais le 304.
   const etags = {
     '/session-superagent/state?scope=global': 'W/"global-1"',
     '/session-superagent/state?sessionId=s1': 'W/"s1-1"',
@@ -2856,7 +2856,7 @@ test('N3：条件请求的 ETag 按作用域分开，圆环的 /state 不得串�
   const client = loadClient({
     fetch: async (url, init) => {
       const parsed = new URL(url, 'http://fixture.local')
-      // 客户端还会写 client-note 探针（与 etag 无关），别混进作用域断言
+      // Le client écrit aussi des sondes client-note (sans rapport avec l’etag) — ne pas les mélanger dans les affirmations de portée
       if (!parsed.pathname.endsWith('/state')) {
         return { ok: true, status: 200, headers: { get: () => null }, text: async () => '{}' }
       }
@@ -2864,7 +2864,7 @@ test('N3：条件请求的 ETag 按作用域分开，圆环的 /state 不得串�
       const etag = (init && init.headers && init.headers['if-none-match']) || null
       calls.push({ scope, etag })
       const current = etags[scope]
-      assert.ok(current, '意外的 /state 作用域：' + scope)
+      assert.ok(current, 'Portée /state inattendue : ' + scope)
       if (etag && etag === current) {
         return { ok: false, status: 304, headers: { get: () => current }, text: async () => '' }
       }
@@ -2879,35 +2879,35 @@ test('N3：条件请求的 ETag 按作用域分开，圆环的 /state 不得串�
     const nodes = walk(client.render(desk, deskQueue(snapshot), props))
     const found = nodes.find((node) => node.props && typeof node.props.onClick === 'function'
       && walk(node).some((child) => child.type === '#text' && child.text === '刷新'))
-    assert.ok(found, '面板上找不到刷新按钮')
+    assert.ok(found, 'Le bouton de rafraîchissement est introuvable dans le panneau')
     return found.props.onClick
   }
 
-  // 1) 圆环作用域（无 sessionId）：老行为保留 —— 自己的 etag 能命中 304
+  // 1) Portée de l’anneau (sans sessionId) : l’ancien comportement est conservé — son propre etag peut toucher le 304
   await refreshOf({})()
-  assert.equal(calls.at(-1).etag, null, '首次拉取不带条件头')
+  assert.equal(calls.at(-1).etag, null, 'Le premier tirage n’emporte pas d’en-têtes conditionnels')
   const globalRetry = await refreshOf({})()
-  assert.equal(calls.at(-1).etag, 'W/"global-1"', '无 sessionId 的老行为：同一作用域复用自己的 etag')
-  assert.equal(Boolean(globalRetry && globalRetry.notModified), true, '同作用域第二次必须命中 304')
+  assert.equal(calls.at(-1).etag, 'W/"global-1"', 'Ancien comportement sans sessionId : la même portée réutilise son propre etag')
+  assert.equal(Boolean(globalRetry && globalRetry.notModified), true, 'La deuxième dans la même portée doit toucher le 304')
 
-  // 2) 会话面板：不得沿用圆环的 etag（沿用就永远打不中 304）
+  // 2) Panneau de session : ne doit pas réutiliser l’etag de l’anneau (sinon il ne toucherait jamais le 304)
   await refreshOf({ sessionId: 's1' })()
-  assert.equal(calls.at(-1).etag, null, '会话面板不得携带圆环作用域的 etag')
+  assert.equal(calls.at(-1).etag, null, 'Le panneau de session ne doit pas porter l’etag de la portée de l’anneau')
 
-  // 3) 同一会话第二次：用自己的 etag → 304，且不产生新 body
+  // 3) Deuxième fois dans la même session : avec son propre etag → 304, et sans produire de nouveau body
   client.resetStateCalls()
   const s1Retry = await refreshOf({ sessionId: 's1' })()
-  assert.equal(calls.at(-1).etag, 'W/"s1-1"', '同一会话必须复用自己的 etag')
-  assert.equal(Boolean(s1Retry && s1Retry.notModified), true, '同一会话第二次必须命中 304')
+  assert.equal(calls.at(-1).etag, 'W/"s1-1"', 'La même session doit réutiliser son propre etag')
+  assert.equal(Boolean(s1Retry && s1Retry.notModified), true, 'La deuxième fois dans la même session doit toucher le 304')
   const snapCalls = client.stateCalls().filter((call) => call.index === 0)
   assert.ok(snapCalls.length === 0 || snapCalls.every((call) => call.next === snapshot),
-    '304 不得产生新的 body：' + JSON.stringify(snapCalls))
+    'Un 304 ne doit pas produire de nouveau body : ' + JSON.stringify(snapCalls))
 
-  // 4) 另一个会话：不得复用 s1 的 etag
+  // 4) Une autre session : ne doit pas réutiliser l’etag de s1
   await refreshOf({ sessionId: 's2' })()
-  assert.equal(calls.at(-1).etag, null, '两个会话不得复用同一个 etag')
+  assert.equal(calls.at(-1).etag, null, 'Deux sessions ne doivent pas réutiliser le même etag')
 
-  // 5) 圆环作用域不受会话面板影响
+  // 5) La portée de l’anneau n’est pas affectée par le panneau de session
   const globalAgain = await refreshOf({})()
   assert.equal(calls.at(-1).etag, 'W/"global-1"')
   assert.equal(Boolean(globalAgain && globalAgain.notModified), true)
@@ -2919,10 +2919,10 @@ test('N3：条件请求的 ETag 按作用域分开，圆环的 /state 不得串�
     '/session-superagent/state?sessionId=s1',
     '/session-superagent/state?sessionId=s2',
     '/session-superagent/state?scope=global',
-  ], '每次请求都必须落在自己的作用域上')
+  ], 'Chaque requête doit rester dans sa propre portée')
 })
 
-test('W2：仅重新打开与重新打开加报错都计入问题数和问题筛选，健康守仍排除', () => {
+test('W2 : « rouvert seulement » et « rouvert + erreur » comptent tous deux dans le nombre de problèmes et le filtre de problèmes ; les suivis sains restent exclus', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -2938,19 +2938,19 @@ test('W2：仅重新打开与重新打开加报错都计入问题数和问题筛
   }
   const textOf = (nodes) => nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
   const allText = textOf(walk(render(desk, deskQueue(snap))))
-  assert.ok(allText.includes('共 3 条问题，涉及 2 条守'), '问题构造与涉及守数必须同口径：' + allText.slice(0, 500))
-  assert.ok(allText.includes('只看有问题的 (2)'), '问题筛选计数必须包含仅 reopened 的守')
-  assert.ok(allText.includes('a/reopened #42 被重新打开过'), 'reopened 仍要在问题区展示')
+  assert.ok(allText.includes('共 3 条问题，涉及 2 条守'), 'La construction des problèmes et le nombre de suivis concernés doivent être à la même échelle : ' + allText.slice(0, 500))
+  assert.ok(allText.includes('只看有问题的 (2)'), 'Le compteur du filtre de problèmes doit inclure les suivis seulement rouverts')
+  assert.ok(allText.includes('a/reopened #42 被重新打开过'), 'Un suivi rouvert doit quand même être affiché dans la zone de problèmes')
 
   const queue = deskQueue(snap)
   queue[17] = true
   const nodes = walk(render(desk, queue))
   const rows = nodes.filter((n) => n.type === 'button' && String(n.props.className || '').includes('dt-open'))
     .map((n) => String(n.props.children)).sort()
-  assert.deepEqual(rows, ['a/reopened', 'b/both'], '问题筛选必须留下仅 reopened 与 reopened+error，去掉健康守')
+  assert.deepEqual(rows, ['a/reopened', 'b/both'], 'Le filtre de problèmes doit laisser « seulement rouvert » et « rouvert+erreur », et retirer les suivis sains')
 })
 
-test('W5：运行时事件跨守按时间倒序，只渲染全局最近 20 条并显示来源', () => {
+test('W5 : les événements d’exécution, tous suivis confondus, sont en ordre chronologique inverse ; seuls les 20 plus récents globaux sont rendus, avec la source', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const repos = ['a/one', 'b/two', 'c/three', 'd/four']
@@ -2972,29 +2972,29 @@ test('W5：运行时事件跨守按时间倒序，只渲染全局最近 20 条�
   }
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const timeline = nodes.find((n) => n.type === 'ol' && n.props.className === 'dt-timeline')
-  assert.ok(timeline, '缺运行时事件时间线')
+  assert.ok(timeline, 'La chronologie des événements d’exécution manque')
   const items = timeline.props.children.filter((n) => n.type === 'li')
-  assert.equal(items.length, 20, '标题承诺最近 20 条，就不能把 4×6=24 条全部渲染')
+  assert.equal(items.length, 20, 'Si le titre promet les 20 derniers, les 24 (4×6) ne doivent pas tous être rendus')
   const texts = items.map((item) => walk(item).filter((n) => n.type === '#text').map((n) => n.text).join(' | '))
   expected.forEach(({ watcher: w, event }, index) => {
-    assert.ok(texts[index].includes(event.text), '第 ' + index + ' 条应是 ' + event.text + '，实际：' + texts[index])
-    assert.ok(texts[index].includes(w.repo), '运行事件要显示 repo')
-    assert.ok(texts[index].includes('source-' + watcherIndexFor(w, watchers)), '运行事件要显示 session：' + texts[index])
-    assert.ok(texts[index].includes(event.at), '运行事件要显示完整时间')
+    assert.ok(texts[index].includes(event.text), 'L’entrée ' + index + ' devrait être ' + event.text + ' ; obtenu : ' + texts[index])
+    assert.ok(texts[index].includes(w.repo), 'Les événements d’exécution doivent afficher le repo')
+    assert.ok(texts[index].includes('source-' + watcherIndexFor(w, watchers)), 'Les événements d’exécution doivent afficher la session : ' + texts[index])
+    assert.ok(texts[index].includes(event.at), 'Les événements d’exécution doivent afficher l’heure complète')
   })
 
   const empty = { ...snap, body: { ...snap.body, watchers: watchers.map((w) => ({ ...w, events: [] })) } }
   const emptyNodes = walk(render(desk, deskQueue(empty, null, {}, 'judge')))
   assert.equal(emptyNodes.filter((n) => n.type === 'ol' && n.props.className === 'dt-timeline').length, 0,
-    '有守但零事件不能渲染空 ol')
-  assert.ok(emptyNodes.some((n) => n.type === '#text' && n.text.includes('还没有运行时事件')), '零事件要有明确空态')
+    'Avec des suivis mais zéro événement, l’ol vide ne doit pas être rendu')
+  assert.ok(emptyNodes.some((n) => n.type === '#text' && n.text.includes('还没有运行时事件')), 'Zéro événement doit avoir un état vide clair')
 })
 
 function watcherIndexFor(target, watchers) {
   return watchers.findIndex((w) => w === target)
 }
 
-test('W7：同 repo 多 session 的运行事件 key 唯一，并含 session/repo/number/kind/time', () => {
+test('W7 : les clés des événements d’exécution d’un même repo avec plusieurs sessions sont uniques et contiennent session/repo/number/kind/time', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = '2026-11-06T08:00:00.000Z'
@@ -3012,17 +3012,17 @@ test('W7：同 repo 多 session 的运行事件 key 唯一，并含 session/repo
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const timeline = nodes.find((n) => n.type === 'ol' && n.props.className === 'dt-timeline')
   const items = timeline.props.children.filter((n) => n.type === 'li')
-  assert.equal(new Set(items.map((item) => item.key)).size, items.length, '同 repo 不同 session 不得复用 a/b-ev0')
+  assert.equal(new Set(items.map((item) => item.key)).size, items.length, 'Un même repo avec des sessions différentes ne doit pas réutiliser a/b-ev0')
   for (const item of items) {
     const text = walk(item).filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
     const w = watchers.find((candidate) => text.includes(candidate.sessionId.replace(/^session-/, '')))
-    assert.ok(w, '事件正文必须能定位 session：' + text)
-    for (const part of [w.sessionId, w.repo, '7', at]) assert.ok(String(item.key).includes(part), 'key 缺 ' + part + '：' + item.key)
-    assert.ok(String(item.key).includes(text.includes('wake-') ? 'wake' : 'poll'), 'key 要含事件 kind')
+    assert.ok(w, 'Le corps de l’événement doit permettre de localiser la session : ' + text)
+    for (const part of [w.sessionId, w.repo, '7', at]) assert.ok(String(item.key).includes(part), 'À la key, il manque ' + part + ' : ' + item.key)
+    assert.ok(String(item.key).includes(text.includes('wake-') ? 'wake' : 'poll'), 'La key doit contenir le kind de l’événement')
   }
 })
 
-test('W6：最近被过滤按全局时间排序，摘要与展开均含 repo/session/编号/原因/time，key 不冲突', () => {
+test('W6 : les derniers éléments filtrés sont triés par heure globale ; le résumé et l’ouverture contiennent tous repo/session/numéro/cause/heure, sans collision de clés', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const base = Date.parse('2026-11-06T00:00:00.000Z')
@@ -3047,30 +3047,30 @@ test('W6：最近被过滤按全局时间排序，摘要与展开均含 repo/ses
   const opened = walk(render(desk, [...deskQueue(snap), true]))
   const list = opened.find((n) => n.type === 'ul' && n.props.className === 'dt-plain-list'
     && n.props.children.some((item) => String(item.key).includes('filtered') || typeof item.props.children[0] === 'string' && item.props.children[0].startsWith('#')))
-  assert.ok(list, '展开后必须有过滤记录列表')
+  assert.ok(list, 'Après ouverture, la liste des enregistrements de filtrage doit exister')
   const items = list.props.children.filter((n) => n.type === 'li')
   assert.equal(items.length, expected.length)
-  assert.equal(new Set(items.map((item) => item.key)).size, items.length, '同编号跨 session 的过滤 key 不得重复')
+  assert.equal(new Set(items.map((item) => item.key)).size, items.length, 'Les clés de filtrage d’un même numéro à travers les sessions ne doivent pas se répéter')
   const texts = items.map((item) => walk(item).filter((n) => n.type === '#text').map((n) => n.text).join(' | '))
   expected.forEach(({ watcher: w, entry }, index) => {
     const session = w.sessionId.replace(/^session-/, '').slice(0, 8)
     for (const part of [w.repo, session, '#' + entry.number, entry.title, entry.reason, entry.at]) {
-      assert.ok(texts[index].includes(part), '第 ' + index + ' 条缺 ' + part + '：' + texts[index])
+      assert.ok(texts[index].includes(part), 'À l’entrée ' + index + ', il manque ' + part + ' : ' + texts[index])
     }
     for (const part of [w.sessionId, w.repo, String(entry.number), 'filtered', entry.at]) {
-      assert.ok(String(items[index].key).includes(part), '过滤 key 缺 ' + part + '：' + items[index].key)
+      assert.ok(String(items[index].key).includes(part), 'À la clé de filtrage, il manque ' + part + ' : ' + items[index].key)
     }
     const times = walk(items[index]).filter((n) => n.type === 'time')
-    assert.equal(times.length, 1, '每条过滤记录必须有一个语义化 time')
+    assert.equal(times.length, 1, 'Chaque enregistrement de filtrage doit avoir un time sémantique')
     assert.equal(times[0].props.dateTime, entry.at)
   })
   const closed = walk(render(desk, deskQueue(snap)))
   const closedText = closed.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
-  assert.ok(closedText.includes('same/repo · 会话 alpha'), '折叠摘要也要取全局最新并带来源')
-  assert.ok(!closedText.includes('[object Object]'), '结构化记录不能泄漏成 [object Object]')
+  assert.ok(closedText.includes('same/repo · 会话 alpha'), 'Le résumé replié doit aussi prendre le plus récent globalement avec la source')
+  assert.ok(!closedText.includes('[object Object]'), 'Les enregistrements structurés ne doivent pas fuir en [object Object]')
 })
 
-test('W8：搜索/非搜索筛选/零守空态分流，恢复按钮真实清除全部条件', () => {
+test('W8 : recherche / filtre sans recherche / état vide zéro suivi — voies distinctes ; le bouton de rétablissement efface réellement toutes les conditions', () => {
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -3085,21 +3085,21 @@ test('W8：搜索/非搜索筛选/零守空态分流，恢复按钮真实清除�
   const textOf = (nodes) => nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
   const clear = (nodes) => nodes.find((n) => n.type === 'button'
     && (n.props.children || []).filter((child) => typeof child === 'string').join('') === '清除全部筛选')
-  for (const [name, index, value] of [['徽章', 16, '只读'], ['状态', 18, 'error'], ['问题', 17, true]]) {
+  for (const [name, index, value] of [['badge', 16, '只读'], ['état', 18, 'error'], ['problème', 17, true]]) {
     const queue = deskQueue(snap)
     queue[index] = value
     const nodes = walk(render(desk, queue))
     const text = textOf(nodes)
-    assert.ok(text.includes('没有符合当前筛选条件的主理鱼。'), name + '筛选要说筛选空态：' + text.slice(-500))
-    assert.ok(!text.includes('没有匹配「」'), name + '筛选不得伪造空搜索词')
-    assert.ok(!text.includes('点上面「全部」'), name + '筛选不得指向不存在的全部')
+    assert.ok(text.includes('没有符合当前筛选条件的主理鱼。'), name + ' : le filtre doit dire l’état vide du filtre : ' + text.slice(-500))
+    assert.ok(!text.includes('没有匹配「」'), name + ' : le filtre ne doit pas feindre un terme de recherche vide')
+    assert.ok(!text.includes('点上面「全部」'), name + ' : le filtre ne doit pas pointer vers un « tout » inexistant')
     const button = clear(nodes)
-    assert.ok(button, name + '筛选空态必须有真实恢复按钮')
+    assert.ok(button, name + ' : l’état vide du filtre doit avoir un vrai bouton de rétablissement')
     resetStateCalls()
     button.props.onClick()
     assert.deepEqual(stateCalls().map((call) => [call.index, call.next]), [
       [16, null], [18, null], [10, ''], [17, false], [15, null],
-    ], name + '筛选恢复必须清掉所有叠加条件')
+    ], name + ' : le rétablissement du filtre doit effacer toutes les conditions superposées')
   }
 
   for (const withBadge of [false, true]) {
@@ -3107,21 +3107,21 @@ test('W8：搜索/非搜索筛选/零守空态分流，恢复按钮真实清除�
     if (withBadge) queue[16] = '只读'
     const nodes = walk(render(desk, queue))
     const text = textOf(nodes)
-    assert.ok(text.includes('没有匹配「not-found」的主理鱼。'), '搜索空态要保留真实搜索词')
-    assert.ok(clear(nodes), '搜索' + (withBadge ? '+筛选' : '') + '空态必须能恢复')
+    assert.ok(text.includes('没有匹配「not-found」的主理鱼。'), 'L’état vide de recherche doit conserver le vrai terme de recherche')
+    assert.ok(clear(nodes), (withBadge ? 'L’état vide recherche+filtre doit pouvoir se rétablir' : 'L’état vide recherche doit pouvoir se rétablir'))
   }
 
   const empty = { ...snap, body: { ...snap.body, watchers: [] } }
   const zeroText = textOf(walk(render(desk, deskQueue(empty))))
-  assert.ok(zeroText.includes('三步让这个会话开始盯办'), '真正零守仍走上手引导')
-  assert.ok(!zeroText.includes('没有匹配「」') && !zeroText.includes('清除全部筛选'), '无筛选零守不得伪装成筛选无结果')
+  assert.ok(zeroText.includes('三步让这个会话开始盯办'), 'Un vrai zéro suivi suit quand même le guide de démarrage')
+  assert.ok(!zeroText.includes('没有匹配「」') && !zeroText.includes('清除全部筛选'), 'Un zéro suivi sans filtre ne doit pas feindre un « aucun résultat de filtre »')
 })
 
-// W11–W14：直接执行 client.js 内部的共享组件，避免只靠源码字符串判断可访问性。
+// W11–W14 : exécuter directement les composants partagés internes de client.js, éviter de juger l’accessibilité rien qu’aux chaînes du source.
 function loadA11yInternals(states = []) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const needle = "    return {\n      inject: ['slots'],"
-  assert.ok(source.includes(needle), '找不到 client.js 的返回出口')
+  assert.ok(source.includes(needle), 'La sortie de retour de client.js est introuvable')
   const instrumented = source.replace(needle,
     "    window.__a11yInternals = { DisclosureRow, Section, TraceTimeline, WatcherForm, restoreSaveBarFocus: typeof restoreSaveBarFocus === 'function' ? restoreSaveBarFocus : null }\n"
     + needle)
@@ -3156,7 +3156,7 @@ function loadA11yInternals(states = []) {
   }
   vm.createContext(sandbox)
   vm.runInContext(instrumented, sandbox)
-  assert.ok(mod, '可访问性内部组件测试也必须执行真实 client.js')
+  assert.ok(mod, 'Le test des composants internes d’accessibilité doit aussi exécuter le vrai client.js')
   mod.factory((name) => {
     if (name === 'react') return React
     throw new Error('unexpected require: ' + name)
@@ -3174,9 +3174,9 @@ function a11yText(node) {
   return walk(node).filter((item) => item.type === '#text').map((item) => item.text).join('')
 }
 
-test('W11：新建/编辑放弃后回到仍存活的第一个可编辑控件', () => {
+test('W11 : après abandon en création/édition, retour au premier contrôle éditable encore vivant', () => {
   const { internals, document, flushFocus } = loadA11yInternals()
-  assert.equal(typeof internals.restoreSaveBarFocus, 'function', '缺少 SaveBar 焦点归还 helper')
+  assert.equal(typeof internals.restoreSaveBarFocus, 'function', 'Le helper de restitution du focus du SaveBar manque')
   for (const mode of ['create', 'edit']) {
     const input = { name: mode + '-input', isConnected: true, focus() { document.activeElement = this } }
     const discard = { name: mode + '-discard', isConnected: true }
@@ -3188,13 +3188,13 @@ test('W11：新建/编辑放弃后回到仍存活的第一个可编辑控件', (
     document.body = { name: 'body', isConnected: true }
     document.activeElement = discard
     internals.restoreSaveBarFocus({ form, saveBar })
-    assert.equal(document.activeElement, discard, 'React commit 前不能抢焦点')
+    assert.equal(document.activeElement, discard, 'Avant le commit React, ne doit pas voler le focus')
     flushFocus()
-    assert.equal(document.activeElement, input, mode + ' 放弃后不能掉到 body')
+    assert.equal(document.activeElement, input, mode + ' : après l’abandon, ne doit pas tomber sur le body')
   }
 })
 
-test('W11：编辑保存关闭表单后回 opener；用户主动移走时不抢焦点', () => {
+test('W11 : après fermeture du formulaire par sauvegarde d’édition, retour à l’opener ; quand l’utilisateur bouge le focus lui-même, ne pas le voler', () => {
   const { internals, document, flushFocus } = loadA11yInternals()
   assert.equal(typeof internals.restoreSaveBarFocus, 'function')
   const opener = { name: 'opener', isConnected: true, focus() { document.activeElement = this } }
@@ -3204,9 +3204,9 @@ test('W11：编辑保存关闭表单后回 opener；用户主动移走时不抢�
   document.body = { name: 'body', isConnected: true }
   document.activeElement = save
   internals.restoreSaveBarFocus({ form, saveBar, opener })
-  document.activeElement = document.body // React 卸载表单后浏览器自然回落
+  document.activeElement = document.body // Après le démontage du formulaire par React, le navigateur retombe naturellement
   flushFocus()
-  assert.equal(document.activeElement, opener, '编辑保存卸载后应回行标题')
+  assert.equal(document.activeElement, opener, 'Après démontage de la sauvegarde d’édition, doit revenir au titre de la rangée')
 
   for (const moveTiming of ['before-schedule', 'after-schedule']) {
     const elsewhere = { name: moveTiming, isConnected: true, focus() { document.activeElement = this } }
@@ -3214,7 +3214,7 @@ test('W11：编辑保存关闭表单后回 opener；用户主动移走时不抢�
     internals.restoreSaveBarFocus({ form, saveBar, opener })
     document.activeElement = elsewhere
     flushFocus()
-    assert.equal(document.activeElement, elsewhere, moveTiming + ' 的主动焦点移动必须保留')
+    assert.equal(document.activeElement, elsewhere, moveTiming + ' : le déplacement de focus volontaire doit être conservé')
   }
 })
 
@@ -3254,7 +3254,7 @@ function watcherFocusScenario(mode, onSave, onDiscard = () => {}) {
   return { ...context, form, input, opener, save, discard, saveView, discardView, setEditable: (value) => { editable = value } }
 }
 
-test('W11：真实 WatcherForm 保存/放弃接线成功才回焦，失败保留焦点与错误', async () => {
+test('W11 : le vrai WatcherForm ne rend le focus qu’après un câblage sauvegarde/abandon réussi ; en cas d’échec, le focus et l’erreur sont conservés', async () => {
   for (const mode of ['create', 'edit']) {
     const scenario = watcherFocusScenario(mode, async () => {
       scenario.setEditable(false)
@@ -3270,7 +3270,7 @@ test('W11：真实 WatcherForm 保存/放弃接线成功才回焦，失败保留
     scenario.setEditable(true)
     scenario.flushFocus()
     assert.equal(scenario.document.activeElement, mode === 'edit' ? scenario.opener : scenario.input,
-      mode + ' 保存成功后的回焦目标错误')
+      mode + ' : cible de restitution du focus erronée après une sauvegarde réussie')
   }
 
   for (const mode of ['create', 'edit']) {
@@ -3278,33 +3278,33 @@ test('W11：真实 WatcherForm 保存/放弃接线成功才回焦，失败保留
     scenario.document.activeElement = scenario.discard
     scenario.discardView.props.onClick()
     scenario.flushFocus()
-    assert.equal(scenario.document.activeElement, scenario.input, mode + ' 放弃必须回首个字段而非 opener')
+    assert.equal(scenario.document.activeElement, scenario.input, mode + ' : l’abandon doit revenir au premier champ, pas à l’opener')
   }
 
   const failure = watcherFocusScenario('edit', async () => { throw new Error('save failed') })
   failure.document.activeElement = failure.save
   assert.equal(await failure.saveView.props.onClick({ preventDefault() {}, currentTarget: { form: null } }), false)
-  assert.equal(failure.timers.length, 0, '失败不得安排 opener 回焦')
+  assert.equal(failure.timers.length, 0, 'En cas d’échec, ne pas planifier la restitution du focus à l’opener')
   assert.equal(failure.document.activeElement, failure.save)
-  assert.ok(failure.stateCalls.some((call) => call.index === 2 && call.next === 'save failed'), '失败必须留给 SaveBar')
+  assert.ok(failure.stateCalls.some((call) => call.index === 2 && call.next === 'save failed'), 'En cas d’échec, doit rester au SaveBar')
 })
 
-test('W12：busy Disclosure 不可聚焦且有 disabled/busy 语义，click/Enter/Space 均不切', () => {
+test('W12 : le Disclosure busy n’est pas focusable et a la sémantique disabled/busy ; click/Enter/Space ne basculent pas', () => {
   const { internals, stateCalls } = loadA11yInternals([false, true, null])
   const tree = internals.WatcherForm({
     mode: 'edit', value: { intervalSec: '60' }, snapshot: { intervalSec: '60' },
     onChange() {}, onSave: async () => true, onDiscard() {},
   })
   const row = walk(tree).find((node) => node.props && node.props.className === 'dt-disclosure-row')
-  assert.ok(row, 'WatcherForm 必须渲染高级 Disclosure')
-  assert.equal(row.props.tabIndex, -1, 'busy 时必须退出 Tab 顺序')
+  assert.ok(row, 'WatcherForm doit rendre le Disclosure avancé')
+  assert.equal(row.props.tabIndex, -1, 'En busy, doit sortir de l’ordre Tab')
   assert.equal(row.props['aria-disabled'], true)
   assert.equal(row.props['aria-busy'], 'true')
   const key = (key, repeat = false) => row.props.onKeyDown({ key, repeat, preventDefault() {} })
   row.props.onClick()
   key('Enter')
   key(' ')
-  assert.equal(stateCalls.filter((call) => call.index === 0).length, 0, 'busy 不得调用 advancedOpen setter')
+  assert.equal(stateCalls.filter((call) => call.index === 0).length, 0, 'En busy, ne doit pas appeler le setter advancedOpen')
 
   let toggles = 0
   const direct = walk(internals.DisclosureRow({
@@ -3313,10 +3313,10 @@ test('W12：busy Disclosure 不可聚焦且有 disabled/busy 语义，click/Ente
   direct.props.onClick()
   direct.props.onKeyDown({ key: 'Enter', repeat: false, preventDefault() {} })
   direct.props.onKeyDown({ key: ' ', repeat: false, preventDefault() {} })
-  assert.equal(toggles, 0, 'Disclosure 本层也必须吞掉 busy 操作，而不是只靠调用方 guard')
+  assert.equal(toggles, 0, 'Le Disclosure lui-même doit absorber les actions en busy, au lieu de compter seulement sur le guard de l’appelant')
 })
 
-test('W12：普通 Disclosure 单键只切一次，重复 keydown 被忽略', () => {
+test('W12 : un Disclosure ordinaire ne bascule qu’une fois par touche ; les keydown répétés sont ignorés', () => {
   const { internals } = loadA11yInternals()
   let toggles = 0
   const row = walk(internals.DisclosureRow({
@@ -3325,17 +3325,17 @@ test('W12：普通 Disclosure 单键只切一次，重复 keydown 被忽略', ()
   const key = (key, repeat) => row.props.onKeyDown({ key, repeat, preventDefault() {} })
   key('Enter', true)
   key(' ', true)
-  assert.equal(toggles, 0, '长按 repeat=true 不得反复开合')
+  assert.equal(toggles, 0, 'Un appui long repeat=true ne doit pas ouvrir/fermer en boucle')
   key('Enter', false)
-  assert.equal(toggles, 1, '普通 Enter 必须只切一次')
+  assert.equal(toggles, 1, 'Un Enter ordinaire ne doit basculer qu’une fois')
   key(' ', false)
-  assert.equal(toggles, 2, '普通 Space 必须只切一次')
+  assert.equal(toggles, 2, 'Un Space ordinaire ne doit basculer qu’une fois')
   assert.equal(row.props['aria-disabled'], false)
   assert.equal(row.props.tabIndex, 0)
 })
 
-// PR 响应监控：四个新字段（监控类型 / 审计 / 对抗性审计 / 执行方式）。
-// 一律按「真跑 WatcherForm 后树里有没有这个控件、它可不可点」断言 —— 不断言源码字符串。
+// Surveillance des réponses de PR : quatre nouveaux champs (type de surveillance / audit / audit adversarial / mode d’exécution).
+// Toujours affirmer d’après « est-ce que le contrôle existe dans l’arbre après un vrai WatcherForm, est-il cliquable » — pas d’affirmation sur les chaînes du source.
 function renderPrFormFields(value, onChange = () => {}, disabled = false) {
   const { internals } = loadA11yInternals()
   const tree = internals.WatcherForm({
@@ -3349,54 +3349,54 @@ const segmented = (nodes, label) => nodes.find((node) => node.type === 'div'
   && node.props.role === 'radiogroup' && node.props['aria-label'] === label)
 
 const segmentButtons = (group, label = '') => {
-  assert.ok(group, '缺少分段控件' + (label ? '「' + label + '」' : ''))
+  assert.ok(group, 'Le contrôle segmenté manque' + (label ? ' « ' + label + ' »' : ''))
   return walk(group).filter((node) => node.type === 'button' && node.props.role === 'radio')
 }
 
 const toggleOf = (nodes, label) => nodes.find((node) => node.type === 'button'
   && node.props.role === 'switch' && node.props['aria-label'] === label)
 
-test('PR 面板：监控类型是原生分段控件，选中值跟 watchKind 走', () => {
+test('Panneau PR : le type de surveillance est un contrôle segmenté natif, la valeur sélectionnée suit watchKind', () => {
   const segments = segmentButtons(segmented(renderPrFormFields({ intervalSec: '60', watchKind: 'pr' }), '监控类型'))
   assert.deepEqual(segments.map((node) => a11yText(node)), ['收到的 Issue/PR', '对外发出的 PR'])
-  assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], 'watchKind=pr 必须选中「对外发出的 PR」')
-  assert.deepEqual(segments.map((node) => node.props.tabIndex), [-1, 0], 'roving tab stop 只能落在选中项')
+  assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], 'watchKind=pr doit sélectionner « 对外发出的 PR » (PR émises vers l’extérieur)')
+  assert.deepEqual(segments.map((node) => node.props.tabIndex), [-1, 0], 'Le roving tab stop ne peut se poser que sur l’élément sélectionné')
 
   const issue = segmentButtons(segmented(renderPrFormFields({ intervalSec: '60', watchKind: 'issue' }), '监控类型'))
-  assert.deepEqual(issue.map((node) => node.props['aria-checked']), [true, false], 'watchKind=issue 必须选中「收到的 Issue/PR」')
+  assert.deepEqual(issue.map((node) => node.props['aria-checked']), [true, false], 'watchKind=issue doit sélectionner « 收到的 Issue/PR » (Issue/PR reçues)')
 })
 
-test('PR 面板：PR 类型显示审计与对抗性审计开关（默认关，hint 可读）', () => {
+test('Panneau PR : le type PR affiche les interrupteurs d’audit et d’audit adversarial (éteints par défaut, hint lisible)', () => {
   const nodes = renderPrFormFields({ intervalSec: '60', watchKind: 'pr' })
   for (const label of ['审计', '对抗性审计']) {
     const toggle = toggleOf(nodes, label)
-    assert.ok(toggle, 'PR 类型必须显示「' + label + '」开关')
-    assert.equal(toggle.props['aria-checked'], false, label + ' 默认必须关闭')
+    assert.ok(toggle, 'Le type PR doit afficher l’interrupteur « ' + label + ' »')
+    assert.equal(toggle.props['aria-checked'], false, label + ' doit être éteint par défaut')
   }
   const tip = (text) => nodes.some((node) => node.type === 'button' && node.props['aria-label'] === text)
-  assert.ok(tip('修改后先自审一遍再提交'), '「审计」的 hint 必须能被读屏读到')
-  assert.ok(tip('专门挑刺：假设这段代码一定有 bug'), '「对抗性审计」的 hint 必须能被读屏读到')
+  assert.ok(tip('修改后先自审一遍再提交'), 'Le hint de « 审计 » (audit) doit être lisible par le lecteur d’écran')
+  assert.ok(tip('专门挑刺：假设这段代码一定有 bug'), 'Le hint de « 对抗性审计 » (audit adversarial) doit être lisible par le lecteur d’écran')
 })
 
-test('PR 面板：Issue 类型不显示审计三项，监控类型仍在', () => {
+test('Panneau PR : le type Issue n’affiche pas les trois éléments d’audit, le type de surveillance reste', () => {
   const nodes = renderPrFormFields({ intervalSec: '60', watchKind: 'issue' })
   assert.equal(toggleOf(nodes, '审计'), undefined)
   assert.equal(toggleOf(nodes, '对抗性审计'), undefined)
   assert.equal(segmented(nodes, '执行方式'), undefined)
-  assert.ok(segmented(nodes, '监控类型'), '监控类型本身与类型无关，必须始终可见')
+  assert.ok(segmented(nodes, '监控类型'), 'Le type de surveillance lui-même ne dépend pas du type, il doit toujours être visible')
 })
 
-test('PR 面板：两个审计都关时执行方式置灰，值仍读得出来', () => {
+test('Panneau PR : quand les deux audits sont éteints, le mode d’exécution est grisé, la valeur reste lisible', () => {
   const nodes = renderPrFormFields({
     intervalSec: '60', watchKind: 'pr', audit: false, adversarialAudit: false, auditMode: 'subagent',
   })
   const segments = segmentButtons(segmented(nodes, '执行方式'))
   assert.deepEqual(segments.map((node) => a11yText(node)), ['当前会话', '子代理'])
-  assert.ok(segments.every((node) => node.props.disabled === true), '两个审计都关时执行方式必须不可点')
-  assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], '置灰不是隐藏：选中值照常渲染')
+  assert.ok(segments.every((node) => node.props.disabled === true), 'Quand les deux audits sont éteints, le mode d’exécution doit être non cliquable')
+  assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], 'Griser n’est pas masquer : la valeur sélectionnée est rendue normalement')
 })
 
-test('PR 面板：任一审计开启后执行方式可点，点击写回 auditMode', () => {
+test('Panneau PR : dès qu’un audit est activé, le mode d’exécution est cliquable, le clic réécrit auditMode', () => {
   for (const [name, flags] of [['审计开', { audit: true }], ['对抗性审计开', { adversarialAudit: true }]]) {
     const changes = []
     const nodes = renderPrFormFields(
@@ -3404,22 +3404,22 @@ test('PR 面板：任一审计开启后执行方式可点，点击写回 auditMo
       (key, next) => changes.push([key, next]),
     )
     const segments = segmentButtons(segmented(nodes, '执行方式'))
-    assert.ok(segments.every((node) => node.props.disabled === false), name + ' 时执行方式必须可点')
+    assert.ok(segments.every((node) => node.props.disabled === false), name + ' : le mode d’exécution doit être cliquable')
     segments[0].props.onClick()
-    assert.deepEqual(changes, [['auditMode', 'inline']], name + ' 时点「当前会话」必须把 auditMode 改成 inline')
+    assert.deepEqual(changes, [['auditMode', 'inline']], name + ' : le clic sur « 当前会话 » (session courante) doit passer auditMode à inline')
   }
 })
 
-test('PR 面板：整表 disabled（无会话）时监控类型与执行方式一起不可点', () => {
+test('Panneau PR : formulaire entier disabled (sans session), le type de surveillance et le mode d’exécution sont ensemble non cliquables', () => {
   const nodes = renderPrFormFields(
     { intervalSec: '60', watchKind: 'pr', audit: true, auditMode: 'inline' }, undefined, true,
   )
   assert.ok(segmentButtons(segmented(nodes, '监控类型')).every((node) => node.props.disabled === true),
-    'disabledWhen 不能绕过整表 disabled —— 两处必须统一')
+    'disabledWhen ne doit pas contourner le disabled de tout le formulaire — les deux doivent être unifiés')
   assert.ok(segmentButtons(segmented(nodes, '执行方式')).every((node) => node.props.disabled === true))
 })
 
-test('PR 面板：打开已有 PR 类型 watcher 时四项的值来自服务端快照', () => {
+test('Panneau PR : à l’ouverture d’un watcher de type PR existant, les quatre valeurs viennent du snapshot serveur', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
   const item = watcher('a/b', {
@@ -3430,17 +3430,17 @@ test('PR 面板：打开已有 PR 类型 watcher 时四项的值来自服务端�
     body: { sessionGoal: null, sessionTitle: '会话', credentials: {}, watchers: [item] },
   }
   const nodes = walk(render(desk, deskQueue(snapshot, 'pr:a/b#session-a/b'), { sessionId: 'session-a/b' }))
-  // 值初始化在 watcherValuesFrom：kind/audit/auditMode 必须原样映射到四个字段。
+  // L’initialisation des valeurs est dans watcherValuesFrom : kind/audit/auditMode doivent être mappés tels quels sur les quatre champs.
   assert.deepEqual(segmentButtons(segmented(nodes, '监控类型'), '监控类型').map((node) => node.props['aria-checked']),
-    [false, true], 'watcher.kind=pr 必须选中「对外发出的 PR」')
-  assert.equal(toggleOf(nodes, '审计').props['aria-checked'], true, 'audit:true 必须点亮「审计」')
-  assert.equal(toggleOf(nodes, '对抗性审计').props['aria-checked'], false, 'adversarialAudit 缺省必须关闭')
+    [false, true], 'watcher.kind=pr doit sélectionner « 对外发出的 PR »')
+  assert.equal(toggleOf(nodes, '审计').props['aria-checked'], true, 'audit:true doit allumer « 审计 » (audit)')
+  assert.equal(toggleOf(nodes, '对抗性审计').props['aria-checked'], false, 'adversarialAudit par défaut doit être éteint')
   const mode = segmentButtons(segmented(nodes, '执行方式'), '执行方式')
-  assert.deepEqual(mode.map((node) => node.props['aria-checked']), [true, false], 'auditMode:inline 必须选中「当前会话」')
-  assert.ok(mode.every((node) => node.props.disabled === false), '审计开着时执行方式必须可点')
+  assert.deepEqual(mode.map((node) => node.props['aria-checked']), [true, false], 'auditMode:inline doit sélectionner « 当前会话 » (session courante)')
+  assert.ok(mode.every((node) => node.props.disabled === false), 'Quand l’audit est allumé, le mode d’exécution doit être cliquable')
 })
 
-test('W13：总览/判定/触发/设置的每个 Section 标题都是 h2，视觉 class 保留', () => {
+test('W13 : chaque titre de Section de la vue d’ensemble/jugement/déclenchement/réglages est un h2, les classes visuelles sont conservées', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((item) => item.opts.name === 'main' && item.opts.key === 'session-superagent')
   const snap = raceSnapshot()
@@ -3451,12 +3451,12 @@ test('W13：总览/判定/触发/设置的每个 Section 标题都是 h2，视�
     const nodes = walk(render(desk, queue))
     const headings = nodes.filter((node) => node.props && node.props.className === 'dt-section-title')
     assert.ok(headings.length > 0, tab + '/' + (section || '') + ' 至少有一个 Section')
-    assert.ok(headings.every((node) => node.type === 'h2'), tab + '/' + (section || '') + ' 存在非 h2 Section 标题')
-    assert.ok(nodes.some((node) => node.type === 'h1'), '页面必须保留 h1→h2 层级')
+    assert.ok(headings.every((node) => node.type === 'h2'), tab + '/' + (section || '') + ' : il existe un titre de Section non h2')
+    assert.ok(nodes.some((node) => node.type === 'h1'), 'La page doit conserver la hiérarchie h1→h2')
   }
 })
 
-test('W14：追溯、首败/stale、持久操作与更新失败均有独立 alert，恢复后移除', () => {
+test('W14 : la remontée, le premier échec/stale, les actions persistantes et l’échec de mise à jour ont chacun un alert indépendant, retiré après rétablissement', () => {
   const { internals } = loadA11yInternals()
   const trace = walk(internals.TraceTimeline({ payload: { error: 'trace failed' } }))
   assert.equal(trace[0].props.role, 'alert')
@@ -3469,33 +3469,31 @@ test('W14：追溯、首败/stale、持久操作与更新失败均有独立 aler
   let nodes = walk(render(desk, queue))
   for (const message of ['连不上宿主', 'save failed']) {
     const alert = nodes.find((node) => node.props && node.props && node.props.role === 'alert' && a11yText(node).includes(message))
-    assert.ok(alert, '缺少持久错误 alert：' + message)
+    assert.ok(alert, 'L’alert d’erreur persistante manque : ' + message)
     assert.equal(alert.props['aria-atomic'], 'true')
   }
   const page = nodes.find((node) => node.props && node.props.className === 'dt-page')
-  assert.equal(page.props['aria-live'], undefined, '不能把整页设为 live，轮询会反复播报')
+  assert.equal(page.props['aria-live'], undefined, 'Ne pas mettre toute la page en live, la sondage répéterait les annonces')
 
   const updateQueue = deskQueue(raceSnapshot(), null, {}, 'settings')
   updateQueue[12] = { current: '0.9.286', latest: null, hasUpdate: false, error: 'npm failed' }
   updateQueue[14] = 'update'
   nodes = walk(render(desk, updateQueue))
   const updateAlerts = nodes.filter((node) => node.props && node.props && node.props.role === 'alert' && a11yText(node).includes('npm failed'))
-  assert.equal(updateAlerts.length, 1, '同一次更新失败只能有一个 alert')
+  assert.equal(updateAlerts.length, 1, 'Un même échec de mise à jour ne doit avoir qu’un seul alert')
 })
 
-// ── W15–W17：fallback 可访问性定向桩 ────────────────────────────────
-// panel-harness 的 useEffect 是空实现、hook 槽位也不持久，量不了「一次 Escape 关几层」。
-// 这里单独做一个小桩：持久化 hook 槽位、真的执行/清理 effect、记录 document 上的
-// capture/bubble 监听，才能复现 Modal 与 Orbit 的同一事件竞争。
+// ── W15–W17 : stubs ciblés d’accessibilité du fallback ──────────────
+// Le useEffect du panel-harness est une implémentation vide et les slots de hook ne persistent pas : impossible de mesurer « combien de niveaux une Escape ferme ».
+// Ici, un petit stub à part : slots de hook persistants, effects réellement exécutés/nettoyés, écouteurs capture/bubble sur document enregistrés — pour reproduire la concurrence d’un même événement entre Modal et Orbit.
 //
-// Issue #35：桩还负责回答「确认层到底挂在谁的子树下」—— 记录 createPortal 的
-// (children, container)，才能把「portal 到 body」与「留在 dock 子树里」区分开。
+// Issue #35 : le stub répond aussi à « sous quel sous-arbre la couche de confirmation est-elle accrochée » — enregistrer le (children, container) de createPortal permet de distinguer « portal vers le body » et « reste dans le sous-arbre du dock ».
 const FALLBACK_PORTAL = Symbol('react.portal')
 const HOST_ORBIT_ROW = 'dsh-disclosure-row'
 
 /**
- * Issue #35 专用展开器：宿主 DisclosureRow 把动作放在 headerAccessory 插槽，
- * 共享 walk 只走 children 会漏掉「删除」。portal 节点照常展开自己的 children。
+ * Expander dédié à l’Issue #35 : le DisclosureRow hôte place ses actions dans le slot headerAccessory ;
+ * le walk partagé, qui ne descend que dans les children, raterait « supprimer ». Les nœuds portal déploient normalement leurs propres children.
  */
 function expandHostTree(node, out = []) {
   if (node === null || node === undefined || typeof node === 'boolean') return out
@@ -3516,7 +3514,7 @@ function expandHostTree(node, out = []) {
     expandHostTree(node.props?.collapsedContent, out)
     expandHostTree(node.props?.headerAccessory, out)
   }
-  // Modal 的 description / footer 是 props 而不是 children：不展开就找不到取消/确认。
+  // La description / le footer de la Modal sont des props, pas des children : sans déploiement, annuler/confirmer est introuvable.
   if (node.props && (node.props.description !== undefined || node.props.footer !== undefined)) {
     expandHostTree(node.props.description, out)
     expandHostTree(node.props.footer, out)
@@ -3525,7 +3523,7 @@ function expandHostTree(node, out = []) {
   return out
 }
 
-/** 展开后按可见文字找按钮/文本（`#text` 也是独立节点，不能只看 node.props.children）。 */
+/** Après déploiement, chercher boutons/textes par le texte visible (`#text` est aussi un nœud indépendant ; ne pas regarder que node.props.children). */
 function labelOf(node) {
   if (node === null || node === undefined || typeof node === 'boolean') return ''
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -3536,7 +3534,7 @@ function labelOf(node) {
 function loadFallbackA11y(options = {}) {
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const needle = "    return {\n      inject: ['slots'],"
-  assert.ok(source.includes(needle), '找不到 client.js 的返回出口')
+  assert.ok(source.includes(needle), 'La sortie de retour de client.js est introuvable')
   const instrumented = source.replace(needle,
     '    window.__fallbackA11y = { FallbackInfoTip, Modal, StatusOrbit, SegmentedControl, isLocalDialogOpen: () => localDialogDepth > 0 }\n'
     + needle)
@@ -3544,12 +3542,12 @@ function loadFallbackA11y(options = {}) {
   let mod = null
   const listeners = []
   const timers = []
-  // Issue #35：portal 复现需要记录 createPortal 的 (children, container)。
+  // Issue #35 : la reproduction du portal nécessite d’enregistrer le (children, container) de createPortal.
   const portals = []
   const document = {
     activeElement: null,
-    // options.portal：body 变成「真实可挂载」的宿主（appendChild/contains 齐全）；
-    // 不传时保持原样 —— 老用例量的就是拿不到 portal 时的内联路径。
+    // options.portal : le body devient un hôte « réellement montable » (appendChild/contains complets) ;
+    // sans l’option, tout reste comme avant — les anciens cas mesurent le chemin inline quand le portal est indisponible.
     body: options.portal
       ? { nodeName: 'BODY', isConnected: true, appendChild() {}, contains() { return true } }
       : { nodeName: 'BODY', isConnected: true },
@@ -3577,8 +3575,8 @@ function loadFallbackA11y(options = {}) {
     },
     document,
     navigator: { clipboard: { writeText: async () => {} } },
-    // 状态读取永远挂着：本轮只验 Escape 分层，不让异步 loadState 改状态。
-    // 需要走真实写请求的用例（Issue #35 的确认/防重入）用 options.fetch 注入。
+    // La lecture d’état reste en attente : ce tour ne vérifie que la hiérarchie Escape, on laisse le loadState asynchrone ne pas changer l’état.
+    // Les cas nécessitant de vraies requêtes d’écriture (confirmation/anti-réentrance de l’Issue #35) sont injectés via options.fetch.
     fetch: options.fetch || (() => new Promise(() => {})),
     setInterval: () => 0,
     clearInterval() {},
@@ -3609,7 +3607,7 @@ function loadFallbackA11y(options = {}) {
       return node
     },
     isValidElement: (value) => Boolean(value && typeof value === 'object' && 'type' in value),
-    // Issue #35：只有 options.portal 时才给 createPortal；其余用例照旧走内联路径。
+    // Issue #35 : createPortal seulement avec options.portal ; les autres cas suivent comme avant le chemin inline.
     createPortal(children, containerInfo) {
       const portal = { type: FALLBACK_PORTAL, props: { children: [children] }, children, containerInfo }
       portals.push(portal)
@@ -3655,7 +3653,7 @@ function loadFallbackA11y(options = {}) {
 
   vm.createContext(sandbox)
   vm.runInContext(instrumented, sandbox)
-  assert.ok(mod, 'fallback 可访问性测试也必须执行真实 client.js')
+  assert.ok(mod, 'Le test d’accessibilité du fallback doit aussi exécuter le vrai client.js')
   mod.factory((name) => {
     if (name === 'react') return React
     if (name === '@deepseek-ai/dsh-client-ui-primitives') {
@@ -3663,14 +3661,14 @@ function loadFallbackA11y(options = {}) {
       return options.primitives
     }
     if (name === 'react-dom') {
-      // 没开 portal 的用例仍然是老宿主：require 直接失败，产品代码必须完整内联回退。
+      // Les cas sans portal restent sur l’ancien hôte : le require échoue direct, le code produit doit rétrograder entièrement en inline.
       if (!options.portal) throw new Error('MODULE_NOT_FOUND: ' + name)
       return { createPortal: React.createPortal }
     }
     throw new Error('unexpected require: ' + name)
   })
 
-  // expand 可换：host DisclosureRow 的动作在 headerAccessory 里，共享 walk 不会进去。
+  // expand est remplaçable : les actions du host DisclosureRow sont dans headerAccessory, le walk partagé n’y entre pas.
   const mount = (Component, props = {}, seed = [], expand = walk) => {
     const ctx = { slots: [...seed], cursor: 0, seen: new Set(), effects: new Map(), stateCalls: [] }
     const render = () => {
@@ -3682,7 +3680,7 @@ function loadFallbackA11y(options = {}) {
         nodes = expand(Component(props))
       } finally {
         currentCtx = null
-        // 本次渲染没再出现的 effect 视为卸载：真实 React 会在 commit 后跑清理。
+        // Les effects qui ne réapparaissent pas à ce rendu sont considérés démontés : le vrai React exécute le nettoyage après le commit.
         for (const [index, entry] of [...ctx.effects]) {
           if (ctx.seen.has(index)) continue
           ctx.effects.delete(index)
@@ -3702,7 +3700,7 @@ function loadFallbackA11y(options = {}) {
       ...extra,
     }
     const keydown = listeners.filter((entry) => entry.type === 'keydown')
-    // capture 先于 bubble，和真实事件分发一致。
+    // capture avant bubble, comme la vraie distribution d’événements.
     for (const entry of keydown) if (entry.capture) entry.listener(event)
     for (const entry of keydown) if (!entry.capture) entry.listener(event)
     return event
@@ -3731,7 +3729,7 @@ function infoTrigger(nodes, text) {
     && (text === undefined || node.props['aria-label'] === text))
 }
 
-test('W15：fallback Tooltip 有稳定 id 与 aria-describedby，Escape 关闭且焦点留在 trigger', () => {
+test('W15 : le Tooltip du fallback a un id stable et aria-describedby ; Escape ferme et le focus reste sur le trigger', () => {
   const HOST_WITHOUT_TOOLTIP = { Modal: 'm', Toast: 't', IconWarningOutlineMedium: 'w' }
   for (const primitives of [undefined, HOST_WITHOUT_TOOLTIP]) {
     const client = loadFallbackA11y({ primitives })
@@ -3739,49 +3737,49 @@ test('W15：fallback Tooltip 有稳定 id 与 aria-describedby，Escape 关闭�
     const tip = client.mount(client.internals.FallbackInfoTip, { text, icon: 'alert', warn: true })
     let nodes = tip.render()
     let trigger = infoTrigger(nodes, text)[0]
-    assert.ok(trigger, 'fallback 缺原 trigger')
-    assert.equal(trigger.props['aria-describedby'], undefined, '关闭时不得保留 describedby')
+    assert.ok(trigger, 'Au fallback, le trigger d’origine manque')
+    assert.equal(trigger.props['aria-describedby'], undefined, 'Fermé, describedby ne doit pas être conservé')
     assert.equal(tipNodes(nodes).length, 0)
 
     trigger.props.onClick()
     nodes = tip.render()
     trigger = infoTrigger(nodes, text)[0]
     let bubble = tipNodes(nodes)[0]
-    assert.ok(bubble, '点击后必须显示本地气泡')
-    assert.ok(bubble.props.id, 'tooltip 必须有稳定 id')
-    assert.equal(trigger.props['aria-describedby'], bubble.props.id, '打开时 trigger 必须关联 tooltip id')
+    assert.ok(bubble, 'Après le clic, la bulle locale doit s’afficher')
+    assert.ok(bubble.props.id, 'Le tooltip doit avoir un id stable')
+    assert.equal(trigger.props['aria-describedby'], bubble.props.id, 'Ouvert, le trigger doit être associé à l’id du tooltip')
     assert.equal(trigger.props['aria-expanded'], true)
     const firstId = bubble.props.id
 
-    // Escape：preventDefault、关闭、焦点仍在 trigger 上。
+    // Escape : preventDefault, fermeture, le focus reste sur le trigger.
     const triggerNode = { name: 'trigger', isConnected: true }
     client.document.activeElement = triggerNode
     let prevented = 0
     trigger.props.onKeyDown({ key: 'Escape', repeat: false, preventDefault() { prevented += 1 } })
-    assert.equal(prevented, 1, 'Escape 必须 preventDefault')
-    assert.equal(client.document.activeElement, triggerNode, 'Escape 后焦点必须留在 trigger')
+    assert.equal(prevented, 1, 'Escape doit preventDefault')
+    assert.equal(client.document.activeElement, triggerNode, 'Après Escape, le focus doit rester sur le trigger')
     nodes = tip.render()
     trigger = infoTrigger(nodes, text)[0]
-    assert.equal(tipNodes(nodes).length, 0, 'Escape 必须关闭气泡')
+    assert.equal(tipNodes(nodes).length, 0, 'Escape doit fermer la bulle')
     assert.equal(trigger.props['aria-expanded'], false)
-    assert.equal(trigger.props['aria-describedby'], undefined, '关闭后必须清除 describedby')
+    assert.equal(trigger.props['aria-describedby'], undefined, 'Après fermeture, describedby doit être effacé')
 
-    // 再打开：同一 trigger 的 id 必须稳定，不能每次重建。
+    // Rouvrir : l’id du même trigger doit rester stable, pas de reconstruction à chaque fois.
     trigger.props.onClick()
     nodes = tip.render()
     bubble = tipNodes(nodes)[0]
-    assert.equal(bubble.props.id, firstId, '同一 trigger 反复打开必须复用同一个 tooltip id')
+    assert.equal(bubble.props.id, firstId, 'Des ouvertures répétées du même trigger doivent réutiliser le même id de tooltip')
 
-    // blur 仍是原有关闭路径，并同步清关联。
+    // blur reste le chemin de fermeture existant et efface aussi l’association.
     trigger = infoTrigger(nodes, text)[0]
     trigger.props.onBlur()
     nodes = tip.render()
-    assert.equal(tipNodes(nodes).length, 0, 'blur 必须继续关闭气泡')
+    assert.equal(tipNodes(nodes).length, 0, 'blur doit continuer à fermer la bulle')
     assert.equal(infoTrigger(nodes, text)[0].props['aria-describedby'], undefined)
   }
 })
 
-test('W16：fallback 确认 Modal 独占 Escape，底层 Orbit 不同时关闭且焦点回 opener', () => {
+test('W16 : la Modal de confirmation du fallback occupe Escape seule ; l’Orbit en dessous ne se ferme pas en même temps et le focus revient à l’opener', () => {
   const client = loadFallbackA11y()
   const list = [watcher('a/b', { id: 'a/b#s1', title: '会话 a/b', intervalSec: 30 })]
   // StatusOrbit hooks：watchers / orbitError / open / anchor（再往后是 refs 和 effects）。
@@ -3790,43 +3788,43 @@ test('W16：fallback 确认 Modal 独占 Escape，底层 Orbit 不同时关闭�
   const opener = { name: 'delete-opener', isConnected: true, focus() { client.document.activeElement = this } }
   client.document.activeElement = opener
   const deleteButton = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '删除')
-  assert.ok(deleteButton, 'fallback 弹层缺删除按钮')
+  assert.ok(deleteButton, 'La couche du fallback n’a pas de bouton de suppression')
   deleteButton.props.onClick()
   nodes = orbit.render()
   const dialog = nodes.find((node) => node.props && node.props.role === 'dialog'
     && String(node.props.className || '').includes('dt-modal'))
-  assert.ok(dialog, '点删除必须打开本地确认 Modal')
-  assert.equal(client.internals.isLocalDialogOpen(), true, 'Modal 打开期间必须登记为最上层对话框')
+  assert.ok(dialog, 'Le clic sur supprimer doit ouvrir la Modal de confirmation locale')
+  assert.equal(client.internals.isLocalDialogOpen(), true, 'Pendant l’ouverture de la Modal, elle doit être enregistrée comme dialogue du plus haut niveau')
 
-  // 背板/取消的 mousedown 也不得穿透：Modal 层还在时 Orbit 不处理外点关闭。
+  // Le mousedown du fond/annulation ne doit pas non plus transpercer : tant que la couche Modal est là, l’Orbit ne traite pas la fermeture par clic extérieur.
   const mousedown = client.listeners.filter((entry) => entry.type === 'mousedown' && entry.capture)
-  assert.equal(mousedown.length, 1, 'Orbit 打开时必须登记 capture mousedown')
+  assert.equal(mousedown.length, 1, 'Ouvert, l’Orbit doit enregistrer le capture mousedown')
   orbit.stateCalls.length = 0
   mousedown[0].listener({ target: {}, preventDefault() {} })
   assert.ok(!orbit.stateCalls.some((call) => call.index === 2 && call.next === false),
-    'Modal 打开时点击背板不得同时关闭底层 Orbit')
+    'Modal ouverte, le clic sur le fond ne doit pas fermer en même temps l’Orbit en dessous')
 
   orbit.stateCalls.length = 0
   const escaped = client.dispatchEscape()
-  assert.equal(escaped.defaultPrevented, true, 'Modal 必须消费这次 Escape')
-  assert.ok(orbit.stateCalls.some((call) => call.index !== 2 && call.next === false), '第一次 Escape 必须关闭 Modal')
+  assert.equal(escaped.defaultPrevented, true, 'La Modal doit consommer cet Escape')
+  assert.ok(orbit.stateCalls.some((call) => call.index !== 2 && call.next === false), 'Le premier Escape doit fermer la Modal')
   assert.ok(!orbit.stateCalls.some((call) => call.index === 2 && call.next === false),
-    '底层 Orbit 不得同时关闭：' + JSON.stringify(orbit.stateCalls))
+    'L’Orbit en dessous ne doit pas se fermer en même temps : ' + JSON.stringify(orbit.stateCalls))
 
   nodes = orbit.render()
-  assert.equal(client.internals.isLocalDialogOpen(), false, 'Modal 关闭后必须释放层级')
+  assert.equal(client.internals.isLocalDialogOpen(), false, 'Après fermeture de la Modal, le niveau doit être libéré')
   assert.equal(nodes.filter((node) => node.props && String(node.props.className || '').includes('dt-modal')).length, 0,
-    'Modal 关闭后不得残留对话框')
-  assert.equal(client.document.activeElement, opener, 'Modal 关闭后焦点必须回到 opener')
+    'Après fermeture de la Modal, aucun dialogue ne doit traîner')
+  assert.equal(client.document.activeElement, opener, 'Après fermeture de la Modal, le focus doit revenir à l’opener')
 
-  // 第二次 Escape 才轮到 Orbit；一次按键只能关一层。
+  // Le second Escape revient à l’Orbit ; une touche ne ferme qu’un seul niveau.
   orbit.stateCalls.length = 0
   client.dispatchEscape()
   assert.ok(orbit.stateCalls.some((call) => call.index === 2 && call.next === false),
-    '第二次 Escape 应关闭底层 Orbit')
+    'Le second Escape doit fermer l’Orbit en dessous')
 })
 
-test('Issue #35：dock 内删除确认层必须 portal 到 document.body（取消/确认/Escape/Tab/防重入）', async () => {
+test('Issue #35 : la couche de confirmation de suppression dans le dock doit être portalée vers document.body (annuler/confirmer/Escape/Tab/anti-réentrance)', async () => {
   const row = watcher('a/b', { id: 'a/b#s1', sessionId: 'session-a/b', title: '会话 a/b' })
   const primitives = {
     MenuSurface: 'dsh-menu-surface',
@@ -3834,7 +3832,7 @@ test('Issue #35：dock 内删除确认层必须 portal 到 document.body（取�
     useAnchoredPosition: () => ({ left: 32, top: 48 }),
     useDismissOnOutsidePointer: () => {},
   }
-  // 只把 /watch 记成写请求；/state 正常回 watcher，让异步 loadState 有确定结果。
+  // Enregistrer seulement /watch comme requête d’écriture ; /state renvoie normalement les watchers, pour que le loadState asynchrone ait un résultat déterministe.
   const writes = []
   const okResponse = (body) => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(body) })
   const client = loadFallbackA11y({
@@ -3858,18 +3856,18 @@ test('Issue #35：dock 内删除确认层必须 portal 到 document.body（取�
   const modalRoots = (list) => list.filter((node) => node.props && node.props.className === 'dt-modal-root')
   const byLabel = (list, label) => list.find((node) => node.type === 'button' && node.props['aria-label'] === label)
 
-  // 打开一次确认层：点「删除」→ 先关 orbit → 再由 StatusOrbit 持有 ConfirmDialog。
+  // Ouvrir une fois la couche de confirmation : clic sur « supprimer » → fermer d’abord l’orbit → puis StatusOrbit détient le ConfirmDialog.
   const openConfirm = () => {
-    // 取消/确认后 orbit 已经关闭；再次删除要先像用户那样把弹层重新打开。
+    // Après annuler/confirmer, l’orbit est déjà fermé ; pour supprimer à nouveau, rouvrir la couche comme le ferait l’utilisateur.
     if (!nodes.some((node) => node.type === 'button' && node.props['aria-label'] === '删除')) {
       const trigger = nodes.find((node) => node.type === 'button'
         && String(node.props.className || '').includes('sa-orbit-trigger'))
-      assert.ok(trigger, '缺 orbit 圆环触发器')
+      assert.ok(trigger, 'Le trigger d’anneau de l’orbit manque')
       trigger.props.onClick()
       nodes = orbit.render()
     }
     const deleteButton = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '删除')
-    assert.ok(deleteButton, 'DSH 弹层缺删除按钮')
+    assert.ok(deleteButton, 'La couche DSH n’a pas de bouton de suppression')
     client.document.activeElement = opener
     deleteButton.props.onClick()
     const before = client.portals.length
@@ -3877,39 +3875,39 @@ test('Issue #35：dock 内删除确认层必须 portal 到 document.body（取�
     return client.portals.slice(before)
   }
 
-  // ① 结构：确认层必须不是 dock 子树的一部分。
+  // ① Structure : la couche de confirmation ne doit pas faire partie du sous-arbre du dock.
   const created = openConfirm()
-  assert.equal(modalRoots(nodes).length, 1, '确认层必须有唯一 dt-modal-root')
+  assert.equal(modalRoots(nodes).length, 1, 'La couche de confirmation doit avoir un dt-modal-root unique')
   assert.equal(created.length, 1,
-    'Issue #35 复现：旧实现没有 createPortal，dt-modal-root 直接挂在 StatusOrbit 子树里，'
-    + '落进 composer dock 的 transform/contain 祖先 —— fixed 以祖先为包含块并被裁掉，footer 点不到')
-  assert.strictEqual(created[0].containerInfo, client.document.body, '确认层 portal 容器必须是 document.body')
-  assert.equal(modalRoots(expandHostTree(created[0].children)).length, 1, 'dt-modal-root 必须在 body portal 的子树里')
+    'Reproduction de l’Issue #35 : l’ancienne implémentation n’avait pas de createPortal, le dt-modal-root était accroché directement dans le sous-arbre de StatusOrbit, '
+    + 'tombant dans les ancêtres transform/contain du composer dock — le fixed prenait l’ancêtre comme bloc conteneur et était rogné, le footer injoignable')
+  assert.strictEqual(created[0].containerInfo, client.document.body, 'Le conteneur portal de la couche de confirmation doit être document.body')
+  assert.equal(modalRoots(expandHostTree(created[0].children)).length, 1, 'Le dt-modal-root doit être dans le sous-arbre du portal body')
 
-  // ② 取消：关闭确认层、不写请求、焦点归还 opener。
+  // ② Annuler : fermer la couche de confirmation, aucune requête d’écriture, le focus revient à l’opener.
   const cancel = nodes.find((node) => node.type === 'button' && labelOf(node) === '取消')
-  assert.ok(cancel, '确认层缺「取消」')
+  assert.ok(cancel, 'La couche de confirmation n’a pas « 取消 » (annuler)')
   cancel.props.onClick()
   nodes = orbit.render()
-  assert.equal(modalRoots(nodes).length, 0, '取消后确认层必须卸载')
-  assert.equal(writes.length, 0, '取消不得发任何写请求')
-  assert.equal(client.document.activeElement, opener, '取消后焦点必须归还打开确认层的元素')
+  assert.equal(modalRoots(nodes).length, 0, 'Après annulation, la couche de confirmation doit être démontée')
+  assert.equal(writes.length, 0, 'L’annulation ne doit émettre aucune requête d’écriture')
+  assert.equal(client.document.activeElement, opener, 'Après annulation, le focus doit revenir à l’élément qui a ouvert la couche de confirmation')
 
-  // ③ Escape：只关确认层，焦点同样归还。
+  // ③ Escape : ne fermer que la couche de confirmation, le focus revient aussi.
   openConfirm()
   client.portals.length = 0
   const escaped = client.dispatchEscape()
-  assert.equal(escaped.defaultPrevented, true, '确认层的 Escape 必须被消费')
+  assert.equal(escaped.defaultPrevented, true, 'L’Escape de la couche de confirmation doit être consommé')
   nodes = orbit.render()
-  assert.equal(modalRoots(nodes).length, 0, 'Escape 后确认层必须关闭')
-  assert.equal(client.document.activeElement, opener, 'Escape 后焦点必须归还 opener')
-  assert.equal(writes.length, 0, 'Escape 不得发写请求')
+  assert.equal(modalRoots(nodes).length, 0, 'Après Escape, la couche de confirmation doit être fermée')
+  assert.equal(client.document.activeElement, opener, 'Après Escape, le focus doit revenir à l’opener')
+  assert.equal(writes.length, 0, 'Escape ne doit pas émettre de requête d’écriture')
 
-  // ④ Tab 圈：portal 不改变键盘语义，Tab/Shift+Tab 只能在 dialog 内循环。
+  // ④ Cycle Tab : le portal ne change pas la sémantique clavier ; Tab/Shift+Tab ne cyclent que dans le dialog.
   openConfirm()
   const dialog = nodes.find((node) => node.props && node.props.role === 'dialog'
     && String(node.props.className || '').includes('dt-modal'))
-  assert.ok(dialog && dialog.props.ref, '确认层缺 dialog ref，无法验证 Tab 圈')
+  assert.ok(dialog && dialog.props.ref, 'La couche de confirmation n’a pas de ref dialog, impossible de vérifier le cycle Tab')
   const makeFocusable = (name) => ({
     name,
     focused: 0,
@@ -3926,51 +3924,51 @@ test('Issue #35：dock 内删除确认层必须 portal 到 document.body（取�
   dialog.props.ref.current = fakeDialog
   client.document.activeElement = dialogConfirm
   const tab = client.dispatchKey('Tab', { shiftKey: false })
-  assert.equal(tab.defaultPrevented, true, '焦点在最后一个按钮时 Tab 必须被拦下')
-  assert.equal(dialogClose.focused, 1, 'Tab 必须绕回第一个按钮')
+  assert.equal(tab.defaultPrevented, true, 'Focus sur le dernier bouton : Tab doit être intercepté')
+  assert.equal(dialogClose.focused, 1, 'Tab doit revenir au premier bouton')
   client.document.activeElement = dialogClose
   const shiftTab = client.dispatchKey('Tab', { shiftKey: true })
-  assert.equal(shiftTab.defaultPrevented, true, '焦点在第一个按钮时 Shift+Tab 必须被拦下')
-  assert.equal(dialogConfirm.focused, 1, 'Shift+Tab 必须绕到最后一个按钮')
+  assert.equal(shiftTab.defaultPrevented, true, 'Focus sur le premier bouton : Shift+Tab doit être intercepté')
+  assert.equal(dialogConfirm.focused, 1, 'Shift+Tab doit aller au dernier bouton')
   client.document.activeElement = dialogCancel
 
-  // ⑤ 确认：busy 期间按钮显示进行中、二次点击被挡住，只发一次 delete。
+  // ⑤ Confirmer : pendant le busy, le bouton affiche l’état en cours, le second clic est bloqué, un seul delete émis.
   const confirmButton = byLabel(nodes, '确认删除')
-  assert.ok(confirmButton, '确认层缺「确认删除」')
+  assert.ok(confirmButton, 'La couche de confirmation n’a pas « 确认删除 » (confirmer la suppression)')
   const firstClick = confirmButton.props.onClick()
   const midNodes = orbit.render()
   const busyButton = byLabel(midNodes, '确认删除')
-  assert.equal(labelOf(busyButton), '删除中…', 'busy 期间按钮必须显示进行中文案')
-  assert.equal(busyButton.props['aria-busy'], 'true', 'busy 期间必须标 aria-busy')
+  assert.equal(labelOf(busyButton), '删除中…', 'Pendant le busy, le bouton doit afficher le texte d’état en cours')
+  assert.equal(busyButton.props['aria-busy'], 'true', 'Pendant le busy, aria-busy doit être marqué')
   const secondClick = confirmButton.props.onClick()
-  assert.equal(await secondClick, false, 'busy 期间二次确认必须被挡住（防重入）')
-  assert.equal(await firstClick, true, '第一次确认必须完成')
-  assert.equal(writes.length, 1, 'busy 防重入：只允许一次 delete 请求')
+  assert.equal(await secondClick, false, 'Pendant le busy, la seconde confirmation doit être bloquée (anti-réentrance)')
+  assert.equal(await firstClick, true, 'La première confirmation doit aboutir')
+  assert.equal(writes.length, 1, 'Anti-réentrance busy : une seule requête delete autorisée')
   assert.equal(writes[0].init.method, 'POST')
   assert.deepEqual(JSON.parse(writes[0].init.body), { action: 'delete', id: 'a/b#s1' })
   nodes = orbit.render()
-  assert.equal(modalRoots(nodes).length, 0, '确认成功后确认层必须关闭')
+  assert.equal(modalRoots(nodes).length, 0, 'Après confirmation réussie, la couche de confirmation doit être fermée')
 })
 
-test('Orbit 小视口删除确认 Modal 自身可滚动且 header/description/footer 不收缩', () => {
-  // DOM 几何红→绿证据在 verify-panel-chromium.mjs；这里钉住同源 CSS，防止以后又改回 hidden。
+test('Petit viewport Orbit : la Modal de confirmation de suppression est défilable elle-même et header/description/footer ne rétrécissent pas', () => {
+  // La preuve géométrique DOM rouge→verte est dans verify-panel-chromium.mjs ; ici on fixe le CSS de la même source pour éviter qu’on ne repasse à hidden plus tard.
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const marker = '    const PORTED_CSS = '
   const start = source.indexOf(marker) + marker.length
   const end = source.indexOf(';\n\n    /** 把移植', start)
-  assert.ok(start >= marker.length && end > start, '必须读到真实 PORTED_CSS')
+  assert.ok(start >= marker.length && end > start, 'Le vrai PORTED_CSS doit être lu')
   const rules = JSON.parse(source.slice(start, end)).split('\n')
   const modal = rules.find((rule) => rule.startsWith('.dt-modal {'))
-  assert.ok(modal, '缺 .dt-modal 规则')
-  assert.ok(modal.includes('overflow-y: auto'), '无 body 的删除确认必须能滚动整个 dialog')
-  assert.ok(!modal.includes('overflow: hidden'), 'overflow:hidden 会把 footer 裁出小视口且不可滚动')
+  assert.ok(modal, 'La règle .dt-modal manque')
+  assert.ok(modal.includes('overflow-y: auto'), 'La confirmation de suppression sans body doit pouvoir faire défiler tout le dialog')
+  assert.ok(!modal.includes('overflow: hidden'), 'overflow:hidden rognait le footer hors du petit viewport, sans défilement possible')
   const fixed = rules.find((rule) => rule.startsWith('.dt-modal-header, .dt-modal-description, .dt-modal-footer {'))
-  assert.ok(fixed?.includes('flex-shrink: 0'), 'header/description/footer 不得被 flex 压缩后裁掉')
+  assert.ok(fixed?.includes('flex-shrink: 0'), 'header/description/footer ne doivent pas être comprimés puis rognés par flex')
   const body = rules.find((rule) => rule.startsWith('.dt-modal-body {'))
-  assert.ok(body?.includes('min-height: 0') && body.includes('overflow: auto'), '既有 body 滚动语义必须保留')
+  assert.ok(body?.includes('min-height: 0') && body.includes('overflow: auto'), 'La sémantique de défilement du body existante doit être conservée')
 })
 
-test('W17：fallback Toast 以 item.id 为 key，连续通知重新挂载且 hold 与 timer 对齐', () => {
+test('W17 : le Toast du fallback utilise item.id comme clé ; les notifications successives se remontent et hold/timer sont alignés', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((item) => item.opts.name === 'main' && item.opts.key === 'session-superagent')
   const snapshot = {
@@ -3985,20 +3983,20 @@ test('W17：fallback Toast 以 item.id 为 key，连续通知重新挂载且 hol
     queue[7] = item
     const nodes = walk(render(desk, queue))
     const toast = nodes.find((node) => String(node.props?.className || '').split(/\s+/).includes('dt-toast'))
-    assert.ok(toast, '缺 fallback Toast：' + JSON.stringify(item))
+    assert.ok(toast, 'Le Toast du fallback manque : ' + JSON.stringify(item))
     return toast
   }
   const first = toastOf({ id: 'toast-a', text: '第一条', tone: 'success' })
-  assert.equal(first.key, 'toast-a', 'fallback Toast 必须用 item.id 作为 React key')
-  assert.equal(first.props.key, undefined, 'React key 不应留在 props')
-  assert.equal(first.props.style['--dt-toast-hold'], '3000ms', 'CSS hold 必须与 4000ms timer 对齐（3000 + 1000 fade）')
+  assert.equal(first.key, 'toast-a', 'Le Toast du fallback doit utiliser item.id comme clé React')
+  assert.equal(first.props.key, undefined, 'La clé React ne doit pas rester dans les props')
+  assert.equal(first.props.style['--dt-toast-hold'], '3000ms', 'Le hold CSS doit s’aligner sur le timer 4000 ms (3000 + 1000 de fade)')
 
   const second = toastOf({ id: 'toast-b', text: '第二条', tone: 'error' })
   assert.equal(second.key, 'toast-b')
-  assert.notEqual(first.key, second.key, '连续两条通知必须换 key 才能重启动画')
+  assert.notEqual(first.key, second.key, 'Deux notifications successives doivent changer de clé pour relancer l’animation')
 })
 
-test('W14：同文轮询失败复用 snap，不重建读取 alert；新错误仍可更新', async () => {
+test('W14 : un échec de sondage au texte identique réutilise le snap, sans reconstruire l’alert de lecture ; une nouvelle erreur peut toujours se mettre à jour', async () => {
   let attempt = 0
   const panel = loadStatefulPanel({
     queue: deskQueue(raceSnapshot()),
@@ -4013,13 +4011,13 @@ test('W14：同文轮询失败复用 snap，不重建读取 alert；新错误仍
   const first = panel.snap()
   assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('same failure')))
   await refresh.props.onClick()
-  assert.strictEqual(panel.snap(), first, '同文同状态失败必须返回 prev，避免轮询重播')
+  assert.strictEqual(panel.snap(), first, 'Un échec au même texte et au même état doit renvoyer prev, pour éviter que la sondage ne répète')
   await refresh.props.onClick()
-  assert.notStrictEqual(panel.snap(), first, '错误文本变化仍是新通知')
+  assert.notStrictEqual(panel.snap(), first, 'Un changement de texte d’erreur reste une nouvelle notification')
   assert.equal(panel.snap().error, 'changed failure')
 })
 
-test('W14：更新检查失败有 alert，重新检查成功后移除', async () => {
+test('W14 : l’échec de vérification de mise à jour a un alert, retiré après une nouvelle vérification réussie', async () => {
   let attempt = 0
   const queue = deskQueue(raceSnapshot(), null, {}, 'settings')
   queue[14] = 'update'
@@ -4040,9 +4038,9 @@ test('W14：更新检查失败有 alert，重新检查成功后移除', async ()
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('npm failed')).length, 0)
 })
 
-// ── G3：设置 → 门禁 ─────────────────────────────────────────────────────────────
-// GET /gates 的形状照抄 lib/index.js 的四条路由：{ ok, repo, sources, config, scopes }。
-// 规则取的是 packages/dsh-gate/gates/default.json 里真实的两条 —— 断言的就是客户真会看到的文案。
+// ── G3 : réglages → gate ──────────────────────────────────────────────────────
+// La forme de GET /gates copie les quatre routes de lib/index.js : { ok, repo, sources, config, scopes }.
+// Les règles sont les deux véritables règles de packages/dsh-gate/gates/default.json — on affirme le texte que le client verra réellement.
 const GATE_SECRET_RULE = {
   id: 'secret',
   label: '禁止凭证与密钥',
@@ -4094,17 +4092,17 @@ const gateSnapshot = () => ({
     credentials: { token: 'none', sshKeyPath: 'none', ghConfigDir: 'none', giteeToken: 'none' },
     gh: { ok: true, version: '2.0' },
     defaults: { sessionMaxWakes: 12, maxWakesPerHour: 6, isolateKeepDays: 3, batchLimit: 5 },
-    // workdir 是「项目层」的仓库路径来源：门禁 POST 要带上它，服务端才知道写到哪个仓库
+    // workdir est la source du chemin du repo au niveau « projet » : le POST de gate doit l’emmener, pour que le serveur sache dans quel repo écrire
     watchers: [watcher('a/b', { id: 'a/b#s1', workdir: 'E:/work/demo' })],
   },
 })
 
 /**
- * 门禁页的状态槽 = 主面板 24 个 + GateSettings 自己的 12 个。
- * 顺序必须与 client.js 里 GateSettings 的 useState 一致（位置化队列只能在末尾追加）：
+ * Les slots d’état de la page gate = 24 du panneau principal + 12 propres à GateSettings.
+ * L’ordre doit correspondre aux useState de GateSettings dans client.js (la file positionnelle s’ajoute seulement à la fin) :
  * data / loadError / scope / draft / advanced / sample / trigger / preview / models / busy / status / pendingSwitch
  *
- * `snapshot` 用来改 /state（例如换掉 watcher 的 workdir = 换仓库）；不传就是默认快照。
+ * `snapshot` sert à changer /state (par exemple remplacer le workdir du watcher = changer de repo) ; sans l’option, snapshot par défaut.
  */
 const gateQueue = (over = {}) => {
   const queue = deskQueue(over.snapshot || gateSnapshot(), null, {}, 'settings')
@@ -4124,14 +4122,14 @@ const gateQueue = (over = {}) => {
     'pending' in over ? over.pending : null]
 }
 
-/** GateSettings 的状态槽下标（主面板 deskQueue().length 槽之后；#29 追加 gitlabToken 在末尾 → 25 槽）。
- *  切作用域/仓库的确认是第 12 槽。位置化契约：deskQueue 末尾追加槽时，这里必须同步 +1。 */
+/** Index des slots d’état de GateSettings (après les slots deskQueue().length du panneau principal ; #29 ajoute gitlabToken à la fin → 25 slots).
+ *  La confirmation de changement de portée/repo est le 12e slot. Contrat positionnel : quand deskQueue ajoute des slots à la fin, +1 ici en même temps. */
 const GATE_SLOT = {
   data: 25, loadError: 26, scope: 27, draft: 28, advanced: 29, sample: 30,
   trigger: 31, preview: 32, models: 33, busy: 34, status: 35, pendingSwitch: 36,
 }
 
-// a11yText 吃的是「树」，喂已经 walk 过的节点数组只会得到空串 —— 这里按节点取文案。
+// a11yText mange l’« arbre » ; lui donner un tableau de nœuds déjà walkés ne donne qu’une chaîne vide — ici on prend le texte par nœud.
 const gateText = (nodes) => nodes.filter((node) => node.type === '#text').map((node) => node.text).join(' | ')
 
 const gateDraft = (rules, semantic) => ({
@@ -4139,77 +4137,77 @@ const gateDraft = (rules, semantic) => ({
   semantic: semantic || { enabled: true, model: 'group/deepseek-v4.1-flash-1017', prompt: '审核提示词', off: false },
 })
 
-test('设置页左栏多了「门禁」，点它切到门禁分区', () => {
+test('La page réglages a une entrée « 门禁 » (gate) en plus ; cliquer bascule vers la section gate', () => {
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, deskQueue(gateSnapshot(), null, {}, 'settings')))
   const nav = nodes.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '门禁')
-  assert.equal(nav.length, 1, '设置页左栏要有「门禁」')
+  assert.equal(nav.length, 1, 'La page réglages doit avoir « 门禁 » (gate) dans le volet gauche')
   resetStateCalls()
   nav[0].props.onClick()
-  assert.deepEqual(stateCalls().map((call) => call.next), ['gate'], '点「门禁」要写入分区 key')
+  assert.deepEqual(stateCalls().map((call) => call.next), ['gate'], 'Cliquer sur « 门禁 » doit écrire la clé de section')
 })
 
-test('门禁作用域：默认只读，我的 / 项目可改', () => {
+test('Portées de gate : par défaut lecture seule, « mienne » et « projet » modifiables', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const readOnlyNodes = walk(render(desk, gateQueue({ scope: 'default' })))
   const readOnlySwitches = readOnlyNodes.filter((n) => n.type === 'button' && n.props.role === 'switch'
     && String(n.props.id || '').startsWith('gate-rule-'))
-  assert.equal(readOnlySwitches.length, 2, '两条规则各一个开关')
-  assert.ok(readOnlySwitches.every((node) => node.props.disabled === true), '默认层只读：规则开关都要禁用')
+  assert.equal(readOnlySwitches.length, 2, 'Un interrupteur par règle (deux au total)')
+  assert.ok(readOnlySwitches.every((node) => node.props.disabled === true), 'Portée par défaut lecture seule : les interrupteurs de règles doivent être désactivés')
   const readOnlySemantic = readOnlyNodes.filter((n) => n.type === 'button' && n.props.id === 'gate-semantic-enabled')
-  assert.equal(readOnlySemantic.length, 1, '默认层也要能看到语义复审的开关')
-  assert.equal(readOnlySemantic[0].props.disabled, true, '默认层只读：语义复审开关也禁用')
+  assert.equal(readOnlySemantic.length, 1, 'La portée par défaut doit aussi montrer l’interrupteur de revue sémantique')
+  assert.equal(readOnlySemantic[0].props.disabled, true, 'Portée par défaut lecture seule : l’interrupteur de revue sémantique est aussi désactivé')
   assert.equal(readOnlyNodes.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '保存').length, 0,
-    '默认层不能保存')
-  assert.ok(gateText(readOnlyNodes).includes('默认规则随包发布'), '默认层要说清只读')
+    'La portée par défaut ne peut pas sauvegarder')
+  assert.ok(gateText(readOnlyNodes).includes('默认规则随包发布'), 'La portée par défaut doit dire clairement que c’est lecture seule')
 
   const editable = walk(render(desk, gateQueue({ scope: 'user' })))
   const toggles = editable.filter((n) => n.type === 'button' && n.props.role === 'switch'
     && String(n.props.id || '').startsWith('gate-rule-'))
-  assert.ok(toggles.length === 2 && toggles.every((node) => node.props.disabled === false), '我的层规则开关可点')
+  assert.ok(toggles.length === 2 && toggles.every((node) => node.props.disabled === false), 'À la portée « mienne », les interrupteurs de règles sont cliquables')
   assert.equal(editable.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '保存').length, 1,
-    '我的层要有保存')
-  assert.ok(gateText(editable).includes('用户全局配置'), '我的层要说清写到哪')
-  assert.ok(gateText(editable).includes('/home/u/.dsh/state/session-superagent/gates.json'), '要把配置文件路径显示出来')
+    'La portée « mienne » doit avoir sauvegarder')
+  assert.ok(gateText(editable).includes('用户全局配置'), 'La portée « mienne » doit dire clairement où elle écrit')
+  assert.ok(gateText(editable).includes('/home/u/.dsh/state/session-superagent/gates.json'), 'Le chemin du fichier de configuration doit s’afficher')
 })
 
-test('门禁作用域切换：点「项目」写入 scope=project', () => {
+test('Changement de portée de gate : cliquer « projet » écrit scope=project', () => {
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, gateQueue({ scope: 'user' })))
   const radios = nodes.filter((n) => n.type === 'button' && n.props.role === 'radio')
   assert.deepEqual(radios.map((n) => (n.props.children || []).join('')), ['默认（只读）', '我的', '项目'],
-    '三个作用域都要有')
+    'Les trois portées doivent être là')
   resetStateCalls()
   radios[2].props.onClick()
-  assert.ok(stateCalls().some((call) => call.next === 'project'), '点「项目」要写入 scope=project')
+  assert.ok(stateCalls().some((call) => call.next === 'project'), 'Cliquer « projet » doit écrire scope=project')
   const project = walk(render(desk, gateQueue({ scope: 'project' })))
-  assert.ok(gateText(project).includes('跟着仓库走'), '项目层要说清写到哪')
-  assert.ok(gateText(project).includes('项目层只能关闭语义复审'), '项目层不能换模型：要说明')
+  assert.ok(gateText(project).includes('跟着仓库走'), 'La portée projet doit dire clairement où elle écrit')
+  assert.ok(gateText(project).includes('项目层只能关闭语义复审'), 'La portée projet ne peut pas changer de modèle : il faut l’expliquer')
 })
 
-test('门禁规则卡：中文 label / 说明，正则默认收在「高级」里', () => {
+test('Carte de règle de gate : label / description en chinois, la regex est rangée par défaut dans « 高级 » (avancé)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const closed = walk(render(desk, gateQueue({ scope: 'user' })))
   const closedText = gateText(closed)
-  assert.ok(closedText.includes('禁止凭证与密钥'), '规则 label 要中文可读：' + closedText.slice(0, 200))
-  assert.ok(closedText.includes('回复里不能出现 token'), '规则说明要中文可读')
-  assert.ok(!closedText.includes('ghp_[A-Za-z0-9]{20,}'), '正则默认不展开：' + closedText.slice(0, 240))
+  assert.ok(closedText.includes('禁止凭证与密钥'), 'Le label de la règle doit être lisible en chinois : ' + closedText.slice(0, 200))
+  assert.ok(closedText.includes('回复里不能出现 token'), 'La description de la règle doit être lisible en chinois')
+  assert.ok(!closedText.includes('ghp_[A-Za-z0-9]{20,}'), 'La regex ne se déplie pas par défaut : ' + closedText.slice(0, 240))
   const disclosure = closed.filter((n) => n.props && n.props.role === 'button' && n.props['aria-controls'] === 'gate-rule-secret-body')
-  assert.equal(disclosure.length, 1, '每条规则要有「高级」折叠行')
-  assert.equal(disclosure[0].props['aria-expanded'], false, '默认收起')
-  assert.ok(a11yText(disclosure[0]).includes('高级'), '折叠行要写「高级」')
+  assert.equal(disclosure.length, 1, 'Chaque règle doit avoir une ligne repliable « 高级 » (avancé)')
+  assert.equal(disclosure[0].props['aria-expanded'], false, 'Repliée par défaut')
+  assert.ok(a11yText(disclosure[0]).includes('高级'), 'La ligne repliable doit écrire « 高级 »')
 
   const opened = walk(render(desk, gateQueue({ scope: 'user', advanced: 'secret' })))
   const openedText = gateText(opened)
-  assert.ok(openedText.includes('ghp_[A-Za-z0-9]{20,}'), '展开「高级」后才显示正则')
-  assert.ok(openedText.includes('删掉凭证；需要引用时写 <redacted>。'), '高级里要有命中后提示')
+  assert.ok(openedText.includes('ghp_[A-Za-z0-9]{20,}'), 'La regex ne s’affiche qu’après le déploiement de « 高级 »')
+  assert.ok(openedText.includes('删掉凭证；需要引用时写 <redacted>。'), 'Dans « 高级 », l’invite après correspondance doit être là')
 })
 
-// 带某一层已写内容的 GET /gates 形状：本层停用 / 本层覆盖都要能构造出来。
+// Forme de GET /gates avec le contenu déjà écrit à une portée : désactivation à la portée / remplacement à la portée doivent tous deux être constructibles.
 const gateApiWithLayer = (scope, layerRules, mergedRules = null) => {
   const base = gateApiPayload()
   return {
@@ -4222,10 +4220,10 @@ const gateApiWithLayer = (scope, layerRules, mergedRules = null) => {
   }
 }
 
-// 合并后的语义复审值与 gateApiPayload 的默认配置一致（避免「没改语义」被写成改动）。
+// La valeur de revue sémantique après fusion correspond à la configuration par défaut de gateApiPayload (éviter que « la sémantique n’a pas changé » s’écrive comme un changement).
 const GATE_SEMANTIC_DERIVED = { enabled: false, model: 'group/deepseek-v4.1-flash-1017', prompt: '你是代码仓库回复审核员。', off: false }
 
-test('门禁保存：关掉的规则写 enabled:false，改过的规则一起落盘，成功要有回执', async () => {
+test('Sauvegarde de gate : les règles éteintes sont écrites enabled:false, les règles modifiées sont écrites ensemble, le succès doit avoir un reçu', async () => {
   const requests = []
   const panel = loadStatefulPanel({
     queue: gateQueue({
@@ -4246,26 +4244,26 @@ test('门禁保存：关掉的规则写 enabled:false，改过的规则一起落
   })
   await panel.button('保存').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates') && item.init.method === 'POST')
-  assert.ok(post, '必须真的 POST /gates')
+  assert.ok(post, 'Le POST /gates doit vraiment partir')
   const payload = JSON.parse(post.init.body)
-  assert.equal(payload.scope, 'user', '写到「我的」这一层')
-  assert.equal(payload.repo, 'E:/work/demo', '项目层要知道写到哪个仓库')
-  assert.deepEqual(payload.config.rules.map((rule) => rule.id), ['secret', 'abs-path'], '停用和改文案的规则都要落盘')
+  assert.equal(payload.scope, 'user', 'Écrit à la portée « mienne »')
+  assert.equal(payload.repo, 'E:/work/demo', 'La portée projet doit savoir dans quel repo écrire')
+  assert.deepEqual(payload.config.rules.map((rule) => rule.id), ['secret', 'abs-path'], 'Les règles désactivées et les règles au texte modifié doivent toutes être écrites')
   const secret = payload.config.rules[0]
-  assert.equal(secret.enabled, false, '关掉必须写成 enabled:false，而不是「本层不覆盖」')
-  assert.equal(secret.type, 'regex', '停用也要写完整规则：缺 type 的复启会被 validateConfig 判非法')
-  assert.equal(secret.pattern, GATE_SECRET_RULE.pattern, '停用要保留完整规则内容')
+  assert.equal(secret.enabled, false, 'Éteindre doit s’écrire enabled:false, pas « cette portée ne remplace pas »')
+  assert.equal(secret.type, 'regex', 'Désactiver doit aussi écrire la règle complète : une relance sans type serait jugée invalide par validateConfig')
+  assert.equal(secret.pattern, GATE_SECRET_RULE.pattern, 'Désactiver doit conserver le contenu complet de la règle')
   const path = payload.config.rules[1]
-  assert.equal(path.enabled, true, '没关的规则也要写 enabled:true')
+  assert.equal(path.enabled, true, 'Les règles non éteintes doivent aussi s’écrire enabled:true')
   assert.equal(path.message, '改成仓库相对路径。')
   assert.deepEqual(payload.config.semantic, { enabled: true, model: 'group/deepseek-v4.1-flash-1017', prompt: '审核提示词' })
   assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'status' && /已保存/.test(String(node.props.children))),
-    '保存成功要有回执')
+    'Le succès de sauvegarde doit avoir un reçu')
   const reloads = requests.filter((item) => item.url.includes('/gates') && (!item.init.method || item.init.method === 'GET'))
-  assert.equal(reloads.length, 1, '保存成功后必须重新读取配置（卡片回到四层合并结果）')
+  assert.equal(reloads.length, 1, 'Après une sauvegarde réussie, la configuration doit être relue (la carte revient au résultat de fusion des quatre portées)')
 })
 
-test('门禁开关：卡片状态取四层合并结果，停用的规则显示为关', () => {
+test('Interrupteur de gate : l’état de la carte vient de la fusion des quatre portées, les règles désactivées s’affichent éteintes', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const disabledSecret = { ...GATE_SECRET_RULE, enabled: false }
@@ -4273,23 +4271,23 @@ test('门禁开关：卡片状态取四层合并结果，停用的规则显示�
 
   const user = walk(render(desk, gateQueue({ scope: 'user', data: payload })))
   const switchOf = (id, nodes) => nodes.find((n) => n.type === 'button' && n.props.role === 'switch' && n.props.id === 'gate-rule-' + id + '-switch')
-  assert.equal(switchOf('secret', user).props['aria-checked'], false, '合并后停用的规则，开关必须是关的')
-  assert.equal(switchOf('abs-path', user).props['aria-checked'], true, '没停用的规则照常是开')
+  assert.equal(switchOf('secret', user).props['aria-checked'], false, 'Après fusion, une règle désactivée doit avoir l’interrupteur éteint')
+  assert.equal(switchOf('abs-path', user).props['aria-checked'], true, 'Une règle non désactivée reste normalement allumée')
   const text = gateText(user)
-  assert.ok(text.includes('本层已停用'), '要说明这条是本层停用的：' + text.slice(0, 240))
-  assert.ok(!text.includes('关掉只是本层不覆盖'), '不许再说「关掉只是本层不覆盖」')
-  assert.ok(!text.includes('关掉一条只表示本层不覆盖'), '底部说明也不许说「关掉只表示不覆盖」')
-  assert.ok(!text.includes('上层同名规则照旧生效'), '不许再说上层同名规则照旧生效')
-  assert.ok(text.includes('规则 1 / 2'), '规则计数按合并后的开关算：' + text.slice(0, 240))
+  assert.ok(text.includes('本层已停用'), 'Il doit être dit que cette règle est désactivée à cette portée : ' + text.slice(0, 240))
+  assert.ok(!text.includes('关掉只是本层不覆盖'), 'Ne plus dire « éteindre fait seulement que cette portée ne remplace pas »')
+  assert.ok(!text.includes('关掉一条只表示本层不覆盖'), 'L’explication du bas non plus ne doit pas dire « éteindre veut seulement dire ne pas remplacer »')
+  assert.ok(!text.includes('上层同名规则照旧生效'), 'Ne plus dire que la règle homonyme de la portée supérieure continue de s’appliquer')
+  assert.ok(text.includes('规则 1 / 2'), 'Le comptage des règles se calcule d’après les interrupteurs après fusion : ' + text.slice(0, 240))
 
   const readOnly = walk(render(desk, gateQueue({ scope: 'default', data: payload })))
   const readOnlySecret = switchOf('secret', readOnly)
-  assert.equal(readOnlySecret.props['aria-checked'], false, '默认层只读，但状态照合并结果显示')
-  assert.equal(readOnlySecret.props.disabled, true, '默认层仍然不可点')
-  assert.ok(gateText(readOnly).includes('已停用：这条规则不参与检查。'), '只读层要如实说停用')
+  assert.equal(readOnlySecret.props['aria-checked'], false, 'La portée par défaut est lecture seule, mais l’état s’affiche d’après la fusion')
+  assert.equal(readOnlySecret.props.disabled, true, 'La portée par défaut reste non cliquable')
+  assert.ok(gateText(readOnly).includes('已停用：这条规则不参与检查。'), 'La portée lecture seule doit dire honnêtement la désactivation')
 })
 
-test('门禁开关：只切开关也算改动，落盘只写这一条 enabled:false', async () => {
+test('Interrupteur de gate : basculer seulement l’interrupteur compte comme changement, la sauvegarde n’écrit que cette enabled:false', async () => {
   const queue = gateQueue({
     scope: 'user',
     draft: gateDraft([{ ...GATE_SECRET_RULE, enabled: false }, { ...GATE_PATH_RULE, enabled: true }], GATE_SEMANTIC_DERIVED),
@@ -4297,9 +4295,9 @@ test('门禁开关：只切开关也算改动，落盘只写这一条 enabled:fa
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, queue))
-  assert.ok(gateText(nodes).includes('未保存'), '只切开关也要算「未保存」：' + gateText(nodes).slice(0, 240))
+  assert.ok(gateText(nodes).includes('未保存'), 'Basculer seulement l’interrupteur doit compter comme « non sauvegardé » : ' + gateText(nodes).slice(0, 240))
   const save = nodes.find((n) => n.type === 'button' && (n.props.children || []).join('') === '保存')
-  assert.equal(save.props.disabled, false, '只切开关也要能点保存')
+  assert.equal(save.props.disabled, false, 'Basculer seulement l’interrupteur doit aussi permettre de cliquer sur sauvegarder')
 
   const requests = []
   const panel = loadStatefulPanel({
@@ -4313,11 +4311,11 @@ test('门禁开关：只切开关也算改动，落盘只写这一条 enabled:fa
   await panel.button('保存').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const payload = JSON.parse(post.init.body)
-  assert.deepEqual(payload.config.rules.map((rule) => rule.id), ['secret'], '只写这一条改过的规则')
+  assert.deepEqual(payload.config.rules.map((rule) => rule.id), ['secret'], 'N’écrire que cette règle modifiée')
   assert.equal(payload.config.rules[0].enabled, false)
 })
 
-test('门禁开关：重新打开写完整规则 + enabled:true', async () => {
+test('Interrupteur de gate : rouvrir écrit la règle complète + enabled:true', async () => {
   const disabledSecret = { ...GATE_SECRET_RULE, enabled: false }
   const data = gateApiWithLayer('user', [disabledSecret], [disabledSecret, GATE_PATH_RULE])
   const requests = []
@@ -4332,19 +4330,19 @@ test('门禁开关：重新打开写完整规则 + enabled:true', async () => {
   const switchOf = () => panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-rule-secret-switch')
   assert.equal(switchOf().props['aria-checked'], false)
   switchOf().props.onClick()
-  assert.equal(switchOf().props['aria-checked'], true, '点一下开关要真的打开')
+  assert.equal(switchOf().props['aria-checked'], true, 'Un clic sur l’interrupteur doit vraiment l’allumer')
   await panel.button('保存').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config.rules
   const secret = sent.find((rule) => rule.id === 'secret')
-  assert.ok(secret, '复启要把完整规则写进本层')
-  assert.equal(secret.enabled, true, '重新打开写 enabled:true')
-  assert.equal(secret.type, 'regex', '不能只写 { id, enabled:true }：缺 type 会被判非法')
-  assert.equal(secret.pattern, GATE_SECRET_RULE.pattern, '复启要写完整规则，不是空壳')
-  assert.equal(sent.length, 1, '另一条没动过，不用写')
+  assert.ok(secret, 'La réactivation doit écrire la règle complète à cette portée')
+  assert.equal(secret.enabled, true, 'Rouvrir écrit enabled:true')
+  assert.equal(secret.type, 'regex', 'Ne pas écrire seulement { id, enabled:true } : l’absence de type serait jugée invalide')
+  assert.equal(secret.pattern, GATE_SECRET_RULE.pattern, 'La réactivation doit écrire la règle complète, pas une coquille vide')
+  assert.equal(sent.length, 1, 'L’autre n’a pas été touchée, pas besoin de l’écrire')
 })
 
-test('门禁保存：本层已有的覆盖不会被别的保存动作删掉', async () => {
+test('Sauvegarde de gate : le remplacement déjà présent à cette portée n’est pas supprimé par une autre action de sauvegarde', async () => {
   const base = gateApiPayload()
   const ownPath = { ...GATE_PATH_RULE, message: '本层自定义的提示' }
   const data = {
@@ -4365,14 +4363,14 @@ test('门禁保存：本层已有的覆盖不会被别的保存动作删掉', as
   await panel.button('保存').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config.rules
-  assert.deepEqual(sent.map((rule) => rule.id), ['abs-path', 'secret'], '本层原有规则 + 新停用的规则都要在')
+  assert.deepEqual(sent.map((rule) => rule.id), ['abs-path', 'secret'], 'Les règles existantes de cette portée + la règle nouvellement désactivée doivent toutes être là')
   const kept = sent.find((rule) => rule.id === 'abs-path')
-  assert.equal(kept.message, '本层自定义的提示', '没动过的本层覆盖不能被保存悄悄删掉')
+  assert.equal(kept.message, '本层自定义的提示', 'Le remplacement de cette portée qui n’a pas été touché ne doit pas être supprimé en catimini par la sauvegarde')
   assert.equal(kept.enabled, true)
   assert.equal(sent.find((rule) => rule.id === 'secret').enabled, false)
 })
 
-test('门禁保存失败：说清原因，不报成功', async () => {
+test('Échec de sauvegarde de gate : la cause doit être claire, pas de rapport de succès', async () => {
   const panel = loadStatefulPanel({
     queue: gateQueue({
       scope: 'user',
@@ -4389,12 +4387,12 @@ test('门禁保存失败：说清原因，不报成功', async () => {
   await panel.button('保存').props.onClick()
   const nodes = panel.nodes()
   assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && /保存失败：规则 id 重复/.test(a11yText(node))),
-    '保存失败要有 alert，文案以「保存失败」开头并说明原因')
+    'L’échec de sauvegarde doit avoir un alert, texte commençant par « 保存失败 » (échec de sauvegarde) et expliquant la cause')
   assert.ok(!nodes.some((node) => node.props && node.props.role === 'status' && /已保存/.test(String(node.props.children))),
-    '失败不能报成功')
+    'Un échec ne doit pas rapporter le succès')
 })
 
-test('门禁预览：请求带触发/正文/语义开关，命中与通过都有明确结果', async () => {
+test('Aperçu de gate : la requête porte déclencheur/corps/interrupteur sémantique ; correspondance et passage ont tous deux un résultat clair', async () => {
   const requests = []
   const panel = loadStatefulPanel({
     queue: gateQueue({
@@ -4419,28 +4417,28 @@ test('门禁预览：请求带触发/正文/语义开关，命中与通过都有
   })
   await panel.button('预览').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates/preview'))
-  assert.ok(post, '必须真的调 /gates/preview')
+  assert.ok(post, 'L’appel à /gates/preview doit vraiment partir')
   const payload = JSON.parse(post.init.body)
   assert.equal(payload.trigger, 'merge')
-  assert.equal(payload.body, '这里有 ghp_abcdefghijklmnopqrstuvwxyz0123', '正文要原样带上')
-  assert.equal(payload.semantic, true, '合并 + 开着语义复审时要把开关带上')
-  assert.ok(gateText(panel.nodes()).includes('命中 1 条'), '命中要给出条数：' + gateText(panel.nodes()).slice(0, 200))
+  assert.equal(payload.body, '这里有 ghp_abcdefghijklmnopqrstuvwxyz0123', 'Le corps doit être emporté tel quel')
+  assert.equal(payload.semantic, true, 'Fusion + revue sémantique allumée : l’interrupteur doit être emporté')
+  assert.ok(gateText(panel.nodes()).includes('命中 1 条'), 'La correspondance doit donner le nombre : ' + gateText(panel.nodes()).slice(0, 200))
 
   const passed = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', preview: { ok: true, hits: [], semantic: { skipped: true } } }),
     fetch: () => Promise.resolve(raceResponse(gateApiPayload())),
   })
-  assert.ok(gateText(passed.nodes()).includes('通过：没有阻断项'), '没命中要说通过')
+  assert.ok(gateText(passed.nodes()).includes('通过：没有阻断项'), 'Sans correspondance, il doit dire « passage »')
 
   const failed = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', preview: { ok: false, hits: [], failed: 'HTTP 500' } }),
     fetch: () => Promise.resolve(raceResponse(gateApiPayload())),
   })
   assert.ok(failed.nodes().some((node) => node.props && node.props.role === 'alert' && /预览失败/.test(a11yText(node))),
-    '预览失败要有 alert')
+    'L’échec de l’aperçu doit avoir un alert')
 })
 
-test('门禁「优化提示词」：成功写回输入框，失败给错误', async () => {
+test('« Optimiser l’invite » de gate : en cas de succès, réécriture dans le champ ; en cas d’échec, l’erreur', async () => {
   const requests = []
   const okPanel = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', draft: gateDraft(null, { enabled: true, model: 'm-1', prompt: '旧提示词', off: false }) }),
@@ -4453,11 +4451,11 @@ test('门禁「优化提示词」：成功写回输入框，失败给错误', as
   })
   await okPanel.button('优化提示词').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates/optimize'))
-  assert.ok(post, '必须真的调 /gates/optimize')
+  assert.ok(post, 'L’appel à /gates/optimize doit vraiment partir')
   assert.deepEqual(JSON.parse(post.init.body), { repo: 'E:/work/demo', prompt: '旧提示词', model: 'm-1' })
   const area = okPanel.nodes().find((node) => node.type === 'textarea' && node.props.id === 'gate-semantic-prompt')
-  assert.equal(area.props.value, '更清楚的提示词', '成功要把新提示词写回输入框')
-  assert.ok(gateText(okPanel.nodes()).includes('提示词已更新'), '成功要有回执')
+  assert.equal(area.props.value, '更清楚的提示词', 'En cas de succès, la nouvelle invite doit être réécrite dans le champ')
+  assert.ok(gateText(okPanel.nodes()).includes('提示词已更新'), 'Le succès doit avoir un reçu')
 
   const badPanel = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', draft: gateDraft() }),
@@ -4471,10 +4469,10 @@ test('门禁「优化提示词」：成功写回输入框，失败给错误', as
   })
   await badPanel.button('优化提示词').props.onClick()
   assert.ok(badPanel.nodes().some((node) => node.props && node.props.role === 'alert' && /提示词润色失败/.test(a11yText(node))),
-    '优化失败要有 alert')
+    'L’échec de l’optimisation doit avoir un alert')
 })
 
-test('门禁模型下拉：列表来自 /gates/models，当前值不会丢', () => {
+test('Liste déroulante des modèles de gate : la liste vient de /gates/models, la valeur courante ne se perd pas', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, gateQueue({
@@ -4483,24 +4481,24 @@ test('门禁模型下拉：列表来自 /gates/models，当前值不会丢', () 
     draft: gateDraft(null, { enabled: true, model: 'old-model', prompt: 'p', off: false }),
   })))
   const select = nodes.find((n) => n.type === 'select' && n.props.id === 'gate-semantic-model')
-  assert.ok(select, '要有模型下拉')
+  assert.ok(select, 'La liste déroulante des modèles doit exister')
   assert.deepEqual((select.props.children || []).map((option) => option.props.value), ['old-model', 'gpt-x'],
-    '当前值排第一，网关列表跟在后面')
-  assert.equal(select.props.disabled, false, '我的层可以换模型')
+    'La valeur courante en premier, la liste de la passerelle derrière')
+  assert.equal(select.props.disabled, false, 'À la portée « mienne », on peut changer de modèle')
 
   const empty = walk(render(desk, gateQueue({ scope: 'user', draft: gateDraft(null, { enabled: true, model: '', prompt: 'p', off: false }) })))
   const emptySelect = empty.find((n) => n.type === 'select' && n.props.id === 'gate-semantic-model')
   assert.deepEqual((emptySelect.props.children || []).map((option) => option.props.value), [''],
-    '取不到模型时也要有一个可显示的项')
-  assert.ok(gateText(empty).includes('读取模型列表'), '要有重新读取的入口')
+    'Même sans modèle récupérable, il doit y avoir un élément affichable')
+  assert.ok(gateText(empty).includes('读取模型列表'), 'Une entrée de relecture doit exister')
 })
 
-// ── U2（Q1-F2 / F3 / F7 修复）─────────────────────────────────────────────────
-// 这三个缺口都是「保存一次就把本层其它配置整层冲掉」：composite 配置里有 semantic / extends
-// 时，面板只改一条规则也会连带丢掉它们。下面用**真实 gate 包**做落盘 + 四层合并 + 模型边界，
-// 不只断言 POST 形状。
+// ── U2 (correctifs Q1-F2 / F3 / F7) ───────────────────────────────────────────
+// Ces trois manques sont tous « une sauvegarde qui écrase toute la portée » : quand la config composite porte semantic / extends,
+// modifier une seule règle dans le panneau les perdait aussi. Ci-dessous, le **vrai paquet gate** fait l’écriture sur disque + la fusion des quatre portées + la frontière modèle —
+// pas seulement l’affirmation de la forme du POST.
 
-/** 用真实 gate 包读一个仓库，构造 GET /gates 的响应（scopes 是服务端 readGateScope 的原始形状）。 */
+/** Lit un repo avec le vrai paquet gate et construit la réponse de GET /gates (scopes a la forme brute de readGateScope côté serveur). */
 const realGateData = (repo, env) => {
   const loaded = loadGateConfig({ repo, env })
   const scopes = {}
@@ -4511,7 +4509,7 @@ const realGateData = (repo, env) => {
   return { ok: true, repo, sources: loaded.sources, config: loaded.config, scopes }
 }
 
-test('门禁保存：本层 semantic 原样写回，保存后重读仍生效（Q1-F2 A）', async () => {
+test('Sauvegarde de gate : le semantic de cette portée est réécrit tel quel, la relecture après sauvegarde le conserve toujours (Q1-F2 A)', async () => {
   const repo = tempDir('gate-u2-semantic-user-')
   const env = { ...process.env, DSH_GATE_USER_CONFIG: join(repo, '.superagent', 'user-gates.json') }
   mkdirSync(join(repo, '.superagent'), { recursive: true })
@@ -4530,7 +4528,7 @@ test('门禁保存：本层 semantic 原样写回，保存后重读仍生效（Q
   }, { repo, env })
   const data = realGateData(repo, env)
   const rawUserSemantic = data.scopes.user.config.semantic
-  assert.equal(rawUserSemantic.enabled, true, '前置：本层语义复审已开')
+  assert.equal(rawUserSemantic.enabled, true, 'Préalable : la revue sémantique de cette portée est allumée')
   const requests = []
   const panel = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', data }),
@@ -4540,36 +4538,36 @@ test('门禁保存：本层 semantic 原样写回，保存后重读仍生效（Q
       return Promise.resolve(raceResponse(data))
     },
   })
-  // 只切一条规则，不碰语义复审
+  // Bascule une seule règle, sans toucher à la revue sémantique
   panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-rule-secret-switch').props.onClick()
   await panel.button('保存').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config
-  assert.deepEqual(sent.semantic, rawUserSemantic, '本层原有 semantic 必须原样写回（含面板不展示的 mode）')
+  assert.deepEqual(sent.semantic, rawUserSemantic, 'Le semantic existant de cette portée doit être réécrit tel quel (y compris le mode non affiché par le panneau)')
 
-  // 真实落盘 + 四层合并：语义复审与规则停用同时还在
+  // Écriture réelle sur disque + fusion des quatre portées : la revue sémantique et la désactivation de règle sont toujours là
   writeGateConfig('user', sent, { repo, env })
   const reread = loadGateConfig({ repo, env })
-  assert.equal(reread.config.semantic.enabled, true, '保存后重读：语义复审仍然开启')
-  assert.equal(reread.config.semantic.model, 'my-model', '模型没被冲掉')
-  assert.equal(reread.config.semantic.mode, 'block', '面板不展示的 mode 也没被冲掉')
-  assert.equal(reread.config.semantic.baseURL, 'http://my-gateway.example/v1', '自定义网关地址没被冲掉')
-  assert.equal(reread.config.semantic.timeoutMs, 30000, '超时没被冲掉')
-  assert.equal(reread.config.semantic.maxInputChars, 20000, '正文上限没被冲掉')
-  assert.equal(reread.config.rules.find((rule) => rule.id === 'secret').enabled, false, '同一次保存里的规则停用也生效')
+  assert.equal(reread.config.semantic.enabled, true, 'Relecture après sauvegarde : la revue sémantique reste allumée')
+  assert.equal(reread.config.semantic.model, 'my-model', 'Le modèle n’est pas écrasé')
+  assert.equal(reread.config.semantic.mode, 'block', 'Le mode non affiché par le panneau non plus n’est pas écrasé')
+  assert.equal(reread.config.semantic.baseURL, 'http://my-gateway.example/v1', 'L’adresse de passerelle personnalisée n’est pas écrasée')
+  assert.equal(reread.config.semantic.timeoutMs, 30000, 'Le timeout n’est pas écrasé')
+  assert.equal(reread.config.semantic.maxInputChars, 20000, 'La limite du corps n’est pas écrasée')
+  assert.equal(reread.config.rules.find((rule) => rule.id === 'secret').enabled, false, 'La désactivation de règle dans la même sauvegarde prend aussi effet')
 
-  // 模型请求边界：语义开着，merge 会请求 1 次（正对照证明计数器不是死的）
+  // Frontière de requête modèle : sémantique allumée, merge demande le modèle 1 fois (le contre-exemple positif prouve que le compteur n’est pas mort)
   const calls = []
   const gate = createGate({
     config: reread.config,
     semanticOptions: { fetchImpl: () => { calls.push(1); throw new Error('stub') } },
   })
   const result = await gate.check({ trigger: 'merge', text: '这次修复已完成并通过测试。' })
-  assert.equal(calls.length, 1, '语义复审开着时 merge 会请求模型')
+  assert.equal(calls.length, 1, 'Revue sémantique allumée : merge demande le modèle')
   assert.equal(result.semantic.skipped, false)
 })
 
-test('门禁保存：只改语义开关时，baseURL/mode/timeout 等未暴露字段不丢（Q2-F1 ③）', async () => {
+test('Sauvegarde de gate : en ne changeant que l’interrupteur sémantique, les champs non exposés baseURL/mode/timeout ne se perdent pas (Q2-F1 ③)', async () => {
   const repo = tempDir('gate-u2-semantic-fields-')
   const env = { ...process.env, DSH_GATE_USER_CONFIG: join(repo, 'user-gates.json') }
   writeGateConfig('user', {
@@ -4597,26 +4595,26 @@ test('门禁保存：只改语义开关时，baseURL/mode/timeout 等未暴露�
     },
   })
   const toggle = panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-semantic-enabled')
-  assert.equal(toggle.props['aria-checked'], false, '前置：本层语义复审是关的')
+  assert.equal(toggle.props['aria-checked'], false, 'Préalable : la revue sémantique de cette portée est éteinte')
   toggle.props.onClick()
   await panel.button('保存').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config
-  assert.equal(sent.semantic.enabled, true, '面板改了开关')
+  assert.equal(sent.semantic.enabled, true, 'Le panneau a changé l’interrupteur')
   for (const key of ['baseURL', 'model', 'mode', 'timeoutMs', 'maxInputChars', 'prompt']) {
-    assert.equal(sent.semantic[key], rawSemantic[key], '面板没展示的字段必须原样保留：' + key)
+    assert.equal(sent.semantic[key], rawSemantic[key], 'Les champs non affichés par le panneau doivent être conservés tels quels : ' + key)
   }
   writeGateConfig('user', sent, { repo, env })
   const reread = loadGateConfig({ repo, env })
-  assert.equal(reread.config.semantic.baseURL, 'http://my-gateway.example/v1', '重读后自定义网关仍在')
-  assert.equal(reread.config.semantic.timeoutMs, 30000, '重读后超时仍在')
+  assert.equal(reread.config.semantic.baseURL, 'http://my-gateway.example/v1', 'Après relecture, la passerelle personnalisée est toujours là')
+  assert.equal(reread.config.semantic.timeoutMs, 30000, 'Après relecture, le timeout est toujours là')
 })
 
-test('门禁保存：项目层 semantic:false 不因无关保存重新发模型（Q1-F2 B）', async () => {
+test('Sauvegarde de gate : le semantic:false de la portée projet ne redemande pas le modèle à cause d’une sauvegarde sans rapport (Q1-F2 B)', async () => {
   const repo = tempDir('gate-u2-semantic-project-')
   const env = { ...process.env, DSH_GATE_USER_CONFIG: join(repo, 'no-user.json') }
   mkdirSync(join(repo, '.superagent'), { recursive: true })
-  // 「我的」层开着语义复审，项目层显式关掉 —— 项目层关掉才是真正生效的边界
+  // La portée « mienne » a la revue sémantique allumée, la portée projet l’éteint explicitement — c’est l’extinction au niveau projet qui est la frontière réellement efficace
   writeGateConfig('user', { name: 'user', semantic: { enabled: true, model: 'my-model' }, rules: [] }, { repo, env })
   const projectFile = join(repo, '.superagent', 'gates.json')
   writeFileSync(projectFile, JSON.stringify({
@@ -4625,8 +4623,8 @@ test('门禁保存：项目层 semantic:false 不因无关保存重新发模型�
     rules: [{ ...GATE_PATH_RULE, message: '项目层自己的提示' }],
   }))
   const data = realGateData(repo, env)
-  assert.equal(data.scopes.user.config.semantic.enabled, true, '前置：我的层开着语义复审')
-  assert.equal(data.config.semantic.enabled, false, '前置：项目层 semantic:false 覆盖了上层')
+  assert.equal(data.scopes.user.config.semantic.enabled, true, 'Préalable : la portée « mienne » a la revue sémantique allumée')
+  assert.equal(data.config.semantic.enabled, false, 'Préalable : le semantic:false de la portée projet remplace la portée supérieure')
 
   const requests = []
   const panel = loadStatefulPanel({
@@ -4641,31 +4639,31 @@ test('门禁保存：项目层 semantic:false 不因无关保存重新发模型�
   await panel.button('保存').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config
-  assert.equal(sent.semantic, false, '项目层原有 semantic:false 必须原样写回，不能因为只改规则就丢掉')
+  assert.equal(sent.semantic, false, 'Le semantic:false existant de la portée projet doit être réécrit tel quel, ne pas se perdre parce qu’on n’a changé qu’une règle')
 
   writeGateConfig('project', sent, { repo, env })
   const reread = loadGateConfig({ repo, env })
-  assert.equal(reread.config.semantic.enabled, false, '保存后重读：项目层仍然关闭语义复审')
-  assert.equal(reread.config.rules.find((rule) => rule.id === 'secret').enabled, false, '同一次保存的规则改动也生效')
+  assert.equal(reread.config.semantic.enabled, false, 'Relecture après sauvegarde : la portée projet a toujours la revue sémantique éteinte')
+  assert.equal(reread.config.rules.find((rule) => rule.id === 'secret').enabled, false, 'Le changement de règle dans la même sauvegarde prend aussi effet')
 
-  // 模型请求边界：项目层关着 → merge 不得请求模型；正对照证明同一计数器能数到 1
+  // Frontière de requête modèle : portée projet éteinte → merge ne doit pas demander le modèle ; le contre-exemple positif prouve que le même compteur peut compter jusqu’à 1
   const calls = []
   const gate = createGate({
     config: reread.config,
     semanticOptions: { fetchImpl: () => { calls.push(1); throw new Error('不应请求模型') } },
   })
   const result = await gate.check({ trigger: 'merge', text: '这次修复已完成并通过测试。' })
-  assert.equal(calls.length, 0, '项目层关了语义复审：merge 不得请求模型')
+  assert.equal(calls.length, 0, 'Revue sémantique éteinte au niveau projet : merge ne doit pas demander le modèle')
   assert.equal(result.semantic.skipped, true)
   const positive = createGate({
     config: { rules: [], semantic: { enabled: true, baseURL: 'http://stub.local', model: 'm' } },
     semanticOptions: { fetchImpl: () => { calls.push(1); throw new Error('stub') } },
   })
   await positive.check({ trigger: 'merge', text: '这次修复已完成并通过测试。' })
-  assert.equal(calls.length, 1, '正对照：语义开启时确实会请求模型')
+  assert.equal(calls.length, 1, 'Contre-exemple positif : sémantique allumée, le modèle est bien demandé')
 })
 
-test('门禁保存：本层有 extends 时拒绝保存，共享规则不会消失（Q1-F3）', async () => {
+test('Sauvegarde de gate : quand cette portée a extends, la sauvegarde est refusée, les règles partagées ne disparaissent pas (Q1-F3)', async () => {
   const repo = tempDir('gate-u2-extends-')
   const env = { ...process.env, DSH_GATE_USER_CONFIG: join(repo, 'no-user.json') }
   mkdirSync(join(repo, '.superagent'), { recursive: true })
@@ -4681,8 +4679,8 @@ test('门禁保存：本层有 extends 时拒绝保存，共享规则不会消�
   const projectFile = join(repo, '.superagent', 'gates.json')
   writeFileSync(projectFile, JSON.stringify({ name: 'project', extends: './shared.json', rules: [projOnly] }))
   const data = realGateData(repo, env)
-  assert.equal(data.scopes.project.config.extends, './shared.json', '前置：项目层确实写了 extends')
-  assert.ok(data.config.rules.some((rule) => rule.id === 'secret'), '前置：extends 基文件里的共享规则已合并')
+  assert.equal(data.scopes.project.config.extends, './shared.json', 'Préalable : la portée projet a bien écrit extends')
+  assert.ok(data.config.rules.some((rule) => rule.id === 'secret'), 'Préalable : les règles partagées du fichier de base extends sont fusionnées')
 
   const requests = []
   const panel = loadStatefulPanel({
@@ -4694,23 +4692,23 @@ test('门禁保存：本层有 extends 时拒绝保存，共享规则不会消�
   })
   panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-rule-secret-switch').props.onClick()
   const save = panel.button('保存')
-  assert.equal(save.props.disabled, true, '本层有 extends 时保存必须禁用')
+  assert.equal(save.props.disabled, true, 'Quand cette portée a extends, la sauvegarde doit être désactivée')
   await save.props.onClick()
-  assert.ok(!requests.some((item) => item.init.method === 'POST'), '不能 POST /gates 覆盖掉 extends')
+  assert.ok(!requests.some((item) => item.init.method === 'POST'), 'Ne doit pas POST /gates pour écraser extends')
   const nodes = panel.nodes()
   assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && /extends/.test(a11yText(node))),
-    '要用 alert 说明为什么不能保存')
-  assert.ok(/手改|直接改配置文件/.test(gateText(nodes)), '要给出下一步：手改配置文件')
+    'Un alert doit expliquer pourquoi la sauvegarde est impossible')
+  assert.ok(/手改|直接改配置文件/.test(gateText(nodes)), 'L’étape suivante doit être donnée : modifier le fichier de configuration à la main')
 
-  // 真实文件没被动过：extends 与共享规则都还在
+  // Le vrai fichier n’a pas été touché : extends et les règles partagées sont toujours là
   const reread = loadGateConfig({ repo, env })
   for (const id of ['secret', 'abs-path', 'proj-only']) {
-    assert.ok(reread.config.rules.some((rule) => rule.id === id), '共享规则/项目规则不能消失：' + id)
+    assert.ok(reread.config.rules.some((rule) => rule.id === id), 'Les règles partagées/projet ne doivent pas disparaître : ' + id)
   }
-  assert.equal(JSON.parse(readFileSync(projectFile, 'utf8')).extends, './shared.json', '磁盘上的 extends 没被冲掉')
+  assert.equal(JSON.parse(readFileSync(projectFile, 'utf8')).extends, './shared.json', 'L’extends sur le disque n’est pas écrasé')
 })
 
-test('门禁停用：停用来自本地层时如实说明本地优先，不承诺一键恢复（Q1-F7）', () => {
+test('Désactivation de gate : quand la désactivation vient de la portée locale, la priorité locale est dite honnêtement, sans promettre de restauration en un clic (Q1-F7)', () => {
   const base = gateApiPayload()
   const disabledSecret = { ...GATE_SECRET_RULE, enabled: false }
   const data = {
@@ -4725,24 +4723,24 @@ test('门禁停用：停用来自本地层时如实说明本地优先，不承�
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, gateQueue({ scope: 'user', data })))
   const secretSwitch = nodes.find((n) => n.type === 'button' && n.props.id === 'gate-rule-secret-switch')
-  assert.equal(secretSwitch.props['aria-checked'], false, '合并后是停用')
-  assert.equal(secretSwitch.props.disabled, true, '本地层优先级更高：面板开关不该假装能改')
+  assert.equal(secretSwitch.props['aria-checked'], false, 'Après fusion, c’est désactivé')
+  assert.equal(secretSwitch.props.disabled, true, 'La portée locale a la priorité : l’interrupteur du panneau ne doit pas feindre qu’il peut changer')
   const text = gateText(nodes)
-  assert.ok(text.includes('本地层'), '要点明是本地层停用的：' + text.slice(0, 260))
-  assert.ok(text.includes('手改'), '要给出下一步：手改本地配置文件')
-  assert.ok(!text.includes('把它恢复'), '不许承诺一键恢复（本地层优先级最高）')
-  assert.ok(!text.includes('打开会写一条完整规则到本层'), '不许再说「写本层就能恢复」')
+  assert.ok(text.includes('本地层'), 'Il doit être dit que c’est la portée locale qui a désactivé : ' + text.slice(0, 260))
+  assert.ok(text.includes('手改'), 'L’étape suivante doit être donnée : modifier le fichier de configuration local à la main')
+  assert.ok(!text.includes('把它恢复'), 'Ne pas promettre de restauration en un clic (la portée locale a la priorité maximale)')
+  assert.ok(!text.includes('打开会写一条完整规则到本层'), 'Ne plus dire « écrire à cette portée suffit à restaurer »')
   const localTag = nodes.find((node) => node.type === 'span'
     && String(node.props && node.props.className || '').includes('dt-tag')
     && (node.props.children || []).join('') === '本地')
-  assert.ok(localTag, '卡片上要有「本地」来源标签（否则看不出是谁停用的）')
+  assert.ok(localTag, 'La carte doit avoir l’étiquette de source « 本地 » (locale), sinon on ne voit pas qui a désactivé')
 })
 
-test('门禁项目层：semantic:false 时底部文案与预览都用「当前关闭」（Q2-F3）', async () => {
+test('Portée projet de gate : quand semantic:false, le texte du bas et l’aperçu utilisent tous deux « 当前关闭 » (actuel : éteint) (Q2-F3)', async () => {
   const base = gateApiPayload()
   const data = {
     ...base,
-    // 合并值仍是被上层继承的 enabled:true，但项目层显式写了 false —— 两处渲染必须一致。
+    // La valeur fusionnée reste l’enabled:true hérité de la portée supérieure, mais la portée projet a écrit false explicitement — les deux rendements doivent être cohérents.
     config: { ...base.config, semantic: { ...base.config.semantic, enabled: true } },
     scopes: {
       ...base.scopes,
@@ -4762,32 +4760,32 @@ test('门禁项目层：semantic:false 时底部文案与预览都用「当前�
   })
   const nodes = panel.nodes()
   const offToggle = nodes.find((n) => n.type === 'button' && n.props.id === 'gate-semantic-off')
-  assert.equal(offToggle.props['aria-checked'], true, '「在本项目关闭语义复审」是开的')
+  assert.equal(offToggle.props['aria-checked'], true, 'L’interrupteur « 在本项目关闭语义复审 » (éteindre la revue sémantique dans ce projet) est allumé')
   const text = gateText(nodes)
-  assert.ok(text.includes('当前关闭'), '底部必须说「当前关闭」：' + text.slice(-320))
-  assert.ok(!text.includes('当前开启'), '不许同屏出现「当前开启」')
+  assert.ok(text.includes('当前关闭'), 'Le bas doit dire « 当前关闭 » (actuel : éteint) : ' + text.slice(-320))
+  assert.ok(!text.includes('当前开启'), '« 当前开启 » (actuel : allumé) ne doit pas apparaître sur le même écran')
   await panel.button('预览').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates/preview'))
-  assert.ok(post, '要真的调预览')
-  assert.equal(JSON.parse(post.init.body).semantic, false, '项目层已关闭时预览不得带 semantic:true')
+  assert.ok(post, 'L’appel à l’aperçu doit vraiment partir')
+  assert.equal(JSON.parse(post.init.body).semantic, false, 'Portée projet éteinte : l’aperçu ne doit pas porter semantic:true')
   const previewText = gateText(panel.nodes())
-  assert.ok(previewText.includes('这类触发支持语义复审（当前关闭）'), '预览区也要说清当前关闭：' + previewText.slice(-240))
-  assert.ok(!previewText.includes('这类触发会追加语义复审'), '已关闭时不许说「会追加语义复审」')
+  assert.ok(previewText.includes('这类触发支持语义复审（当前关闭）'), 'La zone d’aperçu doit aussi dire clairement « actuel : éteint » : ' + previewText.slice(-240))
+  assert.ok(!previewText.includes('这类触发会追加语义复审'), 'Éteinte, ne doit pas dire « la revue sémantique sera ajoutée »')
 
-  // 正对照：语义开着时预览区仍然如实说「会追加」。
+  // Contre-exemple positif : sémantique allumée, la zone d’aperçu dit honnêtement « sera ajoutée ».
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const enabledNodes = walk(render(desk, gateQueue({ scope: 'user', trigger: 'merge', draft: gateDraft() })))
-  assert.ok(gateText(enabledNodes).includes('这类触发会追加语义复审'), '语义开着时预览区要说会追加')
+  assert.ok(gateText(enabledNodes).includes('这类触发会追加语义复审'), 'Sémantique allumée : la zone d’aperçu doit dire qu’elle sera ajoutée')
 })
 
-// ── U1（v3）：面板语义 / extends false / dirty 切换 ───────────────────────────────
-// 三条都是「面板显示的值和真正会写盘的东西不一致」：用户层 semantic:false 时开关亮着、
-// extends:false 被当成共享规则拒绝保存、有草稿时切作用域/仓库直接清空草稿。
+// ── U1 (v3) : sémantique du panneau / extends false / bascule dirty ───────────────
+// Les trois sont « la valeur affichée par le panneau ne correspond pas à ce qui sera réellement écrit sur disque » : interrupteur allumé quand la portée utilisateur a semantic:false,
+// extends:false traité comme une règle partagée et sauvegarde refusée, changement de portée/repo qui vide le brouillon quand il y en a un.
 
-test('门禁用户层 semantic:false：开关 / 底部 / 预览三处一致显示关闭（U1-A）', async () => {
+test('Portée utilisateur de gate semantic:false : interrupteur / bas / aperçu affichent tous trois « éteint » de façon cohérente (U1-A)', async () => {
   const base = gateApiPayload()
-  // 四层合并结果仍是被上层继承的 enabled:true，但「我的」这一层显式写了 semantic:false。
+  // Le résultat de fusion des quatre portées reste l’enabled:true hérité de la portée supérieure, mais la portée « mienne » a écrit semantic:false explicitement.
   const data = {
     ...base,
     config: { ...base.config, semantic: { ...base.config.semantic, enabled: true } },
@@ -4808,18 +4806,18 @@ test('门禁用户层 semantic:false：开关 / 底部 / 预览三处一致显�
     },
   })
   const toggle = panel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-semantic-enabled')
-  assert.equal(toggle.props['aria-checked'], false, '本层写了 semantic:false：开关必须是关的')
+  assert.equal(toggle.props['aria-checked'], false, 'Cette portée a écrit semantic:false : l’interrupteur doit être éteint')
   const text = gateText(panel.nodes())
-  assert.ok(text.includes('当前关闭'), '底部必须说「当前关闭」：' + text.slice(-320))
-  assert.ok(!text.includes('当前开启'), '同一屏里不许出现「当前开启」')
+  assert.ok(text.includes('当前关闭'), 'Le bas doit dire « 当前关闭 » (actuel : éteint) : ' + text.slice(-320))
+  assert.ok(!text.includes('当前开启'), '« 当前开启 » ne doit pas apparaître sur le même écran')
   await panel.button('预览').props.onClick()
   const previewPost = requests.find((item) => item.url.includes('/gates/preview'))
-  assert.ok(previewPost, '要真的调预览')
-  assert.equal(JSON.parse(previewPost.init.body).semantic, false, '本层已关闭时预览不得请求语义复审')
+  assert.ok(previewPost, 'L’appel à l’aperçu doit vraiment partir')
+  assert.equal(JSON.parse(previewPost.init.body).semantic, false, 'Cette portée éteinte : l’aperçu ne doit pas demander la revue sémantique')
   assert.ok(gateText(panel.nodes()).includes('这类触发支持语义复审（当前关闭）'),
-    '预览区也要说清当前关闭：' + gateText(panel.nodes()).slice(-240))
+    'La zone d’aperçu doit aussi dire clairement « actuel : éteint » : ' + gateText(panel.nodes()).slice(-240))
 
-  // 反向正对照：把开关打开后必须真的能写掉 semantic:false（不是只能看不能改）。
+  // Contre-exemple positif inversé : après avoir allumé l’interrupteur, semantic:false doit vraiment être écrivable (pas « consultation seule »).
   const saved = []
   const savePanel = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', data }),
@@ -4831,17 +4829,17 @@ test('门禁用户层 semantic:false：开关 / 底部 / 预览三处一致显�
   })
   savePanel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-semantic-enabled').props.onClick()
   assert.equal(savePanel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-semantic-enabled').props['aria-checked'],
-    true, '打开开关后必须显示为开')
+    true, 'Après avoir allumé l’interrupteur, il doit s’afficher allumé')
   await savePanel.button('保存').props.onClick()
   const savePost = saved.find((item) => item.init.method === 'POST')
-  assert.ok(savePost, '打开开关后要能保存')
+  assert.ok(savePost, 'Après avoir allumé l’interrupteur, la sauvegarde doit être possible')
   const sentSemantic = JSON.parse(savePost.init.body).config.semantic
-  assert.equal(sentSemantic.enabled, true, '保存要真的把 semantic:false 换成 enabled:true')
-  assert.equal(sentSemantic.model, base.config.semantic.model, '打开始终保留继承来的模型')
-  assert.equal(sentSemantic.prompt, base.config.semantic.prompt, '打开始终保留继承来的提示词')
+  assert.equal(sentSemantic.enabled, true, 'La sauvegarde doit vraiment remplacer semantic:false par enabled:true')
+  assert.equal(sentSemantic.model, base.config.semantic.model, 'À l’allumage, le modèle hérité est toujours conservé')
+  assert.equal(sentSemantic.prompt, base.config.semantic.prompt, 'À l’allumage, l’invite héritée est toujours conservée')
 })
 
-test('门禁 extends:false / "none" 可以保存，落盘原样写回（U1-B）', async () => {
+test('Gate extends:false / "none" peuvent être sauvegardés, réécriture telle quelle sur disque (U1-B)', async () => {
   const projOnly = {
     id: 'proj-only', label: '项目独有规则', description: '只在这个仓库生效。', severity: 'warn',
     triggers: ['issue.reply'], type: 'contains', value: '发布', message: '先别发布。',
@@ -4874,34 +4872,34 @@ test('门禁 extends:false / "none" 可以保存，落盘原样写回（U1-B）'
         return Promise.resolve(raceResponse(data))
       },
     })
-    // 先改一条规则造出 dirty：这样「保存禁用」只可能来自 extends 判定，而不是「没有改动」。
+    // D’abord modifier une règle pour créer dirty : ainsi « sauvegarde désactivée » ne peut venir que du verdict extends, pas de « aucun changement ».
     panel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-rule-secret-switch').props.onClick()
     const save = panel.button('保存')
-    assert.equal(save.props.disabled, false, 'extends:' + String(value) + ' 不是共享规则：必须能保存')
+    assert.equal(save.props.disabled, false, 'extends:' + String(value) + ' n’est pas une règle partagée : la sauvegarde doit être possible')
     const text = gateText(panel.nodes())
-    assert.ok(!text.includes('共享规则'), '不能把 extends:' + String(value) + ' 说成共享规则：' + text.slice(-320))
-    assert.ok(text.includes('原样写回'), '要说明这一项会被原样保留：' + text.slice(-320))
+    assert.ok(!text.includes('共享规则'), 'Ne pas dire de extends:' + String(value) + ' que c’est une règle partagée : ' + text.slice(-320))
+    assert.ok(text.includes('原样写回'), 'Il doit être dit que cet élément est conservé tel quel : ' + text.slice(-320))
     await save.props.onClick()
     const post = requests.find((item) => item.init.method === 'POST')
-    assert.ok(post, 'extends:' + String(value) + ' 必须真的 POST /gates')
+    assert.ok(post, 'extends:' + String(value) + ' : le POST /gates doit vraiment partir')
     assert.equal(JSON.parse(post.init.body).config.extends, value,
-      'extends:' + String(value) + ' 必须原样写回（否则 replace 语义会变回 merge）')
+      'extends:' + String(value) + ' doit être réécrit tel quel (sinon la sémantique replace redevient merge)')
 
-    // 真落盘：面板 POST 的形状交给真实 gate 包（服务端那条链路），extends 与 replace 语义都还在。
+    // Vraie écriture sur disque : la forme du POST du panneau est confiée au vrai paquet gate (la chaîne côté serveur), extends et la sémantique replace sont toujours là.
     const repo = tempDir('gate-u1-extends-' + String(value) + '-')
     const env = { ...process.env, DSH_GATE_USER_CONFIG: join(repo, 'no-user.json') }
     const checked = validateConfig(JSON.parse(post.init.body).config)
-    assert.equal(checked.ok, true, '面板发出的配置要能通过服务端校验：' + String(value))
+    assert.equal(checked.ok, true, 'La config émise par le panneau doit passer la validation serveur : ' + String(value))
     writeGateConfig('project', checked.config, { repo, env })
     const disk = JSON.parse(readFileSync(join(repo, '.superagent', 'gates.json'), 'utf8'))
-    assert.equal(disk.extends, value, '磁盘上 extends:' + String(value) + ' 还在')
+    assert.equal(disk.extends, value, 'extends:' + String(value) + ' est toujours sur le disque')
     const reread = loadGateConfig({ repo, env })
     assert.equal(reread.config.rules.some((rule) => rule.id === 'abs-path'), false,
-      'extends:' + String(value) + ' 的 replace 语义还在（默认层没被本层写过的规则不能重新合进来）')
+      'La sémantique replace de extends:' + String(value) + ' est toujours là (les règles du niveau par défaut non réécrites à cette portée ne doivent pas se re-fusionner)')
   }
 })
 
-test('门禁 extends 共享形式（字符串 / 对象 / true）仍明确拒绝，错误点名形态与路径（U1-C）', async () => {
+test('Gate extends sous forme partagée (chaîne / objet / true) toujours refusé explicitement, l’erreur nomme la forme et le chemin (U1-C)', async () => {
   const cases = [
     { value: './shared.json', text: 'extends:./shared.json' },
     { value: { rules: [GATE_SECRET_RULE] }, text: 'extends 内联对象' },
@@ -4925,19 +4923,19 @@ test('门禁 extends 共享形式（字符串 / 对象 / true）仍明确拒绝�
       },
     })
     panel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-rule-secret-switch').props.onClick()
-    assert.equal(panel.button('保存').props.disabled, true, '共享 extends 必须禁用保存：' + item.text)
+    assert.equal(panel.button('保存').props.disabled, true, 'Un extends partagé doit désactiver la sauvegarde : ' + item.text)
     await panel.button('保存').props.onClick()
-    assert.equal(requests.some((request) => request.init.method === 'POST'), false, '不能 POST 覆盖共享 extends：' + item.text)
+    assert.equal(requests.some((request) => request.init.method === 'POST'), false, 'Ne doit pas POST pour écraser un extends partagé : ' + item.text)
     const alert = panel.nodes().find((node) => node.props && node.props.role === 'alert' && /extends/.test(a11yText(node)))
-    assert.ok(alert, '要用 alert 说明为什么不能保存：' + item.text)
+    assert.ok(alert, 'Un alert doit expliquer pourquoi la sauvegarde est impossible : ' + item.text)
     const alertText = a11yText(alert)
-    assert.ok(alertText.includes(item.text), '要点名 extends 的形态（' + item.text + '），实际：' + alertText)
-    assert.ok(alertText.includes('E:/work/demo/.superagent/gates.json'), '要给出配置文件路径：' + alertText)
-    assert.ok(/直接改配置文件|手改/.test(alertText), '要给出下一步：' + alertText)
+    assert.ok(alertText.includes(item.text), 'L’erreur doit nommer la forme d’extends (' + item.text + ') ; obtenu : ' + alertText)
+    assert.ok(alertText.includes('E:/work/demo/.superagent/gates.json'), 'Le chemin du fichier de configuration doit être donné : ' + alertText)
+    assert.ok(/直接改配置文件|手改/.test(alertText), 'L’étape suivante doit être donnée : ' + alertText)
   }
 })
 
-test('门禁 dirty 切作用域：先确认；取消保留草稿，确认才放弃（U1-D）', () => {
+test('Gate dirty changement de portée : confirmation d’abord ; annuler conserve le brouillon, confirmer l’abandonne seulement (U1-D)', () => {
   const dirtyDraft = gateDraft(
     [{ ...GATE_SECRET_RULE, enabled: false }, { ...GATE_PATH_RULE, enabled: true }],
     GATE_SEMANTIC_DERIVED,
@@ -4945,51 +4943,51 @@ test('门禁 dirty 切作用域：先确认；取消保留草稿，确认才放�
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
 
-  // 没有草稿：保持原行为，直接切（正对照，防止「一律要确认」变成新的噪音）。
+  // Sans brouillon : comportement d’origine conservé, bascule directe (contre-exemple positif pour éviter que « tout doit être confirmé » ne devienne du bruit).
   const clean = walk(render(desk, gateQueue({ scope: 'user' })))
   const cleanRadios = clean.filter((node) => node.type === 'button' && node.props.role === 'radio')
   resetStateCalls()
   cleanRadios[2].props.onClick()
   assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.scope && call.next === 'project'),
-    '没有草稿时点「项目」要直接切过去')
+    'Sans brouillon, cliquer « projet » doit basculer directement')
 
   const dirty = walk(render(desk, gateQueue({ scope: 'user', draft: dirtyDraft })))
   const radios = dirty.filter((node) => node.type === 'button' && node.props.role === 'radio')
   resetStateCalls()
   radios[2].props.onClick()
-  assert.equal(stateCalls().some((call) => call.index === GATE_SLOT.scope), false, '有草稿时不能直接切作用域')
+  assert.equal(stateCalls().some((call) => call.index === GATE_SLOT.scope), false, 'Avec un brouillon, ne doit pas basculer la portée directement')
   const pending = stateCalls().find((call) => call.index === GATE_SLOT.pendingSwitch)
-  assert.ok(pending, '要挂一条「切换确认」状态（留在 GateSettings 里）')
+  assert.ok(pending, 'Un état « confirmation de bascule » doit être accroché (dans GateSettings)')
   assert.equal(pending.next.type, 'scope')
   assert.equal(pending.next.next, 'project')
 
-  // 确认层：说清会丢什么，并且两个动作都在。
+  // Couche de confirmation : dit clairement ce qui sera perdu, et les deux actions sont là.
   const pendingNodes = walk(render(desk, gateQueue({ scope: 'user', draft: dirtyDraft, pending: { type: 'scope', next: 'project' } })))
   const pendingText = gateText(pendingNodes)
-  assert.ok(pendingText.includes('切到「项目」会丢掉这份草稿'), '要说清目标与后果：' + pendingText.slice(0, 320))
+  assert.ok(pendingText.includes('切到「项目」会丢掉这份草稿'), 'La cible et la conséquence doivent être claires : ' + pendingText.slice(0, 320))
   const cancel = pendingNodes.find((node) => node.type === 'button' && (node.props.children || []).join('') === '取消')
-  assert.ok(cancel, '确认层要有「取消」')
+  assert.ok(cancel, 'La couche de confirmation doit avoir « 取消 » (annuler)')
   resetStateCalls()
   cancel.props.onClick()
-  assert.equal(stateCalls().some((call) => call.index === GATE_SLOT.draft), false, '取消不能清草稿')
+  assert.equal(stateCalls().some((call) => call.index === GATE_SLOT.draft), false, 'L’annulation ne doit pas vider le brouillon')
   assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.pendingSwitch && call.next === null),
-    '取消只是关掉确认层')
+    'L’annulation ferme seulement la couche de confirmation')
 
   const discard = pendingNodes.find((node) => node.type === 'button' && (node.props.children || []).join('') === '放弃草稿并切换')
-  assert.ok(discard, '确认层要有「放弃草稿并切换」')
+  assert.ok(discard, 'La couche de confirmation doit avoir « 放弃草稿并切换 » (abandonner le brouillon et basculer)')
   resetStateCalls()
   discard.props.onClick()
-  assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.scope && call.next === 'project'), '确认后才切到项目层')
-  assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.draft && call.next === null), '确认后才放弃草稿')
-  assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.pendingSwitch && call.next === null), '确认后关掉确认层')
+  assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.scope && call.next === 'project'), 'Ce n’est qu’après confirmation que la bascule vers la portée projet a lieu')
+  assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.draft && call.next === null), 'Ce n’est qu’après confirmation que le brouillon est abandonné')
+  assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.pendingSwitch && call.next === null), 'Après confirmation, la couche de confirmation se ferme')
 })
 
-test('门禁 dirty 切仓库：不静默丢草稿；写盘仍落到面板数据所属仓库（U1-E）', async () => {
+test('Gate dirty changement de repo : le brouillon n’est pas perdu silencieusement ; l’écriture sur disque va toujours au repo auquel appartient la donnée du panneau (U1-E)', async () => {
   const dirtyDraft = gateDraft(
     [{ ...GATE_SECRET_RULE, enabled: false }, { ...GATE_PATH_RULE, enabled: true }],
     GATE_SEMANTIC_DERIVED,
   )
-  // /state 把 watcher 的 workdir 换成 E:/work/other：GET /gates 回显的仍是 E:/work/demo。
+  // /state remplace le workdir du watcher par E:/work/other : GET /gates renvoie toujours E:/work/demo en écho.
   const moved = gateSnapshot()
   const snapshot = {
     ...moved,
@@ -5008,16 +5006,16 @@ test('门禁 dirty 切仓库：不静默丢草稿；写盘仍落到面板数据�
     },
   })
   const text = gateText(panel.nodes())
-  assert.ok(text.includes('E:/work/other'), '要说明仓库已经换了：' + text.slice(0, 320))
-  assert.ok(text.includes('E:/work/demo'), '要说明当前面板还是哪个仓库：' + text.slice(0, 320))
-  // 草稿还属于旧仓库：保存必须写旧仓库，不能拿新仓库的路径去覆盖
+  assert.ok(text.includes('E:/work/other'), 'Il doit être dit que le repo a changé : ' + text.slice(0, 320))
+  assert.ok(text.includes('E:/work/demo'), 'Il doit être dit quel repo le panneau affiche encore : ' + text.slice(0, 320))
+  // Le brouillon appartient encore à l’ancien repo : la sauvegarde doit écrire à l’ancien repo, pas écraser avec le chemin du nouveau
   await panel.button('保存').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
-  assert.ok(post, '有草稿时保存要真的 POST')
+  assert.ok(post, 'Avec un brouillon, la sauvegarde doit vraiment POSTer')
   assert.equal(JSON.parse(post.init.body).repo, 'E:/work/demo',
-    '写盘必须落在面板数据所属仓库，不能写到刚切过去的仓库')
+    'L’écriture sur disque doit aller au repo auquel appartient la donnée du panneau, pas au repo vers lequel on vient de basculer')
 
-  // 取消保留草稿；只有确认放弃才去读新仓库。
+  // L’annulation conserve le brouillon ; seule la confirmation d’abandon va lire le nouveau repo.
   const requests2 = []
   const panel2 = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', draft: dirtyDraft, snapshot }),
@@ -5027,20 +5025,20 @@ test('门禁 dirty 切仓库：不静默丢草稿；写盘仍落到面板数据�
     },
   })
   const cancel = panel2.nodes().find((node) => node.type === 'button' && (node.props.children || []).join('') === '取消')
-  assert.ok(cancel, '仓库切换也要先确认')
+  assert.ok(cancel, 'Le changement de repo doit aussi être confirmé d’abord')
   cancel.props.onClick()
   const kept = panel2.nodes()
-  assert.ok(gateText(kept).includes('已保留草稿'), '取消后要说清草稿还在：' + gateText(kept).slice(0, 360))
+  assert.ok(gateText(kept).includes('已保留草稿'), 'Après annulation, il doit être dit que le brouillon est toujours là : ' + gateText(kept).slice(0, 360))
   assert.equal(kept.find((node) => node.type === 'button' && node.props.id === 'gate-rule-secret-switch').props['aria-checked'],
-    false, '取消后草稿原样保留（那条规则还是关的）')
-  assert.equal(requests2.some((item) => item.url.includes('other')), false, '取消不能去读新仓库（读了就等于把草稿丢掉）')
+    false, 'Après annulation, le brouillon est conservé tel quel (cette règle est toujours éteinte)')
+  assert.equal(requests2.some((item) => item.url.includes('other')), false, 'L’annulation ne doit pas aller lire le nouveau repo (le lire équivaudrait à jeter le brouillon)')
   const discard = kept.find((node) => node.type === 'button' && (node.props.children || []).join('') === '放弃草稿并切换')
-  assert.ok(discard, '保留草稿后仍然要能选择切过去')
+  assert.ok(discard, 'Après avoir conservé le brouillon, on doit toujours pouvoir choisir de basculer')
   await discard.props.onClick()
   assert.ok(requests2.some((item) => item.url.includes('/gates') && item.url.includes('other')),
-    '确认放弃后才去读新仓库')
+    'Ce n’est qu’après la confirmation d’abandon que le nouveau repo est lu')
 
-  // 两个确认互不吞：取消一次作用域切换后，之前「换仓库 → 保留草稿」的决定不能被抹掉。
+  // Les deux confirmations ne se gonflent pas mutuellement : après une annulation de bascule de portée, la décision précédente « changer de repo → conserver le brouillon » ne doit pas être effacée.
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const both = walk(render(desk, gateQueue({
@@ -5048,27 +5046,27 @@ test('门禁 dirty 切仓库：不静默丢草稿；写盘仍落到面板数据�
     pending: { type: 'scope', next: 'project', repoHeld: true },
   })))
   const bothText = gateText(both)
-  assert.ok(bothText.includes('已保留草稿'), '换仓库保留草稿的决定还在：' + bothText.slice(0, 360))
-  assert.ok(bothText.includes('切到「项目」会丢掉这份草稿'), '作用域确认也要在')
-  assert.equal(bothText.includes('仓库已切换到'), false, '已经选择保留草稿，就不该再挂一条仓库确认')
+  assert.ok(bothText.includes('已保留草稿'), 'La décision de conserver le brouillon au changement de repo est toujours là : ' + bothText.slice(0, 360))
+  assert.ok(bothText.includes('切到「项目」会丢掉这份草稿'), 'La confirmation de portée doit aussi être là')
+  assert.equal(bothText.includes('仓库已切换到'), false, 'Ayant choisi de conserver le brouillon, une autre confirmation de repo ne doit plus être accrochée')
 })
 
-test('门禁：状态只留在 GateSettings（主面板 25 + 门禁 12 = 37 槽，多一个都要抛）（U1-F）', () => {
+test('Gate : l’état reste dans GateSettings (panneau principal 25 + gate 12 = 37 slots, un de trop doit lever une erreur) (U1-F)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
-  assert.equal(deskQueue(gateSnapshot()).length, 25, '主面板仍然只有 25 个状态槽（#29 追加 gitlabToken 在末尾）')
-  assert.equal(gateQueue().length, 37, '门禁页 fixture = 主面板 25 + GateSettings 12')
-  // 多传一个槽必须被抓出来：这条同时把「组件准确用了 36 个 hook」变成断言
+  assert.equal(deskQueue(gateSnapshot()).length, 25, 'Le panneau principal a toujours 25 slots d’état (#29 ajoute gitlabToken à la fin)')
+  assert.equal(gateQueue().length, 37, 'Le fixture de la page gate = panneau principal 25 + GateSettings 12')
+  // Un slot de trop doit être attrapé : ce test transforme aussi « le composant utilise exactement 36 hooks » en affirmation
   assert.throws(() => walk(render(desk, [...gateQueue({ scope: 'user' }), null])), /组件用了 37 个/,
-    '多一个槽也要抛：位置化队列必须严格对齐（主面板不许悄悄加槽）')
+    'Un slot de trop doit lever : la file positionnelle doit être strictement alignée (le panneau principal ne doit pas ajouter de slots en catimini)')
   const nodes = walk(render(desk, gateQueue({ scope: 'user' })))
-  assert.ok(gateText(nodes).includes('禁止凭证与密钥'), '槽位对齐下门禁页要完整渲染')
+  assert.ok(gateText(nodes).includes('禁止凭证与密钥'), 'Avec les slots alignés, la page gate doit être rendue entièrement')
 })
 
-// ── U1：门禁 load 的异步竞态 ────────────────────────────────────────────────
-// 通用桩的 useEffect 是空实现、hook 槽位也不持久 —— 量不出「在途 / 乱序 / 卸载」。
-// 这里用 fixtures/gate-panel.mjs：跑真实 client.js，但状态槽持久、effect 按依赖触发、
-// setState 真的重渲染；fetch 由用例决定什么时候 resolve，才能把响应排成乱序。
+// ── U1 : concurrence asynchrone du load de gate ───────────────────────────────
+// Le useEffect du stub générique est une implémentation vide et les slots de hook ne persistent pas — impossible de mesurer « en vol / en désordre / démontage ».
+// Ici on utilise fixtures/gate-panel.mjs : exécute le vrai client.js, mais les slots d’état persistent, les effects se déclenchent par dépendance et
+// setState re-rend vraiment ; le fetch résout quand le cas le décide, pour pouvoir ordonner les réponses en désordre.
 const gateRaceFetch = (options = {}) => {
   const requests = []
   const pending = []
@@ -5076,10 +5074,10 @@ const gateRaceFetch = (options = {}) => {
   const fetchStub = (url, init = {}) => {
     const text = String(url)
     requests.push({ url: text, init })
-    // client.js 装载时会发 client-note 心跳：不是门禁请求，直接给成功。
+    // Au chargement, client.js émet un battement client-note : ce n’est pas une requête de gate, répondre directement le succès.
     if (!text.includes('/gates')) return Promise.resolve(gateResponse({ ok: true }))
     if (text.includes('/gates/models')) {
-      // 模型列表按需挂起：F2 要在「取消换仓库」后再让新仓库的响应回来。
+      // La liste des modèles est suspendue à la demande : F2 veut que la réponse du nouveau repo revienne après « l’annulation du changement de repo ».
       if (options.deferModels) {
         const deferred = gateDeferred()
         models.push({ url: text, repo: gateUrlRepo(text), deferred })
@@ -5104,69 +5102,69 @@ const gateRaceFetch = (options = {}) => {
   }
 }
 
-/** 保存请求体：只认 POST /gates 本身（/gates/preview、/gates/optimize 也是 POST，不能用 includes 找）。 */
+/** Corps de la requête de sauvegarde : ne reconnaît que le POST /gates lui-même (/gates/preview et /gates/optimize sont aussi des POST, ne pas chercher avec includes). */
 const gatePostBody = (api) => {
   const post = api.requests.find((item) => String(item.init.method || '').toUpperCase() === 'POST'
     && String(item.url).split('?')[0].endsWith('/gates'))
-  assert.ok(post, '保存要真的 POST /gates')
+  assert.ok(post, 'La sauvegarde doit vraiment POSTer /gates')
   return JSON.parse(post.init.body)
 }
 
-test('门禁 load 乱序：后到的旧仓库响应不能覆盖新仓库（U1-G1）', async () => {
+test('Load de gate en désordre : une réponse ancienne en retard ne doit pas écraser le nouveau repo (U1-G1)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  assert.equal(api.pending.length, 1, '首次挂载要读一次 /gates')
-  assert.equal(gateUrlRepo(api.pending[0].url), 'E:/work/demo', '读的是当前仓库')
+  assert.equal(api.pending.length, 1, 'Au premier montage, /gates doit être lu une fois')
+  assert.equal(gateUrlRepo(api.pending[0].url), 'E:/work/demo', 'C’est le repo courant qui est lu')
 
-  // /state 后到把仓库换成 other：还没确认草稿（没有草稿），就要去读新仓库。
+  // /state arrive en retard et remplace le repo par other : pas de brouillon confirmé (il n’y en a pas), il faut aller lire le nouveau repo.
   panel.setRepo('E:/work/other')
-  assert.equal(api.pending.length, 2, '换仓库要再读一次')
+  assert.equal(api.pending.length, 2, 'Le changement de repo doit relire une fois')
   assert.equal(gateUrlRepo(api.pending[1].url), 'E:/work/other')
 
-  // 新仓库先回。
+  // Le nouveau repo revient le premier.
   api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
   await panel.settle()
   assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词')
 
-  // 旧仓库后回：它属于被顶掉的那次请求，不能把新仓库的数据覆盖回去。
+  // L’ancien repo revient après : il appartient à la requête doublée, il ne doit pas réécraser les données du nouveau repo.
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词', '旧响应不能覆盖新仓库数据')
-  assert.equal(panel.text().includes('demo 提示词'), false, '旧仓库的配置不能再出现在面板上')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词', 'L’ancienne réponse ne doit pas écraser les données du nouveau repo')
+  assert.equal(panel.text().includes('demo 提示词'), false, 'La config de l’ancien repo ne doit plus réapparaître dans le panneau')
 })
 
-test('门禁 load 在途 dirty：切仓库的响应不能清掉新草稿（U1-G2）', async () => {
+test('Load de gate en vol avec dirty : la réponse du changement de repo ne doit pas vider le nouveau brouillon (U1-G2)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
   await panel.settle()
 
-  // 切到 other 的请求在途时，用户改了这份草稿。
+  // Pendant que la requête vers other est en vol, l’utilisateur modifie ce brouillon.
   panel.setRepo('E:/work/other')
-  assert.equal(api.pending.length, 2, '干净的草稿不拦换仓库（先读新仓库）')
+  assert.equal(api.pending.length, 2, 'Un brouillon propre ne bloque pas le changement de repo (lire d’abord le nouveau repo)')
   panel.control('gate-semantic-prompt').props.onChange({ target: { value: '手工改的提示词' } })
   panel.flush()
-  assert.ok(panel.text().includes('未保存'), '改过草稿后要显示未保存')
+  assert.ok(panel.text().includes('未保存'), 'Après avoir modifié le brouillon, doit afficher non sauvegardé')
 
   api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, '手工改的提示词', '在途 dirty 不能被响应清掉')
-  assert.ok(panel.text().includes('未保存'), '草稿还是未保存状态')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, '手工改的提示词', 'Le dirty en vol ne doit pas être vidé par la réponse')
+  assert.ok(panel.text().includes('未保存'), 'Le brouillon reste à l’état non sauvegardé')
 })
 
-test('门禁 load 序号：同一仓库两次读取乱序，先发的后到也不能覆盖（U1-G3）', async () => {
+test('Numérotation du load de gate : deux lectures du même repo en désordre, la première partie mais arrivée en retard ne doit pas écraser (U1-G3)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse({ error: '第一次读取失败' }, 500))
   await panel.settle()
-  assert.ok(panel.text().includes('第一次读取失败'), '首次读取失败要能看见')
+  assert.ok(panel.text().includes('第一次读取失败'), 'Le premier échec de lecture doit être visible')
 
-  // 同一帧点两次「重新读取」：两次请求在飞，仓库没变，只能靠序号分辨新旧。
+  // Deux clics sur « relire » dans le même frame : deux requêtes en vol, le repo n’a pas changé, seule la numérotation départage l’ancien du nouveau.
   const retry = panel.button('重新读取')
   retry.props.onClick()
   retry.props.onClick()
   panel.flush()
-  assert.equal(api.pending.length, 3, '两次重试 = 两次新请求')
+  assert.equal(api.pending.length, 3, 'Deux nouvelles tentatives = deux nouvelles requêtes')
 
   api.pending[2].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: '第二次读取' })))
   await panel.settle()
@@ -5174,11 +5172,11 @@ test('门禁 load 序号：同一仓库两次读取乱序，先发的后到也�
 
   api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: '第一次读取' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, '第二次读取', '旧请求后到不能覆盖新结果')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, '第二次读取', 'Une ancienne requête arrivée en retard ne doit pas écraser le nouveau résultat')
   assert.equal(panel.text().includes('第一次读取'), false)
 })
 
-test('门禁切仓库：取消不发请求并保留草稿，确认后才读新仓库（U1-G4）', async () => {
+test('Changement de repo de gate : l’annulation n’émet pas de requête et conserve le brouillon, ce n’est qu’après confirmation que le nouveau repo est lu (U1-G4)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
@@ -5187,11 +5185,11 @@ test('门禁切仓库：取消不发请求并保留草稿，确认后才读新�
   panel.flush()
 
   panel.setRepo('E:/work/other')
-  assert.equal(api.pending.length, 1, '有草稿时不能偷偷去读新仓库')
+  assert.equal(api.pending.length, 1, 'Avec un brouillon, ne doit pas aller lire le nouveau repo en catimini')
   panel.button('取消').props.onClick()
   panel.flush()
-  assert.ok(panel.text().includes('已保留草稿'), '取消后要说清草稿还在')
-  assert.equal(api.pending.length, 1, '取消不能发请求')
+  assert.ok(panel.text().includes('已保留草稿'), 'Après annulation, il doit être dit que le brouillon est toujours là')
+  assert.equal(api.pending.length, 1, 'L’annulation ne doit pas émettre de requête')
   assert.equal(panel.control('gate-semantic-prompt').props.value, '草稿提示词')
 
   panel.button('放弃草稿并切换').props.onClick()
@@ -5199,84 +5197,84 @@ test('门禁切仓库：取消不发请求并保留草稿，确认后才读新�
   const switched = api.pending.slice(1)
   assert.ok(switched.length >= 1, '确认后才去读新仓库')
   assert.deepEqual(switched.map((item) => gateUrlRepo(item.url)), switched.map(() => 'E:/work/other'))
-  // 确认放弃后草稿清空，[dirty] effect 会再补一次读取（旧行为：两条都读新仓库），两条都回同一份数据。
+  // Après la confirmation d’abandon, le brouillon est vidé, l’effet [dirty] relit une fois de plus (ancien comportement : les deux lisent le nouveau repo), les deux reviennent avec la même donnée.
   for (const item of switched) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
   await panel.settle()
   assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词')
-  assert.equal(panel.text().includes('已保留草稿'), false, '确认切过去之后不能再挂保留草稿的提示')
+  assert.equal(panel.text().includes('已保留草稿'), false, 'Après la confirmation de bascule, l’invite de conservation du brouillon ne doit plus être accrochée')
 })
 
-test('门禁取消换仓库：已在途的新仓库响应也不能把数据切走（U1-G4b）', async () => {
+test('Annulation du changement de repo de gate : même une réponse du nouveau repo déjà en vol ne doit pas dérouter les données (U1-G4b)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
   await panel.settle()
 
-  // 干净时换仓库 → 新仓库的读取已经发出去了；随后用户改出草稿并点「取消」。
+  // Changement de repo à propre → la lecture du nouveau repo est déjà partie ; ensuite l’utilisateur crée un brouillon et clique « 取消 » (annuler).
   panel.setRepo('E:/work/other')
-  assert.equal(api.pending.length, 2, '干净换仓库会先读新仓库')
+  assert.equal(api.pending.length, 2, 'Un changement de repo propre lit d’abord le nouveau repo')
   panel.control('gate-semantic-prompt').props.onChange({ target: { value: '草稿提示词' } })
   panel.flush()
   panel.button('取消').props.onClick()
   panel.flush()
 
-  // 请求已经在飞：晚到的响应不能把数据切到新仓库（否则「已保留草稿」的承诺是假的）。
+  // La requête est déjà en vol : une réponse en retard ne doit pas dérouter les données vers le nouveau repo (sinon la promesse « brouillon conservé » est fausse).
   api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
   await panel.settle()
   assert.equal(panel.control('gate-semantic-prompt').props.value, '草稿提示词')
-  assert.ok(panel.text().includes('已保留草稿'), '取消后仍然要显示保留草稿的提示')
-  assert.equal(panel.text().includes('other 提示词'), false, '取消后不能再把数据切到新仓库')
+  assert.ok(panel.text().includes('已保留草稿'), 'Après annulation, l’invite de conservation du brouillon doit toujours s’afficher')
+  assert.equal(panel.text().includes('other 提示词'), false, 'Après annulation, ne plus dérouter les données vers le nouveau repo')
 })
 
-test('门禁保存/预览/优化：目标仓库用 GET 回显的 data.repo（U1-G5）', async () => {
+test('Sauvegarde/aperçu/optimisation de gate : le repo cible est data.repo renvoyé en écho par le GET (U1-G5)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
   await panel.settle()
 
-  // /state 换成 other，但草稿还在：面板数据仍属于 demo，三个写操作都必须落在 demo。
+  // /state bascule vers other, mais le brouillon est encore là : la donnée du panneau appartient toujours à demo, les trois écritures doivent toutes aller à demo.
   panel.control('gate-semantic-prompt').props.onChange({ target: { value: '草稿提示词' } })
   panel.flush()
   panel.setRepo('E:/work/other')
-  assert.equal(api.pending.length, 1, '有草稿时先不换数据')
+  assert.equal(api.pending.length, 1, 'Avec un brouillon, ne pas changer la donnée d’abord')
 
   await panel.button('预览').props.onClick()
   panel.flush()
   const preview = api.requests.find((item) => item.url.includes('/gates/preview'))
-  assert.equal(JSON.parse(preview.init.body).repo, 'E:/work/demo', '预览要用面板数据所属仓库')
+  assert.equal(JSON.parse(preview.init.body).repo, 'E:/work/demo', 'L’aperçu doit utiliser le repo auquel appartient la donnée du panneau')
 
   await panel.button('优化提示词').props.onClick()
   panel.flush()
   const optimize = api.requests.find((item) => item.url.includes('/gates/optimize'))
-  assert.equal(JSON.parse(optimize.init.body).repo, 'E:/work/demo', '优化提示词要用面板数据所属仓库')
+  assert.equal(JSON.parse(optimize.init.body).repo, 'E:/work/demo', 'L’optimisation de l’invite doit utiliser le repo auquel appartient la donnée du panneau')
 
   const saving = panel.button('保存').props.onClick()
   panel.flush()
-  assert.equal(gatePostBody(api).repo, 'E:/work/demo', '保存要写面板数据所属仓库')
+  assert.equal(gatePostBody(api).repo, 'E:/work/demo', 'La sauvegarde doit écrire au repo auquel appartient la donnée du panneau')
 
-  // 保存成功后 load 按当前 repo（other）重读，才真正切过去。
-  // 草稿清空后 [dirty] effect 还会补一次读取（旧行为），两条都回同一份数据，只有最后一条算数。
+  // Après une sauvegarde réussie, le load relit avec le repo courant (other), c’est là que la bascule a vraiment lieu.
+  // Une fois le brouillon vidé, l’effet [dirty] relit encore une fois (ancien comportement), les deux reviennent avec la même donnée, seule la dernière compte.
   await panel.settle(2)
   const reloads = api.pending.filter((item) => gateUrlRepo(item.url) === 'E:/work/other')
-  assert.ok(reloads.length >= 1, '保存成功后要按当前 repo 重读')
+  assert.ok(reloads.length >= 1, 'Après une sauvegarde réussie, relire avec le repo courant')
   for (const item of reloads) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
   await panel.settle()
   await saving
   assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词')
 })
 
-test('门禁 load 卸载后响应不再改状态（U1-G6）', async () => {
+test('Load de gate : après le démontage, les réponses ne changent plus l’état (U1-G6)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  assert.equal(api.pending.length, 1, '挂载时读取在途')
+  assert.equal(api.pending.length, 1, 'Au montage, la lecture est en vol')
   panel.unmount()
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: '迟到的响应' })))
   await panel.settle()
-  assert.deepEqual(panel.violations(), [], '卸载后不能再 setState（取消/序号要拦住）')
+  assert.deepEqual(panel.violations(), [], 'Après démontage, ne plus setState (l’annulation/la numérotation doivent bloquer)')
 })
 
-// ── U2：跨仓库草稿污染（Q2 F1）与生命周期（F2/F3） ─────────────────────────
-// Q2 的复现形状：demo 的 project 层把 secret 关掉；用户只动 abs-path。
+// ── U2 : contamination de brouillon inter-repos (Q2 F1) et cycle de vie (F2/F3) ──
+// Forme de reproduction de Q2 : la portée project de demo éteint secret ; l’utilisateur ne touche qu’à abs-path.
 const gateClone = (value) => JSON.parse(JSON.stringify(value))
 const gateLayeredPayload = (repo, options = {}) => {
   const base = gatePayload(repo)
@@ -5302,82 +5300,82 @@ const gateLayeredPayload = (repo, options = {}) => {
 }
 const gateDemoProjectSecretOff = [{ ...GATE_SECRET_RULE, enabled: false }]
 
-test('门禁 contam2（user）：切仓库在途改草稿，保存必须写回草稿来源仓库（U2-C1）', async () => {
+test('Gate contam2 (user) : brouillon modifié en vol pendant le changement de repo, la sauvegarde doit réécrire au repo d’origine du brouillon (U2-C1)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/demo', { projectRules: gateDemoProjectSecretOff })))
   await panel.settle()
-  assert.equal(panel.control('gate-rule-secret-switch').props.checked, false, '前置：demo 的 project 层把 secret 关了')
+  assert.equal(panel.control('gate-rule-secret-switch').props.checked, false, 'Préalable : la portée project de demo a éteint secret')
 
-  // 干净时换仓库：新仓库的读取发出去了；往返窗口内用户只改了 abs-path。
+  // Changement de repo à propre : la lecture du nouveau repo est partie ; dans la fenêtre d’aller-retour, l’utilisateur ne modifie qu’abs-path.
   panel.setRepo('E:/work/other')
-  assert.equal(api.pending.length, 2, '干净换仓库会先读新仓库')
+  assert.equal(api.pending.length, 2, 'Un changement de repo propre lit d’abord le nouveau repo')
   panel.control('gate-rule-abs-path-switch').props.onChange(false)
   panel.flush()
-  assert.ok(panel.text().includes('未保存'), '改过之后是未保存')
+  assert.ok(panel.text().includes('未保存'), 'Après modification, c’est non sauvegardé')
 
   api.pending[1].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), '确认条必须还在：' + panel.text().slice(0, 320))
-  assert.ok(panel.text().includes('E:/work/demo'), '要说清面板/草稿还是 demo 的')
+  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), 'La barre de confirmation doit toujours être là : ' + panel.text().slice(0, 320))
+  assert.ok(panel.text().includes('E:/work/demo'), 'Il doit être dit que le panneau/le brouillon sont toujours ceux de demo')
   assert.ok(panel.text().includes('未保存'))
 
-  // 预览钉在草稿来源仓库（不能因为新仓库数据已到就换成 other）。
+  // L’aperçu reste fixé au repo d’origine du brouillon (ne pas basculer vers other parce que les données du nouveau repo sont arrivées).
   await panel.button('预览').props.onClick()
   panel.flush()
   const preview = api.requests.find((item) => item.url.includes('/gates/preview'))
-  assert.equal(JSON.parse(preview.init.body).repo, 'E:/work/demo', '预览要用草稿来源仓库')
+  assert.equal(JSON.parse(preview.init.body).repo, 'E:/work/demo', 'L’aperçu doit utiliser le repo d’origine du brouillon')
 
   const pendingBeforeSave = api.pending.length
   const saving = panel.button('保存').props.onClick()
   panel.flush()
   const body = gatePostBody(api)
-  assert.equal(body.repo, 'E:/work/demo', '保存必须写草稿来源仓库，不能写刚切过去的 other')
+  assert.equal(body.repo, 'E:/work/demo', 'La sauvegarde doit écrire au repo d’origine du brouillon, pas à other vers lequel on vient de basculer')
   assert.equal(body.scope, 'user')
   assert.deepEqual(body.config.rules.map((rule) => ({ id: rule.id, enabled: rule.enabled })),
-    [{ id: 'abs-path', enabled: false }], '只写用户动过的那条，不能把 demo 的 project 状态（secret:false）带过去')
-  assert.equal(body.config.semantic, undefined, '不能把 demo 的提示词/模型写进目标层')
+    [{ id: 'abs-path', enabled: false }], 'N’écrire que celle que l’utilisateur a touchée, ne pas emporter l’état project de demo (secret:false)')
+  assert.equal(body.config.semantic, undefined, 'Ne pas écrire l’invite/le modèle de demo dans la portée cible')
 
-  // 保存成功后按当前 repo（other）重读：secret 恢复开启。
-  await panel.settle(1) // 让 POST 的后续微任务把重读请求发出来
+  // Après une sauvegarde réussie, relire avec le repo courant (other) : secret revient allumé.
+  await panel.settle(1) // Laisser les microtasks suivantes du POST émettre la requête de relecture
   const reloads = api.pending.slice(pendingBeforeSave)
-  assert.ok(reloads.length >= 1, '保存成功后要按当前 repo 重读')
+  assert.ok(reloads.length >= 1, 'Après une sauvegarde réussie, relire avec le repo courant')
   assert.deepEqual(reloads.map((item) => gateUrlRepo(item.url)), reloads.map(() => 'E:/work/other'))
   for (const item of reloads) item.deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
   await saving
-  assert.equal(panel.control('gate-rule-secret-switch').props.checked, true, '保存后切到 other：secret 恢复开启')
+  assert.equal(panel.control('gate-rule-secret-switch').props.checked, true, 'Après la sauvegarde, bascule vers other : secret revient allumé')
 })
 
-test('门禁 contam2（project）：切仓库在途改草稿，保存不能把 demo 的 project 覆盖写进 other（U2-C2）', async () => {
+test('Gate contam2 (project) : brouillon modifié en vol pendant le changement de repo, la sauvegarde ne doit pas écrire la portée project de demo dans other (U2-C2)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/demo', { projectRules: gateDemoProjectSecretOff })))
   await panel.settle()
   panel.control('gate-scope').props.onChange('project')
   panel.flush()
-  assert.ok(panel.text().includes('E:/work/demo/.superagent/gates.json'), '前置：项目层路径是 demo 的')
+  assert.ok(panel.text().includes('E:/work/demo/.superagent/gates.json'), 'Préalable : le chemin de la portée project est celui de demo')
 
   panel.setRepo('E:/work/other')
-  assert.equal(api.pending.length, 2, '干净换仓库会先读新仓库')
+  assert.equal(api.pending.length, 2, 'Un changement de repo propre lit d’abord le nouveau repo')
   panel.control('gate-rule-abs-path-switch').props.onChange(false)
   panel.flush()
 
   api.pending[1].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), '确认条必须还在')
-  assert.ok(panel.text().includes('E:/work/demo/.superagent/gates.json'), '面板仍然显示 demo 的项目层路径')
-  assert.equal(panel.text().includes('E:/work/other/.superagent/gates.json'), false, 'other 的项目层路径不能上屏')
+  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), 'La barre de confirmation doit toujours être là')
+  assert.ok(panel.text().includes('E:/work/demo/.superagent/gates.json'), 'Le panneau affiche toujours le chemin de la portée project de demo')
+  assert.equal(panel.text().includes('E:/work/other/.superagent/gates.json'), false, 'Le chemin de la portée project de other ne doit pas s’afficher')
 
   const pendingBeforeSave = api.pending.length
   const saving = panel.button('保存').props.onClick()
   panel.flush()
   const body = gatePostBody(api)
-  assert.equal(body.repo, 'E:/work/demo', '项目层保存要写回 demo')
+  assert.equal(body.repo, 'E:/work/demo', 'La sauvegarde de la portée project doit réécrire à demo')
   assert.equal(body.scope, 'project')
-  // demo 自己的 project 层覆盖（secret:false）按「整层替换」原样保留；
-  // 关键是它落在 demo 的 project 层，而不是 other 的（Q2 复现里 body.repo 是 other）。
-  assert.equal(body.config.rules.find((rule) => rule.id === 'abs-path').enabled, false, '用户动过的规则落盘')
+  // Le remplacement de la portée project de demo elle-même (secret:false) est conservé tel quel par « remplacement de toute la portée » ;
+  // l’essentiel est qu’il tombe dans la portée project de demo, pas dans celle d’other (dans la reproduction Q2, body.repo était other).
+  assert.equal(body.config.rules.find((rule) => rule.id === 'abs-path').enabled, false, 'La règle touchée par l’utilisateur est écrite sur disque')
   assert.equal(body.config.semantic, undefined)
 
   await panel.settle(1)
@@ -5386,10 +5384,10 @@ test('门禁 contam2（project）：切仓库在途改草稿，保存不能把 d
   for (const item of reloads) item.deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
   await saving
-  assert.ok(panel.text().includes('E:/work/other/.superagent/gates.json'), '保存后切到 other 的项目层')
+  assert.ok(panel.text().includes('E:/work/other/.superagent/gates.json'), 'Après la sauvegarde, bascule vers la portée project d’other')
 })
 
-test('门禁 contam2：取消保留草稿、确认放弃才切仓库（U2-C3）', async () => {
+test('Gate contam2 : l’annulation conserve le brouillon, ce n’est qu’après la confirmation d’abandon que le repo change (U2-C3)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/demo', { projectRules: gateDemoProjectSecretOff })))
@@ -5399,13 +5397,13 @@ test('门禁 contam2：取消保留草稿、确认放弃才切仓库（U2-C3）'
   panel.flush()
   api.pending[1].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), '前置：确认条在')
+  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), 'Préalable : la barre de confirmation est là')
 
   panel.button('取消').props.onClick()
   panel.flush()
-  assert.ok(panel.text().includes('已保留草稿'), '取消后草稿还在、数据仍是 demo')
-  assert.equal(panel.control('gate-rule-abs-path-switch').props.checked, false, '草稿原样保留')
-  assert.equal(api.pending.length, 2, '取消不发请求')
+  assert.ok(panel.text().includes('已保留草稿'), 'Après annulation, le brouillon est toujours là, les données sont toujours celles de demo')
+  assert.equal(panel.control('gate-rule-abs-path-switch').props.checked, false, 'Le brouillon est conservé tel quel')
+  assert.equal(api.pending.length, 2, 'L’annulation n’émet pas de requête')
 
   panel.button('放弃草稿并切换').props.onClick()
   panel.flush()
@@ -5414,11 +5412,11 @@ test('门禁 contam2：取消保留草稿、确认放弃才切仓库（U2-C3）'
   assert.deepEqual(switched.map((item) => gateUrlRepo(item.url)), switched.map(() => 'E:/work/other'))
   for (const item of switched) item.deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.equal(panel.text().includes('已保留草稿'), false, '确认切过去后不再挂保留草稿的提示')
-  assert.equal(panel.control('gate-rule-secret-switch').props.checked, true, 'other 没有 project 覆盖：secret 恢复开启')
+  assert.equal(panel.text().includes('已保留草稿'), false, 'Ayant confirmé la bascule, l’invite de conservation du brouillon ne doit plus être accrochée')
+  assert.equal(panel.control('gate-rule-secret-switch').props.checked, true, 'Other n’a pas de remplacement project : secret revient allumé')
 })
 
-test('门禁 contam2：乱序响应里只有「草稿来源仓库」能改数据，保存仍钉回 demo（U2-C4）', async () => {
+test('Gate contam2 : dans les réponses en désordre, seul le « repo d’origine du brouillon » peut changer les données, la sauvegarde reste fixée sur demo (U2-C4)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/demo', { projectRules: gateDemoProjectSecretOff })))
@@ -5426,22 +5424,22 @@ test('门禁 contam2：乱序响应里只有「草稿来源仓库」能改数据
 
   panel.setRepo('E:/work/other')
   panel.setRepo('E:/work/third')
-  assert.equal(api.pending.length, 3, '两次换仓库各发一条读取')
+  assert.equal(api.pending.length, 3, 'Chaque changement de repo émet une lecture (deux au total)')
   panel.control('gate-rule-abs-path-switch').props.onChange(false)
   panel.flush()
 
-  // 最新（third）先回：草稿来自 demo，不能提交；旧（other）后回：序号已过期。
+  // La plus récente (third) revient la première : le brouillon vient de demo, ne doit pas être soumis ; l’ancienne (other) revient après : sa numérotation est expirée.
   api.pending[2].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/third')))
   await panel.settle()
   api.pending[1].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.ok(panel.text().includes('仓库已切换到 E:/work/third'), '确认条要指向当前仓库：' + panel.text().slice(0, 320))
+  assert.ok(panel.text().includes('仓库已切换到 E:/work/third'), 'La barre de confirmation doit pointer vers le repo courant : ' + panel.text().slice(0, 320))
   assert.ok(panel.text().includes('未保存'))
 
   const pendingBeforeSave = api.pending.length
   const saving = panel.button('保存').props.onClick()
   panel.flush()
-  assert.equal(gatePostBody(api).repo, 'E:/work/demo', '乱序之后保存仍写草稿来源仓库')
+  assert.equal(gatePostBody(api).repo, 'E:/work/demo', 'Après le désordre, la sauvegarde écrit toujours au repo d’origine du brouillon')
   await panel.settle(1)
   const reloads = api.pending.slice(pendingBeforeSave)
   assert.deepEqual(reloads.map((item) => gateUrlRepo(item.url)), reloads.map(() => 'E:/work/third'))
@@ -5450,46 +5448,46 @@ test('门禁 contam2：乱序响应里只有「草稿来源仓库」能改数据
   await saving
 })
 
-test('门禁 contam2：改回原样的 clean 草稿不能挡住新仓库数据（U2-C5）', async () => {
+test('Gate contam2 : un brouillon propre remis à l’identique ne doit pas bloquer les données du nouveau repo (U2-C5)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
   await panel.settle()
 
-  // 改一下又改回来：草稿存在，但不 dirty（没有要保留的用户改动）。
+  // Modifier puis remettre à l’identique : le brouillon existe, mais n’est pas dirty (aucun changement utilisateur à préserver).
   panel.control('gate-rule-abs-path-switch').props.onChange(false)
   panel.flush()
   panel.control('gate-rule-abs-path-switch').props.onChange(true)
   panel.flush()
-  assert.equal(panel.text().includes('未保存'), false, '前置：改回原样后不 dirty')
+  assert.equal(panel.text().includes('未保存'), false, 'Préalable : après remise à l’identique, pas dirty')
 
   panel.setRepo('E:/work/other')
-  assert.equal(api.pending.length, 2, '不 dirty 时换仓库直接读新仓库')
+  assert.equal(api.pending.length, 2, 'Sans dirty, le changement de repo lit directement le nouveau repo')
   api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词', 'clean 草稿要放下，新仓库数据直接生效')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词', 'Le brouillon propre doit être lâché, les données du nouveau repo s’appliquent directement')
 })
 
-/** 模型下拉里实际可选的 id（当前值 + 当前仓库的模型列表）。 */
+/** Les ids réellement sélectionnables dans la liste déroulante des modèles (valeur courante + liste des modèles du repo courant). */
 const gateModelValues = (panel) => (panel.control('gate-semantic-model').props.children || [])
   .map((node) => node.props && node.props.value).filter(Boolean)
 
-/** 「读取模型列表」按钮：读取中会换文案，按两种文案 + onClick 找，别让标签变化掩盖真正的断言。 */
+/** Le bouton « 读取模型列表 » (lire la liste des modèles) : le texte change pendant la lecture ; le chercher par les deux textes + onClick, pour que le changement d’étiquette ne masque pas la vraie affirmation. */
 const gateModelsButton = (panel) => {
   const found = panel.nodes().find((node) => node.props && typeof node.props.onClick === 'function'
     && (node.props.children || []).some((child) => child === '读取模型列表' || child === '读取中…'))
-  assert.ok(found, '找不到「读取模型列表」按钮')
+  assert.ok(found, 'Le bouton « 读取模型列表 » (lire la liste des modèles) est introuvable')
   return found
 }
 
-/** 让当前层进入「草稿来自面板仓库」：user 改提示词；project 只能切规则（模型/提示词锁死）。 */
+/** Met la portée courante en état « le brouillon vient du repo du panneau » : user change l’invite ; project ne peut basculer que les règles (modèle/invite verrouillés). */
 const gateMarkDirty = (panel, scope) => {
   if (scope === 'project') panel.control('gate-rule-abs-path-switch').props.onChange(false)
   else panel.control('gate-semantic-prompt').props.onChange({ target: { value: '草稿提示词' } })
   panel.flush()
 }
 
-test('门禁模型下拉：不属于面板仓库的模型列表不显示（U5-M0）', () => {
+test('Liste déroulante des modèles de gate : la liste des modèles d’un autre repo que celui du panneau ne s’affiche pas (U5-M0)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, gateQueue({
@@ -5499,24 +5497,24 @@ test('门禁模型下拉：不属于面板仓库的模型列表不显示（U5-M0
   })))
   const select = nodes.find((n) => n.type === 'select' && n.props.id === 'gate-semantic-model')
   assert.deepEqual((select.props.children || []).map((option) => option.props.value), ['old-model'],
-    '别的仓库的模型不能出现在下拉里（选它保存就是跨仓库模型 id 污染）')
-  assert.ok(gateText(nodes).includes('重新读取'), '要说明列表被忽略、可以重新读取')
+    'Les modèles d’un autre repo ne doivent pas apparaître dans la liste déroulante (les choisir et sauvegarder, c’est une contamination d’ids de modèles inter-repos)')
+  assert.ok(gateText(nodes).includes('重新读取'), 'Il doit être dit que la liste est ignorée et qu’on peut la relire')
 })
 
-test('门禁取消换仓库后 models 不换成新仓库（U2-F2，v5：不再读 prop 仓库）', async () => {
+test('Gate : après l’annulation du changement de repo, models ne bascule pas vers le nouveau repo (U2-F2, v5 : ne lit plus le repo de la prop)', async () => {
   const api = gateRaceFetch({ deferModels: true })
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo')))
-  assert.equal(api.models.length, 1, '挂载时读模型列表')
+  assert.equal(api.models.length, 1, 'Au montage, lire la liste des modèles')
   assert.equal(api.models[0].repo, 'E:/work/demo')
   api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
   await panel.settle()
-  assert.ok(gateModelValues(panel).includes('m-demo'), '前置：demo 的模型在列表里')
+  assert.ok(gateModelValues(panel).includes('m-demo'), 'Préalable : le modèle de demo est dans la liste')
 
   panel.setRepo('E:/work/other')
   panel.flush()
   assert.equal(api.models.some((item) => item.repo === 'E:/work/other'), false,
-    '面板数据还是 demo：换仓库不能先读新仓库的模型（R1）')
+    'Les données du panneau sont toujours celles de demo : le changement de repo ne doit pas lire les modèles du nouveau repo d’abord (R1)')
   panel.control('gate-semantic-prompt').props.onChange({ target: { value: '在途手改' } })
   panel.flush()
   const beforeCancel = api.models.length
@@ -5524,22 +5522,22 @@ test('门禁取消换仓库后 models 不换成新仓库（U2-F2，v5：不再�
   panel.flush()
   assert.ok(panel.text().includes('已保留草稿'))
 
-  // 取消后：面板仓库（demo）的模型列表重新读一次；新仓库的模型没有落地机会。
+  // Après l’annulation : la liste des modèles du repo du panneau (demo) est relue une fois ; les modèles du nouveau repo n’ont aucune chance d’atterrir.
   const refetch = api.models.slice(beforeCancel)
-  assert.equal(refetch.length, 1, '取消后要把面板仓库（demo）的模型列表重新读一次')
+  assert.equal(refetch.length, 1, 'Après l’annulation, la liste des modèles du repo du panneau (demo) doit être relue une fois')
   assert.equal(refetch[0].repo, 'E:/work/demo')
   refetch[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
   await panel.settle()
-  assert.equal(gateModelValues(panel).includes('m-other'), false, '取消后模型下拉不能出现新仓库的模型')
-  assert.ok(gateModelValues(panel).includes('m-demo'), '旧仓库的模型列表要留着')
-  assert.equal(panel.text().includes('读取中…'), false, '取消后不能一直停在读取中')
+  assert.equal(gateModelValues(panel).includes('m-other'), false, 'Après l’annulation, les modèles du nouveau repo ne doivent pas apparaître dans la liste déroulante')
+  assert.ok(gateModelValues(panel).includes('m-demo'), 'La liste des modèles de l’ancien repo doit rester')
+  assert.equal(panel.text().includes('读取中…'), false, 'Après l’annulation, ne pas rester éternellement en lecture')
 })
 
-// ── U5（v5 残余 R1）：模型列表统一跟 panelRepo（草稿来源仓库）──────────────
-// v4 的 R1：保留草稿时「读取模型列表」按钮和换仓库时的自动读取都跟 prop 仓库走；
-// 闸门挡住 /gates 后也没人把模型列表拉回草稿来源仓库。三条路径都必须统一到 panelRepo。
+// ── U5 (reste R1 de la v5) : la liste des modèles suit uniformément panelRepo (repo d’origine du brouillon) ──────
+// R1 de la v4 : en cas de conservation du brouillon, le bouton « lire la liste des modèles » et la lecture automatique au changement de repo suivaient tous le repo de la prop ;
+// et après que le verrou bloquait /gates, personne ne ramenait la liste des modèles au repo d’origine du brouillon. Les trois chemins doivent tous être unifiés sur panelRepo.
 
-test('门禁 models：保留草稿时「读取模型列表」按面板仓库读（U5-M1，project/user）', async () => {
+test('Gate models : en cas de conservation du brouillon, « lire la liste des modèles » lit avec le repo du panneau (U5-M1, project/user)', async () => {
   for (const scope of ['user', 'project']) {
     const api = gateRaceFetch({ deferModels: true })
     const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
@@ -5552,27 +5550,27 @@ test('门禁 models：保留草稿时「读取模型列表」按面板仓库读�
       panel.flush()
     }
     gateMarkDirty(panel, scope)
-    assert.ok(panel.text().includes('未保存'), scope + '：前置草稿要 dirty')
+    assert.ok(panel.text().includes('未保存'), scope + ' : le brouillon préalable doit être dirty')
 
     panel.setRepo('E:/work/other')
     panel.flush()
-    assert.equal(api.pending.length, 1, scope + '：有草稿时不能去读新仓库')
+    assert.equal(api.pending.length, 1, scope + ' : avec un brouillon, ne doit pas aller lire le nouveau repo')
 
     const before = api.models.length
     gateModelsButton(panel).props.onClick()
     panel.flush()
     const fresh = api.models.slice(before)
-    assert.equal(fresh.length, 1, scope + '：按钮只发一条 models 请求')
-    assert.equal(fresh[0].repo, 'E:/work/demo', scope + '：按钮要读面板（草稿来源）仓库，不能读 prop 仓库')
+    assert.equal(fresh.length, 1, scope + ' : le bouton n’émet qu’une seule requête models')
+    assert.equal(fresh[0].repo, 'E:/work/demo', scope + ' : le bouton doit lire le repo du panneau (origine du brouillon), pas le repo de la prop')
     fresh[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
     await panel.settle()
     assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-demo'],
-      scope + '：下拉只有面板仓库的模型')
-    assert.equal(api.models.some((item) => item.repo === 'E:/work/other'), false, scope + '：全程不许读新仓库的 models')
+      scope + ' : la liste déroulante n’a que les modèles du repo du panneau')
+    assert.equal(api.models.some((item) => item.repo === 'E:/work/other'), false, scope + ' : de tout le parcours, ne doit pas lire les models du nouveau repo')
   }
 })
 
-test('门禁 models：闸门挡住 /gates 时作废在途 models 并恢复草稿来源列表（U5-M2，project/user）', async () => {
+test('Gate models : quand le verrou bloque /gates, invalider les models en vol et restaurer la liste du repo d’origine du brouillon (U5-M2, project/user)', async () => {
   for (const scope of ['user', 'project']) {
     const api = gateRaceFetch({ deferModels: true })
     const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
@@ -5585,35 +5583,35 @@ test('门禁 models：闸门挡住 /gates 时作废在途 models 并恢复草稿
       panel.flush()
     }
 
-    // 干净时换仓库：新仓库的 /gates 在途，但面板数据/模型列表还是 demo 的。
+    // Changement de repo à propre : le /gates du nouveau repo est en vol, mais les données du panneau / la liste des modèles sont toujours celles de demo.
     panel.setRepo('E:/work/other')
     panel.flush()
-    assert.equal(api.pending.length, 2, scope + '：干净换仓库会先读新仓库')
+    assert.equal(api.pending.length, 2, scope + ' : un changement de repo propre lit d’abord le nouveau repo')
     assert.equal(api.models.filter((item) => item.repo === 'E:/work/other').length, 0,
-      scope + '：还没换成新仓库数据，就不该读新仓库的模型')
+      scope + ' : tant que les données du nouveau repo ne sont pas arrivées, ne doit pas lire les modèles du nouveau repo')
 
-    // 往返窗口里改出草稿：来源仓库是 demo，闸门会挡住新仓库的 /gates。
+    // Créer un brouillon dans la fenêtre d’aller-retour : le repo d’origine est demo, le verrou bloquera le /gates du nouveau repo.
     gateMarkDirty(panel, scope)
     const beforeGate = api.models.length
     api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
     await panel.settle()
-    assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), scope + '：确认条要还在')
+    assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), scope + ' : la barre de confirmation doit toujours être là')
     assert.ok(panel.text().includes('未保存'))
-    assert.equal(panel.text().includes('other 提示词'), false, scope + '：新仓库数据不能上屏')
+    assert.equal(panel.text().includes('other 提示词'), false, scope + ' : les données du nouveau repo ne doivent pas s’afficher')
 
-    // 闸门路径：作废在途 models、把列表拉回草稿来源仓库（demo）。
+    // Chemin du verrou : invalider les models en vol, ramener la liste au repo d’origine du brouillon (demo).
     const restored = api.models.slice(beforeGate)
-    assert.equal(restored.length, 1, scope + '：闸门挡住后要重读面板仓库的模型列表')
-    assert.equal(restored[0].repo, 'E:/work/demo', scope + '：重读的是草稿来源仓库')
+    assert.equal(restored.length, 1, scope + ' : après le blocage du verrou, la liste des modèles du repo du panneau doit être relue')
+    assert.equal(restored[0].repo, 'E:/work/demo', scope + ' : la relecture porte sur le repo d’origine du brouillon')
     restored[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
     await panel.settle()
     assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-demo'],
-      scope + '：模型下拉回到面板仓库')
-    assert.equal(panel.text().includes('读取中…'), false, scope + '：读取状态要收尾')
+      scope + ' : la liste déroulante des modèles revient au repo du panneau')
+    assert.equal(panel.text().includes('读取中…'), false, scope + ' : l’état de lecture doit se terminer')
   }
 })
 
-test('门禁 models：迟到的旧仓库模型列表不能覆盖面板仓库（U5-M3）', async () => {
+test('Gate models : la liste des modèles de l’ancien repo arrivée en retard ne doit pas écraser celle du repo du panneau (U5-M3)', async () => {
   const api = gateRaceFetch({ deferModels: true })
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
@@ -5621,31 +5619,31 @@ test('门禁 models：迟到的旧仓库模型列表不能覆盖面板仓库（U
   api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
   await panel.settle()
 
-  // demo → other：other 的 /gates 回包后，模型列表跟着换成 other 的（在途）。
+  // demo → other : après la réponse du /gates d’other, la liste des modèles bascule vers celle d’other (en vol).
   panel.setRepo('E:/work/other')
   panel.flush()
   api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
   await panel.settle()
   const otherModels = api.models[api.models.length - 1]
-  assert.equal(otherModels.repo, 'E:/work/other', '切到 other 后要读 other 的模型')
+  assert.equal(otherModels.repo, 'E:/work/other', 'Après la bascule vers other, les modèles d’other doivent être lus')
 
-  // 又切回 demo：demo 的 /gates 回包后，模型请求换成 demo 的；此时 other 的模型才回来。
+  // Retour vers demo : après la réponse du /gates de demo, la requête de modèles passe à celle de demo ; c’est à ce moment que les modèles d’other reviennent.
   panel.setRepo('E:/work/demo')
   panel.flush()
   api.pending[2].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
   await panel.settle()
   const demoModels = api.models[api.models.length - 1]
-  assert.equal(demoModels.repo, 'E:/work/demo', '切回 demo 后要读 demo 的模型')
+  assert.equal(demoModels.repo, 'E:/work/demo', 'Après le retour vers demo, les modèles de demo doivent être lus')
   otherModels.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-other', label: 'other 模型' }] }))
   await panel.settle()
-  assert.equal(gateModelValues(panel).includes('m-other'), false, '迟到的 other 模型不能上屏')
+  assert.equal(gateModelValues(panel).includes('m-other'), false, 'Les modèles d’other arrivés en retard ne doivent pas s’afficher')
 
   demoModels.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
   await panel.settle()
-  assert.ok(gateModelValues(panel).includes('m-demo'), '面板仓库自己的模型要能落地')
+  assert.ok(gateModelValues(panel).includes('m-demo'), 'Les modèles du repo du panneau doivent pouvoir atterrir')
 })
 
-test('门禁 models：确认放弃草稿并切换后，模型列表跟着切到新仓库（U5-M4）', async () => {
+test('Gate models : après la confirmation d’abandon du brouillon et la bascule, la liste des modèles bascule vers le nouveau repo (U5-M4)', async () => {
   const api = gateRaceFetch({ deferModels: true })
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo')))
@@ -5657,81 +5655,81 @@ test('门禁 models：确认放弃草稿并切换后，模型列表跟着切到�
   panel.flush()
   panel.setRepo('E:/work/other')
   panel.flush()
-  assert.equal(api.pending.length, 1, '有草稿时先不读新仓库')
+  assert.equal(api.pending.length, 1, 'Avec un brouillon, ne pas lire le nouveau repo d’abord')
   panel.button('放弃草稿并切换').props.onClick()
   panel.flush()
-  // 确认后：至少两条读新仓库的 /gates（一条是确认路径直接 load；当前实现还有一条草稿清空后
-  // [dirty] effect 补的 load）。这里只要语义下界 >= 2，不钉当前实现重复 load 的精确次数：
-  // 把两条 load 合并成一条是合理优化，那时 3 会假红（v5 面板审查 Q2-L2）。
-  assert.ok(api.pending.length >= 2, '确认后要读新仓库（>=2 条：直接 load + 草稿清空后的补读）')
-  assert.equal(api.models.some((item) => item.repo === 'E:/work/other'), false, '确认前不读新仓库的模型')
+  // Après confirmation : au moins deux lectures du /gates du nouveau repo (une vient du chemin de confirmation qui load directement ; l’implémentation actuelle en ajoute une après le
+  // vidage du brouillon, complétée par l’effet [dirty]). Ici, seulement la borne sémantique >= 2, sans fixer le nombre exact de loads redondants de l’implémentation actuelle :
+  // fusionner les deux loads en un est une optimisation raisonnable, auquel cas 3 serait un faux rouge (revue panneau v5, Q2-L2).
+  assert.ok(api.pending.length >= 2, 'Après confirmation, lire le nouveau repo (>=2 : load direct + relecture après vidage du brouillon)')
+  assert.equal(api.models.some((item) => item.repo === 'E:/work/other'), false, 'Avant confirmation, ne pas lire les modèles du nouveau repo')
 
   const before = api.models.length
   for (const item of api.pending.slice(1)) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
   await panel.settle()
   assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词')
   const switched = api.models.slice(before)
-  assert.ok(switched.length >= 1, '换成新仓库后要读新仓库的模型列表')
+  assert.ok(switched.length >= 1, 'Après la bascule vers le nouveau repo, sa liste des modèles doit être lue')
   assert.deepEqual(switched.map((item) => item.repo), switched.map(() => 'E:/work/other'))
   for (const item of switched) item.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-other', label: 'other 模型' }] }))
   await panel.settle()
-  assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-other'], '模型列表切到新仓库，旧仓库的不能留着')
+  assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-other'], 'La liste des modèles bascule vers le nouveau repo, celle de l’ancien ne doit pas rester')
 })
 
-// ── Q2 修复（v6）：modelsSeqRef 的独立判据 ──────────────────────────────────
-// Q2 审查实测：拆掉 client.js:2520/2529 的 `seq !== modelsSeqRef.current` 两处闸门，
-// **浏览器层 64/64 绿、单测层 46 条门禁/模型用例 0 条转红** —— 即这道「作废在途模型列表」
-// 的闸门全仓库没有任何判据。
-// 根因是浏览器套件里两次同 URL 的 /gates/models 根本不会同时在途（Chromium 请求折叠），
-// 只有单测桩能真的把两条响应排成乱序。下面这条就是那道闸门的判据。
-test('门禁 models 序号：同一仓库两次读取乱序，先发的后到不能覆盖最新列表（Q2-1）', async () => {
+// ── Correctif Q2 (v6) : critère indépendant pour modelsSeqRef ───────────────────
+// Mesure de la revue Q2 : retirer les deux verrous `seq !== modelsSeqRef.current` de client.js:2520/2529 —
+// **64/64 vert côté navigateur, 0 des 46 cas gate/modèles des tests unitaires ne deviennent rouges** — c’est-à-dire que ce verrou « invalider la liste des modèles en vol »
+// n’a aucun critère dans tout le dépôt.
+// La cause : dans la suite navigateur, deux /gates/models de même URL ne sont jamais en vol simultanément (Chromium regroupe les requêtes) ;
+// seul le stub de test unitaire peut vraiment ordonner deux réponses en désordre. Ce qui suit est le critère de ce verrou.
+test('Numérotation des models de gate : deux lectures du même repo en désordre, la première partie mais arrivée en retard ne doit pas écraser la liste la plus récente (Q2-1)', async () => {
   const api = gateRaceFetch({ deferModels: true })
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
   await panel.settle()
   api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-first', label: '第一次' }] }))
   await panel.settle()
-  assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-first'], '前置：第一份列表已落地')
+  assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-first'], 'Préalable : la première liste a atterri')
 
-  // 同一个仓库连点两次「读取模型列表」：两条请求在飞，仓库没变，只能靠 modelsSeqRef 分辨新旧。
+  // Deux clics consécutifs sur « lire la liste des modèles » pour le même repo : deux requêtes en vol, le repo n’a pas changé, seule modelsSeqRef départage l’ancien du nouveau.
   const before = api.models.length
   gateModelsButton(panel).props.onClick()
   panel.flush()
   gateModelsButton(panel).props.onClick()
   panel.flush()
   const inFlight = api.models.slice(before)
-  assert.equal(inFlight.length, 2, '两次点击 = 两条 models 请求')
+  assert.equal(inFlight.length, 2, 'Deux clics = deux requêtes models')
   assert.deepEqual(inFlight.map((item) => item.repo), ['E:/work/demo', 'E:/work/demo'],
-    '两次都读同一个仓库（否则走的是「跨仓库」那道闸门，测不到序号）')
+    'Les deux portent sur le même repo (sinon c’est le verrou « inter-repos » qui agit, la numérotation ne serait pas testée)')
 
-  // 后发的那条先回：它是最新一次读取，必须落地。
+  // La partie en dernier revient la première : c’est la lecture la plus récente, elle doit atterrir.
   inFlight[1].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-second', label: '第二次' }] }))
   await panel.settle()
-  assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-second'], '最新一次读取要落地')
+  assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-second'], 'La lecture la plus récente doit atterrir')
 
-  // 先发的那条后回：序号已经过期，**必须整体丢弃** —— 列表不能被换回旧的那份。
+  // La partie en premier revient après : sa numérotation est expirée, elle **doit être entièrement jetée** — la liste ne doit pas être remplacée par l’ancienne.
   inFlight[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-first-late', label: '第一次迟到' }] }))
   await panel.settle()
   assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-second'],
-    '同一仓库的旧 models 响应后到时不能覆盖最新列表（拆掉 modelsSeqRef 闸门这条必红）')
-  assert.equal(panel.text().includes('读取中…'), false, '两条都回来了，不能一直停在读取中')
+    'Une ancienne réponse models du même repo arrivée en retard ne doit pas écraser la liste la plus récente (retirer le verrou modelsSeqRef fait rougir ce test)')
+  assert.equal(panel.text().includes('读取中…'), false, 'Les deux sont revenues, ne pas rester éternellement en lecture')
 })
 
-// ── Q2 修复（v6）：第二道闸门（requestedRepo !== panelRepoOf()）的**不可达**不变式 ──
-// Q2 审查的 M3 变异：把 client.js:2523/2530 的 `if (requestedRepo !== panelRepoOf()) return`
-// 两处都拆成 `if (false) return`，浏览器层 64/64 绿、单测层 47/47 绿 —— 一条都不红。
-// 结论：这道闸门在当前实现下**不可达**，不是漏测。证明：
+// ── Correctif Q2 (v6) : invariant d’**inaccessibilité** du deuxième verrou (requestedRepo !== panelRepoOf()) ──
+// Mutation M3 de la revue Q2 : remplacer les deux `if (requestedRepo !== panelRepoOf()) return` de client.js:2523/2530
+// par `if (false) return` — 64/64 vert côté navigateur, 47/47 vert côté tests unitaires — aucun ne rougit.
+// Conclusion : ce verrou est **inaccessible** dans l’implémentation actuelle, ce n’est pas un manque de test. Preuve :
 //   panelRepoOf()        = panelRepoRef.current || gateDataRepo(dataRef.current) || repoRef.current
 //   modelsPanelRepo      = panelRepo || repo
-//   panelRepoRef.current = panelRepo                       （每次渲染同步写入）
-//   ① panelRepo 真值 ⇒ 两个表达式都等于 panelRepo；
-//   ② panelRepo 假值（只可能是 dataRepo 为空）⇒ 两个表达式都等于 repo prop。
-//   即 panelRepoOf() === modelsPanelRepo 恒成立。于是 panelRepoOf() 一旦变化，[modelsPanelRepo]
-//   effect 就会调 loadModels() 把 modelsSeqRef 推高一格，「序号闸门」总是先 return ——
-//   第二道永远轮不到。
-// 本用例把这个**派生关系**钉住：将来有人把两个来源拆开（例如让 panelRepoOf 改读别的 ref），
-// 这里会红，提示「第二道闸门现在可达了，请给它补一条独立判据，或直接删掉这段死代码」。
-test('门禁 models：panelRepoOf 与 modelsPanelRepo 同源（第二道闸门不可达的前提）（Q2-3）', () => {
+//   panelRepoRef.current = panelRepo                       (écrit à chaque rendu)
+//   ① panelRepo truthy ⇒ les deux expressions valent panelRepo ;
+//   ② panelRepo falsy (seulement si dataRepo est vide) ⇒ les deux expressions valent la prop repo.
+//   donc panelRepoOf() === modelsPanelRepo est toujours vrai. Dès que panelRepoOf() change, l’effet
+//   [modelsPanelRepo] appelle loadModels() qui pousse modelsSeqRef d’un cran — le « verrou de numérotation » revient toujours en premier —
+//   le deuxième n’arrive jamais.
+// Ce cas fixe cette **relation de dérivation** : si quelqu’un sépare plus tard les deux sources (par exemple panelRepoOf qui lit une autre ref),
+// ce test rougira, pour dire « le deuxième verrou est maintenant accessible, ajoute-lui un critère indépendant ou supprime ce code mort ».
+test('Gate models : panelRepoOf et modelsPanelRepo ont la même source (prémisse d’inaccessibilité du deuxième verrou) (Q2-3)', () => {
   const source = readFileSync(join(ROOT, 'client.js'), 'utf8')
   const derived = [
     'const modelsPanelRepo = panelRepo || repo',
@@ -5741,45 +5739,45 @@ test('门禁 models：panelRepoOf 与 modelsPanelRepo 同源（第二道闸门�
   ]
   for (const line of derived) {
     assert.ok(source.includes(line),
-      'client.js 的「面板仓库」派生变了，第二道闸门（requestedRepo !== panelRepoOf()）可能已经可达：\n'
-      + '  期望仍包含：' + line + '\n'
-      + '  请给它补一条独立单测（让序号保持最新、只 resolve 迟到的那条，断言响应被丢弃），或直接删掉这段死代码')
+      'La dérivation « repo du panneau » de client.js a changé, le deuxième verrou (requestedRepo !== panelRepoOf()) est peut-être devenu accessible :\n'
+      + '  Devait toujours contenir : ' + line + '\n'
+      + '  Ajoute-lui un test unitaire indépendant (garde la numérotation à jour, résous seulement la réponse en retard, affirme que la réponse est jetée), ou supprime ce code mort')
   }
-  // 第二道闸门本身还在（没被误删）。它目前是纯防御性死代码：行为正确、但没有任何判据。
+  // Le deuxième verrou lui-même est toujours là (non supprimé par erreur). Il est actuellement du pur code mort défensif : comportement correct, mais aucun critère.
   assert.ok(source.includes('if (requestedRepo !== panelRepoOf()) return'),
-    '第二道闸门不见了：如果是有意删除，请同步删掉本用例并在 CHANGELOG 里记一句')
+    'Le deuxième verrou a disparu : s’il a été supprimé volontairement, supprime ce cas en même temps et note-le dans le CHANGELOG')
 })
 
-test('门禁 StrictMode 双挂载：cleanup 后 effect 重跑要复位 alive（U2-F3）', async () => {
+test('Gate StrictMode double montage : après cleanup, la rejouaison de l’effet doit réinitialiser alive (U2-F3)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch, strictEffects: true })
-  assert.ok(api.pending.length >= 1, '双挂载也要发起读取')
+  assert.ok(api.pending.length >= 1, 'Le double montage doit aussi émettre la lecture')
   for (const item of api.pending) item.deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'strict 提示词' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'strict 提示词', 'StrictMode 下响应不能被 alive 闸门永久拦掉')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'strict 提示词', 'Sous StrictMode, la réponse ne doit pas être bloquée définitivement par le verrou alive')
   assert.deepEqual(panel.violations(), [])
 })
 
-test('门禁作用域：接官方 SegmentedControl，缺导出回退也有方向键/Home/End/跳过 disabled（Q2-F4）', () => {
+test('Portée de gate : branché sur le SegmentedControl officiel, le repli sans export a aussi les flèches/Home/End/skip des disabled (Q2-F4)', () => {
   const options = [
     { value: 'default', label: '默认（只读）' },
     { value: 'user', label: '我的', disabled: true },
     { value: 'project', label: '项目' },
   ]
 
-  // 有官方导出：原样委托，id/options/value/label/disabled 全转发（缺导出才允许回退）。
+  // Export officiel présent : délégation telle quelle, id/options/value/label/disabled tous transférés (le repli n’est autorisé que sans export).
   const host = loadFallbackA11y({ primitives: { SegmentedControl: 'host-segmented' } })
   const delegated = host.internals.SegmentedControl({
     id: 'gate-scope', options, value: 'default', label: '门禁作用域', disabled: true, onChange() {},
   })
-  assert.equal(delegated.type, 'host-segmented', '有 primitives.SegmentedControl 时必须委托官方组件')
+  assert.equal(delegated.type, 'host-segmented', 'Quand primitives.SegmentedControl existe, le composant officiel doit être délégué')
   assert.equal(delegated.props.id, 'gate-scope')
   assert.equal(delegated.props.value, 'default')
   assert.equal(delegated.props.label, '门禁作用域')
   assert.equal(delegated.props.disabled, true)
   assert.equal(delegated.props.options, options)
 
-  // 缺导出：本地回退也要有官方同款键盘行为与 radios 语义。
+  // Sans export : le repli local doit avoir le même comportement clavier et la sémantique radios que l’officiel.
   const fallback = loadFallbackA11y()
   const render = (value, extra = {}) => {
     const changes = []
@@ -5794,20 +5792,20 @@ test('门禁作用域：接官方 SegmentedControl，缺导出回退也有方向
     return { changes, focused, group, radios, nodes }
   }
   const state = render('default')
-  assert.ok(state.group, '回退要保留 radiogroup')
+  assert.ok(state.group, 'Le repli doit conserver radiogroup')
   assert.equal(state.group.props.id, 'gate-scope')
   assert.deepEqual(state.radios.map((n) => n.props['aria-checked']), [true, false, false])
-  assert.ok(state.radios.every((n) => !('aria-selected' in n.props)), 'role=radio 不该带 aria-selected')
-  assert.deepEqual(state.radios.map((n) => n.props.tabIndex), [0, -1, -1], 'roving tab stop：只有选中项进 Tab 序列')
-  assert.equal(state.radios[1].props.disabled, true, 'disabled 选项保留 disabled 语义')
+  assert.ok(state.radios.every((n) => !('aria-selected' in n.props)), 'role=radio ne doit pas porter aria-selected')
+  assert.deepEqual(state.radios.map((n) => n.props.tabIndex), [0, -1, -1], 'Roving tab stop : seul l’élément sélectionné entre dans la séquence Tab')
+  assert.equal(state.radios[1].props.disabled, true, 'L’option disabled conserve la sémantique disabled')
   const key = (group, name) => group.props.onKeyDown({ key: name, preventDefault() {} })
   key(state.group, 'ArrowRight')
-  assert.deepEqual(state.changes, ['project'], '方向键必须跳过 disabled 项')
-  assert.deepEqual(state.focused, ['other'], '焦点要跟到新选中项')
+  assert.deepEqual(state.changes, ['project'], 'Les flèches doivent sauter les éléments disabled')
+  assert.deepEqual(state.focused, ['other'], 'Le focus doit suivre le nouvel élément sélectionné')
   assert.deepEqual(render('default').changes, [])
   const left = render('default')
   key(left.group, 'ArrowLeft')
-  assert.deepEqual(left.changes, ['project'], '左方向键从第一项回绕到最后一项（跳过 disabled）')
+  assert.deepEqual(left.changes, ['project'], 'La flèche gauche boucle du premier au dernier élément (en sautant les disabled)')
   const home = render('project')
   key(home.group, 'Home')
   assert.deepEqual(home.changes, ['default'])
@@ -5816,14 +5814,14 @@ test('门禁作用域：接官方 SegmentedControl，缺导出回退也有方向
   assert.deepEqual(end.changes, ['project'])
   const noop = render('default')
   key(noop.group, 'Escape')
-  assert.deepEqual(noop.changes, [], '无关按键不改值')
+  assert.deepEqual(noop.changes, [], 'Les touches sans rapport ne changent pas la valeur')
   const blocked = render('default', { disabled: true })
   key(blocked.group, 'ArrowRight')
-  assert.deepEqual(blocked.changes, [], '整体 disabled 时键盘不生效')
-  assert.ok(blocked.radios.every((n) => n.props.disabled === true), '整体 disabled 时每一项都不可点')
+  assert.deepEqual(blocked.changes, [], 'Quand tout est disabled, le clavier n’agit pas')
+  assert.ok(blocked.radios.every((n) => n.props.disabled === true), 'Quand tout est disabled, chaque élément est non cliquable')
   const clicked = render('default')
   clicked.radios[1].props.onClick()
-  assert.deepEqual(clicked.changes, [], '点击 disabled 项不回调')
+  assert.deepEqual(clicked.changes, [], 'Cliquer un élément disabled ne rappelle pas')
 })
 
 // ── Issue 145 : faire tenir les deux types de suivi dans le formulaire français à 390 px ──
@@ -5881,38 +5879,38 @@ test('Issue 145 : le Type de suivi garde le composant DSH ; le repli gère haut/
   assert.deepEqual(home.changes, ['issue'], 'Home reste disponible')
 })
 
-// ── 浏览器证据入库护栏（v6 B1；v6 Q2-2 结构化重写；v6 Q2R R1/R2 收尾）──────────────
-// v5 的门禁/模型场景只活在 /tmp 临时 harness 里：删掉、搬走、或退回到「钉精确请求数」，
-// 门禁都不会红（见 docs/报告-gate-v5面板审查.md 的 Q2-L2/L3）。
-// v6 B1 的第一版护栏只做 `source.includes(场景名)`，Q2 审查实测三种改法都绿：
-//   ① 掏空断言 `check('<名字>', true)`；② 把场景包进 `if (false)`；③ 整段删掉（17 条里只点名 8 条）。
-// 现在改成**结构化**三道闸：
-//   A. 声明 → `scripts/gate-model-scenarios.mjs` 是唯一真源，必须正好 17 条且不重复；
-//   B. 注册 → spawn 套件的 `--list-scenarios` dry-run（不启动浏览器），把「源码里实际注册了哪些
-//      场景」跟声明对集合：少一条（被删）、多一条/重复（漏登记）都红；
-//   C. 判据 → 每条场景的注册点不许是字面量 `true`（掏空），套件里也不许出现 `if (false)`
-//      （死代码）；套件运行期还有 `assertAllGateScenariosRan()` 兜底。
-// 真正跑浏览器的是 scripts/verify-panel-chromium.mjs（真实 Chromium + 安装版 React 18）。
+// ── Garde-fous d’entrée des preuves navigateur (v6 B1 ; réécriture structurée v6 Q2-2 ; finalisation v6 Q2R R1/R2) ──────
+// Les scénarios gate/modèles de la v5 ne vivaient que dans un harness temporaire /tmp : les supprimer, les déplacer, ou revenir à « fixer le nombre exact de requêtes »,
+// ne faisaient pas rougir la porte (voir docs/报告-gate-v5面板审查.md, Q2-L2/L3).
+// La première version du garde-fou v6 B1 ne faisait que `source.includes(nom du scénario)` ; la revue Q2 a mesuré que les trois modifications restaient vertes :
+//   ① vider l’affirmation `check('<nom>', true)` ; ② envelopper le scénario dans `if (false)` ; ③ supprimer le bloc entier (seulement 8 des 17 nommés).
+// Désormais, trois verrous **structurés** :
+//   A. Déclaration → `scripts/gate-model-scenarios.mjs` est la seule source vraie, exactement 17 et sans doublon ;
+//   B. Enregistrement → dry-run `--list-scenarios` du spawn de la suite (sans navigateur), en comparant par ensembles
+//      « les scénarios réellement enregistrés dans le source » à la déclaration : un de trop (supprimé), un en plus/doublon (oublié) font rougir ;
+//   C. Critère → le point d’enregistrement de chaque scénario ne doit pas être le littéral `true` (vidé), et `if (false)` ne doit pas apparaître dans la suite
+//      (code mort) ; à l’exécution, `assertAllGateScenariosRan()` sert de filet.
+// C’est scripts/verify-panel-chromium.mjs qui fait vraiment tourner le navigateur (vrai Chromium + React 18 installé).
 
 /**
- * 剥掉 JS 源码里的注释（`//` 行注释 + 块注释），**保留**字符串、模板与正则里的内容。
+ * Retire les commentaires du source JS (commentaires `//` + blocs), **conserve** le contenu des chaînes, templates et regex.
  *
- * 为什么不能只按「行首 `//`」筛（Q2R R2）：把一条场景的注册点整段包进块注释后，行首不是 `//`，
- * 三道静态闸会全部放过 —— 那是**假绿**，方向比如实红危险得多。
- * 为什么不能上正则硬剥：套件里全是字符串与模板（`'/__fixture/gate-delays'`、
- * `` `http://127.0.0.1:${address.port}` ``、`/\/tmp\//`），还有模板里的 `${ … }` 嵌套；
- * 一律按「代码 / 行注释 / 块注释 / 单引号 / 双引号 / 模板 / 模板插值 / 正则」八态扫，
- * 注释位换成空格（换行保留），这样行号与 `\s` 语义都不变。
+ * Pourquoi ne pas filtrer seulement par « `//` en début de ligne » (Q2R R2) : après avoir enveloppé le point d’enregistrement d’un scénario dans un bloc, le début de ligne n’est plus `//`,
+ * et les trois verrous statiques laisseraient passer — c’est du **faux vert**, une direction bien plus dangereuse que le rouge honnête.
+ * Pourquoi ne pas retirer brutalement avec une regex : la suite est pleine de chaînes et de templates (`'/__fixture/gate-delays'`,
+ * `` `http://127.0.0.1:${address.port}` ``, `/\/tmp\//`), avec des `${ … }` imbriqués dans les templates ;
+ * balayage toujours en huit états « code / commentaire de ligne / bloc / simple quote / double quote / template / interpolation / regex »,
+ * les positions de commentaires deviennent des espaces (les sauts de ligne sont conservés) : numéros de ligne et sémantique `\s` inchangés.
  *
- * 正则字面量的起止用标准的「看前一个有效字符」启发式：上一个有效字符是运算符 / 标点 /
- * 关键字时，`/` 才是正则开头；否则是除号。**两个方向都有自检用例**——把除号当正则开头会
- * 一路吃到下一个 `/`（吃掉真代码 → 假绿），所以这条必须钉住。
+ * Le début et la fin d’une regex littérale utilisent l’heuristique standard « regarder le caractère significatif précédent » : quand il est opérateur / ponctuation /
+ * mot-clé, `/` ouvre une regex ; sinon c’est une division. **Les deux directions ont un cas d’auto-contrôle** — traiter une division comme un début de regex
+ * mangerait jusqu’au `/` suivant (vrai code mangé → faux vert), donc ceci doit être fixé.
  */
 function stripComments(text) {
   const out = []
-  // 模板插值层：'template' 表示这一层的 `}` 之后要回到模板字符串。
+  // Niveau d’interpolation : « template » indique qu’après le `}` de ce niveau, il faut revenir à la chaîne template.
   const stack = []
-  // 正则字面量的「上一个有效字符」白名单；`)/]` 与标识符/数字之后一律当除号。
+  // Whitelist des « caractères significatifs précédents » pour les regex littérales ; après `)/]` et après identifiant/chiffre, tout est traité comme une division.
   const REGEX_PRECEDERS = '(,=:[!&|?{};+-*%^~<>'
   const REGEX_KEYWORDS = /(?:^|[^\w$])(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/
   let mode = 'code'
@@ -5964,7 +5962,7 @@ function stripComments(text) {
       continue
     }
     if (mode === 'regex') {
-      // 正则体里注释不是注释：转义、字符类（`[/]` 里的 `/` 不收尾）都原样照抄。
+      // Dans le corps d’une regex, un commentaire n’est pas un commentaire : les échappements et les classes de caractères (`/` dans `[/]` ne clôturent pas) sont recopiés tels quels.
       if (ch === '\\') { out.push(ch, next === undefined ? '' : next); i += 2; continue }
       if (ch === '[') { inClass = true; out.push(ch); i += 1; continue }
       if (ch === ']') { inClass = false; out.push(ch); i += 1; continue }
@@ -5979,7 +5977,7 @@ function stripComments(text) {
       i += 1
       continue
     }
-    // 字符串 / 模板：转义整段照抄，别的原样复制。
+    // Chaînes / templates : les échappements sont recopiés en bloc, le reste est copié tel quel.
     if (ch === '\\') { out.push(ch, next === undefined ? '' : next); i += 2; continue }
     if ((mode === 'single' && ch === "'") || (mode === 'double' && ch === '"') || (mode === 'template' && ch === '`')) {
       mode = 'code'
@@ -6000,17 +5998,17 @@ function stripComments(text) {
   return out.join('')
 }
 
-test('护栏自检：stripComments 只剥注释，不吞字符串/模板/正则里的内容（Q2R R2）', () => {
-  // ① 三种注释真的没了。
-  assert.equal(stripComments('a // b\nc').includes('b'), false, '行注释要消失')
-  assert.equal(stripComments('a /* b */ c').includes('b'), false, '块注释要消失')
-  assert.equal(stripComments('a /* b\nc */ d').includes('b'), false, '跨行块注释要消失')
-  assert.equal(stripComments('a /* b\nc */ d').includes('c'), false, '跨行块注释要消失')
+test('Auto-contrôle du garde-fou : stripComments ne retire que les commentaires, n’avale pas le contenu des chaînes/templates/regex (Q2R R2)', () => {
+  // ① Les trois types de commentaires ont vraiment disparu.
+  assert.equal(stripComments('a // b\nc').includes('b'), false, 'Le commentaire de ligne doit disparaître')
+  assert.equal(stripComments('a /* b */ c').includes('b'), false, 'Le commentaire bloc doit disparaître')
+  assert.equal(stripComments('a /* b\nc */ d').includes('b'), false, 'Le commentaire bloc sur plusieurs lignes doit disparaître')
+  assert.equal(stripComments('a /* b\nc */ d').includes('c'), false, 'Le commentaire bloc sur plusieurs lignes doit disparaître')
   assert.equal(stripComments('/**\n * 带 /tmp/ 与 // 的注释\n */\nreal()').includes('/tmp/'), false,
-    'JSDoc 里的 /tmp/ 不算代码')
-  assert.ok(stripComments('/** doc */\nreal()').includes('real()'), '块注释后面的代码要留着')
+    'Le /tmp/ dans un JSDoc n’est pas du code')
+  assert.ok(stripComments('/** doc */\nreal()').includes('real()'), 'Le code après le bloc doit rester')
 
-  // ② 字符串 / 模板 / 正则里的东西一个字都不许少（否则就是「剥过头」的假绿）。
+  // ② Rien du contenu des chaînes / templates / regex ne doit manquer (sinon c’est le faux vert du « trop retiré »).
   const untouched = [
     "const u = 'http://x//y'",
     'const u = "a/*b*/c"',
@@ -6020,101 +6018,101 @@ test('护栏自检：stripComments 只剥注释，不吞字符串/模板/正则�
     "const s = 'a\\'b//c'",
   ]
   for (const raw of untouched) {
-    assert.equal(stripComments(raw), raw, '字符串/模板/正则内容被误剥：' + JSON.stringify(raw))
+    assert.equal(stripComments(raw), raw, 'Contenu de chaîne/template/regex retiré par erreur : ' + JSON.stringify(raw))
   }
 
-  // ②b 反过来：**除号**不能被当成正则开头（那会一路吃到下一个 `/`，把真代码吃掉 → 假绿）。
+  // ②b À l’inverse : une **division** ne doit pas être prise pour un début de regex (elle mangerait jusqu’au `/` suivant, vrai code mangé → faux vert).
   for (const raw of ['const x = a / b // c', 'const x = (a) / 2 // c', 'const x = n[0] / 2 // c', 'const x = 10 / 2 // c']) {
     const stripped = stripComments(raw)
     assert.equal(stripped.trimEnd(), raw.slice(0, raw.indexOf('//')).trimEnd(),
-      '除号要留住、行注释要剥掉：' + JSON.stringify(raw) + ' → ' + JSON.stringify(stripped))
+      'La division doit rester, le commentaire de ligne doit être retiré : ' + JSON.stringify(raw) + ' → ' + JSON.stringify(stripped))
   }
 
-  // ③ 模板插值里的注释要剥，但模板本身（含 ${} 嵌套）要留住。
+  // ③ Les commentaires dans l’interpolation du template doivent être retirés, mais le template lui-même (avec les ${} imbriqués) doit rester.
   for (const raw of ['const t = `x${a // c\n}b`', 'const t = `x${ { k: 1 } // c\n}b`']) {
     const stripped = stripComments(raw)
-    assert.equal(stripped.includes('// c'), false, '模板插值里的注释也要剥：' + JSON.stringify(raw))
-    assert.ok(stripped.includes('`x${a') || stripped.includes('`x${ { k: 1 }'), '模板开头要留住')
-    assert.ok(stripped.includes('}b`'), '模板收尾要留住：' + JSON.stringify(stripped))
+    assert.equal(stripped.includes('// c'), false, 'Les commentaires dans l’interpolation du template doivent aussi être retirés : ' + JSON.stringify(raw))
+    assert.ok(stripped.includes('`x${a') || stripped.includes('`x${ { k: 1 }'), 'Le début du template doit rester')
+    assert.ok(stripped.includes('}b`'), 'La fin du template doit rester : ' + JSON.stringify(stripped))
   }
 
-  // ④ 行号不变（注释位换成空格，换行保留），且幂等。
+  // ④ Les numéros de ligne ne changent pas (positions de commentaires en espaces, sauts de ligne conservés), et c’est idempotent.
   const multi = 'a // x\nb /* y\nz */ c\n'
-  assert.equal(stripComments(multi).split('\n').length, multi.split('\n').length, '行号不能变')
-  assert.equal(stripComments(stripComments(multi)), stripComments(multi), 'stripComments 必须幂等')
+  assert.equal(stripComments(multi).split('\n').length, multi.split('\n').length, 'Les numéros de ligne ne doivent pas changer')
+  assert.equal(stripComments(stripComments(multi)), stripComments(multi), 'stripComments doit être idempotent')
 })
 
-test('浏览器证据入库：门禁/模型场景留在正式 Chromium 套件里，且不依赖 /tmp 探针', () => {
+test('Entrée des preuves navigateur : les scénarios gate/modèles restent dans la suite Chromium officielle et ne dépendent pas des sondes /tmp', () => {
   const suitePath = join(ROOT, 'scripts', 'verify-panel-chromium.mjs')
   const source = readFileSync(suitePath, 'utf8')
 
-  // A. 声明：17 条、不重复、id 与文案都在唯一真源里。
+  // A. Déclaration : 17, sans doublon, ids et textes dans la source unique.
   assert.equal(GATE_MODEL_SCENARIO_IDS.length, 17,
-    '门禁/模型场景必须正好 17 条（U1-V0…V6 共 7 + U5-V0…V6b 共 10），实际 ' + GATE_MODEL_SCENARIO_IDS.length)
-  assert.equal(new Set(GATE_MODEL_SCENARIO_IDS).size, 17, '场景 id 不能重复')
+    'Les scénarios gate/modèles doivent être exactement 17 (U1-V0…V6 en tout 7 + U5-V0…V6b en tout 10), obtenu ' + GATE_MODEL_SCENARIO_IDS.length)
+  assert.equal(new Set(GATE_MODEL_SCENARIO_IDS).size, 17, 'Les ids de scénario ne doivent pas se répéter')
   for (const id of GATE_MODEL_SCENARIO_IDS) {
-    // 可读名以 id 开头（后面可以跟「（M1 user）」这类限定词），SUMMARY 里要能一眼对上。
-    // 用负向断言排除「U5-V2b 被 U5-V2 前缀吃掉」。
+    // Le nom lisible commence par l’id (un qualificatif comme « (M1 user) » peut suivre), le tout visible d’un coup dans le SUMMARY.
+    // Une assertion négative exclut « U5-V2b avalé par le préfixe U5-V2 ».
     assert.match(GATE_MODEL_SCENARIOS[id] || '', new RegExp('^' + id + '(?![A-Za-z0-9])'),
-      '场景 ' + id + ' 的可读名必须以 id 开头')
+      'Le nom lisible du scénario ' + id + ' doit commencer par l’id')
   }
 
-  // B. 注册：spawn dry-run，拿「源码里实际注册了哪些场景」。
+  // B. Enregistrement : spawn dry-run pour obtenir « les scénarios réellement enregistrés dans le source ».
   const dry = spawnSync(process.execPath, [suitePath, '--list-scenarios'], {
     cwd: ROOT, encoding: 'utf8', timeout: 60000,
-    // dry-run 只解析仓库根，不启动浏览器、不连 DSH 安装。
+    // Le dry-run ne parse que la racine du dépôt : pas de navigateur, pas de connexion à l’installation DSH.
     env: { ...process.env, DSH_SUPERAGENT_REPO: ROOT },
   })
-  assert.equal(dry.status, 0, 'dry-run --list-scenarios 必须 exit 0：' + (dry.stderr || dry.stdout))
+  assert.equal(dry.status, 0, 'Le dry-run --list-scenarios doit exit 0 : ' + (dry.stderr || dry.stdout))
   const listed = JSON.parse(dry.stdout)
-  assert.deepEqual(listed.declared, GATE_MODEL_SCENARIO_IDS, 'dry-run 的 declared 必须来自 scripts/gate-model-scenarios.mjs')
-  assert.equal(listed.total, 17, 'dry-run 报的注册条数必须是 17')
+  assert.deepEqual(listed.declared, GATE_MODEL_SCENARIO_IDS, 'Le declared du dry-run doit venir de scripts/gate-model-scenarios.mjs')
+  assert.equal(listed.total, 17, 'Le nombre d’enregistrements annoncé par le dry-run doit être 17')
   assert.deepEqual([...listed.registered].sort(), [...GATE_MODEL_SCENARIO_IDS].sort(),
-    '套件里实际注册的场景必须和声明完全一致：少一条 = 场景被整段删掉；多一条/重复 = 漏登记或重复注册')
+    'Les scénarios réellement enregistrés dans la suite doivent correspondre exactement à la déclaration : un de moins = scénario supprimé en bloc ; un en plus/doublon = oubli d’enregistrement ou enregistrement en double')
 
-  // C. 判据：每条场景的注册点都要带真判据，且不许有死代码。
-  // 所有结构性检查都跑在**剥掉注释**的代码上 —— 把注册点整段包进 `/* … */` 必须变红（Q2R R2）。
+  // C. Critère : le point d’enregistrement de chaque scénario doit avoir un vrai critère, et pas de code mort.
+  // Tous les contrôles structurels tournent sur le code **privé de ses commentaires** — envelopper le point d’enregistrement dans `/* … */` doit rougir (Q2R R2).
   const code = stripComments(source)
   for (const id of GATE_MODEL_SCENARIO_IDS) {
     const call = new RegExp(GATE_MODEL_REGISTRAR + "\\(\\s*'" + id + "'\\s*,")
-    assert.equal(call.test(code), true, '场景 ' + id + ' 没有通过 ' + GATE_MODEL_REGISTRAR + ' 注册')
+    assert.equal(call.test(code), true, 'Le scénario ' + id + ' n’est pas enregistré via ' + GATE_MODEL_REGISTRAR)
     const gutted = new RegExp(GATE_MODEL_REGISTRAR + "\\(\\s*'" + id + "'\\s*,\\s*true\\b")
-    assert.equal(gutted.test(code), false, '场景 ' + id + ' 的判据是字面量 true（掏空断言）')
+    assert.equal(gutted.test(code), false, 'Le critère du scénario ' + id + ' est le littéral true (affirmation vidée)')
   }
   assert.equal(/if\s*\(\s*false\s*\)/.test(code), false,
-    '正式套件里不许出现 if (false)：那会把场景变成永不执行的死代码')
+    'if (false) ne doit pas apparaître dans la suite officielle : cela transformerait le scénario en code mort jamais exécuté')
 
-  // D. 第三道闸本身也要有判据（Q2R R1）：`assertAllGateScenariosRan()` 是运行期兜底，
-  //    但静态护栏原来**没有引用它** —— 删掉那一行调用，`npm test` 仍全绿，闸门被静默移除。
-  //    这里把「定义还在」+「调用还在」都钉住（同样跑在剥注释后的代码上）。
+  // D. Le troisième verrou lui-même doit avoir un critère (Q2R R1) : `assertAllGateScenariosRan()` est le filet d’exécution,
+  //    mais le garde-fou statique ne le **référençait pas** — supprimer cette ligne d’appel laissait `npm test` entièrement vert, le verrou était retiré silencieusement.
+  //    Ici, « la définition est là » + « l’appel est là » sont fixés (toujours sur le code privé de commentaires).
   assert.match(code, /function\s+assertAllGateScenariosRan\s*\(/,
-    '正式套件缺 assertAllGateScenariosRan 的定义（第三道闸被删了？）')
+    'À la suite officielle, la définition de assertAllGateScenariosRan manque (le troisième verrou a-t-il été supprimé ?)')
   assert.match(code, /^[ \t]*assertAllGateScenariosRan\(\)[ \t]*$/m,
-    '正式套件没有调用 assertAllGateScenariosRan()：运行期完整性断言被静默移除，第三条闸失效')
+    'À la suite officielle, assertAllGateScenariosRan() n’est pas appelé : l’affirmation d’intégrité d’exécution a été retirée silencieusement, le troisième verrou est inopérant')
 
   assert.ok(source.includes("url.pathname === '/session-superagent/gates' && method === 'GET'"),
-    '正式套件缺 GET /gates fixture')
+    'À la suite officielle, le fixture GET /gates manque')
   assert.ok(source.includes("url.pathname === '/session-superagent/gates/models' && method === 'GET'"),
-    '正式套件缺 GET /gates/models fixture')
+    'À la suite officielle, le fixture GET /gates/models manque')
   assert.ok(source.includes("'/__fixture/gate-delays'") && source.includes("'/__fixture/model-delays'"),
-    '正式套件缺按请求注入延迟的 fixture 开关（迟到/乱序就没法复现）')
-  // 请求折叠：不带 cache:'no-store' 时同 URL 的两次 GET 不会同时在途，U1-V3 / U5-V2b 会空转。
+    'À la suite officielle, l’interrupteur de fixture d’injection de délai par requête manque (retard/désordre impossibles à reproduire)')
+  // Regroupement de requêtes : sans cache:'no-store', deux GET de même URL ne sont jamais en vol simultanément ; U1-V3 / U5-V2b tourneraient à vide.
   assert.ok(/nativeFetch\(input,\s*\{\s*\.\.\.\(init \|\| \{\}\),\s*cache:\s*'no-store'\s*\}\)/.test(code),
-    'harness 的 window.fetch 包装必须带 cache:no-store（否则同 URL 请求被折叠，乱序场景空转）')
-  // 探针路径只在代码里查：文件头注释里写着「不依赖 /tmp 探针」，那正是要保留的说明。
-  assert.equal(/\/tmp\//.test(code), false, '正式套件代码不许依赖 /tmp 探针')
-  assert.ok(source.includes('不是真实 WebView'), '必须写明 loopback fixture 不是真实 WebView')
+    'L’emballage window.fetch du harness doit porter cache:no-store (sinon les requêtes de même URL sont regroupées, les scénarios en désordre tournent à vide)')
+  // Les chemins de sonde ne sont vérifiés que dans le code : le commentaire d’en-tête du fichier dit « ne dépend pas des sondes /tmp » — c’est justement l’explication à conserver.
+  assert.equal(/\/tmp\//.test(code), false, 'Le code de la suite officielle ne doit pas dépendre des sondes /tmp')
+  assert.ok(source.includes('不是真实 WebView'), 'Il doit être écrit que le fixture loopback n’est pas un vrai WebView')
 })
 
-// ── 入口名称（左侧全局中枢 / 会话右栏标题）───────────────────────────────────
-// 改名通过 subscribeTabName 先释放再重注册存活入口。名称来源只有一份品牌语义：
-//   本地显示覆盖（本浏览器 localStorage）> /state.brandName > 默认「主理鱼」。
-// 覆盖只改左栏/右栏标题，不动唤醒抬头 / ack 标签。
+// ── Nom des points d’entrée (titre du hub global à gauche / du volet droit de session) ─────────────
+// Le renommage passe par subscribeTabName : libération puis réenregistrement du point d’entrée vivant. La source du nom a une seule sémantique de marque :
+//   remplacement d’affichage local (localStorage de ce navigateur) > /state.brandName > défaut « 主理鱼 ».
+// Le remplacement ne change que le titre du volet gauche/droit, sans toucher à l’en-tête de réveil / à l’étiquette ack.
 
 const TAB_NAME_KEY = 'dsh-session-superagent.tab-name'
 const TAB_NAME_MAX_POINTS = 24
 
-/** 内存版 localStorage：能断言写入/删除，也能按需抛异常（隐私模式、配额满）。 */
+/** localStorage en mémoire : permet d’affirmer écritures/suppressions et de lever des erreurs à la demande (mode privé, quota plein). */
 const memoryStorage = (initial = {}, options = {}) => {
   const map = new Map(Object.entries(initial))
   const calls = { get: [], set: [], remove: [] }
@@ -6159,61 +6157,61 @@ const brandSnapshot = (brandName) => ({
   },
 })
 
-/** /state 的假响应：带 headers.get（call() 会读 etag）。 */
+/** Fausse réponse de /state : avec headers.get (call() lit l’etag). */
 const stateResponse = (body) => ({
   ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(body),
 })
 
-test('入口名称默认仍是「主理鱼」：没有本地覆盖、也没有 /state 品牌名', () => {
+test('Le nom du point d’entrée reste par défaut « 主理鱼 » : pas de remplacement local, pas de nom de marque dans /state', () => {
   const client = loadClient()
   const sidebar = liveSidebar(client)
-  assert.ok(sidebar, 'sidebar.panellist 必须有一条注册')
-  assert.equal(sidebar.opts.label(), '主理鱼', '默认值必须是「主理鱼」')
-  assert.equal(sidebar.opts.order, 20, '改名不能顺带动 order')
+  assert.ok(sidebar, 'sidebar.panellist doit avoir un enregistrement')
+  assert.equal(sidebar.opts.label(), '主理鱼', 'La valeur par défaut doit être « 主理鱼 »')
+  assert.equal(sidebar.opts.order, 20, 'Le renommage ne doit pas toucher à l’order en passant')
 })
 
-test('页签跟随 /state.brandName：响应一到就重画，且不留下第二条注册', async () => {
+test('L’onglet suit /state.brandName : redessiné dès que la réponse arrive, sans laisser un deuxième enregistrement', async () => {
   const client = loadClient({ fetch: async () => stateResponse({ brandName: '夜莺' }) })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', '首帧只有默认值（/state 还没回来）')
+  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Au premier image, seule la valeur par défaut (/state n’est pas encore revenue)')
   const nodes = walk(client.render(globalPanel(client), deskQueue(brandSnapshot('夜莺'))))
   const refresh = buttonByText(nodes, '刷新')
-  assert.ok(refresh, '面板要能触发一次 /state 读取')
+  assert.ok(refresh, 'Le panneau doit pouvoir déclencher une lecture /state')
   await refresh.props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜莺', '/state 到了页签就要跟着变')
+  assert.equal(liveSidebar(client).opts.label(), '夜莺', 'Quand /state arrive, l’onglet doit suivre')
   assert.equal(
     client.liveRegistrations().filter((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'session-superagent').length,
-    1, '重注册不能留下第二条同 id 的注册',
+    1, 'La réenregistrement ne doit pas laisser un deuxième enregistrement de même id',
   )
 })
 
-test('本地覆盖优先于 /state.brandName（优先级：本地覆盖 > brandName > 默认）', async () => {
+test('Le remplacement local prime sur /state.brandName (priorité : remplacement local > brandName > défaut)', async () => {
   const client = loadClient({
     localStorage: memoryStorage({ [TAB_NAME_KEY]: '夜猫' }),
     fetch: async () => stateResponse({ brandName: '夜莺' }),
   })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '刷新后要读回本地覆盖')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Après rafraîchissement, le remplacement local doit être relu')
   const nodes = walk(client.render(globalPanel(client), deskQueue(brandSnapshot('夜莺'))))
   await buttonByText(nodes, '刷新').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '品牌名到了也不能盖掉本地覆盖')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Même arrivée du nom de marque, le remplacement local ne doit pas être écrasé')
 })
 
-test('设置→来源改页签名称：保存后页签立刻更新，并写进本就地存储', () => {
+test('Réglages→sources change le nom de l’onglet : après sauvegarde, l’onglet se met à jour immédiatement et écrit dans ce stockage local', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
-  assert.ok(input, '设置→来源要有「页签名称」输入框')
-  assert.equal(input.props.value, '主理鱼', '输入框要带当前名称（不是空的）')
+  assert.ok(input, 'Réglages→sources doit avoir le champ « 页签名称 » (nom de l’onglet)')
+  assert.equal(input.props.value, '主理鱼', 'Le champ doit porter le nom courant (pas vide)')
   input.props.onChange({ target: { value: '夜猫' } })
   queue[queue.length - 2] = '夜猫'
   const save = buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称')
-  assert.ok(save, '要有保存按钮')
+  assert.ok(save, 'Le bouton de sauvegarde doit exister')
   save.props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '保存后当前 GUI 的页签要立刻变')
-  assert.deepEqual(storage.calls.set.at(-1), [TAB_NAME_KEY, '夜猫'], '要写进 localStorage')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Après sauvegarde, l’onglet de la GUI courante doit changer immédiatement')
+  assert.deepEqual(storage.calls.set.at(-1), [TAB_NAME_KEY, '夜猫'], 'Doit écrire dans le localStorage')
 })
 
-test('页签名称留空保存 = 恢复默认：清掉本地覆盖（回到 brandName）', () => {
+test('Sauvegarder le nom de l’onglet vide = restaurer le défaut : effacer le remplacement local (retour à brandName)', () => {
   const storage = memoryStorage({ [TAB_NAME_KEY]: '夜猫' })
   const client = loadClient({ localStorage: storage })
   assert.equal(liveSidebar(client).opts.label(), '夜猫')
@@ -6222,19 +6220,19 @@ test('页签名称留空保存 = 恢复默认：清掉本地覆盖（回到 bran
   input.props.onChange({ target: { value: '   ' } })
   queue[queue.length - 2] = '   '
   buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', '空值（含全空格）要恢复默认')
-  assert.deepEqual(storage.calls.remove, [TAB_NAME_KEY], '要真的删掉这条覆盖，不能写空串')
+  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Une valeur vide (y compris que des espaces) doit restaurer le défaut')
+  assert.deepEqual(storage.calls.remove, [TAB_NAME_KEY], 'Doit vraiment supprimer ce remplacement, pas écrire une chaîne vide')
   assert.equal(storage.map.size, 0)
 })
 
-test('localStorage 读取抛异常时安全回退默认（不把插件 apply 弄挂）', () => {
+test('Quand la lecture localStorage lève une erreur, repli sûr sur le défaut (sans casser l’apply du plugin)', () => {
   const client = loadClient({
     localStorage: memoryStorage({ [TAB_NAME_KEY]: '夜猫' }, { readError: new Error('SecurityError: 禁止访问') }),
   })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', '读不到就回落默认，不能抛')
+  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Sans lecture, repli sur le défaut, ne doit pas lever')
 })
 
-test('localStorage 写不进去时：本次会话内照样生效，但要如实说「刷新后回到默认」', () => {
+test('Quand l’écriture localStorage échoue : effective quand même dans cette session, mais dire honnêtement « retour au défaut après rafraîchissement »', () => {
   const storage = memoryStorage({}, { writeError: new Error('QuotaExceededError') })
   const client = loadClient({ localStorage: storage })
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
@@ -6242,41 +6240,41 @@ test('localStorage 写不进去时：本次会话内照样生效，但要如实�
   input.props.onChange({ target: { value: '夜猫' } })
   queue[queue.length - 2] = '夜猫'
   buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '写盘失败也要在本次会话内生效')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Même en cas d’échec d’écriture, doit être effective dans cette session')
   const toast = client.stateCalls().map((call) => call.next)
     .filter((next) => next && typeof next === 'object' && typeof next.text === 'string').pop()
-  assert.ok(toast, '保存要有 Toast 反馈')
-  assert.equal(toast.tone, 'error', '存不住是错误态，不能报成功')
-  assert.ok(toast.text.includes('刷新后会回到默认'), '必须说清作用域：' + toast.text)
+  assert.ok(toast, 'La sauvegarde doit avoir un retour Toast')
+  assert.equal(toast.tone, 'error', 'Ne pas réussir à conserver est un état d’erreur, ne pas rapporter le succès')
+  assert.ok(toast.text.includes('刷新后会回到默认'), 'La portée doit être claire : ' + toast.text)
 })
 
-test('页签名称按码点截断，不会劈开代理对（表情不会被截成半个）', () => {
+test('Le nom de l’onglet est tronqué par points de code, sans casser les paires d’agents (les emojis ne sont pas coupés en deux)', () => {
   const client = loadClient({ localStorage: memoryStorage() })
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
   input.props.onChange({ target: { value: '😀'.repeat(30) } })
   const clamped = client.stateCalls().map((call) => call.next).filter((next) => typeof next === 'string').pop()
-  assert.equal([...clamped].length, TAB_NAME_MAX_POINTS, '输入时就要按码点截断：' + JSON.stringify(clamped))
-  assert.ok([...clamped].every((ch) => ch === '😀'), '截断后每个码点都必须是完整表情')
+  assert.equal([...clamped].length, TAB_NAME_MAX_POINTS, 'La troncature par points de code doit se faire dès la saisie : ' + JSON.stringify(clamped))
+  assert.ok([...clamped].every((ch) => ch === '😀'), 'Après troncature, chaque point de code doit être un emoji complet')
   queue[queue.length - 2] = '😀'.repeat(30)
   buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
   const label = liveSidebar(client).opts.label()
-  assert.equal([...label].length, TAB_NAME_MAX_POINTS, '保存也要按码点截断')
+  assert.equal([...label].length, TAB_NAME_MAX_POINTS, 'La sauvegarde doit aussi tronquer par points de code')
   assert.equal(label, '😀'.repeat(TAB_NAME_MAX_POINTS))
 })
 
-test('页签名称复用 normalizeBrandName 的规则（trim / 压平换行 / 空值回落）', async () => {
+test('Le nom de l’onglet réutilise les règles de normalizeBrandName (trim / aplatissement des sauts de ligne / repli des valeurs vides)', async () => {
   const { normalizeBrandName } = await import('../lib/watch.js')
   for (const raw of ['', '   ', '夜莺', ' a\nb ', '\n', 'x'.repeat(40)]) {
     const client = loadClient({ fetch: async () => stateResponse({ brandName: raw }) })
     const nodes = walk(client.render(globalPanel(client), deskQueue(brandSnapshot(raw))))
     await buttonByText(nodes, '刷新').props.onClick()
     const expected = [...normalizeBrandName(raw)].slice(0, TAB_NAME_MAX_POINTS).join('')
-    assert.equal(liveSidebar(client).opts.label(), expected, '与 lib/watch.js 的规则同源：' + JSON.stringify(raw))
+    assert.equal(liveSidebar(client).opts.label(), expected, 'Même source que les règles de lib/watch.js : ' + JSON.stringify(raw))
   }
 })
 
-test('改名只重注册一条左栏：同 id / 同 order / 同 component，不重复也不换组件', () => {
+test('Le renommage ne réenregistre qu’une seule rangée gauche : même id / même order / même component, sans doublon ni changement de composant', () => {
   const client = loadClient({ localStorage: memoryStorage() })
   const first = liveSidebar(client)
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
@@ -6285,98 +6283,98 @@ test('改名只重注册一条左栏：同 id / 同 order / 同 component，不�
   buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
   const second = liveSidebar(client)
   assert.equal(second.opts.id, 'session-superagent')
-  assert.equal(second.opts.order, 20, 'order 必须原样')
-  assert.equal(second.Component, first.Component, 'component 必须原样')
+  assert.equal(second.opts.order, 20, 'L’order doit rester tel quel')
+  assert.equal(second.Component, first.Component, 'Le component doit rester tel quel')
   assert.equal(client.liveRegistrations().filter((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'session-superagent').length, 1)
-  assert.equal(client.registrations.filter((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'session-superagent').length, 2, '历史里正好两条：旧的已释放')
+  assert.equal(client.registrations.filter((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'session-superagent').length, 2, 'Exactement deux dans l’historique : l’ancien a été libéré')
 })
 
-test('恢复默认删不掉覆盖时：页签立刻回默认，但不伪称已持久化（刷新后可能回到旧名）', async () => {
+test('Quand la restauration du défaut ne parvient pas à supprimer le remplacement : l’onglet revient au défaut immédiatement, sans feindre la persistance (après rafraîchissement, l’ancien nom peut revenir)', async () => {
   const storage = memoryStorage(
     { [TAB_NAME_KEY]: '夜猫' },
     { removeError: new Error('SecurityError: 禁止删除') },
   )
   const client = loadClient({ localStorage: storage, fetch: async () => stateResponse({ brandName: '夜莺' }) })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '先读回旧覆盖')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'D’abord relire l’ancien remplacement')
   const queue = deskQueue(brandSnapshot('夜莺'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
   input.props.onChange({ target: { value: '' } })
   queue[queue.length - 2] = ''
   buttonByText(walk(client.render(globalPanel(client), queue)), '恢复默认').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', '删不掉也要在本次会话内立刻回默认')
-  assert.deepEqual(storage.calls.remove, [TAB_NAME_KEY], '必须真的尝试删除，不能只改内存')
-  assert.equal(storage.map.get(TAB_NAME_KEY), '夜猫', '桩里删除失败：旧值仍在（模拟刷新后会读回它）')
+  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Même sans suppression, retour immédiat au défaut dans cette session')
+  assert.deepEqual(storage.calls.remove, [TAB_NAME_KEY], 'Doit vraiment tenter la suppression, pas seulement changer la mémoire')
+  assert.equal(storage.map.get(TAB_NAME_KEY), '夜猫', 'Dans le stub, la suppression échoue : l’ancienne valeur est toujours là (simulation d’une relecture après rafraîchissement)')
   const toast = client.stateCalls().map((call) => call.next)
     .filter((next) => next && typeof next === 'object' && typeof next.text === 'string').pop()
-  assert.ok(toast, '恢复默认也要有反馈')
-  assert.equal(toast.tone, 'error', '删不掉是错误态，不能报成功')
-  assert.ok(toast.text.includes('刷新后可能又回到'), '必须说清可能回到旧名：' + toast.text)
-  assert.ok(!toast.text.includes('已恢复默认：'), '不能使用「已恢复默认：X」这种持久化口径')
+  assert.ok(toast, 'La restauration du défaut doit aussi avoir un retour')
+  assert.equal(toast.tone, 'error', 'L’échec de suppression est un état d’erreur, ne pas rapporter le succès')
+  assert.ok(toast.text.includes('刷新后可能又回到'), 'Il doit être dit que l’ancien nom peut revenir : ' + toast.text)
+  assert.ok(!toast.text.includes('已恢复默认：'), 'Ne pas utiliser la formulation persistante « 已恢复默认：X » (défaut restauré : X)')
 
-  // 内存里的覆盖确实清掉了：品牌名一到，页签跟随 brandName（若覆盖还在，会仍是「夜猫」）
+  // Le remplacement en mémoire a bien été vidé : le nom de marque arrive, l’onglet suit brandName (si le remplacement était encore là, ce serait toujours « 夜猫 »)
   await buttonByText(walk(client.render(globalPanel(client), queue)), '刷新').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜莺', '覆盖已清：品牌名到了要能接管页签')
+  assert.equal(liveSidebar(client).opts.label(), '夜莺', 'Remplacement vidé : le nom de marque doit pouvoir reprendre la main sur l’onglet')
 })
 
-test('其它页面改了页签名：storage 事件跟随新名，删除则回默认（始终只有一条注册）', () => {
+test('Une autre page change le nom de l’onglet : l’événement storage suit le nouveau nom, la suppression revient au défaut (toujours un seul enregistrement)', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', '默认注册')
+  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Enregistrement par défaut')
   const deskCount = () => client.liveRegistrations().filter((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'session-superagent').length
-  assert.equal(client.windowListenerCount('storage'), 1, 'apply 要挂一个 storage 监听')
+  assert.equal(client.windowListenerCount('storage'), 1, 'apply doit accrocher un écouteur storage')
 
-  // 另一个标签页写入了**新的自定义名**：不能清掉覆盖回品牌名，要同步成新名
+  // Un autre onglet a écrit un **nouveau nom personnalisé** : ne pas effacer le remplacement pour revenir au nom de marque, synchroniser sur le nouveau nom
   storage.setItem(TAB_NAME_KEY, '夜猫')
   assert.equal(
     client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: '夜猫' }),
-    1, 'storage 事件要真的被调用',
+    1, 'L’événement storage doit vraiment être appelé',
   )
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '别的页面设了新名字要跟随，不能回品牌名')
-  assert.equal(deskCount(), 1, '同 id 重注册，只有一条')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Un nouveau nom défini par une autre page doit être suivi, pas de retour au nom de marque')
+  assert.equal(deskCount(), 1, 'Réenregistrement de même id, un seul')
 
-  // 与本键无关的写入不得动页签
+  // Une écriture sans rapport avec cette clé ne doit pas toucher à l’onglet
   client.dispatchWindowEvent('storage', { key: 'dsh-session-superagent.other', newValue: '别的东西' })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '无关 key 不能改页签')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Une clé sans rapport ne doit pas changer l’onglet')
 
-  // 另一个页面恢复默认（删除覆盖）→ 回品牌名 / 默认
+  // Une autre page restaure le défaut (suppression du remplacement) → retour au nom de marque / défaut
   storage.removeItem(TAB_NAME_KEY)
   client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: null })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', '删除事件回默认')
-  assert.equal(deskCount(), 1, '删除也是一次重注册，仍然只有一条')
+  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'L’événement de suppression revient au défaut')
+  assert.equal(deskCount(), 1, 'La suppression est aussi un réenregistrement, toujours un seul')
 })
 
-// ── 终审 M1：外部把名字改了，面板里的草稿要跟着走，不能把旧名再存回去 ──────────
-// `tabNameDraft` 是位置化队列的最后一槽；测试桩的 setter 会把函数式更新按**当前草稿**求值并记账，
-// 于是可以直接断言「这次同步把草稿算成了什么」。
+// ── Revue finale M1 : quand le nom change de l’extérieur, le brouillon du panneau doit suivre, ne pas réécrire l’ancien nom ─────────
+// `tabNameDraft` est le dernier slot de la file positionnelle ; le setter du stub de test évalue les mises à jour fonctionnelles selon le **brouillon courant** et les note,
+// on peut donc affirmer directement « ce qu’a valu le brouillon après cette synchronisation ».
 
 const draftSlot = () => deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings').length - 2
 const lastDraftValue = (client) => {
   const calls = client.stateCalls().filter((call) => call.index === draftSlot())
-  assert.ok(calls.length > 0, '外部改名后草稿槽必须收到一次同步')
+  assert.ok(calls.length > 0, 'Après un renommage externe, le slot de brouillon doit recevoir une synchronisation')
   return calls[calls.length - 1].next
 }
 
-test('M1：外部改了页签名后，干净草稿跟随新名（不会把旧名再存回去）', () => {
+test('M1 : après un renommage externe, un brouillon propre suit le nouveau nom (ne réécrit pas l’ancien)', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
-  assert.equal(input.props.value, '主理鱼', '首帧草稿 = 当前名字')
+  assert.equal(input.props.value, '主理鱼', 'Au premier image, le brouillon = le nom courant')
   client.runEffects()
 
   storage.setItem(TAB_NAME_KEY, '夜猫')
   client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: '夜猫' })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '页签要跟随别的页面设的新名')
-  assert.equal(lastDraftValue(client), '夜猫', '干净草稿必须跟着变成新名')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'L’onglet doit suivre le nouveau nom défini par une autre page')
+  assert.equal(lastDraftValue(client), '夜猫', 'Le brouillon propre doit aussi devenir le nouveau nom')
 
-  // 再点保存时草稿已经是新名：不能把旧名写回去
+  // Au clic sur sauvegarder, le brouillon est déjà le nouveau nom : ne pas réécrire l’ancien
   const rerendered = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
   rerendered[draftSlot()] = lastDraftValue(client)
   buttonByText(walk(client.render(globalPanel(client), rerendered)), '保存名称').props.onClick()
-  assert.equal(storage.map.get(TAB_NAME_KEY), '夜猫', '保存不得用旧草稿覆盖别人的新名')
+  assert.equal(storage.map.get(TAB_NAME_KEY), '夜猫', 'La sauvegarde ne doit pas écraser le nouveau nom d’une autre page avec un ancien brouillon')
 })
 
-test('M1：脏草稿不被外部改名覆盖（用户的选择优先）', () => {
+test('M1 : un brouillon sale n’est pas écrasé par un renommage externe (le choix de l’utilisateur prime)', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
@@ -6385,43 +6383,43 @@ test('M1：脏草稿不被外部改名覆盖（用户的选择优先）', () => 
   client.runEffects()
   storage.setItem(TAB_NAME_KEY, '夜猫')
   client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: '夜猫' })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', '页签仍然跟随')
-  assert.equal(lastDraftValue(client), '我自己在输', '脏草稿不许被外部事件覆盖')
+  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'L’onglet suit toujours')
+  assert.equal(lastDraftValue(client), '我自己在输', 'Un brouillon sale ne doit pas être écrasé par un événement externe')
 })
 
-test('M1：brandName 晚到也要同步干净草稿', async () => {
+test('M1 : un brandName qui arrive en retard synchronise aussi le brouillon propre', async () => {
   const client = loadClient({ fetch: async () => stateResponse({ brandName: '夜莺' }) })
   const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
   walk(client.render(globalPanel(client), queue))
   client.runEffects()
   await buttonByText(walk(client.render(globalPanel(client), queue)), '刷新').props.onClick()
   assert.equal(liveSidebar(client).opts.label(), '夜莺')
-  assert.equal(lastDraftValue(client), '夜莺', 'brandName 晚到：干净草稿跟随')
+  assert.equal(lastDraftValue(client), '夜莺', 'brandName en retard : le brouillon propre suit')
 })
 
-test('M1：localStorage.clear()（event.key === null）按删除覆盖处理', () => {
+test('M1 : localStorage.clear() (event.key === null) est traité comme une suppression du remplacement', () => {
   const storage = memoryStorage({ [TAB_NAME_KEY]: '夜猫' })
   const client = loadClient({ localStorage: storage })
   walk(client.render(globalPanel(client), deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')))
   client.runEffects()
   assert.equal(liveSidebar(client).opts.label(), '夜猫')
   storage.map.clear()
-  assert.equal(client.dispatchWindowEvent('storage', { key: null, newValue: null }), 1, 'clear 事件也要处理')
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'clear 之后回默认')
-  assert.equal(lastDraftValue(client), '主理鱼', '干净草稿跟着回默认')
+  assert.equal(client.dispatchWindowEvent('storage', { key: null, newValue: null }), 1, 'L’événement clear doit aussi être traité')
+  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Après clear, retour au défaut')
+  assert.equal(lastDraftValue(client), '主理鱼', 'Le brouillon propre revient au défaut avec')
 })
 
-test('M1：无关 key 的 storage 事件仍然忽略', () => {
+test('M1 : les événements storage d’une clé sans rapport sont toujours ignorés', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
   walk(client.render(globalPanel(client), deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')))
   client.runEffects()
   client.dispatchWindowEvent('storage', { key: 'dsh-session-superagent.other', newValue: '别的东西' })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', '无关 key 不改页签')
-  assert.equal(client.stateCalls().filter((call) => call.index === draftSlot()).length, 0, '也不动草稿')
+  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Une clé sans rapport ne change pas l’onglet')
+  assert.equal(client.stateCalls().filter((call) => call.index === draftSlot()).length, 0, 'Et ne touche pas au brouillon')
 })
 
-test('B5：同仓库同会话的 issue 守与 PR 守并存时，点 PR 行只展开 PR 编辑器', () => {
+test('B5 : suivi issue et suivi PR cohabitant sur le même repo et la même session, le clic sur la rangée PR ne déplie que l’éditeur PR', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -6435,15 +6433,15 @@ test('B5：同仓库同会话的 issue 守与 PR 守并存时，点 PR 行只展
       ],
     },
   }
-  // 点 PR 行（editing 是完整 kind key）：只有 PR 表单会渲染「审计 / 对抗性审计 / 执行方式」。
-  // dirty 才会渲染 SaveBar：带一个和 snapshot 不同的 draft。
+  // Clic sur la rangée PR (editing est la clé kind complète) : seul le formulaire PR rend « audit / audit adversarial / mode d’exécution ».
+  // SaveBar ne se rend que si dirty : avec un draft différent du snapshot.
   const nodes = walk(render(desk, deskQueue(snapshot, 'pr:o/r#session-o/r', { audit: true, adversarialAudit: true })))
   const buttons = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(buttons.includes('保存'), '点 PR 行必须展开 PR 编辑器（有保存按钮）：' + buttons.join('|'))
+  assert.ok(buttons.includes('保存'), 'Le clic sur la rangée PR doit déplier l’éditeur PR (avec bouton de sauvegarde) : ' + buttons.join('|'))
 })
 
-test('B7：PR 守的表单不出现隔离执行 / 隔离工作目录，issue 守仍然有', () => {
+test('B7 : le formulaire du suivi PR n’a pas d’exécution isolée / répertoire de travail isolé, le suivi issue les a toujours', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = (kind, id) => ({
@@ -6454,37 +6452,37 @@ test('B7：PR 守的表单不出现隔离执行 / 隔离工作目录，issue 守
       watchers: [watcher('o/r', { id, kind, enabled: true })],
     },
   })
-  // 控件的 label 是 Field 的 #text，不是 button 文案。
+  // Le label du contrôle est le #text du Field, pas le texte du button.
   const labelsOf = (nodes) => nodes.filter((n) => n.type === '#text').map((n) => n.text)
   const prNodes = walk(render(desk, deskQueue(snapshot('pr', 'pr:o/r#session-o/r'), 'pr:o/r#session-o/r')))
   const prLabels = labelsOf(prNodes)
-  assert.ok(!prLabels.includes('隔离执行'), 'PR 守不该有「隔离执行」：' + prLabels.join('|'))
-  assert.ok(!prLabels.includes('隔离工作目录'), 'PR 守不该有「隔离工作目录」')
-  // 高级设置收起时的摘要只按 advanced+number 过滤过一遍，`when` 没走 ——
-  // 隔离 input 被隐藏了，摘要却仍把这两个数字打出来（2026-11-13 真实 Chromium 复验）。
+  assert.ok(!prLabels.includes('隔离执行'), 'Le suivi PR ne doit pas avoir « 隔离执行 » (exécution isolée) : ' + prLabels.join('|'))
+  assert.ok(!prLabels.includes('隔离工作目录'), 'Le suivi PR ne doit pas avoir « 隔离工作目录 » (répertoire de travail isolé)')
+  // Le résumé quand les réglages avancés sont repliés ne passe qu’une fois par le filtre advanced+number, `when` n’est pas appliqué —
+  // les inputs isolés sont masqués, mais le résumé imprime quand même ces deux nombres (revérifié sur le vrai Chromium le 2026-11-13).
   const prSummary = prLabels.join('\n')
-  assert.ok(!prSummary.includes('隔离区保留天数'), 'PR 守的收起摘要不该出现「隔离区保留天数」：' + prSummary)
-  assert.ok(!prSummary.includes('最多保留几个隔离区'), 'PR 守的收起摘要不该出现「最多保留几个隔离区」')
-  // 收起标题本身也要按类型分流 —— 摘要正文藏干净了，标题还写着「隔离保留策略」，
-  // 对没有隔离配置的 PR 守就是误导（同一条 review 的第二处）。
-  assert.ok(!prSummary.includes('隔离'), 'PR 守的收起标题不该出现「隔离」：' + prSummary)
-  assert.ok(prSummary.includes('限额与优先级'), 'PR 守的收起标题应是「限额与优先级」：' + prSummary)
-  // issue 守必须原样保留：摘要里的隔离保留策略只在 isolated 打开时出现（四个 spec 都是这个条件）。
+  assert.ok(!prSummary.includes('隔离区保留天数'), 'Le résumé replié du suivi PR ne doit pas contenir « 隔离区保留天数 » (jours de rétention) : ' + prSummary)
+  assert.ok(!prSummary.includes('最多保留几个隔离区'), 'Le résumé replié du suivi PR ne doit pas contenir « 最多保留几个隔离区 » (nombre maximal)')
+  // Le titre replié lui-même doit être aiguillé par type — le corps du résumé est propre, le titre écrivait encore « 隔离保留策略 » (stratégie de rétention),
+  // ce qui induit en erreur un suivi PR sans configuration d’isolation (deuxième point de la même review).
+  assert.ok(!prSummary.includes('隔离'), 'Le titre replié du suivi PR ne doit pas contenir « 隔离 » (isolation) : ' + prSummary)
+  assert.ok(prSummary.includes('限额与优先级'), 'Le titre replié du suivi PR doit être « 限额与优先级 » (limites et priorités) : ' + prSummary)
+  // Le suivi issue doit être conservé tel quel : la stratégie de rétention dans le résumé n’apparaît que quand isolated est ouvert (les quatre specs ont cette condition).
   const issueLabels = labelsOf(walk(render(desk, deskQueue(
     snapshot('issue', 'o/r#session-o/r'), 'o/r#session-o/r', { isolated: true }),
   )))
-  assert.ok(issueLabels.includes('隔离执行'), 'issue 守的隔离能力不受影响')
+  assert.ok(issueLabels.includes('隔离执行'), 'Les capacités d’isolation du suivi issue ne sont pas affectées')
   const issueSummary = issueLabels.join('\n')
-  assert.ok(issueSummary.includes('隔离区保留天数'), 'issue 守的收起摘要仍有隔离保留策略')
-  assert.ok(issueSummary.includes('限额、优先级与隔离保留策略'), 'issue 守的收起标题保持原文：' + issueSummary)
+  assert.ok(issueSummary.includes('隔离区保留天数'), 'Le résumé replié du suivi issue a toujours la stratégie de rétention')
+  assert.ok(issueSummary.includes('限额、优先级与隔离保留策略'), 'Le titre replié du suivi issue garde le texte d’origine : ' + issueSummary)
 })
 
-// ── Hub 三栏 ──────────────────────────────────────────────────────
-// 三栏（左会话 / 中分派 / 右来源）是 Hub 的信息架构落点。
-// 两条必须钉死的契约，都是实测踩出来过的：
-// 1. 有激活筛选时必须隐藏 —— 三栏画的是全量聚合，不跟着筛选走就等于「搜索没生效」；
-// 2. 会话右栏不放 —— 314px 装不下三栏，那里只该有会话自己的事。
-test('Hub 三栏：全局中枢无筛选时出现，含会话/分派/来源三段', () => {
+// ── Hub trois colonnes ──────────────────────────────────────────────────────
+// Les trois colonnes (sessions à gauche / affectations au centre / sources à droite) sont le point d’ancrage de l’architecture de l’information du Hub.
+// Deux contrats à fixer, tous deux issus de mesures réelles :
+// 1. Doit être masqué quand un filtre est actif — les trois colonnes dessinent l’agrégat complet ; ne pas suivre le filtre équivaut à « la recherche n’a pas d’effet » ;
+// 2. Ne pas mettre dans le volet droit de session — 314 px ne contiennent pas trois colonnes, il n’y doit y avoir que les affaires propres de la session.
+test('Hub trois colonnes : apparaît dans le hub global sans filtre, avec les trois sections sessions/affectations/sources', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -6503,18 +6501,18 @@ test('Hub 三栏：全局中枢无筛选时出现，含会话/分派/来源三�
   }
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview')))
   const cls = nodes.map((n) => (n.props && n.props.className) || '').join(' ')
-  assert.ok(cls.includes('dt-hub3'), '全局中枢应出现三栏容器')
+  assert.ok(cls.includes('dt-hub3'), 'Le hub global doit afficher le conteneur trois colonnes')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   for (const label of ['会话', 'Hub · 分派', '信息源']) {
-    assert.ok(text.includes(label), '三栏缺「' + label + '」列：' + text.slice(0, 200))
+    assert.ok(text.includes(label), 'Aux trois colonnes, il manque la colonne « ' + label + ' » : ' + text.slice(0, 200))
   }
-  // 分派：s1 派给 s2（ownerSessionId !== sessionId 的那条）
-  assert.ok(text.includes('绑定'), '跨会话分派要标出来')
-  // 未路由计数要进 meta
-  assert.ok(/未路由\s*3/.test(text.replace(/\s+/g, ' ')), '未路由数要显示：' + text.slice(0, 200))
+  // Affectation : s1 est affectée à s2 (celle où ownerSessionId !== sessionId)
+  assert.ok(text.includes('绑定'), 'L’affectation inter-sessions doit être marquée')
+  // Le compteur non routé doit entrer dans la meta
+  assert.ok(/未路由\s*3/.test(text.replace(/\s+/g, ' ')), 'Le nombre non routé doit s’afficher : ' + text.slice(0, 200))
 })
 
-test('Hub 三栏：有搜索或状态筛选时隐藏（否则等于筛选没生效）', () => {
+test('Hub trois colonnes : masqué en cas de recherche ou de filtre d’état (sinon le filtre semble sans effet)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
@@ -6527,15 +6525,15 @@ test('Hub 三栏：有搜索或状态筛选时隐藏（否则等于筛选没生�
       watchers: [watcher('a/b', { id: 'a/b#s1', sessionId: 's1' }), watcher('c/d', { id: 'c/d#s2', sessionId: 's2' })],
     },
   }
-  // 带搜索词
+  // Avec un terme de recherche
   const searched = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', 'a/b')))
   const searchedCls = searched.map((n) => (n.props && n.props.className) || '').join(' ')
-  assert.ok(!searchedCls.includes('dt-hub3'), '搜索时三栏必须隐藏，否则未命中的会话还会被列出来')
+  assert.ok(!searchedCls.includes('dt-hub3'), 'En recherche, les trois colonnes doivent être masquées, sinon les sessions sans correspondance seraient encore listées')
 })
 
-test('Hub 三栏：会话右栏不放（314px 装不下）', () => {
+test('Hub trois colonnes : pas dans le volet droit de session (314 px ne suffisent pas)', () => {
   const { registrations, render } = loadClient()
-  // 会话右栏是另一个注册项（sidebar.right.pane.tab），不是全局 main —— 用 main 测这条会假过。
+  // Le volet droit de session est un autre enregistrement (sidebar.right.pane.tab), pas le main global — tester cette ligne avec main passerait à tort.
   const desk = registrations.find((r) => r.opts.name === 'sidebar.right.pane.tab')
   const snapshot = {
     loading: false, error: null,
@@ -6549,43 +6547,43 @@ test('Hub 三栏：会话右栏不放（314px 装不下）', () => {
   }
   const nodes = walk(render(desk, deskQueue(snapshot, 's1', {}, 'overview')))
   const cls = nodes.map((n) => (n.props && n.props.className) || '').join(' ')
-  assert.ok(!cls.includes('dt-hub3'), '会话右栏不该出现三栏')
+  assert.ok(!cls.includes('dt-hub3'), 'Le volet droit de session ne doit pas afficher trois colonnes')
 })
 
-// ── 三栏的两个降级断点 ─────────────────────────────────────────────
-// 三栏靠 container query 降级（900px→两栏、560px→单栏），**不用 JS 量宽度**。
-// 这层此前没有测试：改坏一个断点，窄屏就会挤成三列，而单测全绿。
-// 直接对源码里的 CSS 文本断言，不依赖渲染。
-test('Hub 三栏：默认三列，900px 降两列，560px 降单列（container query，不靠 JS）', () => {
+// ── Les deux points de rupture de dégradation des trois colonnes ─────────────────
+// Les trois colonnes se dégradent par container query (900 px→deux colonnes, 560 px→une), **sans mesurer la largeur en JS**.
+// Cette couche n’avait pas de test auparavant : casser un point de rupture ferait tenir trois colonnes sur écran étroit, pendant que tous les tests unitaires restent verts.
+// Affirmation directement sur le texte CSS dans le source, sans dépendre du rendu.
+test('Hub trois colonnes : trois colonnes par défaut, deux à 900 px, une à 560 px (container query, pas de JS)', () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'client.js'), 'utf8')
   const start = src.indexOf('/* Hub three-column layout')
-  assert.ok(start > 0, '找不到三栏 CSS 段落')
+  assert.ok(start > 0, 'Le segment CSS des trois colonnes est introuvable')
   const end = src.indexOf('/* Panel layout and local UI controls', start)
   const css = src.slice(start, end === -1 ? src.length : end)
 
-  // 默认三列
+  // Trois colonnes par défaut
   assert.match(css, /\.dt-hub3 \{ display: grid; grid-template-columns: repeat\(3/,
-    '默认必须三列，实际：' + css.slice(0, 200))
+    'Par défaut, trois colonnes sont obligatoires ; obtenu : ' + css.slice(0, 200))
 
-  // 900px → 两列
+  // 900 px → deux colonnes
   assert.match(css, /@container \(max-width: 900px\) \{ \.dt-hub3 \{ grid-template-columns: repeat\(2/,
-    '900px 断点必须降成两列')
+    'Le point de rupture 900 px doit dégrader en deux colonnes')
 
-  // 560px → 单列
+  // 560 px → une colonne
   assert.match(css, /@container \(max-width: 560px\) \{ \.dt-hub3 \{ grid-template-columns: minmax\(0, 1fr\)/,
-    '560px 断点必须降成单列')
+    'Le point de rupture 560 px doit dégrader en une colonne')
 
-  // 关键：不许用 JS 量宽度来降级（那会在 resize 时抖，且首帧错）
+  // Clé : ne pas mesurer la largeur en JS pour dégrader (ça tremble au resize, et le premier image est faux)
   assert.ok(!/innerWidth|clientWidth|ResizeObserver/.test(css),
-    '三栏降级只能靠 container query，不能靠 JS 量宽度')
+    'La dégradation des trois colonnes ne peut reposer que sur la container query, pas sur une mesure JS de la largeur')
 })
 
-// ── Hub 三栏要给人看，不是给排障看 ──────────────────────────────────
-// 用户 2026-12-03 明确要求：UI 面向 user，保持简洁可读。
-// 原来「会话」栏列的是 sessionId 前 20 个字符 —— 真实 id 是
-// `session-bdb66fbf-aefb-49e1-bfbc-d7244948d903`，截断后用户既认不出是哪个会话，
-// 也不知道该拿它做什么。改成展示这个会话在盯的仓库名（`owner/repo` 一眼可辨）。
-test('Hub 会话栏显示仓库名，不显示 sessionId 截断', () => {
+// ── Le Hub trois colonnes est fait pour les humains, pas pour le dépannage ─────────
+// Exigence explicite de l’utilisateur le 2026-12-03 : une UI tournée vers l’utilisateur, simple et lisible.
+// La colonne « sessions » listait d’abord les 20 premiers caractères du sessionId — l’id réel est
+// `session-bdb66fbf-aefb-49e1-bfbc-d7244948d903`, tronqué, l’utilisateur ne reconnaissait pas la session
+// et ne savait pas quoi en faire. Affichage désormais du nom du repo surveillé par cette session (`owner/repo`, identifiable d’un coup d’œil).
+test('La colonne sessions du Hub affiche le nom du repo, pas le sessionId tronqué', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const SID = 'session-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
@@ -6601,18 +6599,18 @@ test('Hub 会话栏显示仓库名，不显示 sessionId 截断', () => {
   }
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview')))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(!text.includes('session-aaaaaaaa'), '会话栏不该出现 sessionId 前缀（用户认不出）：' + text.slice(0, 300))
-  assert.ok(text.includes('MYCF711/dsh-go'), '会话栏该显示它在盯的仓库名：' + text.slice(0, 300))
+  assert.ok(!text.includes('session-aaaaaaaa'), 'La colonne sessions ne doit pas afficher le préfixe du sessionId (illisible pour l’utilisateur) : ' + text.slice(0, 300))
+  assert.ok(text.includes('MYCF711/dsh-go'), 'La colonne sessions doit afficher le nom du repo qu’elle surveille : ' + text.slice(0, 300))
 })
 
-// 取经 DeepSeek 官方 superagent 原型（000-philosophy）：
+// Enseignement tiré du prototype superagent officiel de DeepSeek (000-philosophy) :
 //   "A panel that shows only what needs a person. **A healthy state takes no space.**"
 //
-// 2.0.61 我声称按这条改好了，实际写成 `problems || hubRules || hubSources`，
-// 而 hubSources 只要有守就非空 —— 于是「全健康不占版面」只在**一条守都没有**时成立，
-// 那时用户看的是引导卡，压根不需要这一块。健康用户首屏一直看到一块版面和一句
-// 「没有需要你处理的」。双盲 B 组当场指出「声明与行为不一致」。
-test('Hub 三栏：全健康时不渲染（健康状态不占用版面）', () => {
+// En 2.0.61, j’ai affirmé avoir corrigé selon cette règle, mais c’était écrit `problems || hubRules || hubSources`,
+// et hubSources est non vide dès qu’il y a un suivi — « pas de place quand tout est sain » ne tenait que quand il n’y avait **aucun suivi** ;
+// à ce moment-là, l’utilisateur voit la carte d’accompagnement, ce bloc n’est pas besoin du tout. Les utilisateurs sains voyaient en permanence un bloc de surface et une phrase
+// « rien à traiter ». Le groupe B en aveugle a immédiatement pointé « déclaration et comportement incohérents ».
+test('Hub trois colonnes : ne pas rendre quand tout est sain (l’état sain n’occupe pas de surface)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const healthy = (count) => ({
@@ -6622,8 +6620,8 @@ test('Hub 三栏：全健康时不渲染（健康状态不占用版面）', () =
       credentials: { token: 'configured', sshKeyPath: 'none' },
       gh: { ok: true, version: 'gh version 2.40.0' },
       unrouted: { count, recent: [] },
-      // 真·健康：刚轮询过、有水位、无错误。默认夹具的 lastPoll 是 68 小时前，
-      // 那本身就会触发「轮询停摆」告警 —— 用它测不出「健康」。
+      // Vraiment sain : vient d’être sondé, a un niveau, aucune erreur. Le lastPoll du fixture par défaut date de 68 heures avant,
+      // ce qui déclenche lui-même l’alerte « sondage arrêté » — impossible de tester « sain » avec.
       watchers: [watcher('a/b', {
         id: 'a/b#s1', sessionId: 's1',
         lastPoll: new Date().toISOString(),
@@ -6634,10 +6632,10 @@ test('Hub 三栏：全健康时不渲染（健康状态不占用版面）', () =
   const hasHub = (snap) => walk(render(desk, deskQueue(snap, null, {}, 'overview')))
     .map((n) => (n.props && n.props.className) || '').join(' ').includes('dt-hub3')
 
-  // 有守、无问题、无未路由 —— 健康，整块不该出现。
-  // 这一条正是 2.0.61 没做到的：只有一个守就够了，不需要「零守」才隐藏。
-  assert.equal(hasHub(healthy(0)), false, '全健康时三栏必须整块不渲染（有 1 条守也一样）')
+  // Des suivis, aucun problème, aucun non routé — sain, le bloc entier ne doit pas apparaître.
+  // C’est précisément ce que la 2.0.61 n’avait pas réussi : un seul suivi suffit, pas besoin de « zéro suivi » pour masquer.
+  assert.equal(hasHub(healthy(0)), false, 'Quand tout est sain, les trois colonnes ne doivent pas être rendues du tout (avec 1 suivi aussi)')
 
-  // 未路由不算健康：那是「有人发了话、但没有任何规则认领」，最需要人看。
-  assert.equal(hasHub(healthy(2)), true, '有未路由事件时必须出现（它不是健康状态）')
+  // Le non routé n’est pas sain : c’est « quelqu’un a parlé, mais aucune règle ne l’a revendiqué », ce qui demande le plus d’attention humaine.
+  assert.equal(hasHub(healthy(2)), true, 'S’il y a des événements non routés, cela doit apparaître (ce n’est pas un état sain)')
 })

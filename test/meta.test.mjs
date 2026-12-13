@@ -1,4 +1,4 @@
-// 版本/契约守门：踩过的坑都在注释里。
+// Gardes de version/contrat : tous les pièges rencontrés sont dans les commentaires.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -8,40 +8,40 @@ import { join } from 'node:path'
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 const pkg = JSON.parse(read('../package.json'))
 
-test('CHANGELOG 顶部版本 = package.json 版本', () => {
+test('version en tête du CHANGELOG = version de package.json', () => {
   const first = read('../CHANGELOG.md').match(/## \[(\d+\.\d+\.\d+)\]/)
-  assert.ok(first, 'CHANGELOG 里找不到版本标题')
+  assert.ok(first, 'introuvable de titre de version dans le CHANGELOG')
   assert.equal(first[1], pkg.version)
 })
 
-test('README 徽章版本 = package.json 版本', () => {
+test('version du badge README = version de package.json', () => {
   const badge = read('../README.md').match(/badge\/version-(\d+\.\d+\.\d+)-green/)
   assert.ok(badge, 'README.md')
   assert.equal(badge[1], pkg.version)
 })
 
-test('CLIENT_VERSION = package.json 版本', () => {
+test('CLIENT_VERSION = version de package.json', () => {
   const v = read('../client.js').match(/const CLIENT_VERSION = '([\d.]+)'/)
-  assert.ok(v, 'client.js 里没有 CLIENT_VERSION')
+  assert.ok(v, 'pas de CLIENT_VERSION dans client.js')
   assert.equal(v[1], pkg.version)
 })
 
-test('package.json 该有的元数据都在', () => {
+test('les métadonnées attendues de package.json sont toutes là', () => {
   for (const key of ['name', 'version', 'description', 'license', 'repository', 'author', 'homepage', 'bugs', 'files', 'engines']) {
-    assert.ok(pkg[key], '缺 ' + key)
+    assert.ok(pkg[key], 'manque ' + key)
   }
-  assert.ok(pkg.files.includes('client.js'), 'client.js 必须发出去，否则面板加载不到')
-  assert.ok(pkg.files.includes('cordis.patch.yml'), 'patch 必须发出去，否则装不上')
+  assert.ok(pkg.files.includes('client.js'), 'client.js doit être publié, sinon le panneau ne le charge pas')
+  assert.ok(pkg.files.includes('cordis.patch.yml'), 'le patch doit être publié, sinon l’installation échoue')
 })
 
-// 审核找出来的真实事故：recordReported 在 index.js 里被调用却从未 import，
-// 每次成功唤醒都抛 ReferenceError，却没有任何用例跑到那条路径。这条守门专门堵它。
-test('lib/index.js 里用到的 watch.js 导出，必须真的被 import 进来', async () => {
+// Incident réel trouvé à l’audit : recordReported est appelé dans index.js sans jamais être importé,
+// donc chaque réveil réussit lève une ReferenceError, sans qu’aucun cas n’ait jamais parcouru ce chemin. Cette garde le bouche précisément.
+test('les exports de watch.js utilisés dans lib/index.js doivent vraiment être importés', async () => {
   const src = read('../lib/index.js')
   const watch = await import('../lib/watch.js')
   const marker = "} from './watch.js'"
   const end = src.indexOf(marker)
-  assert.ok(end > 0, '找不到 watch.js 的 import 块')
+  assert.ok(end > 0, 'introuvable du bloc d’import de watch.js')
   const start = src.lastIndexOf('import {', end) + 'import {'.length
   const imported = new Set(src.slice(start, end).split(',').map((v) => v.trim()).filter(Boolean))
   const body = src.slice(end + marker.length)
@@ -49,17 +49,17 @@ test('lib/index.js 里用到的 watch.js 导出，必须真的被 import 进来'
     if (imported.has(name)) return false
     return new RegExp('\\b' + name + '\\b').test(body)
   })
-  assert.deepEqual(missing, [], '这些名字被用了却没 import：' + missing.join(', '))
+  assert.deepEqual(missing, [], 'ces noms sont utilisés sans import : ' + missing.join(', '))
 })
 
-// 第二轮审核的教训：移植官方 GUI 时用了 3 个官方 CSS 里根本不存在的 class，
-// 弹层落到页面底部、状态标签变成裸文字，而测试全是绿的。
-test('client.js 用到的 dt-* 类名都必须在移植来的 CSS 里存在', () => {
+// Leçon du second audit : en portant la GUI officielle, 3 classes tout à fait absentes du CSS officiel ont été utilisées,
+// la couche flottante tombait en bas de page, l’étiquette d’état devenait du texte nu, et les tests restaient tous verts.
+test('toutes les classes dt-* utilisées par client.js doivent exister dans le CSS porté', () => {
   const client = read('../client.js')
-  // 不用正则读 PORTED_CSS：按引号扫描，避免转义地狱
+  // lire PORTED_CSS sans regex : scan par guillemets, pour éviter l’enfer des échappements
   const marker = 'const PORTED_CSS = "'
   const head = client.indexOf(marker)
-  assert.ok(head >= 0, '找不到 PORTED_CSS')
+  assert.ok(head >= 0, 'introuvable de PORTED_CSS')
   let j = head + marker.length
   let closed = -1
   while (j < client.length) {
@@ -72,7 +72,7 @@ test('client.js 用到的 dt-* 类名都必须在移植来的 CSS 里存在', ()
       j += 1
     }
   }
-  assert.ok(closed > 0, '找不到 PORTED_CSS 的收尾引号')
+  assert.ok(closed > 0, 'introuvable du guillemet de fermeture de PORTED_CSS')
   const css = JSON.parse('"' + client.slice(head + marker.length, closed) + '"')
 
   const known = new Set()
@@ -83,9 +83,9 @@ test('client.js 用到的 dt-* 类名都必须在移植来的 CSS 里存在', ()
     known.add(css.slice(k + 1, end))
     k = end
   }
-  assert.ok(known.size > 150, 'CSS 里只解析到 ' + known.size + ' 个类名，解析逻辑可能坏了')
+  assert.ok(known.size > 150, 'seulement ' + known.size + ' noms de classe analysés dans le CSS, la logique d’analyse est peut-être cassée')
 
-  // 扫两遍：className 里的整串，以及任意位置的字面量（catch cx('dt-foo') / 'dt-btn-danger' 这类）
+  // scanner deux fois : la chaîne entière dans className, et les littéraux à n’importe quelle position (cas comme catch cx('dt-foo') / 'dt-btn-danger')
   const used = new Set()
   const reClass = /className:\s*'([^']+)'/g
   let m
@@ -97,22 +97,22 @@ test('client.js 用到的 dt-* 类名都必须在移植来的 CSS 里存在', ()
   const reLiteral = /'([a-z0-9-]+)'/g
   while ((m = reLiteral.exec(client)) !== null) {
     const name = m[1]
-    // 只收形如 dt-xxx 的完整类名；以 '-' 结尾的是拼接前缀，跳过
+    // ne collecter que les noms de classe complets de la forme dt-xxx ; ceux qui se terminent par '-' sont des préfixes de concaténation, sautés
     if (/^dt-[a-z0-9-]+[a-z0-9]$/.test(name)) used.add(name)
   }
   const missing = [...used].filter((name) => !known.has(name))
-  assert.deepEqual(missing, [], '这些 class 用了但 CSS 里没有：' + missing.join(', '))
+  assert.deepEqual(missing, [], 'ces classes sont utilisées mais absentes du CSS : ' + missing.join(', '))
 })
 
-// 2026-11-01 事故：新增 lib/body.js 没同步进 profile，宿主 import 失败导致插件整体不挂载。
-// 这条守门在仓库层面挡住「相对 import 指向不存在的文件」这一类。
-test('lib/ 里每个相对 import 都能解析到真实文件', () => {
+// Incident du 2026-11-01 : lib/body.js ajouté sans être synchronisé dans le profile, l’import de l’hôte échouait et tout le plugin ne se montait pas.
+// cette garde bloque au niveau du dépôt la catégorie « import relatif pointant vers un fichier inexistant ».
+test('chaque import relatif de lib/ se résout vers un fichier réel', () => {
   const libDir = fileURLToPath(new URL('../lib/', import.meta.url))
   const missing = []
   for (const name of readdirSync(libDir)) {
     if (!name.endsWith('.js')) continue
     const code = readFileSync(join(libDir, name), 'utf8')
-    // 同时覆盖 `import { x } from './y.js'` 与副作用写法 `import './y.js'`
+    // couvre à la fois `import { x } from './y.js'` et la forme à effet de bord `import './y.js'`
     const specs = []
     for (const line of code.split(String.fromCharCode(10))) {
       const trimmed = line.trim()
@@ -121,7 +121,7 @@ test('lib/ 里每个相对 import 都能解析到真实文件', () => {
       if (at >= 0) {
         specs.push(trimmed.slice(at + 6).split("'")[0])
       } else {
-        // 副作用写法：import './y.js' —— 注意切片后第一个字符还是引号，剥掉再取
+        // forme à effet de bord : import './y.js' — attention, après le découpage le premier caractère est encore un guillemet, le retirer avant de prendre
         const rest = trimmed.slice('import '.length)
         if (!rest.startsWith("'")) continue
         const side = rest.slice(1).split("'")[0]
@@ -132,67 +132,67 @@ test('lib/ 里每个相对 import 都能解析到真实文件', () => {
       if (spec && spec.startsWith('.') && !existsSync(join(libDir, spec))) missing.push(name + ' -> ' + spec)
     }
   }
-  assert.deepEqual(missing, [], '相对 import 指向不存在的文件：' + missing.join(', '))
+  assert.deepEqual(missing, [], 'import relatif pointant vers un fichier inexistant : ' + missing.join(', '))
 })
 
-// 事故 1 的复发形态：新增 lib/xxx.js 但没加进 sync-profile 的 TARGETS，
-// 结果 profile 里没有这个文件 -> 宿主 import 失败 -> 插件整体不挂载。
-test('sync-profile 的 TARGETS 必须覆盖 lib/ 下所有 js 文件', () => {
+// Forme de récurrence de l’incident 1 : un nouveau lib/xxx.js ajouté sans être entré dans les TARGETS de sync-profile,
+// résultat : le profile n’a pas ce fichier -> l’import de l’hôte échoue -> tout le plugin ne se monte pas.
+test('les TARGETS de sync-profile doivent couvrir tous les fichiers js sous lib/', () => {
   const script = read('../scripts/sync-profile.mjs')
   const start = script.indexOf('const TARGETS = [')
   const end = script.indexOf(']', start)
-  assert.ok(start > 0 && end > start, '解析不到 TARGETS')
+  assert.ok(start > 0 && end > start, 'TARGETS introuvables à l’analyse')
   const listed = [...script.slice(start, end).matchAll(/'([^']+)'/g)].map((m) => m[1])
   const libs = readdirSync(fileURLToPath(new URL('../lib/', import.meta.url)))
     .filter((f) => f.endsWith('.js'))
     .map((f) => 'lib/' + f)
   const missing = libs.filter((f) => !listed.includes(f))
-  assert.deepEqual(missing, [], '这些 lib 文件没进 TARGETS（新增文件后必须加）：' + missing.join(', '))
+  assert.deepEqual(missing, [], 'ces fichiers lib ne sont pas dans les TARGETS (à ajouter après tout nouveau fichier) : ' + missing.join(', '))
 })
 
-test('SERVER_VERSION = package.json 版本', () => {
+test('SERVER_VERSION = version de package.json', () => {
   const v = read('../lib/index.js').match(/export const SERVER_VERSION = '([\d.]+)'/)
-  assert.ok(v, 'lib/index.js 里没有 SERVER_VERSION')
+  assert.ok(v, 'pas de SERVER_VERSION dans lib/index.js')
   assert.equal(v[1], pkg.version)
 })
 
-test('官方原语齐全（controls.tsx 那一套都要在）', () => {
+test('primitives officielles complètes (toute la série controls.tsx doit être là)', () => {
   const src = read('../client.js')
   for (const name of ['Icon', 'Btn', 'Tag', 'Pill', 'SegTabs', 'SegmentedControl', 'Input', 'Toggle', 'Modal', 'DisclosureRow', 'InfoTip', 'Section']) {
-    assert.ok(src.includes('function ' + name + '('), '缺少原语 ' + name)
+    assert.ok(src.includes('function ' + name + '('), 'primitives manquantes ' + name)
   }
 })
 
-test('编辑态初始化必须列全可编辑字段（漏一个就会在保存时把配置写错）', () => {
+test('l’initialisation de l’état d’édition doit lister tous les champs éditables (en manquer un écrit mal la configuration à la sauvegarde)', () => {
   const src = read('../client.js')
   const start = src.indexOf('setDraft({', src.indexOf('dt-open'))
-  assert.ok(start > 0, '找不到点标题时的 setDraft 初始化')
+  assert.ok(start > 0, 'introuvable de l’initialisation setDraft au clic sur le titre')
   const block = src.slice(start, src.indexOf('})', start))
   for (const field of ['intervalSec', 'labels', 'activeHours', 'onlyAssigned', 'onlyNewComments', 'observe', 'isolated', 'workdir', 'batchLimit', 'maxWakesPerHour', 'isolateKeepDays', 'priorityReopened', 'priorityComments', 'priorityLabels', 'priorityUnassigned', 'priorityStale', 'maxIsolated', 'sessionMaxWakes']) {
-    assert.ok(block.includes(field + ':'), '编辑态初始化缺字段 ' + field + ' —— 打开再直接保存会把这项写回默认值')
+    assert.ok(block.includes(field + ':'), 'l’initialisation de l’état d’édition omet le champ ' + field + ' — ouvrir puis sauvegarder directement réécrit cet article à sa valeur par défaut')
   }
 })
 
-test('doctor 的版本一致性检查：磁盘版本必须等于加载版本（否则就是"改了没重启"）', () => {
+test('contrôle de cohérence de version de doctor : la version sur le disque doit égaler la version chargée (sinon c’est « modifié mais pas redémarré »)', () => {
   const src = read('../lib/index.js')
-  assert.ok(src.includes('installedVersion'), '缺 installedVersion 实现')
-  assert.ok(src.includes('代码已更新但未生效'), '缺"改了没重启"的提示文案')
-  // 当前仓库状态下两者应当一致（不一致说明有人改了版本号却没同步）
+  assert.ok(src.includes('installedVersion'), 'manque l’implémentation installedVersion')
+  assert.ok(src.includes('代码已更新但未生效'), 'manque le texte d’invite « modifié mais pas redémarré »')
+  // dans l’état actuel du dépôt, les deux doivent concorder (une divergence signifie que quelqu’un a changé la version sans synchroniser)
   const disk = JSON.parse(read('../package.json')).version
   const m = src.match(/export const SERVER_VERSION = '([^']+)'/)
-  assert.ok(m, '找不到 SERVER_VERSION')
-  assert.equal(m[1], disk, 'package.json 与 SERVER_VERSION 必须一致')
+  assert.ok(m, 'introuvable de SERVER_VERSION')
+  assert.equal(m[1], disk, 'package.json et SERVER_VERSION doivent concorder')
 })
 
-test('插件模块能被加载（硬链接安装下，一个 import 写错会当场摘掉整个插件）', async () => {
-  // 真机：profile 的 node_modules 与仓库是**硬链接**，所以仓库里写坏一个 import，
-  // 宿主下次加载就直接没有面板/没有状态栏 —— 2026-11-04 实际发生过一次（鱼没了）。
+test('le module du plugin peut être chargé (sous installation par liens physiques, un import écrit mal retire sur-le-champ tout le plugin)', async () => {
+  // En réel : le node_modules du profile et le dépôt sont en **liens physiques**, donc écrire un import faux un import dans le dépôt,
+  // et au chargement suivant de l’hôte, plus de panneau ni de barre d’état — arrivé une fois pour de vrai le 2026-11-04 (le poisson avait disparu).
   const mod = await import('../lib/index.js')
-  assert.equal(typeof mod.apply, 'function', '要能导出 apply')
+  assert.equal(typeof mod.apply, 'function', 'doit pouvoir exporter apply')
   assert.equal(typeof mod.SERVER_VERSION, 'string')
 })
 
-test('宿主缺 tools 服务时 apply 不抛（升级到 0.2.2-rc.1 这类变动时，一条守不该拖垮插件树）', async () => {
+test('apply ne lève pas quand l’hôte n’a pas le service tools (avec les changements comme 0.2.2-rc.1, une garde ne doit pas faire tomber tout l’arbre du plugin)', async () => {
   const { apply } = await import('../lib/index.js')
   const err = console.error
   console.error = () => {}
@@ -204,59 +204,59 @@ test('宿主缺 tools 服务时 apply 不抛（升级到 0.2.2-rc.1 这类变动
   }
 })
 
-test('包里必须有一条客户能跑的自检命令（T35：watch_doctor 是模型工具，拿它证明装好了是循环论证）', async () => {
+test('le paquet doit contenir une commande d’autocontrôle que le client peut lancer (T35 : watch_doctor est un outil modèle, s’en servir pour prouver que l’installation est bonne est circulaire)', async () => {
   const { readFileSync } = await import('node:fs')
   const { existsSync } = await import('node:fs')
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.ok(pkg.bin && Object.keys(pkg.bin).length > 0, 'package.json 要有 bin')
+  assert.ok(pkg.bin && Object.keys(pkg.bin).length > 0, 'package.json doit avoir bin')
   const target = Object.values(pkg.bin)[0]
-  assert.ok(existsSync(new URL('../' + target, import.meta.url)), 'bin 指向的文件要真实存在：' + target)
-  assert.ok((pkg.files || []).includes(target), 'bin 文件必须在 files 里（否则打不进包）：' + target)
+  assert.ok(existsSync(new URL('../' + target, import.meta.url)), 'le fichier visé par bin doit exister réellement : ' + target)
+  assert.ok((pkg.files || []).includes(target), 'le fichier bin doit être dans files (sinon il n’entre pas dans le paquet) : ' + target)
 })
 
-test('长跑相关的缓存与残留都必须有界（T36 W3/W5：titleCache 与 .corrupt-* 以前只增不减）', async () => {
+test('les caches et résidus liés à la longue durée doivent tous être bornés (T36 W3/W5 : titleCache et .corrupt-* ne cessaient qu’augmenter)', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
-  assert.match(src, /TITLE_CACHE_MAX/, 'titleCache 要有上限常量')
-  assert.match(src, /while \(titleCache\.size > TITLE_CACHE_MAX\)/, '超过上限要真的淘汰')
-  assert.match(src, /watchers\.json\.corrupt-/, '要清理 .corrupt-* 残留')
-  assert.match(src, /olds\.length - 3/, '只留最近 3 份')
+  assert.match(src, /TITLE_CACHE_MAX/, 'titleCache doit avoir une constante de plafond')
+  assert.match(src, /while \(titleCache\.size > TITLE_CACHE_MAX\)/, 'dépasser le plafond doit vraiment évincer')
+  assert.match(src, /watchers\.json\.corrupt-/, 'doit nettoyer les résidus .corrupt-*')
+  assert.match(src, /olds\.length - 3/, 'ne garder que les 3 plus récents')
 })
 
-test('README 里引用的图片与文档必须打进包（T35 W1：npm 上也渲染 README，缺了就是破图和死链）', async () => {
+test('les images et docs référencées dans le README doivent entrer dans le paquet (T35 W1 : npm rend aussi le README ; sans elles, images cassées et liens morts)', async () => {
   const { readFileSync, existsSync } = await import('node:fs')
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const files = pkg.files || []
-  // 本仓相对引用（不含 http(s)）
+  // références relatives au dépôt (hors http(s))
   const refs = [...readme.matchAll(/(?:src="|]\()([^)"h][^)"]*\.(?:png|md))(?:")?/g)].map((m) => m[1])
   const missing = refs.filter((rel) => {
     if (!existsSync(new URL('../' + rel, import.meta.url))) return false // 文件本身不存在是另一个问题
     return !files.includes(rel)
   })
-  assert.deepEqual(missing, [], '这些被 README 引用但没进 files：' + missing.join(', '))
+  assert.deepEqual(missing, [], 'ceux-ci sont référencés par le README mais absents de files : ' + missing.join(', '))
 })
 
-// ── 契约文档不能说「所有工具」都没例外（双盲 B 组 2026-12-04 Medium）──
-// repo_here 与 github 压根没有 format 参数，而且输出末尾会追加 [exit code: N]，
-// 拿它 JSON.parse 必然失败。而 docs/contrat-json.fr.md 开头原来写「所有工具都支持 format: json」，
-// 这份文档是 AGENTS.md 指向的字段稳定性依据 —— 按它写适配层的人会踩。
-test('json 契约文档必须点名不支持 format 的工具', async () => {
+// ── le document du contrat ne peut pas dire « tous les outils » sans exception (groupe B en double aveugle, 2026-12-04, Medium) ──
+// repo_here et github n’ont tout simplement pas de paramètre format, et [exit code: N] est ajouté à la fin de la sortie,
+// de sorte que y faire JSON.parse échoue nécessairement. Or docs/contrat-json.fr.md commençait autrefois par « tous les outils supportent format: json »,
+// et ce document est la référence de stabilité des champs visée par AGENTS.md — quiconque écrit une couche d’adaptation d’après elle y marchera.
+test('le document du contrat json doit nommer les outils qui ne supportent pas format', async () => {
   const { readFileSync } = await import('node:fs')
   const doc = readFileSync(new URL('../docs/contrat-json.fr.md', import.meta.url), 'utf8')
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
-  // 找出所有注册的工具名
+  // trouver tous les noms d’outils enregistrés
   const names = [...src.matchAll(/name: '((?:watch|hub|sat)_[a-z_]+|github|repo_here)'/g)].map((m) => m[1])
   const uniq = [...new Set(names)]
-  assert.ok(uniq.length >= 15, '工具数异常：' + uniq.length)
-  // 契约里若出现「所有工具」这种绝对措辞，必须同时点名例外
+  assert.ok(uniq.length >= 15, 'nombre d’outils anormal : ' + uniq.length)
+  // si le contrat emploie une formulation absolue comme « tous les outils », il doit nommer les exceptions en même temps
   if (doc.includes('所有工具')) {
     assert.ok(doc.includes('repo_here') && doc.includes('github'),
-      '契约说「所有工具」时，必须点名 repo_here 与 github 这两个例外')
+      'quand le contrat emploie la formulation absolue « 所有工具 », il doit nommer repo_here et github comme exceptions')
   } else {
-    // 已经改成「除 X 与 Y 外的工具」也要把例外写全
-    assert.ok(doc.includes('repo_here'), '契约必须提到 repo_here 不支持 format')
-    assert.ok(doc.includes('github'), '契约必须提到 github 不支持 format')
-    assert.ok(doc.includes('exit code'), '契约必须说明输出末尾的 [exit code: N] 会破坏 JSON.parse')
+    // même reformulé en « les outils sauf X et Y », les exceptions doivent être toutes écrites
+    assert.ok(doc.includes('repo_here'), 'le contrat doit mentionner que repo_here ne supporte pas format')
+    assert.ok(doc.includes('github'), 'le contrat doit mentionner que github ne supporte pas format')
+    assert.ok(doc.includes('exit code'), 'le contrat doit expliquer que le [exit code: N] en fin de sortie casse JSON.parse')
   }
 })
