@@ -41,7 +41,7 @@ async function httpTrace(number) {
   return JSON.parse(res.chunks.join(''))
 }
 
-test('/trace 同时返回结构化 traces 与旧文本，文本和工具逐字一致', async () => {
+test('/trace renvoie à la fois les traces structurées et l’ancien texte, le texte étant mot pour mot identique à l’outil', async () => {
   const body = await httpTrace(42)
   assert.equal(body.ok, true)
   assert.equal(body.traces.length, 1)
@@ -52,7 +52,7 @@ test('/trace 同时返回结构化 traces 与旧文本，文本和工具逐字�
   assert.equal(body.text, toolText)
 })
 
-test('无痕迹时 traces 为空数组，文本仍与工具一致', async () => {
+test('en l’absence de traces, traces est un tableau vide et le texte reste identique à l’outil', async () => {
   const body = await httpTrace(999)
   assert.deepEqual(body.traces, [])
   const toolText = String(await tools.find((tool) => tool.name === 'watch_trace').execute({ repo: 'a/b', number: 999 }))
