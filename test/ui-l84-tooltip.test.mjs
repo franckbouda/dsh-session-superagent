@@ -6,13 +6,15 @@ import vm from 'node:vm'
 import { deskQueue, watcher } from './fixtures/panel-harness.mjs'
 
 const SOURCE = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-// 只在测试内存中暴露同一个 InfoTip，用于覆盖主面板现有调用点没有用到的 warn/icon 参数。
-// 主路径用例仍执行未改行为的 ZhuliPanel；不会向磁盘上的 client.js 加测试出口。
+// N’expose le même InfoTip que dans la mémoire du test uniquement, pour couvrir les paramètres warn/icon
+// que les points d’appel existants du panneau principal n’utilisent pas.
+// Les cas du chemin principal exécutent toujours ZhuliPanel sans changer son comportement ; aucun point de
+// sortie de test n’est ajouté à client.js sur le disque.
 const INSTRUMENTED_SOURCE = SOURCE.replace(
   "      inject: ['slots'],",
   "      __testInfoTip: InfoTip,\n      inject: ['slots'],",
 )
-assert.notEqual(INSTRUMENTED_SOURCE, SOURCE, '测试必须能暴露 client.js 内部的同一个 InfoTip')
+assert.notEqual(INSTRUMENTED_SOURCE, SOURCE, 'le test doit pouvoir exposer le même InfoTip interne à client.js')
 
 const PRIMITIVES_MODULE = '@deepseek-ai/dsh-client-ui-primitives'
 const HOST = Object.freeze({
@@ -28,7 +30,7 @@ function response(body, ok = true, status = 200) {
   return { ok, status, headers: { get: () => null }, text: async () => JSON.stringify(body) }
 }
 
-/** 执行真实 UMD factory；effects 记录但不自动跑，scroll 用例显式执行并清理。 */
+/** Exécute la vraie factory UMD ; les effects sont enregistrés mais non exécutés automatiquement, les cas scroll les exécutent et nettoient explicitement. */
 function loadClient(options = {}) {
   let mod = null
   const windowRegistrations = []
@@ -64,7 +66,7 @@ function loadClient(options = {}) {
   }
   vm.createContext(sandbox)
   vm.runInContext(INSTRUMENTED_SOURCE, sandbox)
-  assert.ok(mod, 'client.js 必须调用 __ModuleLoader__.load')
+  assert.ok(mod, 'client.js doit appeler __ModuleLoader__.load')
 
   const React = {
     Fragment: Symbol('Fragment'),
@@ -211,12 +213,12 @@ function judgeQueue() {
 }
 
 function one(items, message) {
-  assert.equal(items.length, 1, message + '；实际 ' + items.length)
+  assert.equal(items.length, 1, message + ' ; obtenu ' + items.length)
   return items[0]
 }
 
 function hostTooltip(nodes) {
-  return one(nodes.filter((node) => node.type === HOST.Tooltip), '必须有唯一 DSH Tooltip')
+  return one(nodes.filter((node) => node.type === HOST.Tooltip), 'une DSH Tooltip unique est requise')
 }
 
 function infoButtons(nodes, text) {
@@ -236,7 +238,7 @@ function nodeText(node) {
   return (node.props?.children || []).map(nodeText).join('')
 }
 
-test('主面板实际路径：InfoTip 使用 DSH 参数与原 button.dt-info，不渲染本地 bubble', () => {
+test('chemin réel du panneau principal : InfoTip utilise les paramètres DSH et le button.dt-info d’origine, sans bubble local', () => {
   const client = loadClient({ primitives: HOST })
   const { nodes } = client.renderDesk(judgeQueue())
   const tooltip = hostTooltip(nodes)
@@ -246,28 +248,28 @@ test('主面板实际路径：InfoTip 使用 DSH 参数与原 button.dt-info，�
   assert.equal(tooltip.props.portal, true)
   assert.equal(tooltip.props.openOnClick, true)
   assert.equal(tooltip.props.gap, 8)
-  assert.equal(Object.hasOwn(tooltip.props, 'open'), false, '不得虚构受控 open API')
-  assert.equal(Object.hasOwn(tooltip.props, 'onOpenChange'), false, '不得虚构 onOpenChange API')
+  assert.equal(Object.hasOwn(tooltip.props, 'open'), false, 'ne pas inventer d’API open contrôlée')
+  assert.equal(Object.hasOwn(tooltip.props, 'onOpenChange'), false, 'ne pas inventer l’API onOpenChange')
 
-  const trigger = one(infoButtons(nodes, JUDGE_HINT), '主面板缺原 InfoTip trigger')
+  const trigger = one(infoButtons(nodes, JUDGE_HINT), 'trigger InfoTip d’origine manquant dans le panneau principal')
   assert.equal(trigger.props.type, 'button')
   assert.equal(trigger.props.className, 'dt-info')
   assert.equal(trigger.props['aria-expanded'], false)
   assert.equal(localBubbles(nodes).length, 0)
-  assert.ok(nodes.some((node) => node.type === 'svg'), 'trigger 仍使用现有 Icon')
+  assert.ok(nodes.some((node) => node.type === 'svg'), 'le trigger utilise toujours l’Icon existant')
 })
 
-test('InfoTip({text,icon,warn})：warn/trigger 文案保留，aria-expanded 映射 DSH describedby，事件与 ref 由宿主接管', () => {
+test('InfoTip({text,icon,warn}) : le texte warn/trigger est conservé, aria-expanded est mappé vers le describedby DSH, les événements et la ref sont repris par l’hôte', () => {
   const client = loadClient({ primitives: HOST })
   const text = '风险说明原文'
   const { nodes } = client.renderInfoTip({ text, icon: 'alert', warn: true })
   const tooltip = hostTooltip(nodes)
-  const trigger = one(infoButtons(nodes, text), '缺 warn InfoTip trigger')
+  const trigger = one(infoButtons(nodes, text), 'trigger InfoTip warn manquant')
   assert.equal(trigger.props.className, 'dt-info dt-info-warn')
   assert.equal(trigger.props['aria-label'], text)
   assert.equal(trigger.props['aria-expanded'], false)
 
-  // 模拟安装版 Tooltip 的真实 clone 合同：describedby + handlers + ref 落到 trigger。
+  // Simulation du vrai contrat de clone de la Tooltip installée : describedby + handlers + ref atterrissent sur le trigger.
   const rawTrigger = tooltip.props.children[0]
   const hostHandlers = { onMouseEnter() {}, onFocus() {}, onClick() {}, onBlur() {} }
   const hostRefCalls = []
@@ -281,32 +283,34 @@ test('InfoTip({text,icon,warn})：warn/trigger 文案保留，aria-expanded 映�
   assert.equal(mapped.type, 'button')
   assert.equal(mapped.props['aria-describedby'], 'dsh-tooltip-42')
   assert.equal(mapped.props['aria-expanded'], true)
-  assert.notEqual(mapped.props.ref, hostRef, '适配层需要合并自己的 triggerRef，不能简单丢掉它')
+  assert.notEqual(mapped.props.ref, hostRef, 'la couche d’adaptation doit fusionner son propre triggerRef, elle ne peut pas simplement le perdre')
   const triggerNode = { id: 'trigger-node' }
   mapped.props.ref(triggerNode)
-  assert.equal(rawTrigger.props.triggerRef.current, triggerNode, '适配 ref 必须收到真实节点')
-  assert.deepEqual(hostRefCalls, [triggerNode], '原 hostRef 也必须收到同一节点')
+  assert.equal(rawTrigger.props.triggerRef.current, triggerNode, 'la ref d’adaptation doit recevoir le nœud réel')
+  assert.deepEqual(hostRefCalls, [triggerNode], 'le hostRef d’origine doit aussi recevoir le même nœud')
   for (const [name, handler] of Object.entries(hostHandlers)) assert.strictEqual(mapped.props[name], handler)
 })
 
-test('主面板 scroll-close：capture scroll 函数式递增 key，effect 清理用同一 listener/capture 解绑', () => {
+test('panneau principal scroll-close : le capture scroll incrémente la key en fonction, le nettoyage de l’effect se désabonne avec le même listener/capture', () => {
   const client = loadClient({ primitives: HOST })
   const queue = judgeQueue()
   const first = client.renderDesk(queue)
   assert.equal(hostTooltip(first.nodes).key, 0)
   const hostEffects = client.effects.filter((item) => item.component === 'HostTooltip')
-  const effect = one(hostEffects.filter((item) => Array.isArray(item.deps) && item.deps.length === 0), '主面板缺 scroll effect')
-  assert.ok(hostEffects.some((item) => Array.isArray(item.deps) && item.deps.length === 1 && item.deps[0] === 0), '缺 remountKey 焦点恢复 effect')
-  assert.ok(Array.isArray(effect.deps), 'HostTooltip effect 必须声明依赖数组')
-  assert.equal(effect.deps.length, 0, 'scroll listener 只能在 mount/unmount 注册与清理')
+  const effect = one(hostEffects.filter((item) => Array.isArray(item.deps) && item.deps.length === 0), 'scroll effect manquant dans le panneau principal')
+  assert.ok(hostEffects.some((item) => Array.isArray(item.deps) && item.deps.length === 1 && item.deps[0] === 0), 'effect de restauration du focus remountKey manquant')
+  assert.ok(Array.isArray(effect.deps), 'l’effect HostTooltip doit déclarer un tableau de dépendances')
+  assert.equal(effect.deps.length, 0, 'le listener scroll ne peut être enregistré et nettoyé qu’au mount/unmount')
 
-  // 唯一允许的例外是页签名称跨页面同步用的 'storage'（apply 里挂、effect 清理时解绑）。
-  // 其余任何 window listener 都不许在 effect 执行前出现 —— 这里断言「非 storage 集合为空」，
-  // 比只数 scroll 更严：将来误挂第二个监听器会立刻红。
+  // La seule exception autorisée est 'storage', utilisé pour synchroniser le nom des onglets entre pages
+  // (posé dans apply, retiré au nettoyage de l’effect).
+  // Aucun autre window listener ne doit apparaître avant l’exécution de l’effect — on asserte ici que
+  // «l’ensemble hors storage est vide», ce qui est plus strict que de ne compter que scroll : un second
+  // listener posé par erreur future rougira immédiatement.
   assert.deepEqual(client.windowRegistrations.filter((item) => item[0] !== 'storage'), [],
-    '除本功能的 storage 监听外，effect 执行前不得登记任何 window listener')
+    'hors le listener storage de cette fonction, aucun window listener ne doit être enregistré avant l’exécution de l’effect')
   const cleanup = effect.create()
-  const registration = one(client.windowRegistrations.filter((item) => item[0] === 'scroll'), '缺 window scroll 监听')
+  const registration = one(client.windowRegistrations.filter((item) => item[0] === 'scroll'), 'listener scroll window manquant')
   assert.equal(registration[0], 'scroll')
   assert.equal(registration[2], true)
   const listener = registration[1]
@@ -314,35 +318,35 @@ test('主面板 scroll-close：capture scroll 函数式递增 key，effect 清�
   assert.equal(listener({ type: 'scroll', target: { id: 'nested-panel-scroller' } }), undefined)
 
   const second = client.renderDesk(queue)
-  assert.equal(hostTooltip(second.nodes).key, 1, 'scroll 后必须 remount DSH Tooltip 清除内部 pinned')
+  assert.equal(hostTooltip(second.nodes).key, 1, 'après le scroll, il faut remonter la DSH Tooltip pour effacer le pinned interne')
   assert.equal(hostTooltip(second.nodes).props.label, JUDGE_HINT)
   assert.equal(typeof cleanup, 'function')
   cleanup()
-  const removal = one(client.removals.filter((item) => item[0] === 'scroll'), 'effect 清理必须解绑 scroll')
+  const removal = one(client.removals.filter((item) => item[0] === 'scroll'), 'le nettoyage de l’effect doit se désabonner du scroll')
   assert.equal(removal[0], 'scroll')
   assert.strictEqual(removal[1], listener)
   assert.equal(removal[2], true)
 })
 
-test('fallback：require 缺失或仅缺 Tooltip 时，原 trigger 文案、warn、click/blur 与本地 bubble 完整保留', () => {
+test('fallback : quand le require est absent ou quand seule la Tooltip manque, le texte du trigger d’origine, warn, click/blur et le bubble local sont entièrement conservés', () => {
   for (const primitives of [undefined, HOST_WITHOUT_TOOLTIP]) {
     const client = loadClient({ primitives })
-    assert.ok(client.desk, '必须注册 main#session-superagent')
-    assert.ok(client.registrations.some((item) => item.opts.id === 'session-superagent-orbit'), '必须保留 composer dock')
-    assert.equal(client.registrations.some((item) => item.opts.name === 'conversation.view'), false, '旧中栏必须缺席')
+    assert.ok(client.desk, 'main#session-superagent doit être enregistré')
+    assert.ok(client.registrations.some((item) => item.opts.id === 'session-superagent-orbit'), 'le composer dock doit être conservé')
+    assert.equal(client.registrations.some((item) => item.opts.name === 'conversation.view'), false, 'l’ancienne colonne centrale doit être absente')
     const text = '原样保留的说明'
     const first = client.renderInfoTip({ text, icon: 'alert', warn: true })
     assert.equal(first.nodes.filter((node) => node.type === HOST.Tooltip).length, 0)
-    const closed = one(infoButtons(first.nodes, text), 'fallback 缺原 button')
+    const closed = one(infoButtons(first.nodes, text), 'button d’origine manquant en fallback')
     assert.equal(closed.props.className, 'dt-info dt-info-warn')
     assert.equal(closed.props['aria-expanded'], false)
     assert.equal(localBubbles(first.nodes).length, 0)
 
     closed.props.onClick()
     const opened = client.renderInfoTip({ text, icon: 'alert', warn: true }, first.queue)
-    const expanded = one(infoButtons(opened.nodes, text), 'fallback 点击后缺 trigger')
+    const expanded = one(infoButtons(opened.nodes, text), 'trigger manquant après le clic en fallback')
     assert.equal(expanded.props['aria-expanded'], true)
-    const bubble = one(localBubbles(opened.nodes), 'fallback 点击后缺原 dt-tooltip')
+    const bubble = one(localBubbles(opened.nodes), 'dt-tooltip d’origine manquant après le clic en fallback')
     assert.equal(bubble.props.role, 'tooltip')
     assert.equal(nodeText(bubble), text)
     assert.equal(bubble.props.style.position, 'absolute')
@@ -350,18 +354,18 @@ test('fallback：require 缺失或仅缺 Tooltip 时，原 trigger 文案、warn
 
     expanded.props.onBlur()
     const blurred = client.renderInfoTip({ text, icon: 'alert', warn: true }, opened.queue)
-    assert.equal(one(infoButtons(blurred.nodes, text), 'fallback blur 后缺 trigger').props['aria-expanded'], false)
+    assert.equal(one(infoButtons(blurred.nodes, text), 'trigger manquant après le blur en fallback').props['aria-expanded'], false)
     assert.equal(localBubbles(blurred.nodes).length, 0)
   }
 })
 
-test('主面板仅缺 Tooltip 时走本地 InfoTip，但已接入的 DSH Modal 不被连带降级', () => {
+test('quand seul la Tooltip manque, le panneau principal passe par l’InfoTip local, mais la DSH Modal déjà branchée n’est pas dégradée avec elle', () => {
   const client = loadClient({ primitives: HOST_WITHOUT_TOOLTIP })
   const queue = judgeQueue()
   queue[11] = true
   const { nodes } = client.renderDesk(queue)
   assert.equal(nodes.filter((node) => node.type === HOST.Tooltip).length, 0)
-  assert.equal(one(infoButtons(nodes, JUDGE_HINT), '主面板缺本地 InfoTip').props['aria-expanded'], false)
-  assert.equal(localBubbles(nodes).length, 0, '本地 bubble 初始应保持关闭')
-  assert.equal(one(nodes.filter((node) => node.type === HOST.Modal), 'DSH Modal 必须继续可用').props.open, true)
+  assert.equal(one(infoButtons(nodes, JUDGE_HINT), 'InfoTip local manquant dans le panneau principal').props['aria-expanded'], false)
+  assert.equal(localBubbles(nodes).length, 0, 'le bubble local doit rester fermé initialement')
+  assert.equal(one(nodes.filter((node) => node.type === HOST.Modal), 'la DSH Modal doit rester utilisable').props.open, true)
 })
