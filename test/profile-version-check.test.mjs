@@ -1,9 +1,9 @@
-// `check-profile-version.mjs` 的有效性测试。
+// tests de validité de `check-profile-version.mjs`.
 //
-// 它盯的是一个**每次发版都会复发**的坑：`sync-profile --repair` 直接重建硬链接，
-// 绕过 pnpm 的版本声明 —— 文件是新的、声明停在旧值，下次 `pnpm install` 静默降级。
+// il surveille un piège qui **reconduit à chaque publication** : `sync-profile --repair` reconstruit directement les liens physiques,
+// court-circuitant la déclaration de version de pnpm — les fichiers sont neufs, la déclaration reste à l’ancienne valeur, et le prochain `pnpm install` rétrograde en silence.
 //
-// 这里用临时 DSH_HOME 复刻场景，不碰本机真实 profile。
+// on reproduit le scénario ici avec un DSH_HOME temporaire, sans toucher au vrai profil de la machine.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -17,7 +17,7 @@ const SCRIPT = join(ROOT, 'scripts', 'check-profile-version.mjs')
 // Issue #64 : le paquet inspecté suit les métadonnées du dépôt (fork), pas l'amont.
 const PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).name
 
-/** 造一个假 DSH_HOME：profiles/<name>/{package.json, node_modules/<pkg>/package.json}。 */
+/** crée un faux DSH_HOME : profiles/<name>/{package.json, node_modules/<pkg>/package.json}. */
 function makeHome({ declared, installed }) {
   const home = tempDir('zhuli-dshhome-')
   const prof = join(home, 'profiles', 'desktop')
@@ -43,65 +43,65 @@ function run(home, args = []) {
   }
 }
 
-test('声明与实装一致 → PASS、退出码 0', () => {
+test('déclaration conforme à l’installation → PASS, code de sortie 0', () => {
   const { home } = makeHome({ declared: '2.0.32', installed: '2.0.32' })
   const r = run(home)
   assert.equal(r.code, 0, r.out)
   assert.match(r.out, /2\.0\.32 = 实装 2\.0\.32/)
 })
 
-test('声明落后于实装 → FAIL、退出码 1，并点明「会静默降级」', () => {
+test('déclaration en retard sur l’installation → FAIL, code de sortie 1, et signale « rétrogradation silencieuse »', () => {
   const { home } = makeHome({ declared: '2.0.29', installed: '2.0.32' })
   const r = run(home)
-  assert.equal(r.code, 1, '漂移必须非零退出：' + r.out)
+  assert.equal(r.code, 1, 'la dérive doit sortir en non-zéro : ' + r.out)
   assert.match(r.out, /FAIL/)
-  assert.match(r.out, /静默降级/, '要说清后果，否则没人知道为什么要修：' + r.out)
+  assert.match(r.out, /静默降级/, 'il faut clarifier la conséquence, sinon personne ne sait pourquoi corriger : ' + r.out)
 })
 
-test('--fix 把声明改成实装版本，且只改声明', () => {
+test('--fix aligne la déclaration sur la version installée, sans rien d’autre', () => {
   const { home, prof } = makeHome({ declared: '2.0.29', installed: '2.0.32' })
   const before = JSON.parse(readFileSync(join(prof, 'package.json'), 'utf8'))
   const r = run(home, ['--fix'])
   assert.equal(r.code, 0, r.out)
   const after = JSON.parse(readFileSync(join(prof, 'package.json'), 'utf8'))
-  assert.equal(after.dependencies[PKG], '2.0.32', '--fix 后声明应等于实装')
-  // 其余字段不能被动：只改这一个依赖
+  assert.equal(after.dependencies[PKG], '2.0.32', 'après --fix, la déclaration doit être égale à la version installée')
+  // les autres champs ne doivent pas bouger : seule cette dépendance change
   assert.equal(after.name, before.name)
   assert.deepEqual(Object.keys(after.dependencies), Object.keys(before.dependencies))
-  // 修完再查必须干净
-  assert.equal(run(home).code, 0, '修完应一致')
+  // revérifier après correction doit être propre
+  assert.equal(run(home).code, 0, 'après correction, tout doit être aligné')
 })
 
-test('--fix 幂等：已一致时再跑不报错、不再改写', () => {
+test('--fix est idempotent : quand tout est déjà aligné, il ne remonte pas d’erreur et ne réécrit pas', () => {
   const { home, prof } = makeHome({ declared: '2.0.32', installed: '2.0.32' })
   const before = readFileSync(join(prof, 'package.json'), 'utf8')
   assert.equal(run(home, ['--fix']).code, 0)
-  assert.equal(readFileSync(join(prof, 'package.json'), 'utf8'), before, '已一致时不该改写文件')
+  assert.equal(readFileSync(join(prof, 'package.json'), 'utf8'), before, 'quand tout est déjà aligné, le fichier ne doit pas être réécrit')
 })
 
-test('没有 profile 目录 → SKIP、退出码 2（不是失败）', () => {
+test('pas de répertoire de profil → SKIP, code de sortie 2 (ce n’est pas un échec)', () => {
   const empty = tempDir('zhuli-nohome-')
   const r = run(empty)
-  assert.equal(r.code, 2, '没部署应按「跳过」处理，不能算红：' + r.out)
+  assert.equal(r.code, 2, 'sans déploiement, doit être traité comme « sauté », pas compté comme rouge : ' + r.out)
   assert.match(r.out, /SKIP/)
 })
 
-test('link: 这类非版本声明不参与比较', () => {
+test('les déclarations non version comme link: ne participent pas à la comparaison', () => {
   const { home } = makeHome({ declared: 'link:../../dev', installed: '2.0.32' })
   const r = run(home)
-  assert.equal(r.code, 2, '没有可比的版本号时应跳过：' + r.out)
+  assert.equal(r.code, 2, 'sans numéro de version comparable, doit sauter : ' + r.out)
 })
 
-// ── file: 声明的 profile 也要查（2026-12-03 真机踩到）──────────────
-// 某个 profile 声明 `file:<本仓>`，node_modules 里却是**一个月前的陈旧副本**（0.10.12），
-// 而宿主加载的正是它 —— 于是 2.0.40～2.0.49 的所有修复都不生效。
-// 旧版本对 file: 直接 `continue` 跳过，于是「本机部署一致」永远是绿的。
-test('file: 声明的 profile 陈旧副本必须报出来（不能静默跳过）', () => {
+// ── les profils à déclaration file: doivent aussi être vérifiés (rencontré en réel le 2026-12-03) ──────────
+// un profil déclarait `file:<ce dépôt>` alors que node_modules contenait une **copie périmée d’un mois** (0.10.12),
+// et c’est bien elle que l’hôte chargeait — toutes les corrections de 2.0.40 à 2.0.49 restaient donc sans effet.
+// l’ancienne version faisait `continue` sur file: ; « le déploiement local est aligné » était donc toujours vert.
+test('une copie périmée dans un profil à déclaration file: doit être signalée (pas de saut silencieux)', () => {
   const repoVersion = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
   const home = tempDir('zhuli-file-')
   const prof = join(home, 'profiles', 'stale')
   mkdirSync(join(prof, 'node_modules', PKG), { recursive: true })
-  // file: 指向本仓，但 node_modules 里塞一个很旧的版本
+  // file: pointe vers ce dépôt, mais node_modules contient une version très ancienne
   writeFileSync(join(prof, 'package.json'), JSON.stringify({
     name: 'dsh-profile-stale',
     dependencies: { [PKG]: 'file:' + ROOT.split(String.fromCharCode(92)).join('/') },
@@ -109,13 +109,13 @@ test('file: 声明的 profile 陈旧副本必须报出来（不能静默跳过�
   writeFileSync(join(prof, 'node_modules', PKG, 'package.json'), JSON.stringify({ name: PKG, version: '0.10.12' }), 'utf8')
 
   const r = run(home)
-  assert.equal(r.code, 1, 'file: 的陈旧副本必须判失败：' + r.out)
+  assert.equal(r.code, 1, 'une copie périmée file: doit être jugée en échec : ' + r.out)
   assert.match(r.out, /FAIL/)
-  assert.match(r.out, /陈旧副本/, '要说清它是陈旧副本，实际：' + r.out)
-  assert.ok(r.out.includes(repoVersion), '要报出仓库源版本')
+  assert.match(r.out, /陈旧副本/, 'il faut préciser qu’il s’agit d’une copie périmée, en réalité : ' + r.out)
+  assert.ok(r.out.includes(repoVersion), 'doit rapporter la version de la source du dépôt')
 })
 
-test('file: 指向**别的仓库**时不参与比较（不误伤）', () => {
+test('quand file: pointe vers **un autre dépôt**, il ne participe pas à la comparaison (pas de faux positif)', () => {
   const home = tempDir('zhuli-other-')
   const prof = join(home, 'profiles', 'other')
   mkdirSync(join(prof, 'node_modules', PKG), { recursive: true })
@@ -126,11 +126,11 @@ test('file: 指向**别的仓库**时不参与比较（不误伤）', () => {
   writeFileSync(join(prof, 'node_modules', PKG, 'package.json'), JSON.stringify({ name: PKG, version: '0.9.275' }), 'utf8')
 
   const r = run(home)
-  assert.equal(r.code, 2, '指向别的仓库时应 SKIP，不能判红：' + r.out)
+  assert.equal(r.code, 2, 'quand il pointe vers un autre dépôt, doit SKIP, pas de rouge : ' + r.out)
   assert.match(r.out, /SKIP/)
 })
 
-test('--fix 不得改写 file: 声明（会把链接改成固定版本号）', () => {
+test('--fix ne doit pas réécrire une déclaration file: (elle transformerait le lien en numéro de version figé)', () => {
   const home = tempDir('zhuli-nofix-')
   const prof = join(home, 'profiles', 'stale')
   mkdirSync(join(prof, 'node_modules', PKG), { recursive: true })
@@ -142,5 +142,5 @@ test('--fix 不得改写 file: 声明（会把链接改成固定版本号）', (
 
   run(home, ['--fix'])
   const after = JSON.parse(readFileSync(join(prof, 'package.json'), 'utf8'))
-  assert.equal(after.dependencies[PKG], decl, 'file: 声明必须原样保留，不能被写成 0.10.12')
+  assert.equal(after.dependencies[PKG], decl, 'la déclaration file: doit être préservée telle quelle, pas réécrite en 0.10.12')
 })

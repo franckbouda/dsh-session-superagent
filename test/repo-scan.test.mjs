@@ -1,11 +1,15 @@
-// 未挂守仓库扫描（`watch_doctor` 第 7 段）—— 只读诊断的验收。
+// Scan des dépôts sans veille (7e bloc de `watch_doctor`) — acceptation d’un diagnostic en
+// lecture seule.
 //
-// 为什么这些用例必须是**离线注入桩**而不是打真机：这段的整个卖点是「不漏」，
-// 而漏掉时不会有任何东西变红。桩把这些性质钉死：
-//   ① 只报「未挂守 + 有 open + 发起者不是我」的第 2 个仓库；
-//   ② 自己发起的残留不与外部待办混在一起（真机犯过的错）；
-//   ③ API 失败要降级，不能抛；
-//   ④ 调用期间**没有任何写请求**、状态文件 mtime 不变（doctor 的只读承诺）。
+// Pourquoi ces cas doivent être des **bots d’injection hors ligne** et non des appels réels : tout
+// l’intérêt de ce bloc est de « ne rien manquer », et quand quelque chose manque, rien ne rougit.
+// Les bots verrouillent ces propriétés :
+//   ① ne signaler que le 2e dépôt « sans veille + avec des éléments ouverts + non initié par moi » ;
+//   ② ne pas mélanger les restes que j’ai initiés avec les vraies tâches externes (erreur déjà
+//      commise en réel) ;
+//   ③ en cas d’échec de l’API, rétrograder sans lever d’exception ;
+//   ④ pendant l’appel, **aucune requête d’écriture** et le mtime du fichier d’état ne change pas
+//      (promesse de lecture seule du doctor).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { statSync } from 'node:fs'
@@ -29,12 +33,12 @@ mod.apply({
   get: () => null, on() {}, effect: (fn) => fn(), inject: () => {},
 })
 const doctor = bag.find((tool) => tool.name === 'watch_doctor')
-assert.ok(doctor, 'watch_doctor 必须注册')
+assert.ok(doctor, 'watch_doctor doit être enregistré')
 
 const ME = 'me-bot'
 const REPO_LIST_JQ_HINT = 'user/repos?sort=pushed'
 
-/** 造一个「仓库列表」的 NDJSON 输出（与 `--paginate --jq '.[] | {…}'` 同形）。 */
+/** Fabrique une sortie NDJSON de « liste de dépôts » (même forme que `--paginate --jq '.[] | {…}'`). */
 function repoListLines(rows) {
   return rows.map((row) => JSON.stringify({
     full_name: row.repo,
@@ -45,7 +49,7 @@ function repoListLines(rows) {
   })).join(String.fromCharCode(10))
 }
 
-/** 造一批 GraphQL 结果（`viewer.login` + 每个仓库的 issues/pullRequests）。 */
+/** Fabrique un lot de résultats GraphQL (`viewer.login` + issues/pullRequests de chaque dépôt). */
 function graphqlPayload(counts) {
   const data = { viewer: { login: ME } }
   counts.forEach((row, index) => {
@@ -56,14 +60,15 @@ function graphqlPayload(counts) {
     data['r' + index] = {
       nameWithOwner: row.repo,
       issues: conn(row.issues || []),
-      // 注意：GraphQL 的 issues 不含 PR —— 桩也照这个真实口径造，否则测不出「只查 issues 会少算一半」
+      // Attention : dans GraphQL, issues n’inclut pas les PR — le bot reproduit ce critère réel,
+      // sinon le cas « ne requêter que les issues sous-compterait de moitié » ne serait pas testable
       pullRequests: conn(row.prs || []),
     }
   })
   return JSON.stringify({ data })
 }
 
-/** 一次扫描的桩：`list` 是仓库列表，`counts` 是每个仓库的 open 明细。 */
+/** Bot d’un scan : `list` est la liste des dépôts, `counts` le détail des éléments ouverts par dépôt. */
 function stubExec({ list, counts, listFail = false, graphqlFail = false, calls = [] }) {
   return async (argv, options = {}) => {
     calls.push({ argv: [...argv], input: options.input })
@@ -73,8 +78,10 @@ function stubExec({ list, counts, listFail = false, graphqlFail = false, calls =
     }
     if (argv[1] === 'graphql') {
       if (graphqlFail) return { code: 1, stdout: '', stderr: 'GraphQL: Something went wrong' }
-      // 从查询里把别名对应的仓库名按顺序捞出来（顺序即 list 里被扫的顺序）。
-      // 注意 stdin 是 JSON（`{"query":"…"}`），引号在里面被转义过 —— 先 parse 再匹配。
+      // Repère dans la requête les noms de dépôts correspondant aux alias, dans l’ordre (l’ordre
+      // est celui du scan dans list).
+      // Attention : stdin est du JSON (`{"query":"…"}`), les guillemets y sont échappés — parser
+      // d’abord, matcher ensuite.
       let query = ''
       try { query = String(JSON.parse(String(options.input || '{}')).query || '') } catch { query = '' }
       const asked = [...query.matchAll(/repository\(owner: "([^"]+)", name: "([^"]+)"\)/g)]
@@ -99,10 +106,10 @@ function parseDoctor(text) {
   return JSON.parse(text)
 }
 
-test('未挂守扫描：三个有权限仓库里只报「未挂守 + 有 open 条目」的那一个', async () => {
-  // 已挂守：watched/covered（不该被查）
-  // 未挂守 + 有 open：unwatched-open（唯一该被报的）
-  // 未挂守 + 无 open：unwatched-empty（查了但什么都不该说）
+test('Scan des dépôts sans veille : sur trois dépôts accessibles, ne signale que celui « sans veille + avec des éléments ouverts »', async () => {
+  // Déjà sous veille : watched/covered (ne devrait pas être interrogé)
+  // Sans veille + avec des éléments ouverts : unwatched-open (le seul à signaler)
+  // Sans veille + sans éléments ouverts : unwatched-empty (interrogé, mais ne doit rien dire)
   await mod.__test.writeState({
     ...mod.__test.readState(),
     watchers: {
@@ -125,7 +132,7 @@ test('未挂守扫描：三个有权限仓库里只报「未挂守 + 有 open �
       { repo: 'watched/covered' },
       { repo: 'acme/unwatched-open' },
       { repo: 'acme/unwatched-empty' },
-      // 干扰项：fork / archived / 无 push 权限，一律不该进入扫描
+      // Items parasites : fork / archived / sans droit de push — aucun ne devrait entrer dans le scan
       { repo: 'acme/a-fork', fork: true },
       { repo: 'acme/an-archive', archived: true },
       { repo: 'acme/a-disabled', disabled: true },
@@ -145,31 +152,31 @@ test('未挂守扫描：三个有权限仓库里只报「未挂守 + 有 open �
   await withExec(exec, async () => {
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
     const scan = json.repoScan
-    assert.ok(scan, 'format=json 必须带 repoScan（结构化消费方不解析中文文案）')
+    assert.ok(scan, 'format=json doit inclure repoScan (les consommateurs structurés ne parsent pas le texte en chinois)')
     assert.equal(scan.scanned, true)
-    assert.equal(scan.covered, 3, '只有 push 权限且非 fork/archived/disabled 的三个进统计：' + JSON.stringify(scan))
+    assert.equal(scan.covered, 3, 'Seuls les trois avec droit push et non fork/archived/disabled entrent dans la statistique :' + JSON.stringify(scan))
     assert.equal(scan.watched, 1)
     assert.equal(scan.unwatched, 2)
     assert.deepEqual(scan.external.map((row) => row.repo), ['acme/unwatched-open'],
-      '只该报未挂守且有 open 的那一个：' + JSON.stringify(scan.external))
+      'Ne devrait signaler que celui sans veille et avec des éléments ouverts :' + JSON.stringify(scan.external))
     assert.equal(scan.external[0].issues, 1)
-    assert.equal(scan.external[0].prs, 1, 'GraphQL 的 issues 不含 PR —— 分开查才拿到这 1 条')
+    assert.equal(scan.external[0].prs, 1, 'Dans GraphQL, issues n’inclut pas les PR — c’est en faisant les deux requêtes séparément qu’on obtient cet élément')
     assert.equal(scan.external[0].items[0].author, 'someone-else')
-    assert.deepEqual(scan.selfOnly, [], '没有自己发起的残留')
-    // 已挂守的仓库一次都不该被查（省配额）
+    assert.deepEqual(scan.selfOnly, [], 'Aucun reste initié par soi-même')
+    // Les dépôts déjà sous veille ne devraient pas être interrogés, ne serait-ce qu’une fois (économie de quota)
     const asked = calls.filter((call) => call.argv[1] === 'graphql').map((call) => String(call.input)).join(' ')
-    assert.ok(!asked.includes('watched/covered'), '已挂守的仓库不该进 GraphQL 查询：' + asked.slice(0, 200))
+    assert.ok(!asked.includes('watched/covered'), 'Les dépôts déjà sous veille ne devraient pas entrer dans la requête GraphQL :' + asked.slice(0, 200))
   })
 })
 
-test('未挂守扫描：自己发起的残留与「别人在等你」分开呈现，不混在一起', async () => {
+test('Scan des dépôts sans veille : les restes que j’ai initiés et « d’autres attendent que vous » sont présentés séparément', async () => {
   await mod.__test.writeState({ ...mod.__test.readState(), watchers: {} })
   const exec = stubExec({
     list: [{ repo: 'acme/external' }, { repo: 'acme/my-leftover' }],
     counts: [
-      // 外部用户发起的：这是真待办
+      // Initiés par un utilisateur externe : ce sont de vraies tâches
       { repo: 'acme/external', issues: [{ number: 3, author: 'Zey0829' }], prs: [{ number: 4, author: 'Zey0829' }] },
-      // 我自己发起的：项目会话留下没合并的残留
+      // Initiés par moi : des restes non fusionnés laissés par la session du projet
       { repo: 'acme/my-leftover', issues: [{ number: 9, author: ME }], prs: [{ number: 10, author: ME }] },
     ],
   })
@@ -178,36 +185,37 @@ test('未挂守扫描：自己发起的残留与「别人在等你」分开呈�
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
     assert.deepEqual(json.repoScan.external.map((row) => row.repo), ['acme/external'])
     assert.deepEqual(json.repoScan.selfOnly.map((row) => row.repo), ['acme/my-leftover'],
-      '自己发起的必须落到 selfOnly：' + JSON.stringify(json.repoScan.selfOnly))
-    // 文案上也要分段：外部那段给可抄的 watch_start，残留那段只报数量
+      'Ce que j’ai initié doit tomber dans selfOnly :' + JSON.stringify(json.repoScan.selfOnly))
+    // Le texte doit aussi être découpé en sections : la section externe donne des watch_start
+    // copiables, la section des restes ne donne que des nombres
     assert.match(text, /外部待处理 1 个仓库/)
     assert.match(text, /watch_start repo=acme\/external/)
     assert.match(text, /自己发起的残留 1 个仓库 \/ 2 条/)
     assert.doesNotMatch(text.slice(text.indexOf('只有自己发起的残留')), /watch_start repo=acme\/my-leftover/,
-      '残留段不该给 watch_start（那不是别人在等你）')
+      'La section des restes ne devrait pas donner de watch_start (ce n’est pas que d’autres attendent que vous)')
   })
 })
 
-test('未挂守扫描：API 失败时降级，不抛异常，也不把「没查成」说成「没有问题」', async () => {
+test('Scan des dépôts sans veille : en cas d’échec de l’API, rétrograde sans lever d’exception, et ne dit pas « aucun problème » quand la vérification a échoué', async () => {
   await mod.__test.writeState({ ...mod.__test.readState(), watchers: {} })
-  // ① 拉仓库列表就失败
+  // ① Échec déjà au chargement de la liste des dépôts
   await withExec(stubExec({ list: [], counts: [], listFail: true }), async () => {
     const text = String(await doctor.execute({}))
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
     assert.equal(json.repoScan.scanned, false)
     assert.match(String(json.repoScan.reason), /拉「我有权限的仓库」失败/)
     assert.match(text, /未挂守扫描：跳过/)
-    // 既有段落不能因此消失
+    // Les sections existantes ne doivent pas disparaître pour autant
     assert.match(text, /面板接口挂载|还没有挂载记录/)
   })
-  // ② 列表成功但 GraphQL 全失败
+  // ② Liste réussie mais GraphQL échoue partout
   await withExec(stubExec({ list: [{ repo: 'acme/x' }], counts: [], graphqlFail: true }), async () => {
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
-    assert.equal(json.repoScan.scanned, false, '一次都没查成时必须 scanned=false，不能报「没有外部待办」')
+    assert.equal(json.repoScan.scanned, false, 'Quand rien n’a pu être vérifié, scanned doit être false ; ne doit pas annoncer « aucune tâche externe »')
     assert.match(String(json.repoScan.reason), /GraphQL/)
-    assert.ok(Array.isArray(json.checks) && json.checks.length > 0, '其它自检段落仍然要在')
+    assert.ok(Array.isArray(json.checks) && json.checks.length > 0, 'Les autres sections d’autocontrôle doivent toujours être là')
   })
-  // ③ 桩直接抛异常：也不能冒泡到工具层
+  // ③ Le bot lève directement une exception : ne doit pas non plus remonter jusqu’à la couche outil
   await withExec(() => { throw new Error('boom') }, async () => {
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
     assert.equal(json.repoScan.scanned, false)
@@ -215,26 +223,26 @@ test('未挂守扫描：API 失败时降级，不抛异常，也不把「没查�
   })
 })
 
-test('未挂守扫描：单仓库查询失败只跳过它，计入 failed，不让整段失败', async () => {
+test('Scan des dépôts sans veille : l’échec de la requête d’un seul dépôt ne fait que le sauter, il compte dans failed, sans faire échouer tout le bloc', async () => {
   await mod.__test.writeState({ ...mod.__test.readState(), watchers: {} })
   const base = stubExec({
     list: [{ repo: 'acme/ok' }, { repo: 'acme/gone' }],
     counts: [{ repo: 'acme/ok', issues: [{ number: 2, author: 'outsider' }] }],
   })
-  // 让 acme/gone 那一批少返回一条：GraphQL 对不可见仓库就是 data 里没有它
+  // Fait manquer un élément au lot acme/gone : pour GraphQL, un dépôt invisible est simplement absent de data
   const exec = async (argv, options = {}) => base(argv, options)
   await withExec(exec, async () => {
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
     const scan = json.repoScan
-    assert.equal(scan.scanned, true, '部分失败不能整段判死')
+    assert.equal(scan.scanned, true, 'Un échec partiel ne doit pas condamner tout le bloc')
     assert.deepEqual(scan.external.map((row) => row.repo), ['acme/ok'])
-    assert.deepEqual(scan.failed, ['acme/gone'], '拿不到数据的仓库要单独计：' + JSON.stringify(scan.failed))
+    assert.deepEqual(scan.failed, ['acme/gone'], 'Les dépôts sans données obtenues se comptent séparément :' + JSON.stringify(scan.failed))
     const text = String(await doctor.execute({}))
     assert.match(text, /1 个仓库查询失败（不影响其它结果）/)
   })
 })
 
-test('未挂守扫描是只读的：调用期间没有任何写请求，状态文件 mtime 不变', async () => {
+test('Le scan des dépôts sans veille est en lecture seule : aucune requête d’écriture pendant l’appel, mtime du fichier d’état inchangé', async () => {
   await mod.__test.writeState({ ...mod.__test.readState(), watchers: {} })
   const stateFile = join(STATE_DIR, 'watchers.json')
   const before = statSync(stateFile).mtimeMs
@@ -248,23 +256,23 @@ test('未挂守扫描是只读的：调用期间没有任何写请求，状态�
     await doctor.execute({})
     await doctor.execute({ format: 'json' })
   })
-  assert.ok(calls.length > 0, '桩必须真的被调用过，否则这条断言是空的')
+  assert.ok(calls.length > 0, 'Le bot doit avoir réellement été appelé, sinon cette assertion est vide')
   for (const call of calls) {
     const argv = call.argv.join(' ')
-    assert.doesNotMatch(argv, /-X|--method/i, '只读：不许出现写方法：' + argv)
-    assert.doesNotMatch(argv, /\b(POST|PATCH|PUT|DELETE)\b/, '只读：不许出现写方法：' + argv)
-    // gh api 默认 GET；graphql 从 stdin 读一个 query —— 两者都不带写方法
-    assert.ok(argv.includes('api'), '只该走 gh api：' + argv)
+    assert.doesNotMatch(argv, /-X|--method/i, 'Lecture seule : aucune méthode d’écriture ne doit apparaître :' + argv)
+    assert.doesNotMatch(argv, /\b(POST|PATCH|PUT|DELETE)\b/, 'Lecture seule : aucune méthode d’écriture ne doit apparaître :' + argv)
+    // gh api est en GET par défaut ; graphql lit une query par stdin — aucun des deux n’apporte de méthode d’écriture
+    assert.ok(argv.includes('api'), 'Ne devrait passer que par gh api :' + argv)
     if (call.input !== undefined) {
       const body = JSON.parse(String(call.input))
-      assert.ok(String(body.query || '').trimStart().startsWith('query'), 'GraphQL 只许 query，不许 mutation')
+      assert.ok(String(body.query || '').trimStart().startsWith('query'), 'GraphQL : query seulement, mutation interdite')
     }
   }
   assert.equal(statSync(stateFile).mtimeMs, before,
-    '只读承诺：watch_doctor 的未挂守扫描不许写状态文件')
+    'Promesse de lecture seule : le scan des dépôts sans veille de watch_doctor ne doit pas écrire le fichier d’état')
 })
 
-test('未挂守扫描：指定 repo 时跳过（单仓排障不该付全账号扫描的代价）', async () => {
+test('Scan des dépôts sans veille : sauté quand un repo est précisé (le dépannage d’un seul dépôt ne devrait pas payer le coût d’un scan de tout le compte)', async () => {
   await mod.__test.writeState({
     ...mod.__test.readState(),
     watchers: {
@@ -282,12 +290,12 @@ test('未挂守扫描：指定 repo 时跳过（单仓排障不该付全账号�
   const calls = []
   await withExec(stubExec({ calls, list: [{ repo: 'acme/one' }], counts: [] }), async () => {
     const json = parseDoctor(await doctor.execute({ repo: 'acme/one', format: 'json' }))
-    assert.equal(json.repoScan, null, '指定 repo 时不出这一段')
+    assert.equal(json.repoScan, null, 'Quand un repo est précisé, cette section ne sort pas')
   })
-  assert.equal(calls.length, 0, '指定 repo 时一次 API 都不该发：' + JSON.stringify(calls))
+  assert.equal(calls.length, 0, 'Quand un repo est précisé, aucune requête API ne devrait partir :' + JSON.stringify(calls))
 })
 
-test('未挂守扫描：结果有上限，超出的汇总成「另有 N 个」', async () => {
+test('Scan des dépôts sans veille : les résultats sont bornés, les suivants sont résumés en « N autres »', async () => {
   await mod.__test.writeState({ ...mod.__test.readState(), watchers: {} })
   const list = []
   const counts = []
@@ -299,14 +307,14 @@ test('未挂守扫描：结果有上限，超出的汇总成「另有 N 个」',
   await withExec(stubExec({ list, counts }), async () => {
     const text = String(await doctor.execute({}))
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
-    assert.equal(json.repoScan.external.length, 12, 'JSON 里给全量（消费方自己决定怎么展示）')
+    assert.equal(json.repoScan.external.length, 12, 'Le JSON donne le complet (le consommateur décide lui-même comment l’afficher)')
     assert.match(text, /外部待处理 12 个仓库/)
-    assert.match(text, /另有 2 个仓库也有外部待处理/, '文本只列 10 个，其余汇总')
-    assert.equal((text.match(/watch_start repo=/g) || []).length, 10, '最多给 10 条可抄的命令')
+    assert.match(text, /另有 2 个仓库也有外部待处理/, 'Le texte ne liste que 10, le reste est résumé')
+    assert.equal((text.match(/watch_start repo=/g) || []).length, 10, 'Donne au plus 10 commandes copiables')
   })
 })
 
-test('未挂守扫描：只挂了 PR 守的仓库要指出 issue 没人看', async () => {
+test('Scan des dépôts sans veille : pour les dépôts suivis uniquement en PR, signale que les issues restent sans surveillance', async () => {
   await mod.__test.writeState({
     ...mod.__test.readState(),
     watchers: {

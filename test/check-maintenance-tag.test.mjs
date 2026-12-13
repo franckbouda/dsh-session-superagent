@@ -1,22 +1,22 @@
-// `check-maintenance.mjs` 的 ③④：**发布前中间态**在 CI 上不许误报，但严格性不许一起丢掉。
+// ③④ de `check-maintenance.mjs` : l’**état intermédiaire de pré-publication** ne doit pas fauxser en CI, mais la rigueur ne doit pas être perdue avec.
 //
-// 为什么必须有用例钉住（真机事故，2026-12-05）：
-//   main 上每一条 `Merge pull request` 触发的 CI 都是 failure，累计 79 条失败通知，
-//   失败项固定是「维护一致性」。根因是发布时序 —— CI 在合并后立刻跑，tag 由
-//   `release-gh.mjs` 在之后才打，那个窗口里「没 tag」是正常中间态。
+// pourquoi des cas doivent le pinser (incident en réel, 2026-12-05) :
+//   chaque `Merge pull request` sur main déclenchait une CI en failure, 79 notifications d’échec cumulées,
+//   l’élément en échec était toujours « cohérence de maintenance ». La cause racine est la séquence de publication — la CI tourne juste après la fusion, le tag est
+//   posé ensuite par `release-gh.mjs` ; dans cette fenêtre, « pas de tag » est un état intermédiaire normal.
 //
-//   而 preflight 把**所有** FAIL 子项拼进同一行显示：
+//   et preflight concatène **tous** les sous-éléments FAIL sur la même ligne :
 //     FAIL 维护一致性   不一致：当前版本有 git tag；tag 指向已提交的 commit
-//   只放宽 ④ 时，③ 照样把整项拖红、exit 1 —— 这条用例存在的直接原因就是
-//   「只看输出了解不到有几条红」那次误判。
+//   quand on ne détend que ④, ③ traîne quand même l’élément entier en rouge, exit 1 — la raison directe de l’existence de ce cas est
+//   le faux diagnostic de ce jour-là, où « le regard seul sur la sortie ne disait pas combien d’éléments étaient rouges ».
 //
-// 本文件钉住的是**判据的两个方向**，不只是「CI 能过」：
-//   必须绿 —— 无 tag + CI（中间态）
-//   必须红 —— 无 tag + 本地（发版的人必须看见）
-//   必须红 —— 有 tag 但解析不出 commit（悬空 tag 是真缺陷，CI 也不许吞）
-//   必须红 —— 浅克隆 + 零 tag（放宽失效，门禁失明）
+// ce fichier pinse **les deux directions du critère**, pas seulement « la CI passe » :
+//   doit être vert — pas de tag + CI (état intermédiaire)
+//   doit être rouge — pas de tag + local (la personne qui publie doit le voir)
+//   doit être rouge — tag présent mais commit non résoluble (un tag dangling est un vrai défaut, la CI ne doit pas l’avaler)
+//   doit être rouge — clone superficiel + zéro tag (la détente échoue, la porte est aveugle)
 //
-// 全部在**临时克隆**里跑真实脚本：不碰本仓的 tag（本仓 435 个 tag，动它就是事故）。
+// tout s’exécute dans un **clone temporaire** avec le vrai script : on ne touche pas aux tags de ce dépôt (435 tags ; y toucher, c’est l’incident).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execFileSync } from 'node:child_process'
@@ -28,14 +28,14 @@ import { tempDir } from './fixtures/tmpdir.mjs'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPT_REL = join('scripts', 'check-maintenance.mjs')
 
-/** 脚本读到的每个文件都得在克隆里存在，否则它自己先崩。 */
+/** chaque fichier lu par le script doit exister dans le clone, sinon le script crache d’abord. */
 const NEEDED = ['package.json', 'CHANGELOG.md', 'README.md', join('lib', 'index.js'), 'client.js', SCRIPT_REL]
 
 /**
- * 造一个最小 git 仓库：真 git、真 tag、真脚本。
+ * crée un dépôt git minimal : vrai git, vrai tag, vrai script.
  *
- * 不复制整棵树 —— 脚本只读上面那 6 个文件，而整仓有 435 个 tag 与上百 MB 历史，
- * 全量 clone 会让这条用例慢到没人愿意跑（门禁下面还有 1500 条用例）。
+ * ne copie pas tout l’arbre — le script ne lit que les 6 fichiers ci-dessus, alors que le dépôt complet a 435 tags et des centaines de Mo d’historique ;
+ * un clone complet rendrait ce cas trop lent pour que quelqu’un veuille le lancer (la porte a 1500 cas en dessous).
  */
 function makeRepo({ withTag = true, danglingTag = false, shallow = false } = {}) {
   const repo = tempDir('zhuli-maint-')
@@ -57,17 +57,17 @@ function makeRepo({ withTag = true, danglingTag = false, shallow = false } = {})
   const head = git(['rev-parse', 'HEAD']).trim()
 
   if (danglingTag) {
-    // 场景：tag 指向一个**不是 commit** 的对象。用 tree 造最省事，
-    // 而且它是真实存在的一种坏法（tag 打在 tree/blob 上，`^{commit}` 解不出来）。
+    // scénario : le tag pointe vers un objet qui **n’est pas un commit**. Le construire avec un tree est le plus simple,
+    // et c’est une vraie forme de défaut (tag posé sur un tree/blob, `^{commit}` ne le résout pas).
     const tree = git(['rev-parse', 'HEAD^{tree}']).trim()
     git(['tag', tag, tree])
   } else if (withTag) {
     git(['tag', tag, head])
   }
   if (shallow) {
-    // 真浅克隆，而且要**真的没有 tag**：`--depth 1` 单独使用时，git 仍会把指向
-    // 被取回那个 commit 的 tag 一起带过来（实测：只加 --depth 1 会拿到 vX.Y.Z）。
-    // Actions 的 `fetch-depth: 1` 走的是 `--depth 1 --no-tags`，这里照它复刻。
+    // vrai clone superficiel, et surtout **vraiment sans tag** : utilisé seul, `--depth 1` laisse git apporter quand même les tags qui pointent
+    // vers le commit récupéré (mesuré : --depth 1 seul apporte vX.Y.Z).
+    // le `fetch-depth: 1` d’Actions passe par `--depth 1 --no-tags` ; on le reproduit ici.
     const shallowCopy = tempDir('zhuli-maint-shallow-')
     const origin = 'file://' + repo.replace(/\\/g, '/')
     execFileSync('git', ['clone', '-q', '--depth', '1', '--no-tags', origin, shallowCopy], { encoding: 'utf8' })
@@ -77,7 +77,7 @@ function makeRepo({ withTag = true, danglingTag = false, shallow = false } = {})
   return { repo, version, tag, head }
 }
 
-/** 跑真实脚本，返回 { code, out, items } —— items 按名字取 ok，避免只靠整串匹配。 */
+/** lance le vrai script, renvoie { code, out, items } — les items donnent ok par nom, pour ne pas dépendre uniquement d’un appariement de la chaîne entière. */
 function runScript(repo, env = {}, args = []) {
   const finalEnv = { ...process.env, ...env }
   for (const key of ['CI']) if (!(key in env)) delete finalEnv[key]
@@ -95,8 +95,8 @@ function runScript(repo, env = {}, args = []) {
 const parse = (out) => {
   const items = {}
   for (const line of String(out).split('\n')) {
-    // 输出格式是 `PASS <名字>  <详情>`（名字和详情之间两个空格）。名字里有空格
-    // （「当前版本有 git tag」），所以不能拿 `\S+` 取 —— 要惰性匹配到那两个空格。
+    // le format de sortie est `PASS <nom>  <détail>` (deux espaces entre le nom et le détail). Les noms contenant des espaces
+    // (« 当前版本有 git tag »), on ne peut pas capturer avec `\S+` — il faut un appariement paresseux jusqu’à ces deux espaces.
     const match = line.match(/^(PASS|FAIL) (.*?) {2}(.*)$/)
     if (match) items[match[2]] = { ok: match[1] === 'PASS', detail: match[3] }
   }
@@ -106,32 +106,32 @@ const parse = (out) => {
 const TAG_ITEM = '当前版本有 git tag'
 const SHA_ITEM = 'tag 指向已提交的 commit'
 
-test('无 tag + CI：③④ 都 PASS（发布前中间态），整项不再假红', () => {
+test('pas de tag + CI : ③④ passent tous les deux (état intermédiaire de pré-publication), l’élément entier n’est plus faussement rouge', () => {
   const { repo, tag } = makeRepo({ withTag: false })
   const r = runScript(repo, { CI: 'true' })
-  assert.equal(r.code, 0, 'CI 上无 tag 必须整体通过，否则每条合并都会红：\n' + r.out)
-  assert.equal(r.items[TAG_ITEM].ok, true, '③ 必须 PASS：' + JSON.stringify(r.items[TAG_ITEM]))
-  assert.equal(r.items[SHA_ITEM].ok, true, '④ 必须 PASS：' + JSON.stringify(r.items[SHA_ITEM]))
-  // 文案要说明白「为什么可以过」，否则下一个人看到 PASS 会以为 tag 真的存在
-  assert.match(r.items[TAG_ITEM].detail, /中间态/, '③ 的 PASS 文案要说清是中间态：' + r.items[TAG_ITEM].detail)
-  assert.match(r.items[SHA_ITEM].detail, /中间态/, '④ 的 PASS 文案要说清是中间态：' + r.items[SHA_ITEM].detail)
-  assert.doesNotMatch(r.out, /FAIL /, '不该有任何 FAIL：\n' + r.out)
+  assert.equal(r.code, 0, 'sans tag en CI, l’ensemble doit passer, sinon chaque fusion sera rouge :\n' + r.out)
+  assert.equal(r.items[TAG_ITEM].ok, true, '③ doit PASSER : ' + JSON.stringify(r.items[TAG_ITEM]))
+  assert.equal(r.items[SHA_ITEM].ok, true, '④ doit PASSER : ' + JSON.stringify(r.items[SHA_ITEM]))
+  // le texte doit expliquer « pourquoi ça peut passer », sinon la personne suivante verra PASS en croyant que le tag existe vraiment
+  assert.match(r.items[TAG_ITEM].detail, /中间态/, 'le PASS de ③ doit préciser qu’il s’agit d’un état intermédiaire : ' + r.items[TAG_ITEM].detail)
+  assert.match(r.items[SHA_ITEM].detail, /中间态/, 'le PASS de ④ doit préciser qu’il s’agit d’un état intermédiaire : ' + r.items[SHA_ITEM].detail)
+  assert.doesNotMatch(r.out, /FAIL /, 'aucun FAIL ne doit apparaître :\n' + r.out)
   assert.equal(tag, 'v' + JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version)
 })
 
-test('无 tag + 非 CI：③④ 都 FAIL —— 本地严格性一点没退', () => {
+test('pas de tag + hors CI : ③④ échouent tous les deux — la rigueur locale n’a rien cédé', () => {
   const { repo } = makeRepo({ withTag: false })
   const r = runScript(repo)
-  assert.equal(r.code, 1, '本地没打 tag 必须非零退出：\n' + r.out)
-  assert.equal(r.items[TAG_ITEM].ok, false, '③ 必须 FAIL：' + JSON.stringify(r.items[TAG_ITEM]))
-  assert.equal(r.items[SHA_ITEM].ok, false, '④ 必须 FAIL：' + JSON.stringify(r.items[SHA_ITEM]))
-  // 失败文案要给出下一步动作，不能只说「缺了」
-  assert.match(r.items[TAG_ITEM].detail, /release-gh/, '要说清怎么修：' + r.items[TAG_ITEM].detail)
+  assert.equal(r.code, 1, 'sans tag local, doit sortir en non-zéro :\n' + r.out)
+  assert.equal(r.items[TAG_ITEM].ok, false, '③ doit ÉCHOUER : ' + JSON.stringify(r.items[TAG_ITEM]))
+  assert.equal(r.items[SHA_ITEM].ok, false, '④ doit ÉCHOUER : ' + JSON.stringify(r.items[SHA_ITEM]))
+  // le texte d’échec doit donner l’action suivante, pas seulement dire « ça manque »
+  assert.match(r.items[TAG_ITEM].detail, /release-gh/, 'il faut expliquer comment corriger : ' + r.items[TAG_ITEM].detail)
 })
 
 test("#136 : --pending-release en local détend ③④ pour un candidat non tagué", () => {
   const { repo } = makeRepo({ withTag: false })
-  // Sans le drapeau (local) : ③ rouge (piné par le test « 无 tag + 非 CI » ci-dessus).
+  // Sans le drapeau (local) : ③ rouge (piné par le test « pas de tag + hors CI : ③④ échouent tous les deux — la rigueur locale n’a rien cédé » ci-dessus).
   const strict = runScript(repo)
   assert.equal(strict.items[TAG_ITEM].ok, false, "sans drapeau : tag manquant → ③ rouge")
   // Avec --pending-release : même détente comme en CI (état intermédiaire « tag pas encore créé »).
@@ -164,54 +164,54 @@ test("#124 : ⑦ lit la ligne de référence française/chinoise, échoue si abs
   assert.equal(r.items['文档版本行'].ok, false, 'ligne de référence absente → ⑦ FAIL')
 })
 
-test('CI=1 与 CI=true 等价（Actions 之外的写法也不能漏）', () => {
+test('CI=1 et CI=true sont équivalents (ne pas manquer les écritures hors Actions)', () => {
   const { repo } = makeRepo({ withTag: false })
   const r = runScript(repo, { CI: '1' })
-  assert.equal(r.code, 0, 'CI=1 也要认作 CI：\n' + r.out)
+  assert.equal(r.code, 0, 'CI=1 doit aussi compter comme CI :\n' + r.out)
   assert.equal(r.items[TAG_ITEM].ok, true)
   assert.equal(r.items[SHA_ITEM].ok, true)
 })
 
-test('有 tag 且指向真 commit：两种环境都 PASS', () => {
+test('tag présent pointant vers un vrai commit : PASS dans les deux environnements', () => {
   const { repo, tag, head } = makeRepo({ withTag: true })
   for (const env of [{}, { CI: 'true' }]) {
     const r = runScript(repo, env)
-    assert.equal(r.code, 0, JSON.stringify(env) + ' 有 tag 时应当全过：\n' + r.out)
-    assert.equal(r.items[TAG_ITEM].ok, true, '③：' + JSON.stringify(r.items[TAG_ITEM]))
-    assert.equal(r.items[SHA_ITEM].ok, true, '④：' + JSON.stringify(r.items[SHA_ITEM]))
-    assert.match(r.items[SHA_ITEM].detail, new RegExp('^' + head.slice(0, 8)), '④ 要报出 commit 短 sha')
+    assert.equal(r.code, 0, JSON.stringify(env) + ' avec un tag, tout doit passer :\n' + r.out)
+    assert.equal(r.items[TAG_ITEM].ok, true, '③ : ' + JSON.stringify(r.items[TAG_ITEM]))
+    assert.equal(r.items[SHA_ITEM].ok, true, '④ : ' + JSON.stringify(r.items[SHA_ITEM]))
+    assert.match(r.items[SHA_ITEM].detail, new RegExp('^' + head.slice(0, 8)), '④ doit rapporter le sha court du commit')
     assert.equal(tag, 'v' + JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version)
   }
 })
 
-test('有 tag 但解析不出 commit（悬空）：CI 也不许放过', () => {
-  // 这是放宽判据最容易误伤的一条：pendingRelease 只在「没有 tag」时成立，
-  // 有 tag 却指错，说明发布流程真的坏了，必须红。
+test('tag présent mais commit non résoluble (dangling) : la CI ne doit pas laisser passer', () => {
+  // c’est le cas où la détente du critère blesse le plus facilement : pendingRelease ne vaut que « sans tag »,
+  // un tag présent qui pointe mal signifie que le processus de publication est vraiment cassé ; doit être rouge.
   const { repo } = makeRepo({ withTag: false, danglingTag: true })
   const r = runScript(repo, { CI: 'true' })
-  assert.equal(r.code, 1, '悬空 tag 在 CI 上也必须红：\n' + r.out)
-  assert.equal(r.items[TAG_ITEM].ok, true, '③ 只问「有没有」，tag 是有的')
-  assert.equal(r.items[SHA_ITEM].ok, false, '④ 必须 FAIL：' + JSON.stringify(r.items[SHA_ITEM]))
+  assert.equal(r.code, 1, 'un tag dangling doit aussi être rouge en CI :\n' + r.out)
+  assert.equal(r.items[TAG_ITEM].ok, true, '③ ne demande que « y en a-t-il un », et le tag est là')
+  assert.equal(r.items[SHA_ITEM].ok, false, '④ doit ÉCHOUER : ' + JSON.stringify(r.items[SHA_ITEM]))
   assert.match(r.items[SHA_ITEM].detail, /解析不出 commit/)
 })
 
-test('浅克隆 + 零 tag：不认作中间态，报出 fetch-depth 根因', () => {
-  // 放宽的**配套挡板**。fetch-depth 一旦被改回浅克隆，检出里零 tag，
-  // ③④ 会双双变绿 —— 而它们是本仓库唯一检查过「tag 到底有没有」的地方。
+test('clone superficiel + zéro tag : pas reconnu comme état intermédiaire, rapporte la cause racine fetch-depth', () => {
+  // le **contre-polet de la détente**. Dès que fetch-depth repasse en clone superficiel, la détection contient zéro tag,
+  // et ③④ deviennent toutes deux vertes — or ce sont les seuls endroits du dépôt qui vérifient « si le tag existe vraiment ».
   const { repo } = makeRepo({ withTag: true, shallow: true })
   const git = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
-  // 前提必须成立，否则这条用例测的是别的东西
-  assert.equal(git(['rev-parse', '--is-shallow-repository']), 'true', '前提：真的是浅克隆')
-  assert.equal(git(['tag', '-l']), '', '前提：浅克隆里一个 tag 都没有')
+  // la prémisse doit tenir, sinon ce cas teste autre chose
+  assert.equal(git(['rev-parse', '--is-shallow-repository']), 'true', 'prémisse : c’est vraiment un clone superficiel')
+  assert.equal(git(['tag', '-l']), '', 'prémisse : aucun tag dans le clone superficiel')
 
   const r = runScript(repo, { CI: 'true' })
-  assert.equal(r.code, 1, '浅克隆零 tag 必须红，否则门禁失明：\n' + r.out)
-  assert.equal(r.items[TAG_ITEM].ok, false, '③ 必须 FAIL：' + JSON.stringify(r.items[TAG_ITEM]))
-  assert.equal(r.items[SHA_ITEM].ok, false, '④ 必须 FAIL：' + JSON.stringify(r.items[SHA_ITEM]))
-  assert.match(r.items[TAG_ITEM].detail, /fetch-depth/, '要点名根因，否则没人知道去改哪：' + r.items[TAG_ITEM].detail)
+  assert.equal(r.code, 1, 'clone superficiel sans tag doit être rouge, sinon la porte est aveugle :\n' + r.out)
+  assert.equal(r.items[TAG_ITEM].ok, false, '③ doit ÉCHOUER : ' + JSON.stringify(r.items[TAG_ITEM]))
+  assert.equal(r.items[SHA_ITEM].ok, false, '④ doit ÉCHOUER : ' + JSON.stringify(r.items[SHA_ITEM]))
+  assert.match(r.items[TAG_ITEM].detail, /fetch-depth/, 'il faut nommer la cause racine, sinon personne ne sait quoi corriger : ' + r.items[TAG_ITEM].detail)
 })
 
-test('--json 的 results 与人类可读输出同源（不会一边绿一边红）', () => {
+test('les results de --json proviennent de la même source que la sortie lisible (pas de vert d’un côté et rouge de l’autre)', () => {
   const { repo } = makeRepo({ withTag: false })
   const ci = runScript(repo, { CI: 'true' })
   const json = execFileSync(process.execPath, [join(SCRIPT_REL), '--json'], {
@@ -219,12 +219,12 @@ test('--json 的 results 与人类可读输出同源（不会一边绿一边红�
   })
   const parsed = JSON.parse(json)
   const tagItem = parsed.results.find((row) => row.name === TAG_ITEM)
-  assert.ok(tagItem, '--json 里必须有这一项')
-  assert.equal(tagItem.ok, ci.items[TAG_ITEM].ok, '--json 与文本输出结论必须一致')
+  assert.ok(tagItem, '--json doit contenir cet élément')
+  assert.equal(tagItem.ok, ci.items[TAG_ITEM].ok, 'les conclusions de --json et de la sortie texte doivent concorder')
   const failed = parsed.results.filter((row) => !row.ok)
-  assert.equal(failed.length, 0, 'CI 中间态下每一项都该过：' + JSON.stringify(failed))
+  assert.equal(failed.length, 0, 'en état intermédiaire CI, chaque élément doit passer : ' + JSON.stringify(failed))
 })
 
-// 用例自己清理临时仓库：tempDir 已登记退出时删除，这里额外删掉浅克隆那份（它也是 tempDir 建的，
-// 但断言失败时留现场更容易排查，所以只在成功路径不收）。不写显式 rm —— 统一交给 tmpdir fixture。
-test.after(() => { /* 清理交给 fixtures/tmpdir.mjs 的退出钩子 */ })
+// les cas nettoient eux-mêmes les clones temporaires : tempDir est déjà enregistré pour la suppression à la sortie ; on supprime ici en plus la copie superficielle (elle aussi créée par tempDir,
+// mais garder la scène en cas d’échec d’assertion facilite le diagnostic, donc on ne la récupère que sur le chemin du succès). Pas de rm explicite — on laisse tout au fixture tmpdir.
+test.after(() => { /* le nettoyage est laissé au crochet de sortie de fixtures/tmpdir.mjs */ })

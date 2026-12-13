@@ -126,7 +126,7 @@ function withFakeDom(run) {
   }
 }
 
-test('Modal：open=false 返回 null；打开时只透传到 DSH Modal 并补中文 closeLabel', () => {
+test('Modal : open=false renvoie null ; à l’ouverture, il se contente de transmettre à la Modal DSH et ajoute le closeLabel en chinois', () => {
   const { React, primitives, ui } = harness()
   const onClose = () => {}
   const footer = React.createElement('button', null, '确定')
@@ -146,12 +146,12 @@ test('Modal：open=false 返回 null；打开时只透传到 DSH Modal 并补中
   assert.deepEqual(node.props.children, [child])
 })
 
-test('Toast：key=item.id、holdMs=3000，success 不覆盖宿主内建勾，onDone 只回传 id', () => {
+test('Toast : key=item.id, holdMs=3000, success n’écrase pas la coche intégrée de l’hôte, onDone ne renvoie que l’id', () => {
   const { ui } = harness()
   const done = []
   const node = ui.Toast({ item: { id: 'notice-1', text: '已保存', tone: 'success' }, onDone: (...args) => done.push(args) })
   assert.equal(node.key, 'notice-1')
-  assert.equal(node.props.key, undefined, '真 React 的 key 不应留在 props 中')
+  assert.equal(node.props.key, undefined, 'la key du vrai React ne doit pas rester dans les props')
   assert.equal(node.props.text, '已保存')
   assert.equal(node.props.tone, 'success')
   assert.equal(node.props.holdMs, 3000)
@@ -160,7 +160,7 @@ test('Toast：key=item.id、holdMs=3000，success 不覆盖宿主内建勾，onD
   assert.deepEqual(done, [['notice-1']])
 })
 
-test('Toast：error 显式使用宿主 warning icon；空 item 不渲染', () => {
+test('Toast : error utilise explicitement l’icône warning de l’hôte ; un item vide ne rend rien', () => {
   const { primitives, ui } = harness()
   const node = ui.Toast({ item: { id: 7, text: '失败', tone: 'error' }, onDone() {} })
   assert.equal(node.key, 7)
@@ -168,7 +168,7 @@ test('Toast：error 显式使用宿主 warning icon；空 item 不渲染', () =>
   assert.equal(ui.Toast({ item: null, onDone() {} }), null)
 })
 
-test('Tooltip：label 与定位参数透传，自定义 children 只补合并 ref，原 props 与 ref 不回归', () => {
+test('Tooltip : label et paramètres de positionnement transmis, un children personnalisé ne fait qu’ajouter une ref fusionnée, sans régression des props et de la ref d’origine', () => {
   const { React, primitives, ui } = harness()
   const originalRef = { current: null }
   const onMouseEnter = () => {}
@@ -187,9 +187,9 @@ test('Tooltip：label 与定位参数透传，自定义 children 只补合并 re
   assert.equal(node.props.gap, 8)
 
   const adapted = node.props.children[0]
-  assert.notStrictEqual(adapted, trigger, '适配层需要 cloneElement 注入 ref')
+  assert.notStrictEqual(adapted, trigger, 'la couche d’adaptation a besoin de cloneElement pour injecter la ref')
   assert.equal(adapted.type, 'button')
-  assert.deepEqual(trigger.props, originalTriggerProps, 'cloneElement 不得修改原 element')
+  assert.deepEqual(trigger.props, originalTriggerProps, 'cloneElement ne doit pas modifier l’element d’origine')
   assert.equal(adapted.props.type, 'button')
   assert.equal(adapted.props.className, 'custom')
   assert.strictEqual(adapted.props.onMouseEnter, onMouseEnter)
@@ -204,7 +204,7 @@ test('Tooltip：label 与定位参数透传，自定义 children 只补合并 re
   assert.strictEqual(originalRef.current, null)
 })
 
-test('Tooltip：缺省 trigger 保留 InfoTip 的 button 与 warn 样式，图标来自宿主', () => {
+test('Tooltip : le trigger par défaut conserve le button et le style warn de InfoTip, l’icône vient de l’hôte', () => {
   const { primitives, ui } = harness()
   const node = ui.Tooltip({ text: '风险说明', warn: true })
   const trigger = node.props.children[0]
@@ -215,7 +215,7 @@ test('Tooltip：缺省 trigger 保留 InfoTip 的 button 与 warn 样式，图�
   assert.equal(trigger.props.children[0].type, primitives.IconQuestionOutlineMedium)
 })
 
-test('Tooltip scroll-close：焦点在 trigger 时 key 递增并重聚焦，ref/cleanup 对称且原 props 不回归', () => {
+test('Tooltip scroll-close : quand le focus est sur le trigger, la key s’incrémente et le focus est restauré, ref/cleanup symétriques et pas de régression des props d’origine', () => {
   const { React, primitives, stateUpdates, effects, renderTooltip } = persistentTooltipHarness()
   const onMouseEnter = () => {}
   const onFocus = () => {}
@@ -229,7 +229,7 @@ test('Tooltip scroll-close：焦点在 trigger 时 key 递增并重聚焦，ref/
   const first = renderTooltip(originalProps)
   const firstTrigger = first.props.children[0]
   assert.equal(first.key, 0)
-  assert.equal(first.props.disabled, false, '普通 hover/focus/click 必须保持官方 Tooltip 可用')
+  assert.equal(first.props.disabled, false, 'un hover/focus/click ordinaire doit laisser la Tooltip officielle utilisable')
   assert.equal(effects.length, 2)
   assert.deepEqual(effects[0].deps, [])
   assert.deepEqual(effects[1].deps, [0])
@@ -242,7 +242,7 @@ test('Tooltip scroll-close：焦点在 trigger 时 key 递增并重聚焦，ref/
     assert.strictEqual(originalRef.current, oldTrigger)
 
     const cleanup = effects[0].create()
-    assert.equal(effects[1].create(), undefined, '首次挂载没有待恢复焦点')
+    assert.equal(effects[1].create(), undefined, 'aucun focus à restaurer au premier montage')
     assert.deepEqual(oldTrigger.focusCalls, [])
     assert.equal(registrations.length, 1)
     assert.equal(registrations[0].length, 3)
@@ -255,14 +255,14 @@ test('Tooltip scroll-close：焦点在 trigger 时 key 递增并重聚焦，ref/
     const scrollEvent = { type: 'scroll', target: { id: 'nested-scroller' } }
     assert.equal(listener(scrollEvent), undefined)
     assert.equal(typeof stateUpdates[0], 'function')
-    assert.equal(stateUpdates[0](4), 5, '必须函数式递增，不能把 scroll event 当作新 key')
-    assert.equal(stateUpdates[1], true, '回焦 remount 帧必须暂时禁用官方 focus 打开')
+    assert.equal(stateUpdates[0](4), 5, 'l’incrémentation doit se faire en fonction, sans traiter le scroll event comme une nouvelle key')
+    assert.equal(stateUpdates[1], true, 'la frame de remount de restauration du focus doit désactiver temporairement l’ouverture par focus officiel')
 
     const remounted = renderTooltip(originalProps)
     const remountedTrigger = remounted.props.children[0]
     assert.equal(first.key, 0)
     assert.equal(remounted.key, 1)
-    assert.equal(remounted.props.disabled, true, 'disabled 必须覆盖程序化 focus 的同步分派')
+    assert.equal(remounted.props.disabled, true, 'disabled doit couvrir la dispatchation synchrone du focus programmatique')
     assert.equal(remounted.type, primitives.Tooltip)
     assert.equal(remounted.props.label, '说明')
     assert.equal(remounted.props.side, 'top')
@@ -274,9 +274,9 @@ test('Tooltip scroll-close：焦点在 trigger 时 key 递增并重聚焦，ref/
     assert.strictEqual(remountedTrigger.props.onMouseEnter, onMouseEnter)
     assert.strictEqual(remountedTrigger.props.onFocus, onFocus)
     assert.strictEqual(remountedTrigger.props.onClick, onClick)
-    assert.equal(registrations.length, 1, '假 effect 只执行首轮；deps=[] 已另行记录')
+    assert.equal(registrations.length, 1, 'le faux effect n’exécute que le premier tour ; deps=[] est enregistré à part')
 
-    // 模拟 keyed HostTooltip 的 commit：旧 ref 对称清空，新 ref 先于 passive effect 附着。
+    // Simulation du commit d’un HostTooltip keyé : l’ancienne ref se vide symétriquement, la nouvelle ref s’attache avant l’effect passif.
     firstTrigger.ref(null)
     assert.strictEqual(originalRef.current, null)
     remountedTrigger.ref(newTrigger)
@@ -284,10 +284,10 @@ test('Tooltip scroll-close：焦点在 trigger 时 key 递增并重聚焦，ref/
     assert.equal(effects[3].create(), undefined)
     assert.deepEqual(newTrigger.focusCalls, [{ preventScroll: true }])
     assert.strictEqual(fakeDocument.activeElement, newTrigger)
-    assert.equal(stateUpdates.at(-1), false, 'focus 返回后必须立即恢复官方 hover/focus/click')
+    assert.equal(stateUpdates.at(-1), false, 'dès le retour du focus, il faut rétablir immédiatement le hover/focus/click officiel')
 
     const settled = renderTooltip(originalProps)
-    assert.equal(settled.key, 1, '恢复 disabled=false 不得再次 remount 或清掉焦点')
+    assert.equal(settled.key, 1, 'le rétablissement de disabled=false ne doit pas remonter de remount ni effacer le focus')
     assert.equal(settled.props.disabled, false)
     assert.strictEqual(fakeDocument.activeElement, newTrigger)
 
@@ -303,7 +303,7 @@ test('Tooltip scroll-close：焦点在 trigger 时 key 递增并重聚焦，ref/
   })
 })
 
-test('Tooltip scroll-close：滚动前焦点在别处时不抢新 trigger 焦点', () => {
+test('Tooltip scroll-close : si le focus est ailleurs avant le défilement, ne pas voler le focus au nouveau trigger', () => {
   const { React, effects, renderTooltip } = persistentTooltipHarness()
   const trigger = React.createElement('button', { type: 'button' }, '帮助')
   const first = renderTooltip({ text: '说明', children: trigger })
@@ -332,7 +332,7 @@ test('Tooltip scroll-close：滚动前焦点在别处时不抢新 trigger 焦点
   })
 })
 
-test('Tooltip scroll-close：焦点在 trigger 内部时也归还给新 trigger', () => {
+test('Tooltip scroll-close : même quand le focus est à l’intérieur du trigger, il est rendu au nouveau trigger', () => {
   const { React, effects, renderTooltip } = persistentTooltipHarness()
   const trigger = React.createElement('button', { type: 'button' }, React.createElement('span', null, '帮助'))
   const first = renderTooltip({ text: '说明', children: trigger })
@@ -361,7 +361,7 @@ test('Tooltip scroll-close：焦点在 trigger 内部时也归还给新 trigger'
   })
 })
 
-test('Tooltip：children 拒绝字符串、数组和 null，缺原语时显式报错而不自绘替代 Tooltip', () => {
+test('Tooltip : children refuse les chaînes, les tableaux et null ; sans primitive, erreur explicite au lieu de dessiner une Tooltip de remplacement', () => {
   const { React, ui } = harness()
   const trigger = React.createElement('button', null, '帮助')
   for (const children of ['文字', [trigger], null]) {
@@ -375,14 +375,14 @@ test('Tooltip：children 拒绝字符串、数组和 null，缺原语时显式�
   )
 })
 
-test('Tooltip：缺 React.cloneElement 时给出可读错误，不在渲染深处崩溃', () => {
+test('Tooltip : sans React.cloneElement, erreur lisible au lieu d’un plantage en profondeur du rendu', () => {
   const { React, ui } = harness()
   delete React.cloneElement
   const trigger = React.createElement('button', null, '帮助')
   assert.throws(() => ui.Tooltip({ text: '说明', children: trigger }), /React\.cloneElement/)
 })
 
-test('dismissToast：纯函数只在 id 完全相同时清空，旧回调保留新 item', () => {
+test('dismissToast : fonction pure qui ne vide que lorsque l’id est exactement identique, un ancien callback conserve le nouvel item', () => {
   const current = { id: 'new', text: '新通知', tone: 'success' }
   assert.strictEqual(dismissToast(current, 'old'), current)
   assert.strictEqual(dismissToast(current, 'old'), current)
@@ -390,7 +390,7 @@ test('dismissToast：纯函数只在 id 完全相同时清空，旧回调保留�
   assert.equal(dismissToast(null, 'old'), null)
 })
 
-test('createToastState：notify 只替换当前项，dismiss 通过函数式更新执行 id guard，无自有 timer', () => {
+test('createToastState : notify ne remplace que l’item courant, dismiss exécute le id guard par mise à jour fonctionnelle, sans timer propre', () => {
   const { ui, stateUpdates } = harness()
   const state = ui.createToastState()
   assert.equal(state.item, null)

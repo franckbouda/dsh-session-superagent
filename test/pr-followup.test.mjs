@@ -1,15 +1,20 @@
-// PR 守「持续跟踪」补充用例（2026-12-01）。
+// Cas supplémentaires du suivi continu des PR (2026-12-01).
 //
-// 用户报的第 1、2 个洞：
-// 1. 对方改完代码**推了新 commit 但没留言** → 旧实现水位只有评论 id，永远判 unchanged，
-//    会话再也不会被叫醒；
-// 2. 对方只点 **Request changes / Approve**（GitHub 上不产生 issue comment）→ 同样静默。
+// Les trous n° 1 et 2 signalés par un utilisateur :
+// 1. L’autre modifie le code et **pousse un nouveau commit sans laisser de message** → l’ancienne
+//    implémentation n’avait que l’id de commentaire comme watermark : jugé unchanged pour toujours,
+//    la session ne serait plus jamais réveillée ;
+// 2. L’autre se contente de cliquer **Request changes / Approve** (GitHub ne produit pas d’issue
+//    comment) → même silence.
 //
-// 这里的用例分两层：
-// - 纯函数（lib/pr-watch.js）：cursor 编码、commit 作者判定、review 水位、消息格式；
-// - 轮询（__test.pollPrOnce）：三通道合起来到底唤不唤醒、水位推到哪。
+// Les cas ici se répartissent en deux couches :
+// - fonctions pures (lib/pr-watch.js) : encodage du cursor, jugement de l’auteur du commit,
+//   watermark des reviews, format du message ;
+// - sondage (__test.pollPrOnce) : les trois canaux réunis décident-ils de réveiller, jusqu’où
+//   le watermark avance-t-il.
 //
-// 反向用例是重点：**我们自己 push** 不能自唤醒，**升级当轮**不能重报历史评论。
+// Les cas inverses sont le point clé : **notre propre push** ne doit pas s’auto-réveiller,
+// **le tour de la mise à niveau** ne doit pas re-signaler les commentaires historiques.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -18,54 +23,74 @@ import {
   prCursor, parsePrCursor, commitChanged, foreignCommit, pickNewReviews, buildPrWakeText,
 } from '../lib/pr-watch.js'
 
-// ── 纯函数 ────────────────────────────────────────────────────────────────
+// ── Fonctions pures ────────────────────────────────────────────────────────────────
 
-test('prCursor / parsePrCursor 往返，且能读老格式（纯评论 id 数字）', () => {
+test('prCursor / parsePrCursor font l’aller-retour et lisent l’ancien format (numéro d’id de commentaire pur)', () => {
   const encoded = prCursor({ commentId: 123, reviewId: 45, headOid: 'ABC1234' })
-  assert.equal(encoded, 'p1:123:45:abc1234', 'sha 统一小写，避免大小写差异被当成新提交')
+  assert.equal(encoded, 'p1:123:45:abc1234', 'Le sha est mis en minuscules de façon uniforme, pour qu’une différence de casse ne soit pas prise pour un nouveau commit')
   assert.deepEqual(parsePrCursor(encoded), { commentId: 123, reviewId: 45, headOid: 'abc1234' })
 
-  // 老状态只存了评论 id 数字：必须读得出来，否则升级当轮全部 PR 都会重报历史评论
+  // L’ancien état ne stockait que le numéro d’id de commentaire : il doit être lisible, sinon tous les PR
+  // re-signaleraient les commentaires historiques au tour de la mise à niveau
   assert.deepEqual(parsePrCursor(100), { commentId: 100, reviewId: 0, headOid: '' })
-  // v1 迁移残留（v1:…）读不出评论 id → 当成没有基线，只建基线不唤醒
+  // Résidu de migration v1 (v1:…) sans id de commentaire lisible → traité comme sans base : on établit
+  // seulement la base, sans réveil
   assert.deepEqual(parsePrCursor('v1:2026-11-01T00:00:00Z'), { commentId: 0, reviewId: 0, headOid: '' })
-  // 脏输入不抛：人手改坏状态文件时不能让整轮轮询崩掉
+  // L’entrée sale ne doit pas lever : quand une main altère le fichier d’état, tout le tour de sondage ne doit pas s’effondrer
   for (const bad of [null, undefined, '', 'p1:', 'p1:abc', {}, []]) {
-    assert.deepEqual(parsePrCursor(bad), { commentId: 0, reviewId: 0, headOid: '' }, '脏输入：' + JSON.stringify(bad))
+    assert.deepEqual(parsePrCursor(bad), { commentId: 0, reviewId: 0, headOid: '' }, 'Entrée sale : ' + JSON.stringify(bad))
   }
-  // 空通道也要编出合法值（否则状态房会留下数字 cursor、下一轮又判一次新鲜）
+  // Un canal vide doit aussi encoder une valeur valide (sinon la salle d’état laisserait un cursor numérique
+  // et re-jugerait « neuf » au tour suivant)
   assert.equal(prCursor({}), 'p1:0:0:-')
 })
 
-test('commitChanged：首轮不算变化，大小写不敏感', () => {
-  assert.equal(commitChanged('', 'abc'), false, '还没基线时只建立基线，不能白叫醒一次')
-  assert.equal(commitChanged('abc', ''), false, '上游没给 sha 时不能判成变化')
+test('#33 : prCursor — 4e segment optionnel (empreinte d\'approbateurs GitLab), format 3 segments inchangé', () => {
+  // Format historique intact sans empreinte (GitHub/Gitee, MR sans approbation).
+  assert.equal(prCursor({ commentId: 123, reviewId: 45, headOid: 'ABC1234' }), 'p1:123:45:abc1234')
+  // GitLab : l'empreinte de l'ensemble d'auteurs devient un 4e segment — une rotation
+  // d'approbateurs à nombre constant doit changer le curseur, sinon la salle de décision
+  // voit « même cursor » et tombe dans retry/exhausted/handled.
+  const encoded = prCursor({ commentId: 101, reviewId: 1, headOid: 'aaa1111', approverFp: 'a1b2c3d4e5f6' })
+  assert.equal(encoded, 'p1:101:1:aaa1111:a1b2c3d4e5f6')
+  assert.deepEqual(parsePrCursor(encoded), { commentId: 101, reviewId: 1, headOid: 'aaa1111', approverFp: 'a1b2c3d4e5f6' })
+  // Ancien format 3 segments : toujours lisible, sans clé approverFp (compatibilité —
+  // les comparaisons deepEqual de l'existant restent valides).
+  assert.deepEqual(parsePrCursor('p1:101:1:aaa1111'), { commentId: 101, reviewId: 1, headOid: 'aaa1111' })
+  // Empreinte vide → pas de segment supplémentaire.
+  assert.equal(prCursor({ commentId: 1, reviewId: 2, headOid: 'x', approverFp: '' }), 'p1:1:2:x')
+})
+
+test('commitChanged : le premier tour ne compte pas comme changement, insensible à la casse', () => {
+  assert.equal(commitChanged('', 'abc'), false, 'Sans base, on établit seulement la base ; pas de réveil à vide')
+  assert.equal(commitChanged('abc', ''), false, 'Quand l’amont ne donne pas de sha, ne pas juger changement')
   assert.equal(commitChanged('abc', 'abc'), false)
-  assert.equal(commitChanged('abc', 'ABC'), false, '同一个 sha 的大小写差异不是新提交')
+  assert.equal(commitChanged('abc', 'ABC'), false, 'Une différence de casse du même sha n’est pas un nouveau commit')
   assert.equal(commitChanged('abc', 'def'), true)
 })
 
-test('foreignCommit：只认「作者不是我们」的新提交', () => {
-  // 我们自己的 fork 分支：自己 push 也会改 sha，不能自唤醒
-  assert.equal(foreignCommit('a1', 'b2', 'me', 'me'), false, '自己的新提交不算对方的动态')
-  assert.equal(foreignCommit('a1', 'b2', '@Me  ', 'me'), false, '大小写与 @ 不敏感')
+test('foreignCommit : ne reconnaît que les nouveaux commits « dont l’auteur n’est pas nous »', () => {
+  // Notre branche de fork à nous : notre propre push change aussi le sha, pas d’auto-réveil
+  assert.equal(foreignCommit('a1', 'b2', 'me', 'me'), false, 'Notre propre nouveau commit ne compte pas comme activité de l’autre')
+  assert.equal(foreignCommit('a1', 'b2', '@Me  ', 'me'), false, 'Insensible à la casse et au @')
   assert.equal(foreignCommit('a1', 'b2', 'alice', 'me'), true)
-  // 作者认不出（提交邮箱没关联 GitHub 账号）：这个通道对该 PR 不生效
+  // Auteur méconnaissable (l’email du commit n’est associé à aucun compte GitHub) : ce canal ne
+  // s’applique pas à cette PR
   assert.equal(foreignCommit('a1', 'b2', '', 'me'), false)
-  // sha 没变时什么都不做
+  // Quand le sha ne change pas, ne rien faire
   assert.equal(foreignCommit('a1', 'a1', 'alice', 'me'), false)
 })
 
-test('pickNewReviews：review 与评论各自一套 id 空间', () => {
+test('pickNewReviews : reviews et commentaires ont chacun leur espace d’id', () => {
   const reviews = [{ id: 7 }, { id: 9 }]
   assert.deepEqual(pickNewReviews(reviews, 7).map((r) => r.id), [9])
   assert.equal(pickNewReviews(reviews, 0).length, 2)
   assert.equal(pickNewReviews(reviews, 99).length, 0)
-  // 不修改入参
+  // Ne modifie pas l’argument
   assert.deepEqual(reviews.map((r) => r.id), [7, 9])
 })
 
-test('buildPrWakeText：只有评论时与旧版逐字一致（回归）', () => {
+test('buildPrWakeText : avec seulement des commentaires, identique mot à mot à l’ancienne version (régression)', () => {
   const text = buildPrWakeText({
     base: 'o/r', number: 48, title: 'fix: x', branch: 'b',
     comments: [{ author: 'alice', body: '这里漏了边界', createdAt: '2026-12-01T00:00:00Z' }],
@@ -73,7 +98,7 @@ test('buildPrWakeText：只有评论时与旧版逐字一致（回归）', () =>
   assert.equal(text.split('\n')[0], '【PR 响应】o/r#48 有 1 条新评论')
 })
 
-test('buildPrWakeText：只有新 review 时也要说清楚评审结论与行内评论条数', () => {
+test('buildPrWakeText : avec seulement une nouvelle review, doit aussi clarifier la conclusion de revue et le nombre de commentaires en ligne', () => {
   const text = buildPrWakeText({
     base: 'o/r', number: 48, title: 'fix: x', branch: 'b',
     comments: [],
@@ -81,11 +106,11 @@ test('buildPrWakeText：只有新 review 时也要说清楚评审结论与行内
   })
   const lines = text.split('\n')
   assert.equal(lines[0], '【PR 响应】o/r#48 有 1 条新 review')
-  assert.ok(lines.includes('评审: alice（非本人） 要求修改'), '英文 state 要翻成中文：' + text)
-  assert.ok(lines.some((line) => line.startsWith('行内评论: 2 条')), '要给出条数，会话才知道去 Files changed 页看')
+  assert.ok(lines.includes('评审: alice（非本人） 要求修改'), 'L’état anglais doit être traduit en chinois : ' + text)
+  assert.ok(lines.some((line) => line.startsWith('行内评论: 2 条')), 'Il doit donner le nombre, pour que la session sache aller voir la page Files changed')
 })
 
-test('buildPrWakeText：只有新 commit 时给出短 sha 与同步提示', () => {
+test('buildPrWakeText : avec seulement un nouveau commit, donne le sha court et l’indication de synchronisation', () => {
   const text = buildPrWakeText({
     base: 'o/r', number: 48, title: 'fix: x', branch: 'b',
     comments: [], commit: 'abcdef1234567',
@@ -96,7 +121,7 @@ test('buildPrWakeText：只有新 commit 时给出短 sha 与同步提示', () =
   assert.match(text, /先同步/)
 })
 
-test('buildPrWakeText：三通道混合时标题按顺序列全', () => {
+test('buildPrWakeText : quand les trois canaux se mélangent, le titre les liste tous dans l’ordre', () => {
   const text = buildPrWakeText({
     base: 'o/r', number: 48, title: 'fix: x', branch: 'b',
     comments: [{ author: 'alice', body: '看一眼' }],
@@ -106,7 +131,7 @@ test('buildPrWakeText：三通道混合时标题按顺序列全', () => {
   assert.equal(text.split('\n')[0], '【PR 响应】o/r#48 有 1 条新评论、1 条新 review、commit abcdef1')
 })
 
-// ── 轮询集成 ──────────────────────────────────────────────────────────────
+// ── Intégration du sondage ──────────────────────────────────────────────────────────────
 
 const STATE_DIR = tempDir('zhuli-pr-followup-')
 process.env.DSH_SUPERAGENT_STATE = STATE_DIR
@@ -121,7 +146,7 @@ const comment = (id, author, body = 'body ' + id) => ({
   id, author, body, createdAt: '2026-12-01T00:00:0' + (id % 10) + 'Z',
 })
 
-/** 一个 PR 的 GraphQL 形状（parsePrSearch 的输入）。 */
+/** Forme GraphQL d’une PR (entrée de parsePrSearch). */
 function prNode(row) {
   return {
     number: row.number,
@@ -199,28 +224,28 @@ const entryOf = (over = {}) => ({
   ...over,
 })
 
-test('对方推新 commit（评论没变）→ 唤醒；同一 sha 不重复唤醒', async () => {
+test('L’autre pousse un nouveau commit (commentaires inchangés) → réveil ; même sha ne réveille pas deux fois', async () => {
   const wake = fakeWake()
   const entry = entryOf()
   const first = [{ number: 7, headOid: 'aaa1111', headAuthor: 'alice', comments: [comment(5, 'alice')] }]
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(first), wake })
-  assert.equal(wake.calls.length, 1, '首次订阅把已有评论交付一次（既有行为）')
-  assert.equal(parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor).headOid, 'aaa1111', '交付时把 sha 记进水位')
+  assert.equal(wake.calls.length, 1, 'La première souscription livre une fois les commentaires existants (comportement actuel)')
+  assert.equal(parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor).headOid, 'aaa1111', 'À la livraison, le sha est enregistré dans le watermark')
 
-  // 对方改了代码推上来，没有留言
+  // L’autre a modifié le code et l’a poussé, sans laisser de message
   const second = [{ number: 7, headOid: 'bbb2222', headAuthor: 'alice', comments: [comment(5, 'alice')] }]
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(second), wake })
-  assert.equal(wake.calls.length, 2, '只有 commit 变化也必须叫醒')
-  assert.match(wake.calls[1], /新 commit/, '消息里要写清楚是对方推了代码：' + wake.calls[1])
+  assert.equal(wake.calls.length, 2, 'Un changement de commit seul doit aussi réveiller')
+  assert.match(wake.calls[1], /新 commit/, 'Le message doit écrire clairement que l’autre a poussé du code : ' + wake.calls[1])
   assert.match(wake.calls[1], /bbb2222/)
   assert.equal(parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor).headOid, 'bbb2222')
 
-  // 同一 sha 再来一轮：不能重复叫醒
+  // Un nouveau tour avec le même sha : ne doit pas réveiller en double
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(second), wake })
-  assert.equal(wake.calls.length, 2, '同一 sha 不该再唤醒一次')
+  assert.equal(wake.calls.length, 2, 'Un même sha ne doit pas réveiller une seconde fois')
 })
 
-test('我们自己 push 的新 commit 不自唤醒（head 分支在我们的 fork 上）', async () => {
+test('Notre propre push de nouveau commit ne s’auto-réveille pas (la branche head est sur notre fork)', async () => {
   const wake = fakeWake()
   const entry = entryOf()
   await mod.__test.pollPrOnce({}, entry, 300_000, null, {
@@ -230,16 +255,16 @@ test('我们自己 push 的新 commit 不自唤醒（head 分支在我们的 for
   assert.equal(wake.calls.length, 1)
   const before = entry.obs['pr:7/comment'].delivered.cursor
 
-  // 自己推了一版：sha 变了，但作者是我们
+  // On a poussé sa propre version : le sha change, mais l’auteur est nous
   await mod.__test.pollPrOnce({}, entry, 300_000, null, {
     ...deps([{ number: 7, headOid: 'self999', headAuthor: 'me', comments: [comment(5, 'alice')] }]),
     wake,
   })
-  assert.equal(wake.calls.length, 1, '自己推的提交不许把自己叫醒')
-  assert.equal(entry.obs['pr:7/comment'].delivered.cursor, before, '没交付就不许推进水位')
+  assert.equal(wake.calls.length, 1, 'Un commit poussé par soi-même ne doit pas nous réveiller nous-mêmes')
+  assert.equal(entry.obs['pr:7/comment'].delivered.cursor, before, 'Sans livraison, ne pas faire avancer le watermark')
 })
 
-test('只有新 review（Request changes，无评论）→ 唤醒，且水位推进后不重复报', async () => {
+test('Seulement une nouvelle review (Request changes, sans commentaire) → réveil, et pas de re-signalement après l’avancée du watermark', async () => {
   const wake = fakeWake()
   const entry = entryOf()
   await mod.__test.pollPrOnce({}, entry, 300_000, null, {
@@ -253,16 +278,16 @@ test('只有新 review（Request changes，无评论）→ 唤醒，且水位推
     reviews: [{ id: 88, author: 'alice', state: 'CHANGES_REQUESTED', inlineCount: 3 }],
   }]
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(withReview), wake })
-  assert.equal(wake.calls.length, 2, 'review 也必须叫醒')
+  assert.equal(wake.calls.length, 2, 'Une review doit aussi réveiller')
   assert.match(wake.calls[1], /要求修改/, wake.calls[1])
   assert.match(wake.calls[1], /行内评论: 3 条/, wake.calls[1])
   assert.equal(parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor).reviewId, 88)
 
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(withReview), wake })
-  assert.equal(wake.calls.length, 2, '同一个 review 不许重复叫醒')
+  assert.equal(wake.calls.length, 2, 'Une même review ne doit pas réveiller en double')
 })
 
-test('老数字水位升级：不重报历史评论，但升级当轮新增的那条要唤醒', async () => {
+test('Mise à niveau d’un ancien watermark numérique : pas de re-signalement des commentaires historiques, mais le nouveau du tour de la mise à niveau doit réveiller', async () => {
   const wake = fakeWake()
   const entry = entryOf({
     seenComments: { 7: 5 },
@@ -277,17 +302,17 @@ test('老数字水位升级：不重报历史评论，但升级当轮新增的�
       },
     },
   })
-  // 5 是老的，6 是升级当轮刚到的新评论
+  // 5 est l’ancien, 6 est le nouveau commentaire arrivé au tour de la mise à niveau
   await mod.__test.pollPrOnce({}, entry, 300_000, null, {
     ...deps([{ number: 7, headOid: 'aaa1111', headAuthor: 'alice', comments: [comment(5, 'alice'), comment(6, 'alice')] }]),
     wake,
   })
-  assert.equal(wake.calls.length, 1, '有新增就要唤醒')
-  assert.match(wake.calls[0], /body 6/, '新评论必须带上：' + wake.calls[0])
-  assert.doesNotMatch(wake.calls[0], /body 5/, '老评论不许重报')
+  assert.equal(wake.calls.length, 1, 'S’il y a du neuf, il faut réveiller')
+  assert.match(wake.calls[0], /body 6/, 'Le nouveau commentaire doit être inclus : ' + wake.calls[0])
+  assert.doesNotMatch(wake.calls[0], /body 5/, 'Les anciens commentaires ne doivent pas être re-signalés')
 })
 
-test('老数字水位升级且没有新内容：不唤醒（否则每个已订阅 PR 都会刷一次）', async () => {
+test('Mise à niveau d’un ancien watermark numérique sans contenu neuf : pas de réveil (sinon chaque PR souscrite serait rafraîchie une fois)', async () => {
   const wake = fakeWake()
   const entry = entryOf({
     seenComments: { 7: 5 },
@@ -306,35 +331,36 @@ test('老数字水位升级且没有新内容：不唤醒（否则每个已订�
     ...deps([{ number: 7, headOid: 'aaa1111', headAuthor: 'alice', comments: [comment(5, 'alice')] }]),
     wake,
   })
-  assert.equal(wake.calls.length, 0, '只换了 cursor 格式，不许当成新动态')
-  assert.equal(parsePrCursor(entry.obs['pr:7/comment'].cursor).headOid, 'aaa1111', '升级后基线里要带上当前 sha')
+  assert.equal(wake.calls.length, 0, 'Seul le format du cursor a changé, ne pas prendre pour nouvelle activité')
+  assert.equal(parsePrCursor(entry.obs['pr:7/comment'].cursor).headOid, 'aaa1111', 'Après la mise à niveau, la base doit inclure le sha courant')
 })
 
-test('无评论也无 review 的 PR：首次订阅只建基线，之后对方推新 commit 必须唤醒', async () => {
-  // 红队审计 2026-12-01 P0：这条 PR 既没有讨论也没有评审，`changes === 0` 时若直接
-  // continue 就不会写 obs 行 → `seen.headOid` 永远是空串 → `commitChanged('', sha)` 恒 false
-  // → commit 通道对「只有代码」的 PR 永久失效。这恰恰是最常见形态。
+test('PR sans commentaire ni review : la première souscription ne fait qu’établir la base, puis un nouveau commit de l’autre doit réveiller', async () => {
+  // Audit red team 2026-12-01 P0 : cette PR n’a ni discussion ni revue ; si `changes === 0` passe
+  // directement en continue, la ligne obs n’est pas écrite → `seen.headOid` reste une chaîne vide
+  // pour toujours → `commitChanged('', sha)` est toujours false → le canal commit meurt pour de bon
+  // sur les PR « code seul ». C’est pourtant la forme la plus courante.
   const wake = fakeWake()
   const entry = entryOf()
   await mod.__test.pollPrOnce({}, entry, 300_000, null, {
     ...deps([{ number: 7, headOid: 'aaa1111', headAuthor: 'alice' }]),
     wake,
   })
-  assert.equal(wake.calls.length, 0, '首次订阅什么都没有，不该叫醒')
-  assert.ok(entry.obs['pr:7/comment'], '但必须建立基线，否则 commit 通道永远没有起点')
+  assert.equal(wake.calls.length, 0, 'Rien à la première souscription : ne doit pas réveiller')
+  assert.ok(entry.obs['pr:7/comment'], 'Mais la base doit être établie, sinon le canal commit n’aura jamais de point de départ')
   assert.equal(parsePrCursor(entry.obs['pr:7/comment'].cursor).headOid, 'aaa1111')
 
   await mod.__test.pollPrOnce({}, entry, 300_000, null, {
     ...deps([{ number: 7, headOid: 'bbb2222', headAuthor: 'alice' }]),
     wake,
   })
-  assert.equal(wake.calls.length, 1, '只有 commit 变化也必须叫醒（这就是 P0 的修复点）')
+  assert.equal(wake.calls.length, 1, 'Un changement de commit seul doit aussi réveiller (c’est le point corrigé du P0)')
   assert.match(wake.calls[0], /新 commit/)
 })
 
-test('升级当轮刚到的新 review 不能被当成基线吞掉', async () => {
-  // 红队审计 2026-12-01 P1：迁移基线如果拿「当前 review id」对齐，升级那轮刚到的
-  // Approve / Request changes 会被并进基线 → 永久丢失。
+test('Une nouvelle review arrivée au tour de la mise à niveau ne doit pas être avalée comme base', async () => {
+  // Audit red team 2026-12-01 P1 : si la base de migration s’aligne sur « l’id de review courant »,
+  // l’Approve / Request changes arrivé au tour de la mise à niveau sera fondu dans la base → perdu pour de bon.
   const wake = fakeWake()
   const entry = entryOf({
     seenComments: { 7: 5 },
@@ -357,14 +383,15 @@ test('升级当轮刚到的新 review 不能被当成基线吞掉', async () => 
     }]),
     wake,
   })
-  assert.equal(wake.calls.length, 1, '升级当轮到的 review 必须唤醒')
+  assert.equal(wake.calls.length, 1, 'La review arrivée au tour de la mise à niveau doit réveiller')
   assert.match(wake.calls[0], /已批准/, wake.calls[0])
 })
 
-test('v1 legacy 行（已处置）+ 升级当轮的新评论：必须唤醒，不许被 handled 吞掉', async () => {
-  // 正确性审计 2026-12-01 M1：legacy 行对齐时若传「在途最新值」，`observe()` 会把
-  // cursor / delivered / handled 一起写成最新 → decideWatermark 判 handled →
-  // 升级当轮刚到的那条评论永久丢失（主分支原来的 `legacyCursor: seenId` 是对的）。
+test('Ligne v1 legacy (traitée) + nouveau commentaire du tour de la mise à niveau : doit réveiller, avalé par handled interdit', async () => {
+  // Audit d’exactitude 2026-12-01 M1 : si l’alignement de la ligne legacy passe « la dernière valeur en
+  // cours », `observe()` écrit cursor / delivered / handled tous à la dernière valeur → decideWatermark
+  // juge handled → le commentaire arrivé au tour de la mise à niveau est perdu pour de bon
+  // (l’ancien `legacyCursor: seenId` de la branche principale était correct).
   const wake = fakeWake()
   const entry = entryOf({
     seenComments: { 7: 5 },
@@ -384,15 +411,15 @@ test('v1 legacy 行（已处置）+ 升级当轮的新评论：必须唤醒，�
     ...deps([{ number: 7, headOid: 'aaa1111', headAuthor: 'alice', comments: [comment(5, 'alice'), comment(6, 'alice')] }]),
     wake,
   })
-  assert.equal(wake.calls.length, 1, 'legacy 对齐不得吞掉当轮新评论')
+  assert.equal(wake.calls.length, 1, 'L’alignement legacy ne doit pas avaler le nouveau commentaire du tour')
   assert.match(wake.calls[0], /body 6/)
-  assert.doesNotMatch(wake.calls[0], /body 5/, '老评论仍不许重报')
+  assert.doesNotMatch(wake.calls[0], /body 5/, 'Les anciens commentaires ne doivent toujours pas être re-signalés')
 })
 
-test('升级后先 watch_pr_ack 再轮询：commit 通道要能补上基线并继续唤醒', async () => {
-  // 正确性审计 2026-12-01 m1：watch_pr_ack 只写 `p1:<评论>:<review>:-`（没有 sha），
-  // 若它发生在第一次轮询之前，`needsPrCursorMigration` 会因为「已经是 p1 格式」返回 false，
-  // 基线里永远没有 sha → 这条 PR 的 commit 通道永久失效。
+test('Après la mise à niveau, watch_pr_ack puis sondage : le canal commit doit pouvoir compléter la base et continuer à réveiller', async () => {
+  // Audit d’exactitude 2026-12-01 m1 : watch_pr_ack n’écrit que `p1:<commentaire>:<review>:-` (pas de sha) ;
+  // s’il a lieu avant le premier sondage, `needsPrCursorMigration` répond false « parce que c’est déjà du
+  // format p1 », la base n’aura jamais de sha → le canal commit de cette PR meurt pour de bon.
   const wake = fakeWake()
   const entry = entryOf({
     seenComments: { 7: 7 },
@@ -409,20 +436,21 @@ test('升级后先 watch_pr_ack 再轮询：commit 通道要能补上基线并�
   })
   const base = [{ number: 7, headOid: 'aaa1111', headAuthor: 'alice', comments: [comment(7, 'alice')] }]
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(base), wake })
-  assert.equal(wake.calls.length, 0, '首轮无新动态不该唤醒')
-  assert.equal(parsePrCursor(entry.obs['pr:7/comment'].cursor).headOid, 'aaa1111', '必须把 sha 补进基线')
+  assert.equal(wake.calls.length, 0, 'Premier tour sans activité neuve : ne doit pas réveiller')
+  assert.equal(parsePrCursor(entry.obs['pr:7/comment'].cursor).headOid, 'aaa1111', 'Le sha doit être ajouté à la base')
 
   await mod.__test.pollPrOnce({}, entry, 300_000, null, {
     ...deps([{ number: 7, headOid: 'bbb2222', headAuthor: 'alice', comments: [comment(7, 'alice')] }]),
     wake,
   })
-  assert.equal(wake.calls.length, 1, '补上基线之后对方再推 commit 必须能唤醒')
+  assert.equal(wake.calls.length, 1, 'Après que la base est complétée, un nouveau commit de l’autre doit pouvoir réveiller')
   assert.match(wake.calls[0], /新 commit/)
 })
 
-test('itemTrace 对 PR 行只暴露评论 id，不是 p1 复合串（面板时间线要能显示）', async () => {
-  // 正确性审计 2026-12-01 m2：`itemTrace` 绕过 seenComments 投影直接读 obs 行，
-  // 于是客户可见的水位变成 `p1:12:88:abc`，面板把它当时间戳展示。
+test('itemTrace n’expose pour une ligne PR que l’id du commentaire, pas la chaîne composite p1 (la chronologie du panneau doit pouvoir l’afficher)', async () => {
+  // Audit d’exactitude 2026-12-01 m2 : `itemTrace` lit la ligne obs directement en contournant la
+  // projection seenComments ; le watermark visible du client devient donc `p1:12:88:abc`,
+  // que le panneau affiche comme un horodatage.
   const { itemTrace } = await import('../lib/watch.js')
   const trace = itemTrace({
     repo: 'o/r',
@@ -435,10 +463,10 @@ test('itemTrace 对 PR 行只暴露评论 id，不是 p1 复合串（面板时�
       },
     },
   }, 7)
-  assert.equal(trace.seen, 12, '对外只给评论 id：' + JSON.stringify(trace.seen))
+  assert.equal(trace.seen, 12, 'Vers l’extérieur, ne donner que l’id du commentaire : ' + JSON.stringify(trace.seen))
 })
 
-test('截断场景：commit 与 review 已经整条写进消息，交付后不再重复', async () => {
+test('Scénario de troncature : commit et review déjà écrits en entier dans le message, pas de répétition après la livraison', async () => {
   const wake = fakeWake()
   const entry = entryOf()
   const comments = Array.from({ length: 12 }, (_, i) => comment(i + 1, 'alice'))
@@ -448,14 +476,14 @@ test('截断场景：commit 与 review 已经整条写进消息，交付后不�
   }]
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(rows), wake })
   const delivered = parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor)
-  assert.equal(delivered.commentId, 10, '评论只推进到展开的第 10 条')
-  assert.equal(delivered.reviewId, 90, 'review 整条已写进消息，可以推进')
+  assert.equal(delivered.commentId, 10, 'Les commentaires n’avancent que jusqu’au 10e déplié')
+  assert.equal(delivered.reviewId, 90, 'La review entière est déjà écrite dans le message, on peut avancer')
   assert.equal(delivered.headOid, 'aaa1111')
-  // 第二轮：只剩没展开的 11/12，review / commit 不该再出现
+  // Deuxième tour : il ne reste que les 11/12 non dépliés, review / commit ne doivent plus réapparaître
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(rows), wake })
   assert.equal(wake.calls.length, 2)
-  assert.doesNotMatch(wake.calls[1], /新 review/, 'review 已交付，不许重报')
-  assert.doesNotMatch(wake.calls[1], /新 commit/, 'sha 已交付，不许重报')
+  assert.doesNotMatch(wake.calls[1], /新 review/, 'La review est livrée, ne pas re-signaler')
+  assert.doesNotMatch(wake.calls[1], /新 commit/, 'Le sha est livré, ne pas re-signaler')
   assert.match(wake.calls[1], /body 11/)
 })
 test('Le suivi GitHub transmet en français le commentaire original, les consignes personnalisées et les métadonnées de routage', async () => {

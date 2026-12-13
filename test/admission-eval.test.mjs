@@ -30,7 +30,7 @@ function manualTimers() {
   }
 }
 
-test('Admission：确定性 gate reject 直接短路，模型接受也不能推翻', async () => {
+test('Admission : un reject déterministe du gate court-circuite ; un accept du modèle ne peut pas renverser', async () => {
   let modelCalls = 0
   const candidate = { id: 'trigger:1', body: 'do not run' }
   const before = structuredClone(candidate)
@@ -53,10 +53,10 @@ test('Admission：确定性 gate reject 直接短路，模型接受也不能推�
     error: null,
   })
   assert.equal(modelCalls, 0)
-  assert.deepEqual(candidate, before, '评估不得修改候选输入')
+  assert.deepEqual(candidate, before, 'L’évaluation ne doit pas modifier l’entrée candidate')
 })
 
-test('Admission：gate unknown 与非法返回均不放行，也不调用模型', async () => {
+test('Admission : gate unknown et retour invalide ne passent pas, et le modèle n’est pas appelé', async () => {
   let modelCalls = 0
   const assessment = async () => { modelCalls += 1; return 'accept' }
   const unknown = await evaluateAdmission({
@@ -76,7 +76,7 @@ test('Admission：gate unknown 与非法返回均不放行，也不调用模型'
   assert.equal(modelCalls, 0)
 })
 
-test('Admission：gate 放行后 assessment accept 给出完整两层结果并清理定时器', async () => {
+test('Admission : après passage du gate, assessment accept donne le résultat complet à deux niveaux et nettoie la minuterie', async () => {
   const timers = manualTimers()
   let receivedSignal
   let receivedGate
@@ -108,7 +108,7 @@ test('Admission：gate 放行后 assessment accept 给出完整两层结果并�
   assert.equal(timers.state.callback, null)
 })
 
-test('Admission：assessment reject 与 unknown 都保留各自语义', async () => {
+test('Admission : assessment reject et unknown conservent chacun leur sémantique', async () => {
   const rejected = await evaluateAdmission({
     gate: () => ({ allowed: true, reason: 'listed-author' }),
     assessment: async () => ({ disposition: 'reject', reason: 'discussion-only' }),
@@ -135,7 +135,7 @@ test('Admission：assessment reject 与 unknown 都保留各自语义', async ()
   })
 })
 
-test('Admission：gate 异常显式降级为 unknown，不吞错误且不进入模型', async () => {
+test('Admission : une anomalie du gate rétrograde explicitement en unknown, sans avaler l’erreur ni atteindre le modèle', async () => {
   let modelCalls = 0
   const failure = new Error('policy store unavailable')
   failure.code = 'POLICY_DOWN'
@@ -154,7 +154,7 @@ test('Admission：gate 异常显式降级为 unknown，不吞错误且不进入�
   assert.equal(modelCalls, 0)
 })
 
-test('Admission：模型异常显式降级，同时保留已通过的 gate 与原始错误', async () => {
+test('Admission : une anomalie du modèle rétrograde explicitement, en conservant le gate passé et l’erreur d’origine', async () => {
   const failure = new Error('model endpoint failed')
   failure.code = 'MODEL_DOWN'
   const out = await evaluateAdmission({
@@ -171,7 +171,7 @@ test('Admission：模型异常显式降级，同时保留已通过的 gate 与�
   assert.deepEqual(out.error, { name: 'Error', message: 'model endpoint failed', code: 'MODEL_DOWN' })
 })
 
-test('Admission：模型非法返回不会伪造接受，错误原因完整可见', async () => {
+test('Admission : un retour invalide du modèle ne fabrique pas un accept ; la raison d’erreur reste entièrement visible', async () => {
   const out = await evaluateAdmission({
     gate: () => true,
     assessment: async () => ({ disposition: 'definitely-accept' }),
@@ -186,7 +186,7 @@ test('Admission：模型非法返回不会伪造接受，错误原因完整可�
   assert.match(out.error.message, /assessment must return/)
 })
 
-test('Admission：超时返回 unknown + TimeoutError，发出取消并清理定时器', async () => {
+test('Admission : le timeout renvoie unknown + TimeoutError, émet l’annulation et nettoie la minuterie', async () => {
   const timers = manualTimers()
   let signal
   let rejectLate
@@ -218,12 +218,12 @@ test('Admission：超时返回 unknown + TimeoutError，发出取消并清理定
   assert.equal(signal.aborted, true)
   assert.equal(timers.state.cleared, true)
 
-  // 超时后的迟到 reject 也必须已被 Promise.race 接管，不能成为未处理拒绝。
+  // Un reject tardif après le timeout doit aussi être pris en charge par Promise.race ; il ne doit pas devenir une promesse rejetée non gérée.
   rejectLate(new Error('late model failure'))
   await new Promise((resolve) => setImmediate(resolve))
 })
 
-test('Admission：gate 放行但缺少模型端口时显式降级且不 fail-open', async () => {
+test('Admission : gate passé mais port modèle manquant — rétrogradation explicite sans fail-open', async () => {
   const out = await evaluateAdmission({ gate: () => true, timeoutMs: 0 })
   assert.equal(out.stage, 'assessment')
   assert.equal(out.disposition, 'unknown')

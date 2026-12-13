@@ -119,7 +119,7 @@ test('#149 : arrivée du premier ticket — firstRun disparaît dès qu\'il exis
   }
 })
 
-test('模块化路由：Ticket stop/resume 与 /state 投影真实连通', async () => {
+test('Routage modulaire : stop/resume du Ticket et projection /state réellement connectés', async () => {
   await mod.__test.recordRuntimeDelivery(
     { provider: 'github', repo: 'o/r', sessionId: 'session-a', workdir: '/tmp/work' },
     { number: 1, key: 'issue:1', title: 'Ticket', updated_at: '2026-11-22T00:00:00Z' },
@@ -136,7 +136,7 @@ test('模块化路由：Ticket stop/resume 与 /state 投影真实连通', async
   assert.equal(state.json().modular.records.counts.assigned, 1)
 })
 
-test('模块化路由：draft 保存/清空与 Outbox 空队列 flush', async () => {
+test('Routage modulaire : sauvegarde/vidage du draft et flush d’une file Outbox vide', async () => {
   const saved = await call('/session-superagent/draft', 'POST', { ticketId: 'ticket:github:o/r#1', body: 'reply draft', revision: 0 })
   assert.equal(saved.status, 200)
   assert.equal(saved.json().draft.dirty, true)
@@ -149,7 +149,7 @@ test('模块化路由：draft 保存/清空与 Outbox 空队列 flush', async ()
   assert.equal(flushed.json().failed, 0)
 })
 
-test('watch_start 显式 executionMode=worker 才创建 worker 守，默认仍 inline', async () => {
+test('watch_start : un watcher worker n’est créé qu’avec executionMode=worker explicite ; inline par défaut', async () => {
   const start = tools.find((tool) => tool.name === 'watch_start')
   await start.execute({ repo: 'o/worker', executionMode: 'worker' })
   await start.execute({ repo: 'o/inline' })
@@ -161,7 +161,7 @@ test('watch_start 显式 executionMode=worker 才创建 worker 守，默认仍 i
   assert.match(invalid.error, /inline or worker/)
 })
 
-test('draft 旧 revision 409，成功保存推进 revision 且不被旧标签页覆盖', async () => {
+test('draft : révision obsolète → 409 ; une sauvegarde réussie fait avancer la révision sans être écrasée par un vieil onglet', async () => {
   const before = await call('/session-superagent/draft?scope=global')
   assert.equal(before.status, 200)
   const revision = before.json().draft?.revision ?? 0
@@ -177,7 +177,7 @@ test('draft 旧 revision 409，成功保存推进 revision 且不被旧标签页
   assert.equal(latest.json().draft.value.body, 'client-C')
 })
 
-test('inline resume 会话缺失返回 409，Ticket 保持 ended 可重试', async () => {
+test('inline resume : session absente → 409 ; le Ticket reste ended et peut être réessayé', async () => {
   await mod.__test.recordRuntimeDelivery(
     { provider: 'github', repo: 'o/r', sessionId: 'session-a', workdir: '/tmp/work' },
     { number: 99, key: 'issue:99', title: 'Missing', updated_at: '2026-11-22T00:00:00Z' },
@@ -197,7 +197,7 @@ test('inline resume 会话缺失返回 409，Ticket 保持 ended 可重试', asy
   }
 })
 
-test('inline resume busy 后 queued 不回滚，空闲后真实投递且不重复', async () => {
+test('inline resume : après busy, le statut queued n’est pas rebobiné ; livraison réelle une fois libre, sans doublon', async () => {
   await mod.__test.recordRuntimeDelivery(
     { provider: 'github', repo: 'o/r', sessionId: 'session-a', workdir: '/tmp/work' },
     { number: 100, key: 'issue:100', title: 'Busy', updated_at: '2026-11-22T00:00:00Z' },
@@ -218,7 +218,7 @@ test('inline resume busy 后 queued 不回滚，空闲后真实投递且不重�
   assert.equal(mod.__test.readState().tickets['ticket:github:o/r#100'].status, 'assigned')
 })
 
-test('worker pause/resume-processing 持久化并反映到 /state', async () => {
+test('worker pause/resume-processing : persisté et reflété dans /state', async () => {
   const paused = await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
   assert.equal(paused.status, 200)
   assert.equal(paused.json().paused, true)
@@ -406,7 +406,7 @@ test('#89 : deux reprises avec le même eventId produisent un seul message ; un 
   assert.match(prompts[2], /resume two/)
 })
 
-test('worker #110: a stopped assignment never hands its queued prompt to its replacement', async (t) => {
+test('worker #110 : une affectation arrêtée ne confie jamais son prompt en file à son remplaçante', async (t) => {
   const entry = { provider: 'fake', repo: 'o/worker-generation', sessionId: agent.id, workdir: dir, executionMode: 'worker' }
   const item = { number: 1, title: 'Lifecycle', body: 'old issue body', updated_at: '2026-11-22T00:00:00Z' }
   const prompts = []
@@ -446,7 +446,7 @@ test('worker #110: a stopped assignment never hands its queued prompt to its rep
   ])
 })
 
-test('worker #110: processing pause preserves the same assignment and its pending message', async (t) => {
+test('worker #110 : la pause du traitement préserve la même affectation et son message en attente', async (t) => {
   const { entry, ticket, assignment } = await recordTicket('o/worker-pause-only', 'worker')
   const prompts = []
   ctx.sessionController = { async resolveAgent() {
@@ -476,7 +476,7 @@ test('worker #110: processing pause preserves the same assignment and its pendin
   assert.equal(mod.__test.readState().tickets[ticket.id].assignmentId, assignment.id)
 })
 
-test('worker #110: legacy rows with an ambiguous generation are not adopted by a replacement', async (t) => {
+test('worker #110 : les lignes héritées à génération ambiguë ne sont pas adoptées par un remplaçant', async (t) => {
   const { ticket, assignment } = await recordTicket('o/worker-legacy-generation', 'worker')
   const { ticket: firstTicket } = await recordTicket('o/worker-legacy-first', 'worker')
   const prompts = []
@@ -485,7 +485,7 @@ test('worker #110: legacy rows with an ambiguous generation are not adopted by a
   } }
   t.after(() => { delete ctx.sessionController })
 
-  // Simulate outbox rows written before assignmentId existed, including a retry at the head.
+  // Simuler des lignes outbox écrites avant l’existence de assignmentId, y compris un retry en tête.
   const state = mod.__test.readState()
   const at = new Date().toISOString()
   const legacy = (ticketId, body) => ({
@@ -514,7 +514,7 @@ test('worker #110: legacy rows with an ambiguous generation are not adopted by a
 })
 
 for (const stop of [false, true]) {
-  test(`worker #110: pause ${stop ? 'with a replacement' : 'without a stop'} while resolving a claimed prompt`, async (t) => {
+  test(`worker #110 : pause ${stop ? 'avec remplaçante' : 'sans arrêt'} pendant la résolution d’un prompt réclamé`, async (t) => {
     const { entry, ticket, assignment } = await recordTicket('o/worker-in-flight-' + stop, 'worker')
     const entered = Promise.withResolvers()
     const release = Promise.withResolvers()
@@ -522,7 +522,7 @@ for (const stop of [false, true]) {
     let resolves = 0
     ctx.sessionController = { async resolveAgent(sessionId) {
       assert.equal(sessionId, assignment.sessionId)
-      if (++resolves === 2) { // start() resolved; prompt() is awaiting its own host handle.
+      if (++resolves === 2) { // start() résolu ; prompt() attend sa propre poignée hôte.
         entered.resolve()
         await release.promise
       }
@@ -531,7 +531,7 @@ for (const stop of [false, true]) {
     t.after(() => { delete ctx.sessionController })
 
     const inFlight = mod.__test.deliverWorkerItem(ctx, entry, { number: 1, updated_at: '2026-11-23T00:00:00Z' }, 'claimed original prompt')
-    // Fail rather than wait forever if the host is never reached.
+    // Échouer plutôt qu’attendre indéfiniment si l’hôte n’est jamais atteint.
     await Promise.race([entered.promise, inFlight.then(() => assert.fail('expected a claimed send'))])
     try {
       assert.equal(mod.__test.readState().outbox.find((message) => message.ticketId === ticket.id).status, 'sending')
@@ -561,7 +561,7 @@ for (const stop of [false, true]) {
   })
 }
 
-test('模块化写路由拒绝跨站请求', async () => {
+test('Le routage d’écriture modulaire refuse les requêtes cross-site', async () => {
   const res = await call('/session-superagent/outbox', 'POST', {}, 'https://evil.example')
   assert.equal(res.status, 403)
 })
@@ -695,7 +695,7 @@ test('#96 : une clôture locale en échec ne masque pas un succès précédent',
 })
 
 for (const [assignedMode, watcherMode] of [['worker', 'inline'], ['inline', 'worker']]) {
-  test(`ACK #112: ${assignedMode} → ${watcherMode} follows the persisted assignment`, async (t) => {
+  test(`ACK #112 : ${assignedMode} → ${watcherMode} suit l’affectation persistée`, async (t) => {
     const repo = 'o/ack-' + assignedMode
     const { entry, ticket, assignment } = await recordTicket(repo, assignedMode)
     const id = repo + '#' + agent.id
@@ -724,7 +724,7 @@ for (const [assignedMode, watcherMode] of [['worker', 'inline'], ['inline', 'wor
   })
 }
 
-test('Stop #113: retrying a real CAS conflict cancels the worker only once', async (t) => {
+test('Stop #113 : réessayer un vrai conflit CAS n’annule le worker qu’une seule fois', async (t) => {
   const { ticket, assignment } = await recordTicket('o/cas-stop', 'worker')
   const version = mod.__test.readState().modularVersion
   const cancels = []
@@ -734,7 +734,7 @@ test('Stop #113: retrying a real CAS conflict cancels the worker only once', asy
       return { agent: { cancel(reason) {
         cancels.push(reason.reason)
         if (cancels.length === 1) {
-          // Commit another modular change while stop is awaiting the host port.
+          // Committer un autre changement modulaire pendant que stop attend le port hôte.
           const written = mod.__test.commitModularState(version, (disk) => ({ ...disk, executorPaused: true }))
           assert.equal(written.modularVersion, version + 1)
           assert.equal(written.writeError, undefined)
@@ -759,7 +759,7 @@ test('Stop #113: retrying a real CAS conflict cancels the worker only once', asy
   assert.deepEqual(cancels, ['human-stop'])
 })
 
-test('Stop #113: a cancellation error leaves the assignment active and can be retried', async (t) => {
+test('Stop #113 : une erreur d’annulation laisse l’affectation active et peut être réessayée', async (t) => {
   const { ticket } = await recordTicket('o/error-stop', 'worker')
   let cancels = 0
   ctx.sessionController = {
@@ -785,7 +785,7 @@ test('Stop #113: a cancellation error leaves the assignment active and can be re
   assertTicketState(ticket, 'ended', 'human-stop')
 })
 
-test('Stop #113: reports a failed commit rather than claiming the ticket ended', async (t) => {
+test('Stop #113 : signale un commit en échec au lieu d’affirmer que le ticket est terminé', async (t) => {
   const { ticket } = await recordTicket('o/write-error-stop', 'worker')
   const version = mod.__test.readState().modularVersion
   let cancels = 0

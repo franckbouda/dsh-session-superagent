@@ -1,10 +1,13 @@
-// GitLab 适配层的单元测试：不联网，全部用假 fetch。
+// Tests unitaires de la couche d’adaptation GitLab : pas de réseau, tout passe par un faux fetch.
 //
-// 为什么要有：GitLab 与 GitHub 的条目形状不同（author 不是 user、description 不是 body、
-// iid 不是 number、评论走 notes 且与系统注记混排、PRIVATE-TOKEN 认证、x-next-page 翻页）。
-// 归一化写错的话，下游的筛选/唤醒逻辑会静默失效 —— 这正是「看起来有数据，但永远不叫醒」那类 bug。
+// Pourquoi : les entrées GitLab et GitHub ont des formes différentes (author n’est pas user, description
+// n’est pas body, iid n’est pas number, les commentaires passent par notes mélangés aux notes système,
+// authentification PRIVATE-TOKEN, pagination x-next-page). Si la normalisation est fausse, la logique
+// aval de filtrage/réveil tombe en panne en silence — ce sont exactement les bugs « les données sont là
+// mais jamais de réveil ».
 //
-// 夹具取自 2026-12-07 gitlab.com 公开 API 真机响应 + 官方文档 doc/api/notes 示例（issue #7）。
+// Les fixtures proviennent des réponses réelles de l’API publique gitlab.com du 2026-12-07 + les exemples
+// de la doc officielle doc/api/notes (issue #7).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -14,9 +17,10 @@ import {
   gitlabWhoami, gitlabRepo, getGitlabItem, mapGitlabRepoAccess,
   DEFAULT_ACK_LABEL_GITLAB, isValidGitlabLabel, suggestGitlabLabel, ensureGitlabLabel, gitlabHasLabel, gitlabLabels,
   listGitlabMrPs, fetchGitlabMrComments, fetchGitlabMrApprovals, fetchGitlabMrPipeline,
+  gitlabApproverKeys, pickNewApprovals, gitlabApproverFp,
 } from '../lib/gitlab.js'
 
-// 真机形状（gitlab-com/www-gitlab-com issue 35366，2026-12-07 实测）
+// Forme réelle (gitlab-com/www-gitlab-com issue 35366, mesurée le 2026-12-07)
 const gitlabIssue = (over = {}) => ({
   id: 177956629, iid: 35366, project_id: 5,
   title: 'Add GitLab connector', description: '正文内容',
@@ -30,7 +34,7 @@ const gitlabIssue = (over = {}) => ({
   ...over,
 })
 
-// 真机形状（doc/api/notes 示例：body / author.username / system / created_at）
+// Forme réelle (exemple doc/api/notes : body / author.username / system / created_at)
 const gitlabNote = (over = {}) => ({
   id: 305, body: 'Text of the comment',
   author: { id: 1, username: 'pipin', name: 'Pip', state: 'active' },
@@ -43,59 +47,59 @@ const okRes = (data, headers = {}) => ({ ok: true, status: 200, text: async () =
 const errRes = (status, body = 'boom') => ({ ok: false, status, text: async () => body })
 const created201 = () => ({ ok: true, status: 201, text: async () => '{}' })
 
-test('GitLab state 归一：opened 算开着，closed/merged/locked 算关闭；坏输入不抛', () => {
+test('Normalisation de l’état GitLab : opened compte comme ouvert, closed/merged/locked comme fermé ; les mauvaises entrées ne lancent pas', () => {
   assert.equal(normalizeGitlabState('opened'), 'open')
   assert.equal(normalizeGitlabState('closed'), 'closed')
-  assert.equal(normalizeGitlabState('merged'), 'closed', 'MR merged 也算关闭（为 #9 留的口径）')
+  assert.equal(normalizeGitlabState('merged'), 'closed', 'Une MR merged compte aussi comme fermée (critère réservé à #9)')
   assert.equal(normalizeGitlabState('locked'), 'closed')
-  // 反向：坏输入不抛、回落 open
+  // En sens inverse : les mauvaises entrées ne lancent pas, repli sur open
   assert.equal(normalizeGitlabState(undefined), 'open')
   assert.equal(normalizeGitlabState(''), 'open')
   assert.equal(normalizeGitlabState('whatever'), 'open')
 })
 
-test('GitLab issue 归一成下游认识的形状（真机夹具：author/description/iid/scoped 标签）', () => {
+test('Une issue GitLab est normalisée dans la forme que lisent les consommateurs aval (fixture réelle : author/description/iid/labels à portée)', () => {
   const issue = normalizeGitlabItem(gitlabIssue())
-  assert.equal(issue.number, '35366', 'iid 是给人看的编号，统一成字符串')
+  assert.equal(issue.number, '35366', 'iid est le numéro visible par les humains, uniformisé en chaîne')
   assert.equal(issue.title, 'Add GitLab connector')
-  assert.equal(issue.body, '正文内容', 'description → body（GitLab 没有 body 字段）')
+  assert.equal(issue.body, '正文内容', 'description → body (GitLab n’a pas de champ body)')
   assert.equal(issue.state, 'open')
-  assert.equal(issue.state_reason, null, 'GitLab 没有 state_reason')
-  assert.equal(issue.user.login, 'dbiryukov', 'author.username → user.login（GitLab 没有 user 字段）')
-  assert.deepEqual(issue.labels.map((l) => l.name), ['automation:ml', 'type::maintenance'], 'scoped 标签原样保留')
-  assert.deepEqual(issue.assignees, [{ login: 'dbiryukov' }], 'assignees[] 用户对象 → [{login}]')
+  assert.equal(issue.state_reason, null, 'GitLab n’a pas de state_reason')
+  assert.equal(issue.user.login, 'dbiryukov', 'author.username → user.login (GitLab n’a pas de champ user)')
+  assert.deepEqual(issue.labels.map((l) => l.name), ['automation:ml', 'type::maintenance'], 'Les labels à portée sont conservés tels quels')
+  assert.deepEqual(issue.assignees, [{ login: 'dbiryukov' }], 'Les objets utilisateur assignees[] → [{login}]')
   assert.equal(issue.comments, 64, 'user_notes_count → comments')
   assert.equal(issue.html_url, 'https://gitlab.com/gitlab-com/www-gitlab-com/-/work_items/35366', 'web_url → html_url')
   assert.equal(issue.updated_at, '2026-12-07T19:48:32.616Z')
 })
 
-test('归一的逆情况：缺 author/iid/labels 不抛，编号回退 id，空输入也安全', () => {
+test('Cas inverse de la normalisation : author/iid/labels manquants ne lancent pas, le numéro retombe sur id, l’entrée vide est sûre', () => {
   const bare = normalizeGitlabItem({ id: 99, title: 't', state: 'closed' })
-  assert.equal(bare.number, '99', 'iid 缺失时回退 id')
+  assert.equal(bare.number, '99', 'Retombée sur id quand iid manque')
   assert.equal(bare.user.login, '?')
   assert.deepEqual(bare.labels, [])
   assert.deepEqual(bare.assignees, [])
   assert.equal(bare.body, '')
   assert.equal(bare.state, 'closed')
-  assert.equal(bare.comments, undefined, 'user_notes_count 缺失时不编字段')
+  assert.equal(bare.comments, undefined, 'Aucun champ inventé quand user_notes_count manque')
   const empty = normalizeGitlabItem(null)
   assert.equal(empty.number, '')
   assert.equal(empty.state, 'open')
 })
 
-test('issue 列表按 updated_at 倒序；非数组输入不抛', () => {
+test('La liste d’issues est triée par updated_at décroissant ; les entrées non tableaux ne lancent pas', () => {
   const list = normalizeGitlabList([
     gitlabIssue({ iid: 1, updated_at: '2026-12-01T00:00:00Z' }),
     gitlabIssue({ iid: 2, updated_at: '2026-12-03T00:00:00Z' }),
     gitlabIssue({ iid: 3, updated_at: '2026-12-02T00:00:00Z' }),
   ])
   assert.equal(list.length, 3)
-  assert.deepEqual(list.map((i) => i.number), ['2', '3', '1'], '最近更新的排前面')
-  assert.deepEqual(normalizeGitlabList(null), [], '非数组输入 → 空列表，不抛 TypeError')
+  assert.deepEqual(list.map((i) => i.number), ['2', '3', '1'], 'Le plus récemment mis à jour passe en premier')
+  assert.deepEqual(normalizeGitlabList(null), [], 'Entrée non tableau → liste vide, pas de TypeError')
   assert.deepEqual(normalizeGitlabList('nope'), [])
 })
 
-test('拉列表：URL 形状（state=all、order_by=updated_at、per_page、page）与 private-token 头', async () => {
+test('Récupération de liste : forme de l’URL (state=all, order_by=updated_at, per_page, page) et en-tête private-token', async () => {
   const seen = []
   const fetchImpl = async (url, init) => {
     seen.push({ url, init })
@@ -104,20 +108,20 @@ test('拉列表：URL 形状（state=all、order_by=updated_at、per_page、page
   const out = await listGitlabItems({ repo: 'gitlab-com/www-gitlab-com', token: 'glpat-x', perPage: 30, fetchImpl })
   assert.equal(out.ok, true)
   assert.equal(seen.length, 1)
-  assert.ok(seen[0].url.startsWith(GITLAB_API + '/projects/gitlab-com%2Fwww-gitlab-com/issues?'), 'URL 形状要对：' + seen[0].url)
-  assert.ok(seen[0].url.includes('state=all'), 'state=all：开着的和关着的都要')
+  assert.ok(seen[0].url.startsWith(GITLAB_API + '/projects/gitlab-com%2Fwww-gitlab-com/issues?'), 'La forme de l’URL doit être correcte : ' + seen[0].url)
+  assert.ok(seen[0].url.includes('state=all'), 'state=all : les ouvertes et les fermées doivent toutes deux être incluses')
   assert.ok(seen[0].url.includes('order_by=updated_at&sort=desc'))
   assert.ok(seen[0].url.includes('per_page=30'))
   assert.ok(seen[0].url.includes('page=1'))
-  assert.equal(seen[0].init.headers['private-token'], 'glpat-x', 'GitLab 认证头是 private-token')
-  assert.equal(seen[0].init.headers.authorization, undefined, '别用 GitHub/Gitee 的认证头')
-  // 子组路径也要 URL-encoded
+  assert.equal(seen[0].init.headers['private-token'], 'glpat-x', 'L’en-tête d’authentification GitLab est private-token')
+  assert.equal(seen[0].init.headers.authorization, undefined, 'Ne pas utiliser les en-têtes d’authentification de GitHub/Gitee')
+  // Les chemins de sous-groupe doivent aussi être URL-encodés
   const seen2 = []
   await listGitlabItems({ repo: 'group/sub/proj', fetchImpl: async (url) => { seen2.push(url); return okRes([]) } })
-  assert.ok(seen2[0].includes('/projects/group%2Fsub%2Fproj/issues?'), '子组路径 URL-encoded：' + seen2[0])
+  assert.ok(seen2[0].includes('/projects/group%2Fsub%2Fproj/issues?'), 'Chemin de sous-groupe URL-encodé : ' + seen2[0])
 })
 
-test('拉列表：x-next-page 头翻页，翻完为止', async () => {
+test('Récupération de liste : pagination par l’en-tête x-next-page, jusqu’à épuisement', async () => {
   const pages = []
   const fetchImpl = async (url) => {
     const page = Number(new URL(url).searchParams.get('page'))
@@ -127,12 +131,12 @@ test('拉列表：x-next-page 头翻页，翻完为止', async () => {
     return okRes([])
   }
   const out = await listGitlabItems({ repo: 'o/r', perPage: 1, fetchImpl })
-  assert.deepEqual(pages, [1, 2], '有 x-next-page 就继续翻')
+  assert.deepEqual(pages, [1, 2], 'Tant qu’il y a un x-next-page, on continue de paginer')
   assert.equal(out.items.length, 2)
-  assert.equal(out.truncated, false, '翻完了就不算截断')
+  assert.equal(out.truncated, false, 'Une pagination épuisée n’est pas une troncature')
 })
 
-test('拉列表：第 1 页失败 → 整体失败带状态码；第 2 页失败 → truncated 如实上报（G3）', async () => {
+test('Récupération de liste : échec de la page 1 → échec global avec le code de statut ; échec de la page 2 → truncated signalé honnêtement (G3)', async () => {
   const out1 = await listGitlabItems({ repo: 'o/r', fetchImpl: async () => errRes(401, '{"message":"401 Unauthorized"}') })
   assert.equal(out1.ok, false)
   assert.equal(out1.status, 401)
@@ -144,24 +148,24 @@ test('拉列表：第 1 页失败 → 整体失败带状态码；第 2 页失败
     return errRes(500)
   }
   const out2 = await listGitlabItems({ repo: 'o/r', perPage: 1, fetchImpl })
-  assert.equal(out2.ok, true, '第 1 页成功：返回拿到的部分')
+  assert.equal(out2.ok, true, 'Page 1 réussie : la partie récupérée est renvoyée')
   assert.equal(out2.items.length, 1)
-  assert.equal(out2.truncated, true, '第 2 页失败：数据不全，不能当完整水位推进')
+  assert.equal(out2.truncated, true, 'Page 2 en échec : données incomplètes, impossible de les faire avancer comme curseur complet')
 })
 
-test('拉列表：10 页上限 → truncated（翻到上限仍有下一页）', async () => {
+test('Récupération de liste : plafond de 10 pages → truncated (une page suivante existe encore au plafond)', async () => {
   const fetchImpl = async (url) => {
     const page = Number(new URL(url).searchParams.get('page'))
     return okRes([gitlabIssue({ iid: page })], { 'x-next-page': String(page + 1) })
   }
   const out = await listGitlabItems({ repo: 'o/r', perPage: 1, fetchImpl })
-  assert.equal(out.items.length, 10, '最多翻 10 页')
-  assert.equal(out.truncated, true, '到上限仍有下一页 → 报 truncated，不许静默截断')
+  assert.equal(out.items.length, 10, '10 pages de pagination au maximum')
+  assert.equal(out.truncated, true, 'Page suivante encore présente au plafond → truncated signalé, troncature silencieuse interdite')
 })
 
-test('最后评论：sort=desc 取第一条人工评论（跳过 system notes）；self 判定；URL 带 activity_filter 与显式 desc（#32）', async () => {
-  // #32：请求 sort=desc（最新在前），直接取第一条非系统注记。
-  // 夹具按 desc 时服务器返回的顺序排列：最新的（id 4）在最前。
+test('Dernier commentaire : sort=desc prend le premier commentaire humain (system notes sautées) ; détection self ; l’URL porte activity_filter et desc explicite (#32)', async () => {
+  // #32 : demande sort=desc (le plus récent d’abord), prend directement la première note non système.
+  // Les fixtures sont classées dans l’ordre renvoyé par le serveur en desc : la plus récente (id 4) en premier.
   const notes = [
     gitlabNote({ id: 4, system: false, body: 'last', author: { username: 'bob' }, created_at: '2026-12-04T00:00:00Z' }),
     gitlabNote({ id: 3, system: true, body: 'closed', created_at: '2026-12-03T00:00:00Z' }),
@@ -171,31 +175,31 @@ test('最后评论：sort=desc 取第一条人工评论（跳过 system notes）
   const seen = []
   const fetchImpl = async (url) => { seen.push(url); return okRes(notes) }
   const last = await fetchGitlabLastComment({ repo: 'o/r', item: { number: '35366' }, selfLogin: 'bob', fetchImpl })
-  assert.equal(last.login, 'bob', 'system notes 不算评论；desc 下第一条人工注记就是最新的一条')
+  assert.equal(last.login, 'bob', 'Les system notes ne comptent pas comme commentaires ; en desc, la première note humaine est la plus récente')
   assert.equal(last.at, '2026-12-04T00:00:00Z')
   assert.equal(last.self, true)
   const other = await fetchGitlabLastComment({ repo: 'o/r', item: { number: '35366' }, selfLogin: 'alice', fetchImpl })
-  assert.equal(other.self, false, '最后一条是 bob 留的，alice 不是 self')
+  assert.equal(other.self, false, 'Le dernier commentaire est de bob, alice n’est pas self')
   assert.ok(seen[0].includes('/projects/o%2Fr/issues/35366/notes?'), seen[0])
-  assert.ok(seen[0].includes('activity_filter=only_comments'), '只请求人工评论')
-  assert.ok(seen[0].includes('sort=desc&order_by=created_at'), '最新评论就在 desc 的第 1 页（#32）')
+  assert.ok(seen[0].includes('activity_filter=only_comments'), 'Ne demande que les commentaires humains')
+  assert.ok(seen[0].includes('sort=desc&order_by=created_at'), 'Le commentaire le plus récent se trouve en page 1 de desc (#32)')
 })
 
-test('最后评论：withStatus 区分「请求失败」与「没有评论」（水位安全）', async () => {
+test('Dernier commentaire : withStatus distingue « échec de la requête » et « aucun commentaire » (sécurité du curseur)', async () => {
   const failed = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl: async () => errRes(401) })
   assert.equal(failed.ok, false)
-  assert.equal(failed.status, 401, '失败绝不能被当成「没有新评论」推进水位')
+  assert.equal(failed.status, 401, 'Un échec ne doit jamais être compté comme « aucun nouveau commentaire » pour faire avancer le curseur')
 
   const empty = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl: async () => okRes([]) })
   assert.equal(empty.ok, true)
-  assert.equal(empty.comment, null, '空列表 → comment: null')
+  assert.equal(empty.comment, null, 'Liste vide → comment: null')
 
   const onlySystem = await fetchGitlabLastComment({ repo: 'o/r', item: { number: 1 }, withStatus: true, fetchImpl: async () => okRes([gitlabNote({ system: true })]) })
   assert.equal(onlySystem.ok, true)
-  assert.equal(onlySystem.comment, null, '只有系统注记 → 当没有人评论')
+  assert.equal(onlySystem.comment, null, 'Seules des notes système → considéré comme personne n’a commenté')
 
   const noNumber = await fetchGitlabLastComment({ repo: 'o/r', item: {}, withStatus: true, fetchImpl: async () => okRes([]) })
-  assert.equal(noNumber.ok, false, '缺编号 → 报错')
+  assert.equal(noNumber.ok, false, 'Numéro manquant → erreur')
 })
 
 // ---------------------------------------------------------------------------
@@ -305,20 +309,20 @@ test('#32 garde : fetchGitlabMrComments (collecte tout) >1000 notes → truncate
   assert.equal(res.truncated, true, '>1000 notes : plafond atteint → truncated honnête')
 })
 
-test('评论列表：内部形状 {id, body, user.login, created_at}，system 被过滤', async () => {
+test('Liste de commentaires : forme interne {id, body, user.login, created_at}, les system sont filtrés', async () => {
   const notes = [
     gitlabNote({ id: 11, system: false, body: 'hello', author: { username: 'alice' }, created_at: '2026-12-01T00:00:00Z' }),
     gitlabNote({ id: 12, system: true, body: 'moved' }),
   ]
   const out = await fetchGitlabItemComments({ repo: 'o/r', number: '35366', fetchImpl: async () => okRes(notes) })
   assert.equal(out.ok, true)
-  assert.equal(out.comments.length, 1, '系统注记被过滤')
+  assert.equal(out.comments.length, 1, 'Les notes système sont filtrées')
   assert.deepEqual(out.comments[0], { id: 11, body: 'hello', user: { login: 'alice' }, created_at: '2026-12-01T00:00:00Z' })
   const noNumber = await fetchGitlabItemComments({ repo: 'o/r', number: '', fetchImpl: async () => okRes([]) })
   assert.equal(noNumber.ok, false)
 })
 
-test('写评论：POST /issues/:iid/notes，body 参数；token 进 private-token 头，缺 token 不发该头', async () => {
+test('Écrire un commentaire : POST /issues/:iid/notes, paramètre body ; le token va dans l’en-tête private-token, sans token l’en-tête n’est pas envoyé', async () => {
   let captured = null
   const res = await addGitlabComment({ repo: 'o/r', token: 'glpat-x', number: '35366', body: '已处理', fetchImpl: async (url, init) => { captured = { url, init }; return created201() } })
   assert.equal(res.ok, true)
@@ -328,21 +332,21 @@ test('写评论：POST /issues/:iid/notes，body 参数；token 进 private-toke
   assert.equal(captured.init.headers['private-token'], 'glpat-x')
   let captured2 = null
   await addGitlabComment({ repo: 'o/r', number: 1, body: 'x', fetchImpl: async (url, init) => { captured2 = init; return created201() } })
-  assert.equal(captured2.headers['private-token'], undefined, '缺 token 时不发认证头')
+  assert.equal(captured2.headers['private-token'], undefined, 'Sans token, l’en-tête d’authentification n’est pas envoyé')
 })
 
-test('打标签：PUT /issues/:iid，body { add_labels: name }（增量追加；绝不发 labels 键——那是全量替换）（#26）', async () => {
+test('Poser un label : PUT /issues/:iid, body { add_labels: name } (ajout incrémental ; la clé labels n’est jamais envoyée — c’est un remplacement total) (#26)', async () => {
   let captured = null
   const res = await addGitlabLabel({ repo: 'o/r', token: 't', number: 7, label: '  主理鱼:已处理  ', fetchImpl: async (url, init) => { captured = { url, init }; return created201() } })
   assert.equal(res.ok, true)
-  // #26：GitLab 没有 POST .../issues/:iid/labels 路由（404）——文档化的增量路由是
-  // PUT /projects/:id/issues/:issue_iid + add_labels。路径不带 /labels 后缀。
-  assert.ok(captured.url.endsWith('/projects/o%2Fr/issues/7'), 'PUT 路径到 issue 为止（无 /labels）：' + captured.url)
+  // #26 : GitLab n’a pas de route POST .../issues/:iid/labels (404) — la route incrémentale documentée est
+  // PUT /projects/:id/issues/:issue_iid + add_labels. Le chemin n’a pas de suffixe /labels.
+  assert.ok(captured.url.endsWith('/projects/o%2Fr/issues/7'), 'Le chemin PUT s’arrête à l’issue (sans /labels) : ' + captured.url)
   assert.equal(captured.init.method, 'PUT')
   const body = JSON.parse(captured.init.body)
-  assert.deepEqual(body, { add_labels: '主理鱼:已处理' }, 'add_labels = 字符串，标签名 trim')
-  assert.equal('labels' in body, false, 'labels 键是 PUT 全量替换：会清掉现有标签，禁用')
-  // API 错误（403/404）→ 结构化 {ok:false}，不抛
+  assert.deepEqual(body, { add_labels: '主理鱼:已处理' }, 'add_labels = chaîne, nom de label trimé')
+  assert.equal('labels' in body, false, 'La clé labels est un remplacement total en PUT : elle efface les labels existants, interdite')
+  // Erreurs API (403/404) → {ok:false} structuré, pas de throw
   const forbidden = await addGitlabLabel({ repo: 'o/r', number: 7, label: 'x', fetchImpl: async () => errRes(403, '403 Forbidden') })
   assert.equal(forbidden.ok, false)
   assert.equal(forbidden.status, 403)
@@ -350,10 +354,10 @@ test('打标签：PUT /issues/:iid，body { add_labels: name }（增量追加；
   assert.equal(notFound.ok, false)
   assert.equal(notFound.status, 404)
   const empty = await addGitlabLabel({ repo: 'o/r', number: 7, label: '   ', fetchImpl: async () => created201() })
-  assert.equal(empty.ok, false, '空标签名 → 报错，不发请求')
+  assert.equal(empty.ok, false, 'Nom de label vide → erreur, aucune requête émise')
 })
 
-test('whoami / repo / 单条 issue：URL 与归一', async () => {
+test('whoami / repo / issue unique : URL et normalisation', async () => {
   const urls = []
   const f = async (url) => { urls.push(url); return okRes({ id: 1, username: 'me' }) }
   await gitlabWhoami({ token: 't', fetchImpl: f })
@@ -368,30 +372,30 @@ test('whoami / repo / 单条 issue：URL 与归一', async () => {
   assert.equal(missing.ok, false)
 })
 
-test('repoAccess 映射：visibility/forked/archived/issues_enabled + access_level>=30 才可写；无 permissions → push=null（G7 逆情况）', () => {
+test('Mapping repoAccess : visibility/forked/archived/issues_enabled + access_level>=30 pour écrire ; sans permissions → push=null (cas inverse G7)', () => {
   const rw = mapGitlabRepoAccess('o/r', { visibility: 'private', issues_enabled: true })
   assert.equal(rw.private, true)
-  assert.equal(rw.push, null, '没有 permissions 字段 → 不知道，不许猜 false（只读）')
+  assert.equal(rw.push, null, 'Pas de champ permissions → inconnu, interdit de deviner false (lecture seule)')
 
   const dev = mapGitlabRepoAccess('o/r', { visibility: 'public', permissions: { project_access: { access_level: 30 } } })
-  assert.equal(dev.push, true, 'Developer(30) 可推送')
+  assert.equal(dev.push, true, 'Developer (30) peut pousser')
   assert.equal(dev.private, false)
 
   const reporter = mapGitlabRepoAccess('o/r', { permissions: { project_access: { access_level: 20 }, group_access: { access_level: 10 } } })
-  assert.equal(reporter.push, false, 'Reporter(20) 不可推送')
+  assert.equal(reporter.push, false, 'Reporter (20) ne peut pas pousser')
 
   const maintainer = mapGitlabRepoAccess('o/r', { permissions: { project_access: { access_level: 20 }, group_access: { access_level: 40 } } })
-  assert.equal(maintainer.push, true, 'group Maintainer(40) 也可写（取 project/group 较高者）')
+  assert.equal(maintainer.push, true, 'Un Maintainer (40) du groupe peut aussi écrire (le plus élevé de project/group)')
 
   const forked = mapGitlabRepoAccess('o/r', { forked_from_project: { path_with_namespace: 'up/stream' }, archived: true, issues_enabled: false })
   assert.equal(forked.fork, true)
   assert.equal(forked.parent, 'up/stream')
-  assert.equal(forked.archived, true, 'GitLab 有 archived 字段（Gitee 没有）')
+  assert.equal(forked.archived, true, 'GitLab a le champ archived (Gitee non)')
   assert.equal(forked.hasIssues, false)
-  assert.equal(forked.disabled, false, 'GitLab 没有 disabled 字段：保持 false 不瞎猜')
+  assert.equal(forked.disabled, false, 'GitLab n’a pas de champ disabled : rester à false sans deviner')
 })
 
-test('ensureGitlabLabel：已存在 → 不 POST；列标签失败 → 绝不盲发 POST（G6）；正常创建 → POST {name,color}', async () => {
+test('ensureGitlabLabel : déjà existant → pas de POST ; échec de liste → jamais de POST aveugle (G6) ; création normale → POST {name,color}', async () => {
   const posts1 = []
   const f1 = async (url, init) => {
     if (init && init.method === 'POST') posts1.push(url)
@@ -401,7 +405,7 @@ test('ensureGitlabLabel：已存在 → 不 POST；列标签失败 → 绝不盲
   assert.equal(r1.ok, true)
   assert.equal(r1.created, false)
   assert.equal(r1.reason, 'already-exists')
-  assert.equal(posts1.length, 0, '已存在：不再 POST')
+  assert.equal(posts1.length, 0, 'Déjà existant : plus de POST')
 
   const posts2 = []
   const f2 = async (url, init) => {
@@ -410,8 +414,8 @@ test('ensureGitlabLabel：已存在 → 不 POST；列标签失败 → 绝不盲
   }
   const r2 = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl: f2 })
   assert.equal(r2.ok, false)
-  assert.equal(r2.reason, 'list-failed', '查不到现有标签：如实回报，不盲发')
-  assert.equal(posts2.length, 0, 'G6：列标签失败时绝不盲发 POST（等于在别人仓库造重复标签）')
+  assert.equal(r2.reason, 'list-failed', 'Labels existants introuvables : signalé honnêtement, aucun POST aveugle')
+  assert.equal(posts2.length, 0, 'G6 : quand la liste échoue, jamais de POST aveugle (équivaudrait à créer des labels en double dans le dépôt d’autrui)')
 
   const seen3 = []
   const f3 = async (url, init) => {
@@ -423,17 +427,17 @@ test('ensureGitlabLabel：已存在 → 不 POST；列标签失败 → 绝不盲
   assert.equal(r3.ok, true)
   assert.equal(r3.created, true)
   const post = seen3.find((s) => s.init && s.init.method === 'POST')
-  assert.ok(post, '应该有一次 POST')
+  assert.ok(post, 'Un POST est attendu')
   assert.ok(post.url.endsWith('/projects/o%2Fr/labels'), post.url)
-  assert.deepEqual(JSON.parse(post.init.body), { name: '主理鱼:已处理', color: '#ededed' }, 'GitLab 要求 color 为带 # 的 hex')
+  assert.deepEqual(JSON.parse(post.init.body), { name: '主理鱼:已处理', color: '#ededed' }, 'GitLab exige color en hexadécimal avec #')
 
   const r4 = await ensureGitlabLabel({ repo: 'o/r', label: '   ', fetchImpl: async () => okRes([]) })
   assert.equal(r4.ok, false)
-  assert.equal(r4.error, 'label is required', '纯空白标签 → 缺标签（与 Gitee 同口径，先于 invalid-name 分支）')
+  assert.equal(r4.error, 'label is required', 'Label uniquement composé d’espaces → label manquant (même critère que Gitee, avant la branche invalid-name)')
 
   const r5 = await ensureGitlabLabel({ repo: 'o/r', label: 'bad\u0001name', fetchImpl: async () => okRes([]) })
   assert.equal(r5.ok, false)
-  assert.equal(r5.reason, 'invalid-name', '非空但含控制字符 → invalid-name')
+  assert.equal(r5.reason, 'invalid-name', 'Non vide mais contenant des caractères de contrôle → invalid-name')
   assert.equal(r5.suggestion, DEFAULT_ACK_LABEL_GITLAB)
 })
 
@@ -534,38 +538,38 @@ test('#37 : gitlabLabels (diagnostic) pagine jusqu’à l’épuisement et expos
   assert.equal(failed.status, 401)
 })
 
-test('标签名规则：GitLab 无 Gitee 式白名单 —— 单冒号/空格合法（逆对照），空/控制字符非法', () => {
-  assert.equal(DEFAULT_ACK_LABEL_GITLAB, '主理鱼:已处理', 'GitLab 允许单冒号：默认标签与 GitHub 相同（Gitee 才要连字符变体）')
+test('Règles de nom de label : GitLab n’a pas de liste blanche à la Gitee — simple colon et espaces légaux (par contraste), vides/caractères de contrôle illégaux', () => {
+  assert.equal(DEFAULT_ACK_LABEL_GITLAB, '主理鱼:已处理', 'GitLab autorise le simple colon : le label par défaut est le même que GitHub (Gitee exige la variante avec trait d’union)')
   assert.equal(isValidGitlabLabel('主理鱼:已处理'), true)
-  assert.equal(isValidGitlabLabel('trainee maintainer'), true, '空格合法（真机样例）')
-  assert.equal(isValidGitlabLabel('automation:ml'), true, '单冒号标签合法（真机样例）')
-  assert.equal(isValidGitlabLabel('  padded  '), true, 'trim 后校验')
+  assert.equal(isValidGitlabLabel('trainee maintainer'), true, 'Les espaces sont légaux (exemple réel)')
+  assert.equal(isValidGitlabLabel('automation:ml'), true, 'Les labels à simple colon sont légaux (exemple réel)')
+  assert.equal(isValidGitlabLabel('  padded  '), true, 'Validation après trim')
   assert.equal(isValidGitlabLabel(''), false)
   assert.equal(isValidGitlabLabel('   '), false)
-  assert.equal(isValidGitlabLabel('bad\u0001name'), false, '控制字符非法')
+  assert.equal(isValidGitlabLabel('bad\u0001name'), false, 'Caractères de contrôle illégaux')
   assert.equal(isValidGitlabLabel(null), false)
-  assert.equal(suggestGitlabLabel('  x  '), 'x', 'suggest 只 trim')
+  assert.equal(suggestGitlabLabel('  x  '), 'x', 'suggest se contente de trimer')
   assert.equal(suggestGitlabLabel(''), DEFAULT_ACK_LABEL_GITLAB)
 })
 
-test('gitlabHasLabel：逐字比较；空目标 false；非数组 false', () => {
+test('gitlabHasLabel : comparaison littérale ; cible vide false ; non tableau false', () => {
   const list = [{ name: 'bug' }, { name: 'Type::Maintenance' }]
   assert.equal(gitlabHasLabel(list, 'bug'), true)
-  assert.equal(gitlabHasLabel(list, 'Bug'), false, 'GitLab 标签名区分大小写，逐字比')
-  assert.equal(gitlabHasLabel(list, 'Type::Maintenance'), true, 'scoped 标签整体比较')
+  assert.equal(gitlabHasLabel(list, 'Bug'), false, 'Les noms de label GitLab distinguent la casse, comparaison littérale')
+  assert.equal(gitlabHasLabel(list, 'Type::Maintenance'), true, 'Les labels à portée se comparent dans leur ensemble')
   assert.equal(gitlabHasLabel(list, ''), false)
   assert.equal(gitlabHasLabel(null, 'bug'), false)
 })
 
-test('gitlabProjectId：命名空间路径 URL-encoded（含子组）', () => {
+test('gitlabProjectId : chemin de namespace URL-encodé (sous-groupes inclus)', () => {
   assert.equal(gitlabProjectId('o/r'), 'o%2Fr')
   assert.equal(gitlabProjectId('group/sub/proj'), 'group%2Fsub%2Fproj')
-  assert.equal(gitlabProjectId('  o/r  '), 'o%2Fr', '先 trim')
+  assert.equal(gitlabProjectId('  o/r  '), 'o%2Fr', 'Trim d’abord')
 })
 
 // ---------------------------------------------------------------------------
-// MR 追踪（issue #9）：listGitlabMrPs / fetchGitlabMrComments / fetchGitlabMrApprovals
-// 夹具取自 doc/api/merge_requests 与 doc/api/notes 示例形状（2026-12-08 核对）。
+// Suivi des MR (issue #9) : listGitlabMrPs / fetchGitlabMrComments / fetchGitlabMrApprovals
+// Les fixtures suivent les formes des exemples doc/api/merge_requests et doc/api/notes (vérifiées le 2026-12-08).
 // ---------------------------------------------------------------------------
 
 const gitlabMr = (over = {}) => ({
@@ -584,7 +588,7 @@ const gitlabMr = (over = {}) => ({
 
 const okFetch = (body) => async () => ({ ok: true, status: 200, headers: {}, text: async () => JSON.stringify(body) })
 
-test('listGitlabMrPs：MR → PR 模型（fork 判定字段、草稿、pipeline/merge 状态、headAuthor 保守空）', async () => {
+test('listGitlabMrPs : modèle MR → PR (champs de détection du fork, draft, statut pipeline/merge, headAuthor prudemment vide)', async () => {
   const requested = []
   const fetchImpl = async (url) => { requested.push(String(url)); return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([gitlabMr()]) } }
   const res = await listGitlabMrPs({ repo: 'acme/demo', token: 't', author: 'me', fetchImpl })
@@ -594,23 +598,23 @@ test('listGitlabMrPs：MR → PR 模型（fork 判定字段、草稿、pipeline/
   assert.equal(pr.number, 7)
   assert.equal(pr.title, 'Add MR watch')
   assert.equal(pr.draft, false)
-  assert.equal(pr.headRepo, 'forker/demo', 'source_project → headRepo（≠ baseRepo → isForkPr）')
+  assert.equal(pr.headRepo, 'forker/demo', 'source_project → headRepo (≠ baseRepo → isForkPr)')
   assert.equal(pr.baseRepo, 'acme/demo')
   assert.equal(pr.headLogin, 'me')
   assert.equal(pr.headRef, 'feat/mr-watch')
   assert.equal(pr.headOid, 'aaa1111')
-  assert.equal(pr.headAuthor, '', 'commit 通道保守关闭：列表里没有 commit 作者')
+  assert.equal(pr.headAuthor, '', 'Canal commit prudemment fermé : la liste n’a pas d’auteur de commit')
   assert.equal(pr.mergeStatus, 'can_be_merged')
   assert.equal(pr.pipelineStatus, 'failed')
-  // 请求形状：state=opened + author 过滤 + 翻页参数
+  // Forme de la requête : state=opened + filtre author + paramètres de pagination
   assert.match(requested[0], /merge_requests\?state=opened/)
   assert.match(requested[0], /author_username=me/)
   assert.match(requested[0], /per_page=100/)
 })
 
-test('listGitlabMrPs：work_in_progress 老字段也算草稿；首页失败返回结构化错误', async () => {
+test('listGitlabMrPs : l’ancien champ work_in_progress compte aussi comme draft ; échec de la page 1 → erreur structurée', async () => {
   const res = await listGitlabMrPs({ repo: 'acme/demo', fetchImpl: okFetch([gitlabMr({ draft: false, work_in_progress: true })]) })
-  assert.equal(res.prs[0].draft, true, '老版本 GitLab 用 work_in_progress')
+  assert.equal(res.prs[0].draft, true, 'Les anciennes versions de GitLab utilisent work_in_progress')
   const bad = await listGitlabMrPs({ repo: 'acme/demo', fetchImpl: async () => ({ ok: false, status: 401, headers: {}, text: async () => '401 Unauthorized' }) })
   assert.equal(bad.ok, false)
   assert.equal(bad.status, 401)
@@ -656,7 +660,7 @@ test('fetchGitlabMrPipeline：#40 — détail → trois états distincts (connu 
   assert.equal(seen[0].init.headers['private-token'], 'glpat-x')
 })
 
-test('fetchGitlabMrComments：notes → PR 评论通道形状（系统注记过滤、URL 带 MR 路径与 only_comments）', async () => {
+test('fetchGitlabMrComments : notes → forme du canal de commentaires PR (notes système filtrées, l’URL porte le chemin MR et only_comments)', async () => {
   const requested = []
   const fetchImpl = async (url) => {
     requested.push(String(url))
@@ -667,14 +671,14 @@ test('fetchGitlabMrComments：notes → PR 评论通道形状（系统注记过�
   }
   const res = await fetchGitlabMrComments({ repo: 'acme/demo', number: 7, fetchImpl })
   assert.equal(res.ok, true)
-  assert.equal(res.comments.length, 1, '系统注记要滤掉')
+  assert.equal(res.comments.length, 1, 'Les notes système doivent être filtrées')
   assert.deepEqual(res.comments[0], { id: 101, author: 'alice', body: 'Hello', createdAt: '2026-12-08T00:00:00Z' })
-  assert.match(requested[0], /merge_requests\/7\/notes/, 'MR 评论走 merge_requests 路径（issues 路径拿不到）')
+  assert.match(requested[0], /merge_requests\/7\/notes/, 'Les commentaires MR passent par le chemin merge_requests (le chemin issues ne les donne pas)')
   assert.match(requested[0], /activity_filter=only_comments/)
   assert.match(requested[0], /sort=desc/, '#117 : latest first — les notes récentes doivent tomber en page 1')
 })
 
-test('fetchGitlabMrComments：缺 number 时报错且不发请求', async () => {
+test('fetchGitlabMrComments : number manquant → erreur et aucune requête émise', async () => {
   let called = 0
   const fetchImpl = async () => { called += 1; return { ok: true, status: 200, headers: {}, text: async () => '[]' } }
   const res = await fetchGitlabMrComments({ repo: 'acme/demo', fetchImpl })
@@ -682,23 +686,67 @@ test('fetchGitlabMrComments：缺 number 时报错且不发请求', async () => 
   assert.equal(called, 0)
 })
 
-test('fetchGitlabMrApprovals：approved_by → review 通道（合成 id = 数量、state、无时间）', async () => {
+test('fetchGitlabMrApprovals : approved_by → canal de revue (id synthétique = nombre, state, pas d’horodatage)', async () => {
   const res = await fetchGitlabMrApprovals({ repo: 'acme/demo', number: 7, fetchImpl: okFetch({ approved_by: [{ user: { username: 'bob' } }, { user: { username: 'carol' } }], approvals_required: 2, approvals_left: 0 }) })
   assert.equal(res.ok, true)
   assert.equal(res.approvals.length, 2)
   assert.deepEqual(res.approvals.map((a) => a.author), ['bob', 'carol'])
-  assert.equal(res.approvals[0].id, 2, '合成水位 id = approved_by 数量')
+  assert.equal(res.approvals[0].id, 2, 'Id de curseur synthétique = nombre d’entrées approved_by')
   assert.equal(res.approvals[0].state, 'APPROVED')
-  assert.equal(res.approvals[0].submittedAt, '', 'GitLab 不返回审批时间')
+  assert.equal(res.approvals[0].submittedAt, '', 'GitLab ne renvoie pas l’horodatage des approbations')
 })
 
-test('fetchGitlabMrApprovals：无人审批 → 空列表（合法）；401 → 结构化错误', async () => {
+test('fetchGitlabMrApprovals : personne n’a approuvé → liste vide (légitime) ; 401 → erreur structurée', async () => {
   const empty = await fetchGitlabMrApprovals({ repo: 'acme/demo', number: 7, fetchImpl: okFetch({ approved_by: [] }) })
   assert.equal(empty.ok, true)
   assert.deepEqual(empty.approvals, [])
   const bad = await fetchGitlabMrApprovals({ repo: 'acme/demo', number: 7, fetchImpl: async () => ({ ok: false, status: 401, headers: {}, text: async () => '401 Unauthorized' }) })
   assert.equal(bad.ok, false)
-  assert.equal(bad.status, 401, 'approvals 端点匿名也 401（与 notes/labels 相同）')
+  assert.equal(bad.status, 401, 'L’endpoint approvals renvoie 401 en anonyme aussi (comme notes/labels)')
+})
+
+// ── #33 : détection des approbateurs par IDENTITÉ (et non par le nombre) ──────
+// Le endpoint approvals ne renvoie ni id de revue ni horodatage : la fraîcheur se
+// calcule sur l'ensemble des auteurs déjà vus (ligne obs), pas sur le count.
+
+test('#33 : gitlabApproverKeys — clés AUTEUR normalisées, triées, dédupliquées (pas le nombre)', () => {
+  const mk = (authors) => authors.map((author) => ({ id: authors.length, author, state: 'APPROVED', submittedAt: '', inlineCount: 0 }))
+  assert.deepEqual(gitlabApproverKeys(mk(['bob', 'carol', 'bob', ''])), ['bob', 'carol'], 'doublons et auteur vide exclus, tri alphabétique')
+  assert.deepEqual(gitlabApproverKeys(mk(['@BOB', 'bob'])), ['bob'], 'normalisation (casse, @) : un seul auteur')
+  assert.deepEqual(gitlabApproverKeys([]), [])
+  assert.deepEqual(gitlabApproverKeys(undefined), [])
+  assert.deepEqual(gitlabApproverKeys(null), [])
+})
+
+test('#33 : pickNewApprovals — delta par identité : remplacement, ajout, retrait, répétition', () => {
+  const mk = (authors) => authors.map((author) => ({ id: authors.length, author, state: 'APPROVED', submittedAt: '', inlineCount: 0 }))
+  // Remplacement à nombre constant : alice → bob (même id synthétique = 1) → bob est nouveau.
+  assert.deepEqual(pickNewApprovals(mk(['bob']), ['alice']).map((a) => a.author), ['bob'])
+  // Ajout : seul le delta (bob), pas les déjà-vus (alice).
+  assert.deepEqual(pickNewApprovals(mk(['alice', 'bob']), ['alice']).map((a) => a.author), ['bob'])
+  // Retrait : plus personne de nouveau (politique conservée : pas d'événement de retrait).
+  assert.deepEqual(pickNewApprovals(mk(['alice']), ['alice', 'bob']), [])
+  // Répétition / second enregistrement du même auteur : rien de nouveau.
+  assert.deepEqual(pickNewApprovals(mk(['alice', 'alice']), ['alice']), [])
+  // Doublon d'un auteur jamais vu : une seule entrée (pas de doublon dans le réveil).
+  assert.deepEqual(pickNewApprovals(mk(['alice', 'alice']), []).map((a) => a.author), ['alice'])
+  // Normalisation : '@BOB' déjà vu sous 'bob' → rien de nouveau.
+  assert.deepEqual(pickNewApprovals(mk(['@BOB']), ['bob']), [])
+  // Entrées sans auteur identifiable : jamais « nouvelles ».
+  assert.deepEqual(pickNewApprovals(mk(['']), []), [])
+  // Ensembles vides / absents : tout le monde est nouveau.
+  assert.deepEqual(pickNewApprovals(mk(['bob']), []).map((a) => a.author), ['bob'])
+  assert.deepEqual(pickNewApprovals(mk(['bob']), undefined).map((a) => a.author), ['bob'])
+})
+
+test('#33 : gitlabApproverFp — empreinte courte stable de l\'ensemble d\'auteurs (4e segment du curseur)', () => {
+  assert.equal(gitlabApproverFp([]), '', 'ensemble vide → pas de segment de curseur')
+  assert.equal(gitlabApproverFp(undefined), '')
+  assert.equal(gitlabApproverFp(['bob']), gitlabApproverFp(['bob']), 'stable pour un même ensemble')
+  assert.notEqual(gitlabApproverFp(['bob']), gitlabApproverFp(['alice']), 'auteurs différents → empreintes différentes')
+  assert.notEqual(gitlabApproverFp(['alice', 'bob']), gitlabApproverFp(['bob']), 'ensemble différent → empreinte différente')
+  assert.equal(gitlabApproverFp(['bob', 'alice']), gitlabApproverFp(['alice', 'bob']), 'ordre et doublons insignifiants')
+  assert.match(gitlabApproverFp(['bob']), /^[0-9a-f]{12}$/, 'empreinte : 12 hex (prête pour le segment « : »-séparé)')
 })
 
 // #117 : plus de 1000 notes — sort=desc met la plus récente en page 1. Auparavant asc

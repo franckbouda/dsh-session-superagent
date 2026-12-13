@@ -1,5 +1,5 @@
-// issue #8：GitLab provider 接线验收 —— 只走真实工具 / HTTP 入口，不改生产实现。
-// 所有状态都落在临时目录；GitLab 请求全部由本地假 fetch 应答（形状与真机一致，见 lib/gitlab.js 头注释）。
+// Issue #8 : recette de câblage du provider GitLab — uniquement les vraies entrées outil / HTTP, sans modifier l’implémentation de production.
+// Tout l’état repose dans un répertoire temporaire ; les requêtes GitLab sont toutes servies par un faux fetch local (formes conformes au réel, voir l’en-tête de lib/gitlab.js).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { writeFileSync } from 'node:fs'
@@ -17,7 +17,7 @@ const restoreEnv = (snapshot) => {
   }
 }
 
-// import 之前先指向临时目录，杜绝任何装载期写入真实 ~/.dsh 的可能。
+// Pointer vers le répertoire temporaire avant l’import, pour exclure toute écriture vers le vrai ~/.dsh pendant le chargement.
 const processEnv = snapshotEnv()
 const processFetch = globalThis.fetch
 process.env.DSH_SUPERAGENT_STATE = tempDir('zhuli-gitlab-provider-import-')
@@ -25,6 +25,7 @@ process.env.DSH_SUPERAGENT_NO_POLL = '1'
 
 const mod = await import('../lib/index.js')
 import { parsePrCursor } from '../lib/pr-watch.js'
+import { gitlabApproverFp } from '../lib/gitlab.js'
 const tools = []
 const routes = new Map()
 const sessionId = 'session-gitlab-provider'
@@ -47,7 +48,7 @@ mod.apply(ctx)
 const start = tools.find((tool) => tool.name === 'watch_start')
 const prStart = tools.find((tool) => tool.name === 'watch_pr_start')
 const stop = tools.find((tool) => tool.name === 'watch_stop')
-assert.ok(start && prStart && stop, '验收所需的工具都已注册')
+assert.ok(start && prStart && stop, 'Les outils nécessaires à la recette sont tous enregistrés')
 
 test.after(() => {
   globalThis.fetch = processFetch
@@ -62,7 +63,7 @@ function useTempState(prefix, noPoll) {
   return () => restoreEnv(previous)
 }
 
-// —— 路由层假 req/res（同 test/routes.test.mjs 的模式）——
+// — faux req/res de la couche routes (même motif que test/routes.test.mjs) —
 function makeReq(method, url, body, headers) {
   const handlers = {}
   const req = {
@@ -104,14 +105,14 @@ function makeRes() {
 
 async function call(method, path, body, headers) {
   const route = routes.get(path.split('?')[0])
-  assert.ok(route, '路由不存在：' + path.split('?')[0])
+  assert.ok(route, 'Route inexistante : ' + path.split('?')[0])
   const res = makeRes()
   await route.handler(makeReq(method, path, body === undefined ? undefined : JSON.stringify(body), headers), res)
   return res
 }
 
-// —— GitLab 真机形状 fixtures（与 lib/gitlab.js 头注释、test/gitlab.test.mjs 同源）——
-// 假令牌用片段拼接：连续书写的 glpat-… 会被 GitHub push protection 当成真密钥拦下（422）。
+// — fixtures aux formes réelles de GitLab (mêmes sources que l’en-tête de lib/gitlab.js et test/gitlab.test.mjs) —
+// Le faux token est assemblé par fragments : un glpat-… écrit en continu serait intercepté (422) par la push protection de GitHub comme un vrai secret.
 const GITLAB_TOKEN = ['glpat', 'testtoken00000000000000'].join('-')
 const gitlabProject = (extra = {}) => ({
   id: 42,
@@ -145,10 +146,10 @@ function writeGitlabSecret() {
 }
 
 // ---------------------------------------------------------------------------
-// 纯函数：仓库解析与 ack 标签默认值
+// Fonctions pures : résolution du dépôt et valeur par défaut du label d’acquittement
 // ---------------------------------------------------------------------------
 
-test('parseRepoSpec：gitlab: 前缀、URL、嵌套 group（含反向用例与 GitHub/Gitee 回归守护）', () => {
+test('parseRepoSpec : préfixe gitlab:, URL, group imbriqué (cas inverses et gardes de régression GitHub/Gitee inclus)', () => {
   assert.deepEqual(parseRepoSpec('gitlab:acme/demo'),
     { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
   assert.deepEqual(parseRepoSpec('gitlab：acme/demo'),
@@ -157,13 +158,13 @@ test('parseRepoSpec：gitlab: 前缀、URL、嵌套 group（含反向用例与 G
     { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
   assert.deepEqual(parseRepoSpec('https://gitlab.com/acme/demo.git'),
     { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
-  // 嵌套 group：GitLab 保留全部段；GitHub/Gitee 保持取前两段的旧行为
+  // Group imbriqué : GitLab conserve tous les segments ; GitHub/Gitee gardent l’ancien comportement (deux premiers segments)
   assert.deepEqual(parseRepoSpec('gitlab:group/sub/proj'),
     { ok: true, provider: 'gitlab', repo: 'group/sub/proj', spec: 'gitlab:group/sub/proj' })
   assert.equal(parseRepoSpec('o/r').provider, 'github')
   assert.equal(parseRepoSpec('gitee:o/r').provider, 'gitee')
   assert.equal(parseRepoSpec('a/b/c').repo, 'a/b')
-  // 反向：缺段、点段、非法字符、不支持的主机
+  // En sens inverse : segments manquants, segments avec points, caractères interdits, hébergeur non supporté
   assert.equal(parseRepoSpec('gitlab:acme').ok, false)
   assert.equal(parseRepoSpec('gitlab:acme/../b').ok, false)
   assert.equal(parseRepoSpec('gitlab:ac me/demo').ok, false)
@@ -172,12 +173,12 @@ test('parseRepoSpec：gitlab: 前缀、URL、嵌套 group（含反向用例与 G
   assert.match(badHost.error, /gitlab\.com/)
 })
 
-test('ack 标签默认值：GitLab 用「主理鱼:已处理」，配置可覆盖，Gitee/GitHub 不变', () => {
+test('Valeur par défaut du label d’acquittement : GitLab utilise « 主理鱼:已处理 », la configuration peut la remplacer, Gitee/GitHub inchangés', () => {
   assert.equal(defaultAckLabelFor('gitlab', {}), '主理鱼:已处理')
   assert.equal(defaultAckLabelFor('gitlab', { gitlab: 'custom:label' }), 'custom:label')
   assert.equal(defaultAckLabelFor('gitee', {}), '主理鱼-已处理')
   assert.equal(defaultAckLabelFor('github', {}), '主理鱼:已处理')
-  // GitLab 允许半角冒号（真实示例 automation:ml）；空值/控制字符回落默认
+  // GitLab autorise le simple colon (exemple réel automation:ml) ; valeurs vides/caractères de contrôle → repli sur le défaut
   assert.equal(mod.normalizeDefaultAckLabel('automation:ml', 'gitlab', '主理鱼:已处理'), 'automation:ml')
   assert.equal(mod.normalizeDefaultAckLabel('   ', 'gitlab', '主理鱼:已处理'), '主理鱼:已处理')
   assert.equal(mod.normalizeDefaultAckLabel('bad\u0001name', 'gitlab', '主理鱼:已处理'), '主理鱼:已处理')
@@ -187,7 +188,7 @@ test('ack 标签默认值：GitLab 用「主理鱼:已处理」，配置可覆�
   assert.equal(brand.defaultAckLabels.gitee, '主理鱼-已处理')
 })
 
-test('wakeSourceFacts：GitLab 嵌套 group 的 repo 也能从唤醒文本推导', () => {
+test('wakeSourceFacts : le repo d’un group GitLab imbriqué est aussi déductible du texte de réveil', () => {
   const nested = mod.__test.wakeSourceFacts('【主理鱼】group/sub/proj 有 2 条新动态\n正文', {})
   assert.equal(nested.repo, 'group/sub/proj')
   const flat = mod.__test.wakeSourceFacts('【主理鱼】acme/demo 有 1 条新动态\n正文', {})
@@ -195,10 +196,10 @@ test('wakeSourceFacts：GitLab 嵌套 group 的 repo 也能从唤醒文本推导
 })
 
 // ---------------------------------------------------------------------------
-// 工具入口：watch_start / watch_pr_start
+// Entrées outil : watch_start / watch_pr_start
 // ---------------------------------------------------------------------------
 
-test('watch_start：gitlab:owner/name 建守 + 体检走 REST + repoAccess 落地', async () => {
+test('watch_start : création d’une veille gitlab:owner/name + pré-vérification par REST + repoAccess persisté', async () => {
   const restore = useTempState('zhuli-gitlab-start-', '0')
   const originalFetch = globalThis.fetch
   const requested = []
@@ -216,26 +217,26 @@ test('watch_start：gitlab:owner/name 建守 + 体检走 REST + repoAccess 落�
     await start.execute({ repo: 'gitlab:acme/demo' })
     const id = 'gitlab:acme/demo#' + sessionId
     const entry = mod.__test.readState().watchers[id]
-    assert.ok(entry, 'watcher 应已建立：' + id)
+    assert.ok(entry, 'Le watcher devrait être créé : ' + id)
     assert.equal(entry.provider, 'gitlab')
     assert.equal(entry.repo, 'acme/demo')
     assert.equal(entry.ackLabel, '主理鱼:已处理')
-    // 体检走 GitLab REST（不是 gh），并带上令牌头
+    // La pré-vérification passe par la REST GitLab (pas gh), avec l’en-tête de token
     const precheck = requested.find((r) => r.url.includes('/api/v4/projects/acme%2Fdemo'))
-    assert.ok(precheck, '体检应请求 GET /api/v4/projects/acme%2Fdemo')
+    assert.ok(precheck, 'La pré-vérification devrait requêter GET /api/v4/projects/acme%2Fdemo')
     assert.equal(precheck.init && precheck.init.headers && precheck.init.headers['private-token'], GITLAB_TOKEN)
-    // repoAccess：access_level 40 ≥ 30 → push=true；公开仓库
+    // repoAccess : access_level 40 ≥ 30 → push=true ; dépôt public
     assert.equal(entry.repoAccess.push, true)
     assert.equal(entry.repoAccess.private, false)
     assert.equal(entry.repoAccess.hasIssues, true)
   } finally {
     globalThis.fetch = originalFetch
-    try { await stop.execute({ repo: 'gitlab:acme/demo' }) } catch { /* 清理失败不影响断言 */ }
+    try { await stop.execute({ repo: 'gitlab:acme/demo' }) } catch { /* L’échec du nettoyage n’affecte pas les assertions */ }
     restore()
   }
 })
 
-test('watch_pr_start：GitLab 仓库被接受（issue #9 已实现 MR 追踪），建守', async () => {
+test('watch_pr_start : le dépôt GitLab est accepté (le suivi des MR est implémenté, issue #9), veille créée', async () => {
   const restore = useTempState('zhuli-gitlab-pr-', '1')
   try {
     const out = await prStart.execute({ repo: 'gitlab:acme/demo' })
@@ -244,7 +245,7 @@ test('watch_pr_start：GitLab 仓库被接受（issue #9 已实现 MR 追踪）�
     const state = mod.__test.readState()
     const prWatcher = Object.values(state.watchers || {})
       .find((w) => w && w.provider === 'gitlab' && w.kind === 'pr')
-    assert.ok(prWatcher, 'PR 守应已建立')
+    assert.ok(prWatcher, 'La veille PR devrait être créée')
     assert.equal(prWatcher.id, 'pr:gitlab:acme/demo#' + sessionId)
   } finally {
     restore()
@@ -252,10 +253,10 @@ test('watch_pr_start：GitLab 仓库被接受（issue #9 已实现 MR 追踪）�
 })
 
 // ---------------------------------------------------------------------------
-// MR 轮询主体：pollPrOnce 的 GitLab 分支（评论 + 审批唤醒、水位推进、自评论不唤醒）
+// Corps du polling MR : la branche GitLab de pollPrOnce (réveil commentaires + approbations, avancée du curseur, auto-commentaire sans réveil)
 // ---------------------------------------------------------------------------
 
-/** GitLab MR 真机形状（doc/api/merge_requests 示例 + 2026-12-08 核对）。 */
+/** Forme réelle d’une MR GitLab (exemple doc/api/merge_requests + vérifiée le 2026-12-08). */
 const gitlabMrRaw = (over = {}) => ({
   id: 9001, iid: 7, project_id: 5,
   title: 'Add MR watch', state: 'opened',
@@ -270,7 +271,7 @@ const gitlabMrRaw = (over = {}) => ({
   ...over,
 })
 
-test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、无新动静不重唤、自评论不自唤', async () => {
+test('pollPrOnce : branche MR GitLab — réveil commentaires + approbations, avancée du curseur, pas de réveil sans nouveauté, auto-commentaire sans auto-réveil', async () => {
   const restore = useTempState('zhuli-gitlab-mr-', '1')
   const wakeCalls = []
   const wake = (ctx, sid, text, settled) => {
@@ -300,36 +301,39 @@ test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、�
       observe: false, audit: false, adversarialAudit: false, auditMode: 'subagent', goal: null,
       seenComments: {}, watermarkVersion: 2, round: 0, obs: {},
     }
-    // ① 首轮：已有评论（alice）+ 审批（bob）→ 唤醒一次，水位记到 101/1
+    // ① Premier tour : commentaires existants (alice) + approbation (bob) → un réveil, le curseur est enregistré à 101/1
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
-    assert.equal(wakeCalls.length, 1, '首轮应交付已有评论+审批')
+    assert.equal(wakeCalls.length, 1, 'Le premier tour devrait livrer les commentaires + approbations existants')
     assert.match(wakeCalls[0], /【PR 响应】acme\/demo#7/)
-    assert.match(wakeCalls[0], /alice/, '评论者要出现')
-    assert.match(wakeCalls[0], /bob/, '审批者要出现')
-    assert.match(wakeCalls[0], /MR 状态：流水线：失败 · 合并：可合并/, 'GitLab 状态行（zh）')
-    assert.ok(!wakeCalls[0].includes('assigned to @me'), '系统注记不该当评论展开')
+    assert.match(wakeCalls[0], /alice/, 'Le commentateur doit apparaître')
+    assert.match(wakeCalls[0], /bob/, 'L’approbateur doit apparaître')
+    assert.match(wakeCalls[0], /MR 状态：流水线：失败 · 合并：可合并/, 'Ligne de statut GitLab (zh)')
+    assert.ok(!wakeCalls[0].includes('assigned to @me'), 'Les notes système ne doivent pas être dépliées comme des commentaires')
     const delivered = entry.obs['pr:7/comment'] && entry.obs['pr:7/comment'].delivered
-    assert.ok(delivered, '水位行应写入')
+    assert.ok(delivered, 'La ligne de curseur devrait être écrite')
     const cursor1 = parsePrCursor(delivered.cursor)
     assert.equal(cursor1.commentId, 101)
-    assert.equal(cursor1.reviewId, 1, '审批水位 = approved_by 数量（合成 id）')
-    // 请求形状核对
+    assert.equal(cursor1.reviewId, 1, 'Curseur d’approbation = nombre d’entrées approved_by (id synthétique)')
+    // Vérification de la forme des requêtes
     assert.ok(requested.some((u) => u.includes('/api/v4/projects/acme%2Fdemo/merge_requests?state=opened')))
     assert.ok(requested.some((u) => u.includes('/merge_requests/7/notes') && u.includes('activity_filter=only_comments')))
     assert.ok(requested.some((u) => u.includes('/merge_requests/7/approvals')))
 
-    // ② 第二轮：无新动静 → 不重唤
+    // ② Deuxième tour : aucune nouveauté → pas de nouveau réveil
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
-    assert.equal(wakeCalls.length, 1, '无新动静不该再唤醒')
+    assert.equal(wakeCalls.length, 1, 'Sans nouveauté, il ne faut pas réveiller à nouveau')
 
-    // ③ 第三轮：新评论（103）+ 新审批（carol，数量 1→2）→ 再唤醒
+    // ③ Troisième tour : nouveau commentaire (103) + nouvelle approbation (carol, nombre 1→2) → nouveau réveil.
+    // #33 : le réveil ne nomme que le DELTA d'approbateurs — carol vient d'arriver,
+    // bob (déjà vu) n'est pas ré-annoncé (« 1 approbation », plus « 2 »).
     notes.push({ id: 103, body: 'Any update?', author: { username: 'alice' }, created_at: '2026-12-08T01:00:00Z', system: false })
     approvals.approved_by.push({ user: { username: 'carol' } })
     await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl, wake })
     assert.equal(wakeCalls.length, 2)
     assert.match(wakeCalls[1], /Any update\?/)
-    assert.match(wakeCalls[1], /^【Suivi MR】acme\/demo#7 — 1 nouveau commentaire, 2 approbations/)
+    assert.match(wakeCalls[1], /^【Suivi MR】acme\/demo#7 — 1 nouveau commentaire, 1 approbation/)
     assert.match(wakeCalls[1], /^Revue de carol — approbation$/m)
+    assert.doesNotMatch(wakeCalls[1], /Revue de bob/, '#33 : bob (déjà vu) ne doit pas être ré-annoncé')
     assert.match(wakeCalls[1], /^État de la MR : Pipeline : en échec · Fusion : fusionnable$/m)
     assert.doesNotMatch(wakeCalls[1], /\p{Script=Han}/u)
     assert.deepEqual(mod.__test.wakeSourceFacts(wakeCalls[1], 'gitlab'), { repo: 'acme/demo', cause: 'pr', channel: 'gitlab' })
@@ -337,10 +341,155 @@ test('pollPrOnce：GitLab MR 分支——评论+审批唤醒、水位推进、�
     assert.equal(cursor3.commentId, 103)
     assert.equal(cursor3.reviewId, 2)
 
-    // ④ 反向用例：我们自己的人工评论不自唤醒
+    // ④ Cas inverse : nos propres commentaires humains ne nous réveillent pas
     notes.push({ id: 104, body: 'my own note', author: { username: 'me' }, created_at: '2026-12-08T02:00:00Z', system: false })
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
-    assert.equal(wakeCalls.length, 2, '自己的评论不许把自己叫醒')
+    assert.equal(wakeCalls.length, 2, 'Un commentaire à soi ne doit pas nous réveiller soi-même')
+  } finally {
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// #33 : approbations GitLab — distinguer l'identité de l'approbateur du nombre
+// d'enregistrements.
+//
+// L'ancien watermark synthétisait un id égal au NOMBRE d'approbations
+// (approved_by.length) : une rotation alice → bob à nombre constant était
+// invisible (le curseur ne bougeait pas), et un second enregistrement pour le
+// même auteur ré-annonçait cet auteur (toutes les entrées partageaient le
+// même id synthétique). La détection se fait désormais par identité : ensemble
+// d'auteurs vu stocké sur la ligne obs, delta (courant − vu) émis seulement
+// quand le traitement aboutit.
+// ---------------------------------------------------------------------------
+
+const mr33Entry = (sid) => ({
+  id: 'pr:gitlab:acme/demo#' + sid, repo: 'acme/demo', provider: 'gitlab',
+  sessionId: sid, kind: 'pr', intervalSec: 300, enabled: true,
+  observe: false, audit: false, adversarialAudit: false, auditMode: 'subagent', goal: null,
+  seenComments: {}, watermarkVersion: 2, round: 0, obs: {},
+})
+
+const mr33Fetch = (approvals) => async (input) => {
+  const url = String(input)
+  if (url.includes('/merge_requests?')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([gitlabMrRaw()]) }
+  if (url.includes('/merge_requests/7/notes')) return { ok: true, status: 200, headers: {}, text: async () => '[]' }
+  if (url.includes('/merge_requests/7/approvals')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify(approvals) }
+  if (url.includes('/api/v4/user')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify({ username: 'me' }) }
+  return { ok: false, status: 404, headers: {}, text: async () => '{}' }
+}
+
+test('#33 : rotation à nombre constant (alice → bob) → nouvel événement nommant bob', async () => {
+  const restore = useTempState('zhuli-gitlab-mr33-swap-', '1')
+  const wakeCalls = []
+  const wake = (_ctx, _sid, text, settled) => { wakeCalls.push(text); if (settled) settled({ ok: true }); return { ok: true } }
+  const approvals = { approved_by: [{ user: { username: 'alice' } }], approvals_required: 1, approvals_left: 0 }
+  try {
+    const entry = mr33Entry('session-gitlab-mr33-swap')
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'baseline : alice approuve → un réveil')
+    assert.match(wakeCalls[0], /Revue de alice — approbation/)
+    const cursor1 = entry.obs['pr:7/comment'].delivered.cursor
+    // Rotation alice → bob : le nombre d'enregistrements reste à 1 (même id
+    // synthétique côté ancien code), mais l'approbateur est différent →
+    // nouvel événement obligatoire (critère d'acceptation #33).
+    approvals.approved_by = [{ user: { username: 'bob' } }]
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 2, 'rotation à nombre constant : le nouvel approbateur doit déclencher un réveil')
+    assert.match(wakeCalls[1], /1 approbation/)
+    assert.match(wakeCalls[1], /Revue de bob — approbation/)
+    assert.doesNotMatch(wakeCalls[1], /Revue de alice/, 'alice a été remplacée : son approbation ne doit pas revenir')
+    const cursor2 = entry.obs['pr:7/comment'].delivered.cursor
+    assert.notEqual(cursor2, cursor1, 'le curseur doit refléter le changement d\'approbateur')
+    assert.match(cursor2, /^p1:0:1:aaa1111:[0-9a-f]{12}$/, '4e segment : empreinte de l\'ensemble d\'approbateurs')
+    assert.deepEqual(entry.obs['pr:7/comment'].approverSet, ['bob'], 'l\'ensemble vu n\'avance qu\'après livraison réussie')
+  } finally {
+    restore()
+  }
+})
+
+test('#33 : second enregistrement pour le même auteur → pas de doublon', async () => {
+  const restore = useTempState('zhuli-gitlab-mr33-dup-', '1')
+  const wakeCalls = []
+  const wake = (_ctx, _sid, text, settled) => { wakeCalls.push(text); if (settled) settled({ ok: true }); return { ok: true } }
+  const approvals = { approved_by: [{ user: { username: 'alice' } }], approvals_required: 2, approvals_left: 1 }
+  try {
+    const entry = mr33Entry('session-gitlab-mr33-dup')
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'baseline : alice approuve → un réveil')
+    // Réapprobation par la même personne : un second enregistrement pour alice
+    // (même auteur, ensemble d'auteurs inchangé). L'ancien code comparait le
+    // NOMBRE (1 → 2) et ré-annonçait alice ; l'identité ne change pas → silence.
+    approvals.approved_by = [{ user: { username: 'alice' } }, { user: { username: 'alice' } }]
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'réapprobation par le même auteur : aucun doublon')
+    // Retrait puis réapprobation par le même auteur : toujours pas de doublon
+    // (alice reste dans l'ensemble vu — la politique « retrait ignoré » est conservée).
+    approvals.approved_by = []
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    approvals.approved_by = [{ user: { username: 'alice' } }]
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'retrait + réapprobation par le même auteur : toujours pas de doublon')
+  } finally {
+    restore()
+  }
+})
+
+test('#33 : livraison en échec → curseur et ensemble d\'approbateurs inchangés, reprise livrée', async () => {
+  const restore = useTempState('zhuli-gitlab-mr33-fail-', '1')
+  const wakeCalls = []
+  let failNext = false
+  const wake = (_ctx, _sid, text, settled) => {
+    wakeCalls.push(text)
+    if (settled) settled(failNext ? { ok: false, reason: 'livraison impossible' } : { ok: true })
+    return { ok: true }
+  }
+  const approvals = { approved_by: [{ user: { username: 'alice' } }], approvals_required: 1, approvals_left: 0 }
+  try {
+    const entry = mr33Entry('session-gitlab-mr33-fail')
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1)
+    const cursor1 = entry.obs['pr:7/comment'].delivered.cursor
+    // Rotation alice → bob avec livraison en échec : le curseur et l'ensemble vu
+    // ne doivent pas avancer (critère : le curseur n'avance qu'après un traitement réussi).
+    approvals.approved_by = [{ user: { username: 'bob' } }]
+    failNext = true
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 2, 'le réveil a bien été tenté malgré la rotation')
+    assert.equal(entry.obs['pr:7/comment'].delivered.cursor, cursor1, 'livraison en échec : curseur inchangé')
+    assert.deepEqual(entry.obs['pr:7/comment'].approverSet, ['alice'], 'livraison en échec : ensemble d\'approbateurs inchangé')
+    // Reprise : même rotation, livraison réussie → bob est livré et le curseur avance.
+    // (Le backoff post-échec — bumpFailure/nextAt — est un mécanisme existant : on
+    // simule son expiration pour tester la reprise, pas le backoff.)
+    entry.nextAt = null
+    failNext = false
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 3)
+    assert.match(wakeCalls[2], /Revue de bob — approbation/)
+    assert.notEqual(entry.obs['pr:7/comment'].delivered.cursor, cursor1, 'reprise réussie : le curseur avance')
+    assert.deepEqual(entry.obs['pr:7/comment'].approverSet, ['bob'])
+  } finally {
+    restore()
+  }
+})
+
+test('#33 : contre-exemple — un seul approbateur, un enregistrement : comportement inchangé', async () => {
+  const restore = useTempState('zhuli-gitlab-mr33-one-', '1')
+  const wakeCalls = []
+  const wake = (_ctx, _sid, text, settled) => { wakeCalls.push(text); if (settled) settled({ ok: true }); return { ok: true } }
+  const approvals = { approved_by: [{ user: { username: 'alice' } }], approvals_required: 1, approvals_left: 0 }
+  try {
+    const entry = mr33Entry('session-gitlab-mr33-one')
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'un réveil pour l\'approbation existante')
+    assert.match(wakeCalls[0], /Revue de alice — approbation/)
+    assert.match(wakeCalls[0], /1 approbation/)
+    const parsed = parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor)
+    assert.equal(parsed.commentId, 0)
+    assert.equal(parsed.reviewId, 1, 'reviewId reste le nombre d\'approbations (compatibilité du curseur)')
+    // Le même état au tour suivant : rien de nouveau, pas de doublon.
+    await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl: mr33Fetch(approvals), wake })
+    assert.equal(wakeCalls.length, 1, 'même approbateur, même enregistrement : pas de doublon')
   } finally {
     restore()
   }
@@ -412,7 +561,9 @@ for (const scenario of ['liste 200 non-tableau', 'seconde page 200 non-tableau',
     const initial = (await poll()).stored
     assert.equal(wakes.length, 1)
     const cursor = initial.obs[key].delivered.cursor
-    assert.equal(cursor, 'p1:101:1:aaa1111')
+    // #33 : 4e segment — empreinte de l'ensemble d'auteurs (bob) ; les 3 premiers
+    // segments gardent leur format historique.
+    assert.equal(cursor, 'p1:101:1:aaa1111:' + gitlabApproverFp(['bob']))
     assert.deepEqual(initial.seenComments, { 7: 101 })
 
     phase = scenario
@@ -447,7 +598,7 @@ for (const scenario of ['liste 200 non-tableau', 'seconde page 200 non-tableau',
   })
 }
 
-test('pollPrOnce：GitLab MR 分支——approvals 失败（401）记错误、不推水位', async () => {
+test('pollPrOnce : branche MR GitLab — échec des approvals (401) : erreur consignée, curseur non avancé', async () => {
   const restore = useTempState('zhuli-gitlab-mr401-', '1')
   const wakeCalls = []
   const wake = (ctx, sid, text, settled) => { wakeCalls.push(text); if (settled) settled({ ok: true }); return { ok: true } }
@@ -466,7 +617,7 @@ test('pollPrOnce：GitLab MR 分支——approvals 失败（401）记错误、�
       seenComments: {}, watermarkVersion: 2, round: 0, obs: {},
     }
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
-    assert.equal(wakeCalls.length, 0, '审批拿不到就不该唤醒')
+    assert.equal(wakeCalls.length, 0, 'Sans approbations récupérables, pas de réveil')
     assert.match(String(entry.lastError), /401|Unauthorized|令牌|凭证/i)
   } finally {
     restore()
@@ -474,14 +625,14 @@ test('pollPrOnce：GitLab MR 分支——approvals 失败（401）记错误、�
 })
 
 // ---------------------------------------------------------------------------
-// 轮询主体：pollOnce 的 GitLab 分支（空列表 / 401 / 观察记录）
+// Corps du polling : la branche GitLab de pollOnce (liste vide / 401 / enregistrement observe)
 // ---------------------------------------------------------------------------
 
-test('pollOnce：GitLab 分支——空列表「未变化」、401 标 needsReauth、since 生效、observe 记录本会唤醒', async () => {
+test('pollOnce : branche GitLab — liste vide « 未变化 », 401 marque needsReauth, since effectif, observe enregistre « aurait réveillé »', async () => {
   const restore = useTempState('zhuli-gitlab-poll-', '1')
   const originalFetch = globalThis.fetch
   const requested = []
-  // 每个仓库一个可切换的应答
+  // Une réponse commutable par dépôt
   const cases = {
     'acme%2Fdemo': { status: 200, body: '[]' },
     'acme%2Fobs': { status: 200, body: '[]' },
@@ -506,36 +657,36 @@ test('pollOnce：GitLab 分支——空列表「未变化」、401 标 needsReau
     const demoId = 'gitlab:acme/demo#' + sessionId
     const obsId = 'gitlab:acme/obs#' + sessionId
 
-    // ① 空列表 → 「未变化（GitLab 无 ETag…）」，不推错误
-    // 注意：pollOnce 改的是传入的 entry 对象；落盘由轮询循环负责（直接调用时不写盘），
-    // 所以断言打在同一个对象引用上，不重新 readState。
+    // ① Liste vide → « 未变化（GitLab 无 ETag…） », aucune erreur poussée
+    // Nota : pollOnce modifie l’objet entry passé en paramètre ; la persistance relève de la boucle de polling (appel direct = pas d’écriture disque),
+    // donc les assertions portent sur la même référence d’objet, sans relire readState.
     const entry = mod.__test.readState().watchers[demoId]
     await mod.__test.pollOnce(ctx, entry, 60000, null)
-    assert.ok(!entry.lastError, '空列表不该产生错误，实际：' + String(entry.lastError))
+    assert.ok(!entry.lastError, 'Une liste vide ne devrait pas produire d’erreur, en réalité : ' + String(entry.lastError))
     assert.match(entry.lastDeferred, /未变化（GitLab 无 ETag/)
     assert.equal(entry.deferReason, 'unchanged')
     assert.ok(requested.some((u) => u.includes('/api/v4/projects/acme%2Fdemo/issues')),
-      '应请求 GitLab issues 列表')
-    assert.ok(!requested.some((u) => u.includes('updated_after')), '首轮没有水位，不该带 since')
+      'La liste des issues GitLab devrait être requêtée')
+    assert.ok(!requested.some((u) => u.includes('updated_after')), 'Premier tour sans curseur : since ne devrait pas être porté')
 
-    // ② 401 → needsReauth + 错误文案指向 GitLab 令牌；第二轮带上 updated_after
+    // ② 401 → needsReauth + message d’erreur pointant vers le token GitLab ; deuxième tour avec updated_after
     cases['acme%2Fdemo'] = { status: 401, body: '{"message":"401 Unauthorized"}' }
     await mod.__test.pollOnce(ctx, entry, 60000, null)
     assert.equal(entry.needsReauth, true)
     assert.match(String(entry.lastError), /GitLab/)
     assert.match(String(entry.lastError), /令牌|凭证|PAT/i)
     const lastDemoUrl = requested.filter((u) => u.includes('/api/v4/projects/acme%2Fdemo/issues')).pop()
-    assert.match(lastDemoUrl, /updated_after=/, '有水位后应带 updated_after 省流量')
+    assert.match(lastDemoUrl, /updated_after=/, 'Une fois le curseur connu, updated_after doit être porté pour économiser le trafic')
 
-    // ③ observe 守：有条目时记录「本会唤醒」，不真唤醒
+    // ③ Garde observe : avec des entrées, enregistre « aurait réveillé », sans vrai réveil
     cases['acme%2Fobs'] = { status: 200, body: JSON.stringify([gitlabIssue(7)]) }
     const obsEntry = mod.__test.readState().watchers[obsId]
     await mod.__test.pollOnce(ctx, obsEntry, 60000, null)
     assert.equal(obsEntry.deferReason, 'observe')
     assert.match(obsEntry.lastDeferred, /仅观察：本轮本会唤醒 1 条（#7）/)
-    assert.ok(!obsEntry.lastWake, 'observe 守不该产生真实唤醒')
-    // 注意：observe 档在 splitBatch/fetchLastComments **之前**就短路返回（轻量记录），
-    // 所以这里不断言 notes 探针 —— 那条路径由下面的 fetchLastComments 直测覆盖。
+    assert.ok(!obsEntry.lastWake, 'La garde observe ne devrait pas produire de vrai réveil')
+    // Nota : le mode observe retourne en court-circuit avant splitBatch/fetchLastComments (enregistrement léger),
+    // donc la sonde notes n’est pas assertionnée ici — ce chemin est couvert par le test direct fetchLastComments ci-dessous.
   } finally {
     globalThis.fetch = originalFetch
     restore()
@@ -599,10 +750,10 @@ test("pollOnce #31 : GitLab — le watermark n'avance que sur lot complet ; un �
 })
 
 // ---------------------------------------------------------------------------
-// fetchLastComments 的 GitLab 分支：逐条 notes + self 判定用 GitLab 登录名
+// Branche GitLab de fetchLastComments : notes une par une + détection self avec le nom de connexion GitLab
 // ---------------------------------------------------------------------------
 
-test('fetchLastComments：GitLab 分支逐条取 notes，跳过 system note，self 用 GitLab 登录名', async () => {
+test('fetchLastComments : la branche GitLab récupère les notes une par une, saute les system notes, self avec le nom de connexion GitLab', async () => {
   const restore = useTempState('zhuli-gitlab-lastcomment-', '1')
   const originalFetch = globalThis.fetch
   const requested = []
@@ -624,13 +775,13 @@ test('fetchLastComments：GitLab 分支逐条取 notes，跳过 system note，se
     const item = { number: '7', comments: 1, user: { login: 'alice' }, updated_at: '2026-12-07T12:00:00Z' }
     await mod.__test.fetchLastComments('acme/obs', [item], 3, { provider: 'gitlab', token: GITLAB_TOKEN })
     assert.ok(requested.some((u) => u.includes('/api/v4/projects/acme%2Fobs/issues/7/notes')),
-      '应请求 issue #7 的 notes（activity_filter=only_comments）')
+      'Les notes de l’issue #7 devraient être requêtées (activity_filter=only_comments)')
     const notesUrl = requested.find((u) => u.includes('/notes'))
-    assert.match(notesUrl, /activity_filter=only_comments/, '应带 only_comments 过滤')
-    assert.match(notesUrl, /sort=desc/, '应显式 desc（最新评论在 page 1，#32）')
-    assert.ok(requested.some((u) => u.includes('/api/v4/user')), '应取 GitLab 登录名做 self 判定')
-    assert.ok(item.lastComment, 'lastComment 应落地')
-    assert.equal(item.lastComment.login, 'alice', 'system note 应被跳过，取到最后一条人工评论')
+    assert.match(notesUrl, /activity_filter=only_comments/, 'Le filtre only_comments devrait être porté')
+    assert.match(notesUrl, /sort=desc/, 'desc explicite devrait être porté (le commentaire le plus récent est en page 1, #32)')
+    assert.ok(requested.some((u) => u.includes('/api/v4/user')), 'Le nom de connexion GitLab devrait être récupéré pour la détection self')
+    assert.ok(item.lastComment, 'lastComment devrait être persisté')
+    assert.equal(item.lastComment.login, 'alice', 'Les system notes devraient être sautées, jusqu’au dernier commentaire humain')
     assert.equal(item.lastComment.self, false, 'testbot ≠ alice')
   } finally {
     globalThis.fetch = originalFetch
@@ -639,10 +790,10 @@ test('fetchLastComments：GitLab 分支逐条取 notes，跳过 system note，se
 })
 
 // ---------------------------------------------------------------------------
-// 凭证路由：GitLab 令牌形状校验（与 Gitee 的 T19 纪律同款）
+// Route credentials : validation de la forme du token GitLab (même discipline que T19 côté Gitee)
 // ---------------------------------------------------------------------------
 
-test('credentials 路由：GitLab 令牌校验 glpat- 形状，可配置可清除，Gitee 不受影响', async () => {
+test('Route credentials : le token GitLab valide la forme glpat-, configurable et effaçable, Gitee non affecté', async () => {
   const restore = useTempState('zhuli-gitlab-cred-', '1')
   try {
     const ok = await call('POST', '/session-superagent/credentials', { gitlabToken: ['glpat', 'abc123XYZ456789ABCDE'].join('-') })
@@ -657,7 +808,7 @@ test('credentials 路由：GitLab 令牌校验 glpat- 形状，可配置可清�
     assert.equal(cleared.statusCode, 200)
     assert.equal(cleared.json().credentials.gitlabToken, 'none')
 
-    // 回归守护：Gitee 令牌的既有校验不变
+    // Garde de régression : la validation existante du token Gitee ne change pas
     const gitee = await call('POST', '/session-superagent/credentials', { giteeToken: 'a'.repeat(32) })
     assert.equal(gitee.statusCode, 200)
     assert.equal(gitee.json().credentials.giteeToken, 'configured')

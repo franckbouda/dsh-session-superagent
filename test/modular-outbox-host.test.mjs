@@ -58,7 +58,7 @@ function hostFor(store, send = async () => ({ ok: true }), options = {}) {
   })
 }
 
-test('modular-outbox-host commit 适配 true/{ok:true}/merged 与 false/{ok:false}/CAS 异常', async () => {
+test('modular-outbox-host : commit adapté à true/{ok:true}/merged et false/{ok:false}/anomalie CAS', async () => {
   const expected = createOutboxState({ revision: 4 })
   const next = createOutboxState({ revision: 5, outbox: [record('one')] })
   const successes = [true, { ok: true }, { modularVersion: 5 }]
@@ -99,7 +99,7 @@ test('modular-outbox-host commit 适配 true/{ok:true}/merged 与 false/{ok:fals
   await assert.rejects(() => diskFailure(next, expected), /disk full/)
 })
 
-test('modular-outbox-host CAS 冲突重读重试且有界，其他模块字段不被覆盖', async () => {
+test('modular-outbox-host : conflit CAS relu et réessayé de façon bornée, les autres champs modulaires ne sont pas écrasés', async () => {
   const store = modularStore({ locale: 'zh' })
   const originalCommit = store.commitModularState
   let calls = 0
@@ -132,10 +132,10 @@ test('modular-outbox-host CAS 冲突重读重试且有界，其他模块字段�
     () => bounded.enqueue(draft('never'), { at: T0 }),
     (error) => error instanceof OutboxCasConflictError && error.code === 'OUTBOX_CAS_CONFLICT',
   )
-  assert.equal(rejectedCalls, 3, '首次尝试加两次重试后必须停止')
+  assert.equal(rejectedCalls, 3, 'Doit s’arrêter après la première tentative plus deux réessais')
 })
 
-test('modular-outbox-host flush 失败退避保持 Ticket FIFO，其他 Ticket 可继续并保留发送回执', async () => {
+test('modular-outbox-host : le backoff d’échec de flush préserve le FIFO du Ticket, les autres Tickets continuent et conservent leur accusé', async () => {
   const store = modularStore()
   const sentCalls = []
   let firstA = true
@@ -155,7 +155,7 @@ test('modular-outbox-host flush 失败退避保持 Ticket FIFO，其他 Ticket �
   assert.equal(first.status, 'failed')
   assert.equal(first.sent, 1)
   assert.equal(first.failed, 1)
-  assert.deepEqual(sentCalls, ['a1', 'b1'], 'a1 退避挡住 a2，但不挡住 b1')
+  assert.deepEqual(sentCalls, ['a1', 'b1'], 'Le backoff de a1 bloque a2, mais pas b1')
   assert.match(first.results[0].error, /not acknowledged/)
   assert.equal(first.results[1].receipt.cursor, 'post:b1')
   assert.equal(first.results[1].receipt.executor.receipt, 'executor:b1')
@@ -175,7 +175,7 @@ test('modular-outbox-host flush 失败退避保持 Ticket FIFO，其他 Ticket �
   assert.ok(messages.every((message) => message.status === 'sent'))
 })
 
-test('modular-outbox-host 首次 flush recover→claim→send→settle，alreadySent 回执直接结算且不重写远端', async () => {
+test('modular-outbox-host : premier flush recover→claim→send→settle, l’accusé alreadySent règle directement sans réécrire le distant', async () => {
   const store = modularStore({
     modularVersion: 7,
     outbox: [record('remote-id', { status: 'sending', attempts: 1 })],
@@ -206,13 +206,13 @@ test('modular-outbox-host 首次 flush recover→claim→send→settle，already
   assert.equal(message.attempts, 2)
 })
 
-test('modular-outbox-host 迟到成功/失败回执都携带 attempts 栅栏，不覆盖新尝试', async (t) => {
+test('modular-outbox-host : les accusés tardifs de succès/échec portent tous la barrière attempts, sans écraser la nouvelle tentative', async (t) => {
   for (const outcome of ['success', 'failure']) {
     await t.test(outcome, async () => {
       const store = modularStore()
       const host = hostFor(store, async () => {
         const current = store.current.outbox[0]
-        // 模拟另一执行者已 recover 并重新 claim，旧回执此时才返回。
+        // Simuler un autre exécuteur qui a déjà recover et re-claimé ; l’ancien accusé ne revient que maintenant.
         store.replace({
           ...store.current,
           modularVersion: store.current.modularVersion + 2,
@@ -227,7 +227,7 @@ test('modular-outbox-host 迟到成功/失败回执都携带 attempts 栅栏，�
       assert.equal(flushed.sent, 0)
       assert.equal(flushed.failed, 0)
       assert.equal(flushed.results[0].status, 'stale')
-      assert.equal(store.calls.length, 2, 'stale settle/retry 不得再 commit')
+      assert.equal(store.calls.length, 2, 'Un stale settle/retry ne doit plus commit')
       const current = store.current.outbox[0]
       assert.equal(current.status, 'sending')
       assert.equal(current.attempts, 2)
@@ -235,7 +235,7 @@ test('modular-outbox-host 迟到成功/失败回执都携带 attempts 栅栏，�
   }
 })
 
-test('modular-outbox-host 并发 flush 单飞，同一条消息只 claim/send 一次', async () => {
+test('modular-outbox-host : flush concurrent en single-flight, un seul claim/send par message', async () => {
   const store = modularStore()
   let releaseSend
   let markCalled
@@ -261,7 +261,7 @@ test('modular-outbox-host 并发 flush 单飞，同一条消息只 claim/send �
   assert.equal((await host.read()).outbox[0].status, 'sent')
 })
 
-test('不同 Ticket 的 flush 排队执行，A 的回执不能冒充 B', async () => {
+test('Les flush de Tickets différents s’exécutent en file ; l’accusé de A ne peut pas se faire passer pour B', async () => {
   const store = modularStore()
   const calls = []
   let release
@@ -290,7 +290,7 @@ test('不同 Ticket 的 flush 排队执行，A 的回执不能冒充 B', async (
   assert.equal(right.sent, 1)
 })
 
-test('跨进程 host：活跃租约不被 recover，双方不得重复外发', async () => {
+test('Host inter-processus : un bail actif n’est pas récupéré, aucun des deux côtés ne renvoie en double', async () => {
   const store = modularStore()
   const calls = []
   let release
@@ -317,7 +317,7 @@ test('跨进程 host：活跃租约不被 recover，双方不得重复外发', a
   assert.equal(calls.length, 1)
 })
 
-test('租约过期才允许另一进程恢复并继续发送', async () => {
+test('Un autre processus ne récupère et n’continue l’envoi que lorsque le bail est expiré', async () => {
   const store = modularStore({
     outbox: [record('expired', { status: 'sending', attempts: 1, leaseUntil: later(-1), ownerId: 'dead-process' })],
   })

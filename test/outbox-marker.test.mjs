@@ -7,7 +7,7 @@ process.env.DSH_SUPERAGENT_NO_POLL = '1'
 process.env.DSH_SUPERAGENT_OFFLINE = '1'
 assertTempStateDir('outbox-marker')
 
-test('Outbox marker 可恢复查重且不污染可见正文', async () => {
+test('Outbox marker : dédoublonnage récupérable sans polluer le corps visible', async () => {
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
   const mod = await import('../lib/index.js?outbox-marker=' + Date.now())
@@ -20,7 +20,7 @@ test('Outbox marker 可恢复查重且不污染可见正文', async () => {
   assert.throws(() => mod.__test.outboxMarker('///'), /required/)
 })
 
-test('远端 Outbox marker 查重返回 found，读取失败显式失败', async () => {
+test('Outbox marker distant : le dédoublonnage renvoie found ; l’échec de lecture échoue explicitement', async () => {
   const mod = await import('../lib/index.js?outbox-marker-read=' + Date.now())
   const entry = { provider: 'github', repo: 'o/r' }
   const found = await mod.__test.findOutboxComment(entry, 7, 'issue', 'outbox:abc', {
@@ -34,7 +34,7 @@ test('远端 Outbox marker 查重返回 found，读取失败显式失败', async
   assert.match(failed.error, /offline/)
 })
 
-test('GitHub/Gitee 第二页 marker 也能查重，不错判为未发送', async () => {
+test('GitHub/Gitee : le marker de la deuxième page est aussi dédoublonné, sans faux « non envoyé »', async () => {
   const mod = await import('../lib/index.js?outbox-marker-pages=' + Date.now())
   const pages = []
   const run = async (_file, args) => {

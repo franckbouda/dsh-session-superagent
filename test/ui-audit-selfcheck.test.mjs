@@ -1,9 +1,13 @@
-// ui-audit 自身的有效性测试。
+// Test de validité de ui-audit lui-même.
 //
-// 为什么需要：双盲 B 组指出 ui-audit 的两个检测是**自证**的 ——
-// ① 「写死颜色」整块剔除 PORTED_CSS，往里面写 hex 检出恒为 0；
-// ② 「自造 token」的官方集合是从我们自己的 PORTED_CSS 抓的，先写进去就自证通过。
-// 门禁自证比没有门禁更危险：它给出「11/11 满分」的假信号。这里把「能抓到」钉死。
+// Pourquoi c’est nécessaire : le groupe B en double aveugle a signalé que deux
+// détections de ui-audit sont **auto-certificatrices** —
+// ① « 写死颜色 » (couleurs en dur) : PORTED_CSS est exclu en bloc ; y injecter un
+//    hex donne donc un compte de détection toujours à 0 ;
+// ② « 自造 token » (tokens fabriqués) : l’ensemble officiel est extrait de notre
+//    propre PORTED_CSS ; l’y écrire d’abord fait passer l’auto-certification.
+// Une porte auto-certifiante est plus dangereuse que l’absence de porte : elle donne
+// le faux signal « 11/11 parfait ». Ici, on verrouille que la détection marche vraiment.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -15,11 +19,12 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
- * 在临时副本里跑 ui-audit，返回「写死颜色」那一行的结果。
- * 用临时目录而不是改真仓库：门禁测试绝不能污染工作树。
+ * Exécute ui-audit dans une copie temporaire et retourne le résultat de la ligne
+ * « 写死颜色 » (couleurs en dur). Un répertoire temporaire plutôt que le vrai dépôt :
+ * un test de porte ne doit jamais polluer l’arbre de travail.
  */
 function runAuditWith(mutateClient) {
-  // 用仓库统一的 tempDir：preflight 会检查「测试不许自己建临时目录」
+  // Utilise le tempDir unifié du dépôt : preflight vérifie que « les tests ne doivent pas créer leur propre répertoire temporaire »
   const dir = tempDir('zhuli-uiaudit-')
   try {
     const docsDir = join(dir, 'docs')
@@ -42,7 +47,7 @@ function runAuditWith(mutateClient) {
   }
 }
 
-/** 从 ui-audit 输出里取某一项的状态与数字。 */
+/** Extrait le statut et le chiffre d’un élément donné dans la sortie de ui-audit. */
 function pick(output, label) {
   const line = output.split('\n').find((l) => l.includes(label))
   if (!line) return null
@@ -50,44 +55,44 @@ function pick(output, label) {
   return { raw: line.trim(), status: m ? m[1] : (line.includes('FAIL') ? 'FAIL' : 'PASS'), count: m ? Number(m[2]) : null }
 }
 
-test('ui-audit：干净代码时写死颜色为 0（基线不能自己先红）', () => {
+test('ui-audit : sur du code propre, les couleurs en dur valent 0 (la baseline ne doit pas échouer d’elle-même)', () => {
   const out = runAuditWith((src) => src)
   const row = pick(out, '写死颜色')
-  assert.ok(row, '要有「写死颜色」这一项：' + out.slice(0, 400))
-  assert.equal(row.count, 0, '未改动的 client.js 应为 0：' + row.raw)
+  assert.ok(row, 'La ligne « 写死颜色 » doit exister : ' + out.slice(0, 400))
+  assert.equal(row.count, 0, 'Un client.js non modifié doit valoir 0 : ' + row.raw)
 })
 
-test('ui-audit：往 PORTED_CSS 里注入 hex 必须被检出（原来这里是盲区）', () => {
-  // 关键回归：原实现整块剔除 PORTED_CSS，注入后检出恒为 0
+test('ui-audit : un hex injecté dans PORTED_CSS doit être détecté (c’était un angle mort)', () => {
+  // Régression clé : l’implémentation d’origine exclut PORTED_CSS en bloc ; injecter dedans donnait une détection toujours à 0
   const out = runAuditWith((src) => {
     const at = src.indexOf('const PORTED_CSS = "')
-    assert.ok(at > 0, 'client.js 里应有 PORTED_CSS')
+    assert.ok(at > 0, 'client.js doit contenir PORTED_CSS')
     const anchor = src.indexOf('dt-', at)
     const inject = '.dt-hub3-probe { color: ' + String.fromCharCode(35) + 'ff00aa; } '
     return src.slice(0, anchor) + inject + src.slice(anchor)
   })
   const row = pick(out, '写死颜色')
-  assert.ok(row, '要有「写死颜色」这一项')
-  assert.ok(row.count >= 1, '注入到 PORTED_CSS 的 hex 必须被检出，实际 ' + row.count + '：' + row.raw)
+  assert.ok(row, 'La ligne « 写死颜色 » doit exister')
+  assert.ok(row.count >= 1, 'L’hex injecté dans PORTED_CSS doit être détecté, obtenu ' + row.count + ' : ' + row.raw)
 })
 
-test('ui-audit：mask-image 的蒙版色不算写死颜色（换 token 反而坏掉）', () => {
+test('ui-audit : la couleur du masque mask-image ne compte pas comme couleur en dur (la remplacer par un token casserait)', () => {
   const out = runAuditWith((src) => src)
   const row = pick(out, '写死颜色')
-  assert.equal(row.count, 0, 'mask-image 里的 #000 属于蒙版必需值，不该计入：' + row.raw)
+  assert.equal(row.count, 0, 'Le #000 dans mask-image est une valeur requise par le masque, il ne doit pas être compté : ' + row.raw)
 })
 
-test('ui-audit：自造 token 的白名单不能只靠 PORTED 自证', () => {
-  // 原实现 officialTokens 全部来自 PORTED_CSS；往自造样式里写一个不存在的 token 却写进 PORTED 就会自证通过。
-  // 现在白名单还接受「形状合法的官方前缀族」，但拼错的键仍要能报出来。
+test('ui-audit : la liste blanche des tokens fabriqués ne peut pas reposer sur PORTED seul', () => {
+  // Dans l’implémentation d’origine, officialTokens venait entièrement de PORTED_CSS ; écrire un token inexistant dans un style maison qui atterrit dans PORTED faisait passer l’auto-certification.
+  // Désormais la liste blanche accepte aussi « les familles de préfixes officiels de forme valide », mais une clé mal orthographiée doit toujours être signalée.
   const out = runAuditWith((src) => {
-    // 在自造区（非 PORTED）里塞一个明显不是官方的 token
+    // Glisser dans la zone maison (hors PORTED) un token manifestement non officiel
     const at = src.indexOf('const PORTED_CSS = "')
     const end = src.indexOf('";', at) + 2
     const inject = 'const PROBE_CSS = `.dt-probe { color: var(' + String.fromCharCode(45, 45) + 'dsw-alias-totally-made-up-999); }`\n'
     return src.slice(0, end) + '\n' + inject + src.slice(end)
   })
   const row = pick(out, '自造 token')
-  assert.ok(row, '要有「自造 token」这一项：' + out.slice(0, 400))
-  assert.ok(row.count >= 1, '编造的 token 必须被检出，实际 ' + row.count + '：' + row.raw)
+  assert.ok(row, 'La ligne « 自造 token » doit exister : ' + out.slice(0, 400))
+  assert.ok(row.count >= 1, 'Le token inventé doit être détecté, obtenu ' + row.count + ' : ' + row.raw)
 })

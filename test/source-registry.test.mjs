@@ -39,7 +39,7 @@ function giteeProvider() {
   })
 }
 
-test('Source 注册表：注册/获取保留 provider 身份，list 按名称确定排序且冻结', () => {
+test('Registre des sources : register/get conservent l’identité du provider, list est trié de façon déterministe par nom et gelé', () => {
   const fake = minimalProvider()
   const registry = createSourceRegistry()
   assert.equal(registry.register(fake), fake)
@@ -50,7 +50,7 @@ test('Source 注册表：注册/获取保留 provider 身份，list 按名称确
   assert.throws(() => registry.list().push(fake), TypeError)
 })
 
-test('Source 注册表：重复注册显式失败，不覆盖旧 provider，也不留下半次注册', () => {
+test('Registre des sources : un enregistrement en double échoue explicitement, n’écrase pas l’ancien provider et ne laisse pas d’enregistrement à moitié', () => {
   const first = minimalProvider('same', { listComments: async () => ({ ok: true }) })
   const second = minimalProvider('same')
   const registry = new SourceRegistry([first])
@@ -64,7 +64,7 @@ test('Source 注册表：重复注册显式失败，不覆盖旧 provider，也�
   assert.deepEqual(registry.list(), [first])
 })
 
-test('Source 注册表：未注册名称与缺能力都是显式错误', () => {
+test('Registre des sources : un nom non enregistré et une capacité manquante sont tous deux des erreurs explicites', () => {
   const registry = createSourceRegistry([minimalProvider()])
   assert.throws(() => registry.get('missing'), (error) => {
     assert.ok(error instanceof ProviderNotFoundError)
@@ -82,7 +82,7 @@ test('Source 注册表：未注册名称与缺能力都是显式错误', () => {
   assert.equal(registry.requireCapability('fake', 'issues'), true)
 })
 
-test('Source 注册表：原始 spec 复用 defineProvider 必需针脚与能力一致性校验', () => {
+test('Registre des sources : la spec brute réutilise les connecteurs obligatoires de defineProvider et la vérification de cohérence des capacités', () => {
   const registry = createSourceRegistry()
   assert.throws(() => registry.register({ name: 'broken' }), /missing required pin: list/)
   assert.throws(() => registry.register({
@@ -93,14 +93,14 @@ test('Source 注册表：原始 spec 复用 defineProvider 必需针脚与能力
   assert.throws(() => registry.register({ list: async () => {} }), /name is required/)
 })
 
-test('Source 注册表：可选能力路由到真实针脚，不静默降级', () => {
+test('Registre des sources : les capacités facultatives sont routées vers le vrai connecteur, jamais dégradées en silence', () => {
   const provider = minimalProvider('comments', { listComments: async () => ({ ok: true, at: null }) })
   const registry = createSourceRegistry([provider])
   assert.equal(registry.get('comments', 'comments'), provider)
   assert.equal(registry.requireCapability('comments', 'comments'), provider.listComments)
 })
 
-test('Source 注册表：GitHub/Gitee 可直接注册并保留各自能力', async () => {
+test('Registre des sources : GitHub/Gitee peuvent s’enregistrer directement et conservent leurs capacités respectives', async () => {
   const github = githubProvider()
   const gitee = giteeProvider()
   const registry = createSourceRegistry([github, gitee])
@@ -113,7 +113,7 @@ test('Source 注册表：GitHub/Gitee 可直接注册并保留各自能力', asy
   assert.deepEqual(listed.items, [])
 })
 
-test('Source 注册表：实例之间无模块级共享状态，可独立重建', () => {
+test('Registre des sources : pas d’état partagé au niveau du module entre les instances, chacune peut être reconstruite indépendamment', () => {
   const first = createSourceRegistry([minimalProvider('one')])
   const second = createSourceRegistry([minimalProvider('two')])
   assert.deepEqual(first.list().map((provider) => provider.name), ['one'])

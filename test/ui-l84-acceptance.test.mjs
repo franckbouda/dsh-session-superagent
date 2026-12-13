@@ -12,7 +12,7 @@ function snapshot(extra = {}) {
   }
 }
 
-test('删除只开 Modal：取消不发请求，确认才发 delete', async () => {
+test('la suppression n’ouvre que la Modal : annuler n’émet aucune requête, confirmer émet delete', async () => {
   const calls = []
   const snap = snapshot()
   const { registrations, render, stateCalls } = loadClient({
@@ -26,27 +26,27 @@ test('删除只开 Modal：取消不发请求，确认才发 delete', async () =
   const base = deskQueue(snap)
   const closed = walk(render(desk, base))
   const trigger = closed.find((n) => n.type === 'button' && n.props['aria-label'] === '删除')
-  assert.ok(trigger, '删除触发按钮必须存在')
+  assert.ok(trigger, 'le bouton de déclenchement de suppression doit exister')
   await trigger.props.onClick()
-  assert.ok(!calls.some((call) => call.method === 'POST'), '打开确认框不能发写请求')
+  assert.ok(!calls.some((call) => call.method === 'POST'), 'l’ouverture de la boîte de confirmation ne doit émettre aucune requête d’écriture')
 
   const openQueue = [...base, true, false]
   const modalNodes = walk(render(desk, openQueue))
   const dialog = modalNodes.find((n) => n.props && n.props.role === 'dialog')
-  assert.ok(dialog, '点击后应渲染 Modal dialog')
+  assert.ok(dialog, 'la Modal dialog doit être rendue après le clic')
   const cancel = modalNodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')) === '取消')
-  assert.ok(cancel, '必须有取消按钮')
+  assert.ok(cancel, 'le bouton d’annulation est requis')
   await cancel.props.onClick()
-  assert.ok(!calls.some((call) => call.method === 'POST'), '取消不能发写请求')
-  assert.ok(stateCalls().some((call) => call.next === false), '取消必须关闭弹层')
+  assert.ok(!calls.some((call) => call.method === 'POST'), 'l’annulation ne doit émettre aucune requête d’écriture')
+  assert.ok(stateCalls().some((call) => call.next === false), 'l’annulation doit fermer la couche surgissante')
 
   const confirm = modalNodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')) === '确认删除')
-  assert.ok(confirm, '必须有确认删除按钮')
+  assert.ok(confirm, 'le bouton de confirmation de suppression est requis')
   await confirm.props.onClick()
-  assert.ok(calls.some((call) => call.method === 'POST' && call.body.includes('"action":"delete"')), '只有确认才发 delete：' + JSON.stringify(calls))
+  assert.ok(calls.some((call) => call.method === 'POST' && call.body.includes('"action":"delete"')), 'seule la confirmation émet delete : ' + JSON.stringify(calls))
 })
 
-test('判定日志使用 DecisionLine：每天一组 ul.dt-list，每条 li.dt-ticket', () => {
+test('le journal des décisions utilise DecisionLine : un groupe ul.dt-list par jour, chaque li.dt-ticket', () => {
   const snap = snapshot({
     watchers: [watcher('a/b', {
       history: [
@@ -58,10 +58,10 @@ test('判定日志使用 DecisionLine：每天一组 ul.dt-list，每条 li.dt-t
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
-  assert.ok(nodes.some((n) => n.type === 'ul' && n.props.className === 'dt-list'), '判定日志必须使用 ul.dt-list')
+  assert.ok(nodes.some((n) => n.type === 'ul' && n.props.className === 'dt-list'), 'le journal des décisions doit utiliser ul.dt-list')
   assert.equal(nodes.filter((n) => n.type === 'li' && n.props.className === 'dt-row dt-link dt-ticket').length, 2)
-  assert.equal(nodes.filter((n) => n.type === 'li' && n.props.className === 'dt-timeline-day').length, 0, '日期标题不能混作事件 li')
-  assert.ok(nodes.some((n) => n.type === 'time' && n.props.dateTime === '2026-11-05T10:00:00Z'), '时间必须是 time[dateTime]')
+  assert.equal(nodes.filter((n) => n.type === 'li' && n.props.className === 'dt-timeline-day').length, 0, 'les titres de jour ne doivent pas être confondus avec les li d’événement')
+  assert.ok(nodes.some((n) => n.type === 'time' && n.props.dateTime === '2026-11-05T10:00:00Z'), 'l’heure doit être time[dateTime]')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('#42') && text.includes('ratelimit'), '编号与原因必须可见')
+  assert.ok(text.includes('#42') && text.includes('ratelimit'), 'le numéro et la raison doivent être visibles')
 })

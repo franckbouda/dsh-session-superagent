@@ -3,6 +3,25 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.27] - 2026-12-13
+
+Lot robustesse #35 (partiel) + traduction des tests (lots 1–7 du chantier #164)
+
+- **#35 (partiel)** : la troncature des fenêtres de commentaires (`commentsTruncated`) et de reviews (`reviewsTruncated`, dérivée de `pageInfo.hasPreviousPage`) est désormais consommée — un round partiel n'est jamais déclaré complet (« 本轮不剪水位 »), les curseurs de PR sont préservés ; les étapes 3 (pagination réelle) et 4 (coût GraphQL) restent reportées, raisons documentées dans la PR et l'issue (contrat de requête verrouillé, `gh` non authentifié sur cette machine). PR #189 (merge `970eb11`).
+- **Traduction des tests** (chantier #164, lots 1–7 sur 9) : #171 réveils (PR #192), #169 forges GitLab/Gitee (#193), #172 panneau client (#194), #174 hub sessions (#195), #168 forges GitHub (#196), #173 UI orbit/l84 (#198), #170 runtime modulaire (#199) — **1076 emplacements `test()` au recomptage AST par lot**, traduits zh/en → fr ; aucun texte produit touché (instantanés `render-panel-copy` et manifeste i18n inchangés) ; conventions consignées : recount AST complet, apostrophes U+2019, préservation des blocs déjà français, alignement des `--test-name-pattern` (porte de régression), citations des marqueurs non traduits.
+- compteur de tests : **1907 inchangé** (traduction sans ajout ni suppression de test).
+
+## [0.0.26] - 2026-12-12
+
+Lot watch/forge — réveils et identité d'événements (#94 #58 #95 #33)
+
+- **#94** : l'arrêt manuel d'un ticket inline est évalué **avant** la composition du réveil — `filterHumanStoppedThreads` filtre le lot sur la condition sémantique du routage de salle (actif + `ended` + `human-stop`) ; lot mixte → uniquement les éligibles ; curseur committé seulement pour les items réellement réveillés ; une reprise explicite rend le ticket à nouveau éligible sans migration. PR #183 (merge `6a9aac9`).
+- **#58** : une réponse GraphQL portant `errors` n'est jamais déclarée comme liste complète (`hasNextPage || partial`) — la branche existante « 本轮不剪水位 » préserve les curseurs de PR ; aucun réveil historique au retour de l'API. PR #185 (merge `4f48dfa`).
+- **#95** : le curseur sémantique est posé sur les items **avant** livraison ; l'id outbox et la clé de file inline en dérivent ; le rapport est honnêtement `duplicate` quand aucun message nouveau n'est créé. PR #186 (merge `4db7acf`).
+- **#33** : détection des approbateurs GitLab par **identité d'auteur** (clés normalisées, delta sur l'ensemble vu, 4e segment optionnel du curseur ; l'ensemble n'avance qu'après livraison réussie) ; une rotation à nombre constant devient visible, une réapprobation par la même personne reste silencieuse. PR #187 (merge `9f432c0`).
+- tests : +17 cas de régression sur le lot (1886 → 1903).
+- compteur de tests : 1903 (1901 réussis + 2 ignorés).
+
 ## [0.0.25] - 2026-12-11
 
 Cycle de vie du traitement des tickets — persistance et reprise (lot #93 #90 #89 #91)

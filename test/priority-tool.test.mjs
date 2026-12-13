@@ -24,7 +24,7 @@ mod.apply(ctx)
 const start = tools.find((tool) => tool.name === 'watch_start')
 const priorityOf = (repo) => mod.__test.readState().watchers[repo + '#session-priority'].priority
 
-test('priority schema 是 object，缺省五键为三项 true、unassigned/stale false', async () => {
+test('Le schema priority est un objet ; les cinq clés par défaut : trois à true, unassigned/stale à false', async () => {
   const schema = start.parameters.properties.priority
   assert.equal(schema.type, 'object')
   for (const key of ['reopened', 'comments', 'labels', 'unassigned', 'stale']) {
@@ -41,7 +41,7 @@ test('priority schema 是 object，缺省五键为三项 true、unassigned/stale
   })
 })
 
-test('部分 priority 键可更新，再次部分更新不会重置其他已有设置', async () => {
+test('Certaines clés de priority peuvent être mises à jour ; une mise à jour partielle ultérieure ne réinitialise pas les autres paramètres existants', async () => {
   await start.execute({
     repo: 'acme/partial',
     priority: { reopened: false, stale: true },
@@ -67,7 +67,7 @@ test('部分 priority 键可更新，再次部分更新不会重置其他已有�
   })
 })
 
-test('再次只改 labels 过滤且不带 priority 时，已有 priority 原样保留', async () => {
+test('Si on ne modifie que le filtre labels sans passer priority, le priority existant est conservé tel quel', async () => {
   const configured = {
     reopened: false,
     comments: false,

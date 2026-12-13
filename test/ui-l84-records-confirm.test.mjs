@@ -21,7 +21,7 @@ function stateWith(watchers, extra = {}) {
   }
 }
 
-// panel-harness 展开函数组件后只给平铺数组；这里保留父子关系，验证官方 DOM 而不只看文本。
+// panel-harness ne fournit qu’un tableau aplati après dépliage des composants de fonction ; ici on préserve les relations parent/enfant pour vérifier le DOM officiel, pas seulement le texte.
 function materialize(node) {
   if (node === null || node === undefined || node === false) return null
   if (typeof node === 'string' || typeof node === 'number') return { type: '#text', text: String(node), props: {}, children: [] }
@@ -51,7 +51,7 @@ function all(node, predicate, out = []) {
 
 function one(node, predicate, message) {
   const matches = all(node, predicate)
-  assert.equal(matches.length, 1, message + '；实际 ' + matches.length)
+  assert.equal(matches.length, 1, message + ' ; obtenu ' + matches.length)
   return matches[0]
 }
 
@@ -66,16 +66,16 @@ function hasClass(node, name) {
 }
 
 function button(node, label) {
-  return one(node, (item) => item.type === 'button' && text(item) === label, '找不到唯一按钮「' + label + '」')
+  return one(node, (item) => item.type === 'button' && text(item) === label, 'bouton unique « ' + label + ' » introuvable')
 }
 
 function deleteTrigger(node) {
   return one(node, (item) => item.type === 'button' && item.props?.['aria-label'] === '删除'
-    && item.props?.['aria-haspopup'] === 'dialog', '找不到唯一删除触发按钮')
+    && item.props?.['aria-haspopup'] === 'dialog', 'bouton de déclenchement de suppression unique introuvable')
 }
 
 function modal(node) {
-  return one(node, (item) => item.type === 'div' && item.props?.className === 'dt-modal', '找不到唯一 dt-modal')
+  return one(node, (item) => item.type === 'div' && item.props?.className === 'dt-modal', 'dt-modal unique introuvable')
 }
 
 function shape(node) {
@@ -104,7 +104,7 @@ function orbitOf(client) {
 
 const anchor = { x: 720, y: 860 }
 
-test('L84 ConfirmButton：主面板与卫星环都不是 armed，且触发按钮 DOM 完全相同', () => {
+test('L84 ConfirmButton : ni le panneau principal ni l’anneau satellite ne sont armed, et le DOM du bouton de déclenchement est exactement identique', () => {
   const list = [watcher('a/b', { id: 'a/b#s1' })]
   const client = loadClient()
   const base = deskQueue(stateWith(list))
@@ -115,17 +115,17 @@ test('L84 ConfirmButton：主面板与卫星环都不是 armed，且触发按钮
 
   assert.equal(text(mainDelete), '删除')
   assert.equal(text(satelliteDelete), '删除')
-  assert.equal(mainDelete.props.onBlur, undefined, '删除触发器不能再靠 blur 解除 armed')
-  assert.equal(satelliteDelete.props.onBlur, undefined, '卫星环也不能有 armed blur')
-  assert.ok(!hasClass(mainDelete, 'dt-danger'), '未打开时触发按钮不是第二段危险态')
-  assert.deepEqual(shape(mainDelete), shape(satelliteDelete), '主面板与卫星环必须使用同一触发按钮 DOM')
-  assert.equal(all(main, (node) => node.type === 'div' && node.props?.className === 'dt-modal').length, 0, '未点击不应渲染 Modal')
-  assert.equal(all(satellite, (node) => node.type === 'div' && node.props?.className === 'dt-modal').length, 0, '卫星环未点击不应渲染 Modal')
-  assert.ok(!/\barmed\b/.test(SOURCE), 'client.js 不应再保留 armed 状态')
-  assert.ok(!SOURCE.includes('window.confirm'), '不得重新引入 window.confirm')
+  assert.equal(mainDelete.props.onBlur, undefined, 'le déclencheur de suppression ne doit plus pouvoir désarmer via blur')
+  assert.equal(satelliteDelete.props.onBlur, undefined, 'l’anneau satellite non plus ne doit pas avoir d’armed blur')
+  assert.ok(!hasClass(mainDelete, 'dt-danger'), 'fermé, le bouton de déclenchement n’est pas un second état dangereux')
+  assert.deepEqual(shape(mainDelete), shape(satelliteDelete), 'le panneau principal et l’anneau satellite doivent utiliser le même DOM de bouton de déclenchement')
+  assert.equal(all(main, (node) => node.type === 'div' && node.props?.className === 'dt-modal').length, 0, 'sans clic, la Modal ne doit pas être rendue')
+  assert.equal(all(satellite, (node) => node.type === 'div' && node.props?.className === 'dt-modal').length, 0, 'sans clic, l’anneau satellite ne doit pas rendre la Modal')
+  assert.ok(!/\barmed\b/.test(SOURCE), 'client.js ne doit plus conserver l’état armed')
+  assert.ok(!SOURCE.includes('window.confirm'), 'window.confirm ne doit pas être réintroduit')
 })
 
-test('L84 ConfirmButton：点击只开官方 Modal；取消与背板不调用 action，主/卫星弹层 DOM 相同', () => {
+test('L84 ConfirmButton : le clic n’ouvre que la Modal officielle ; annuler et le backdrop n’appellent pas l’action, le DOM des couches principal/satellite est identique', () => {
   const list = [watcher('a/b', { id: 'a/b#s1' })]
   const calls = []
   const client = loadClient({ fetch: async (...args) => { calls.push(args); return response({ watchers: list }) } })
@@ -135,32 +135,32 @@ test('L84 ConfirmButton：点击只开官方 Modal；取消与背板不调用 ac
 
   client.resetStateCalls()
   deleteTrigger(closed).props.onClick()
-  assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === true), '第一次点击只应 setOpen(true)')
-  assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 0, '打开确认框不能发写请求')
+  assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === true), 'le premier clic ne devrait faire que setOpen(true)')
+  assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 0, 'l’ouverture de la boîte de confirmation ne doit émettre aucune requête d’écriture')
 
   const main = rendered(client.render, deskOf(client), [...base, true, false])
   const satellite = rendered(client.render, orbitOf(client), [list, null, true, anchor, '主理鱼', true, false])
-  assert.deepEqual(shape(deleteTrigger(main)), shape(deleteTrigger(satellite)), '打开后两处触发按钮仍同 DOM')
-  assert.deepEqual(shape(modal(main)), shape(modal(satellite)), '两处必须复用同一 Modal DOM')
+  assert.deepEqual(shape(deleteTrigger(main)), shape(deleteTrigger(satellite)), 'après l’ouverture, les deux boutons de déclenchement ont toujours le même DOM')
+  assert.deepEqual(shape(modal(main)), shape(modal(satellite)), 'les deux endroits doivent réutiliser le même DOM de Modal')
   const dialog = modal(main)
   assert.equal(dialog.props.role, 'dialog')
   assert.equal(dialog.props['aria-modal'], 'true')
-  assert.equal(text(one(dialog, (node) => node.props?.className === 'dt-modal-title' || node.props?.className === 'dt-title', '缺标题')), '确认删除')
-  assert.ok(text(one(dialog, (node) => node.props?.className === 'dt-modal-description', '缺说明')).includes('删除'))
-  assert.ok(one(dialog, (node) => node.props?.className === 'dt-modal-footer', '缺官方 footer'))
+  assert.equal(text(one(dialog, (node) => node.props?.className === 'dt-modal-title' || node.props?.className === 'dt-title', 'titre manquant')), '确认删除')
+  assert.ok(text(one(dialog, (node) => node.props?.className === 'dt-modal-description', 'description manquante')).includes('删除'))
+  assert.ok(one(dialog, (node) => node.props?.className === 'dt-modal-footer', 'footer officiel manquant'))
 
   client.resetStateCalls()
   button(dialog, '取消').props.onClick()
-  assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === false), '取消只关闭 Modal')
-  assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 0, '取消不能调用删除 action')
+  assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === false), 'annuler ne fait que fermer la Modal')
+  assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 0, 'annuler ne doit pas appeler l’action de suppression')
 
   client.resetStateCalls()
-  one(main, (node) => node.props?.className === 'dt-modal-mask', '缺背板').props.onClick()
-  assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === false), '背板只关闭 Modal')
-  assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 0, '背板不能调用删除 action')
+  one(main, (node) => node.props?.className === 'dt-modal-mask', 'backdrop manquant').props.onClick()
+  assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === false), 'le backdrop ne fait que fermer la Modal')
+  assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 0, 'le backdrop ne doit pas appeler l’action de suppression')
 })
 
-test('L84 ConfirmButton：主面板确认成功才关闭并只发一次 delete；失败保持打开', async () => {
+test('L84 ConfirmButton : la confirmation du panneau principal ne ferme qu’en cas de succès et n’émet qu’un seul delete ; en cas d’échec, elle reste ouverte', async () => {
   const list = [watcher('a/b', { id: 'a/b#s1' })]
   const requests = []
   const client = loadClient({
@@ -176,13 +176,13 @@ test('L84 ConfirmButton：主面板确认成功才关闭并只发一次 delete�
 
   client.resetStateCalls()
   const done = await button(modal(opened), '确认删除').props.onClick()
-  assert.equal(done, true, '成功动作应把 true 返回给 ConfirmButton')
+  assert.equal(done, true, 'l’action réussie devrait renvoyer true à ConfirmButton')
   const writes = requests.filter(({ init }) => init?.method === 'POST')
   assert.equal(writes.length, 1)
   assert.deepEqual(JSON.parse(writes[0].init.body), { action: 'delete', id: 'a/b#s1' })
-  assert.ok(client.stateCalls().some((call) => call.index === busyHook && call.next === true), '确认开始必须 busy=true')
-  assert.ok(client.stateCalls().some((call) => call.index === busyHook && call.next === false), '确认结束必须 busy=false')
-  assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === false), '成功后关闭 Modal')
+  assert.ok(client.stateCalls().some((call) => call.index === busyHook && call.next === true), 'au début de la confirmation, busy=true est requis')
+  assert.ok(client.stateCalls().some((call) => call.index === busyHook && call.next === false), 'à la fin de la confirmation, busy=false est requis')
+  assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === false), 'fermer la Modal après succès')
 
   const failing = loadClient({
     fetch: async (url, init) => init?.method === 'POST'
@@ -193,10 +193,10 @@ test('L84 ConfirmButton：主面板确认成功才关闭并只发一次 delete�
   failing.resetStateCalls()
   const failed = await button(modal(failedTree), '确认删除').props.onClick()
   assert.equal(failed, false)
-  assert.ok(!failing.stateCalls().some((call) => call.index === openHook && call.next === false), '失败时不能假装成功并关闭')
+  assert.ok(!failing.stateCalls().some((call) => call.index === openHook && call.next === false), 'en cas d’échec, ne pas faire semblant de réussir et fermer')
 })
 
-test('L84 ConfirmButton：busy 禁止重复提交，连点第二次被同步 ref 锁挡住', async () => {
+test('L84 ConfirmButton : busy interdit la soumission répétée, le second clic consécutif est bloqué par le verrou ref synchrone', async () => {
   const list = [watcher('a/b', { id: 'a/b#s1' })]
   const writes = []
   let release
@@ -215,8 +215,8 @@ test('L84 ConfirmButton：busy 禁止重复提交，连点第二次被同步 ref
 
   const first = confirm.props.onClick()
   const second = await confirm.props.onClick()
-  assert.equal(second, false, '第二次点击必须直接返回 false')
-  assert.equal(writes.length, 1, '同一时刻只能有一个 delete POST')
+  assert.equal(second, false, 'le second clic doit retourner directement false')
+  assert.equal(writes.length, 1, 'il ne peut y avoir qu’un seul delete POST à la fois')
   release()
   assert.equal(await first, true)
 
@@ -227,7 +227,7 @@ test('L84 ConfirmButton：busy 禁止重复提交，连点第二次被同步 ref
   assert.ok(hasClass(disabled, 'dt-btn-busy'))
 })
 
-test('L84 ConfirmButton：卫星环确认走同一个 Modal action，成功只发一次 delete', async () => {
+test('L84 ConfirmButton : la confirmation de l’anneau satellite passe par la même action Modal, le succès n’émet qu’un seul delete', async () => {
   const list = [watcher('a/b', { id: 'a/b#s1' })]
   const writes = []
   const client = loadClient({
@@ -241,22 +241,22 @@ test('L84 ConfirmButton：卫星环确认走同一个 Modal action，成功只�
   assert.equal(done, true)
   assert.equal(writes.length, 1)
   assert.deepEqual(JSON.parse(writes[0].init.body), { action: 'delete', id: 'a/b#s1' })
-  // 位置槽：0 watchers / 1 orbitError / 2 open / 3 anchor / 4 brandName（0.10.x 追加）
+  // Slots de position : 0 watchers / 1 orbitError / 2 open / 3 anchor / 4 brandName (ajouté en 0.10.x)
   // / 5 ConfirmButton.open / 6 ConfirmDialog.busy
-  assert.ok(client.stateCalls().some((call) => call.index === 5 && call.next === false), '卫星环成功后也关闭同一个 ConfirmButton Modal')
+  assert.ok(client.stateCalls().some((call) => call.index === 5 && call.next === false), 'après le succès de l’anneau satellite, la même Modal ConfirmButton se ferme aussi')
 })
 
-test('L84 Modal：Escape 与焦点恢复采用官方稳定 close ref（当前 harness 的源码级回归）', () => {
+test('L84 Modal : Escape et restauration du focus utilisent le close ref officiel stable (régression au niveau source du harness actuel)', () => {
   const start = SOURCE.indexOf('function Modal(')
   const end = SOURCE.indexOf('function ConfirmButton(', start)
   assert.ok(start >= 0 && end > start)
   const modalSource = SOURCE.slice(start, end)
-  assert.ok(modalSource.includes('const close = useRef(onClose)'), 'onClose 必须放入 ref')
-  assert.ok(modalSource.includes('close.current = onClose'), '每次渲染要更新 close ref')
-  assert.ok(modalSource.includes("event.key === 'Escape'") && modalSource.includes('close.current()'), 'Escape 必须走最新 onClose')
-  assert.ok(modalSource.includes('restoreTo.current = document.activeElement'), '打开时要记录触发元素')
-  assert.ok(modalSource.includes('back.focus()'), '关闭清理时必须恢复焦点')
-  assert.ok(modalSource.includes('}, [open])'), 'effect 只能依赖 open，不能因轮询重建焦点')
+  assert.ok(modalSource.includes('const close = useRef(onClose)'), 'onClose doit être mis dans la ref')
+  assert.ok(modalSource.includes('close.current = onClose'), 'la close ref doit être mise à jour à chaque rendu')
+  assert.ok(modalSource.includes("event.key === 'Escape'") && modalSource.includes('close.current()'), 'Escape doit passer par le onClose le plus récent')
+  assert.ok(modalSource.includes('restoreTo.current = document.activeElement'), 'l’élément de déclenchement doit être enregistré à l’ouverture')
+  assert.ok(modalSource.includes('back.focus()'), 'le focus doit être restauré au nettoyage de fermeture')
+  assert.ok(modalSource.includes('}, [open])'), 'l’effect ne peut dépendre que de open, il ne doit pas reconstruire le focus à cause du polling')
 })
 
 // Issue #151 : la confirmation de suppression doit nommer le dépôt, le type et la
@@ -342,7 +342,7 @@ test('#151 : le dialogue local relie sa description au lecteur d\'écran et auto
   assert.ok(orbitBlock.includes('message: deleteConfirmMessage(anchor)'), 'la confirmation DSH de l\'anneau doit nommer la cible')
 })
 
-test('L84 DecisionLine：ul.dt-list > li.dt-row.dt-ticket，字段完整、跨守倒序、日期 Section 独立', () => {
+test('L84 DecisionLine : ul.dt-list > li.dt-row.dt-ticket, champs complets, ordre inverse entre les gardes, Section de jour indépendante', () => {
   const today = new Date()
   today.setHours(12, 0, 0, 0)
   const newer = new Date(today.getTime() - 3600000).toISOString()
@@ -366,52 +366,52 @@ test('L84 DecisionLine：ul.dt-list > li.dt-row.dt-ticket，字段完整、跨�
   const isDecision = (node) => node.type === 'li' && hasClass(node, 'dt-row') && hasClass(node, 'dt-ticket')
   const rows = all(tree, isDecision)
   assert.equal(rows.length, 3)
-  assert.ok(text(rows[0]).includes('#IKSQJH'), '跨守最新记录必须排第一')
+  assert.ok(text(rows[0]).includes('#IKSQJH'), 'l’enregistrement le plus récent entre les gardes doit être premier')
   assert.ok(text(rows[1]).includes('#12'))
-  assert.ok(text(rows[2]).includes('#9'), '跨守最旧记录必须排最后')
+  assert.ok(text(rows[2]).includes('#9'), 'l’enregistrement le plus ancien entre les gardes doit être dernier')
 
   for (const row of rows) {
     assert.ok(hasClass(row, 'dt-link'))
-    assert.ok(!hasClass(row, 'dt-event'), 'DecisionLine 不再冒充时间线事件')
-    assert.ok(one(row, (node) => node.props?.className === 'dt-ticket-stage', '缺结果 StageMark'))
-    assert.ok(one(row, (node) => node.props?.className === 'dt-ticket-body', '缺 ticket body'))
-    assert.ok(one(row, (node) => node.props?.className === 'dt-row-title', '缺仓库标题'))
-    assert.ok(one(row, (node) => hasClass(node, 'dt-row-quote'), '缺编号行'))
-    assert.ok(one(row, (node) => hasClass(node, 'dt-row-meta'), '缺原因/时间行'))
-    assert.equal(all(row, (node) => node.type === 'time').length, 1, '每条都要有 time')
+    assert.ok(!hasClass(row, 'dt-event'), 'DecisionLine ne fait plus passer pour un événement de timeline')
+    assert.ok(one(row, (node) => node.props?.className === 'dt-ticket-stage', 'StageMark de résultat manquant'))
+    assert.ok(one(row, (node) => node.props?.className === 'dt-ticket-body', 'ticket body manquant'))
+    assert.ok(one(row, (node) => node.props?.className === 'dt-row-title', 'titre du dépôt manquant'))
+    assert.ok(one(row, (node) => hasClass(node, 'dt-row-quote'), 'ligne de numéro manquante'))
+    assert.ok(one(row, (node) => hasClass(node, 'dt-row-meta'), 'ligne raison/heure manquante'))
+    assert.equal(all(row, (node) => node.type === 'time').length, 1, 'chaque ligne doit avoir son time')
   }
-  assert.ok(text(rows[0]).includes('c/d') && text(rows[0]).includes('仅观察'), 'Gitee 行缺仓库或结果')
+  assert.ok(text(rows[0]).includes('c/d') && text(rows[0]).includes('仅观察'), 'la ligne Gitee n’a ni dépôt ni résultat')
   assert.ok(text(rows[1]).includes('a/b') && text(rows[1]).includes('已唤醒') && text(rows[1]).includes('判定通过'))
   assert.ok(text(rows[2]).includes('跳过：cap-session') && text(rows[2]).includes('原因：cap-session'))
 
   const decisionLists = all(tree, (node) => node.type === 'ul' && node.props?.className === 'dt-list' && all(node, isDecision).length > 0)
-  assert.equal(decisionLists.length, 2, '今天与昨天必须各有一个 ul.dt-list')
+  assert.equal(decisionLists.length, 2, 'aujourd’hui et hier doivent chacun avoir leur ul.dt-list')
   assert.deepEqual(decisionLists.map((listNode) => listNode.children.filter((child) => child.type === 'li').length), [2, 1])
   for (const listNode of decisionLists) {
     for (const child of listNode.children.filter((node) => node.type !== '#text')) {
-      assert.ok(isDecision(child), 'ul.dt-list 的直接子节点只能是对应 DecisionLine li')
+      assert.ok(isDecision(child), 'les enfants directs de ul.dt-list ne peuvent être que les li DecisionLine correspondants')
     }
   }
 
   const dayTitles = all(tree, (node) => node.props?.className === 'dt-timeline-day')
   assert.equal(dayTitles.length, 2)
-  assert.ok(dayTitles.every((node) => node.type !== 'li'), '日期标题不能和事件混作同类 li')
+  assert.ok(dayTitles.every((node) => node.type !== 'li'), 'les titres de jour ne doivent pas être mélangés aux événements dans des li de même type')
   assert.deepEqual(dayTitles.map(text), ['今天', '昨天'])
   const daySections = all(tree, (node) => {
     if (node.type !== 'section') return false
     const titleNode = node.children.find((child) => child.props?.className === 'dt-section-title')
     return titleNode && all(titleNode, (child) => child.props?.className === 'dt-timeline-day').length === 1
   })
-  assert.equal(daySections.length, 2, '每天必须有独立 Section')
+  assert.equal(daySections.length, 2, 'chaque jour doit avoir sa Section indépendante')
   for (const section of daySections) {
-    assert.ok(section.children.some((child) => child.type === 'ul' && child.props?.className === 'dt-list'), '日期 Section 必须直接包含自己的 ul')
+    assert.ok(section.children.some((child) => child.type === 'ul' && child.props?.className === 'dt-list'), 'la Section de jour doit contenir directement son propre ul')
   }
   for (const timeline of all(tree, (node) => node.type === 'ol' && node.props?.className === 'dt-timeline')) {
-    assert.equal(all(timeline, isDecision).length, 0, 'DecisionLine 不能混入 ol.dt-timeline')
+    assert.equal(all(timeline, isDecision).length, 0, 'DecisionLine ne doit pas se mélanger dans ol.dt-timeline')
   }
 })
 
-test('L84 回归：运行时事件仍是 ol.dt-timeline，一事件一 li，日期标题不混入', () => {
+test('L84 régression : les événements d’exécution restent dans ol.dt-timeline, un événement par li, sans titre de jour mélangé', () => {
   const at = new Date().toISOString()
   const list = [watcher('a/b', {
     history: [{ at, numbers: [42], ok: true, reason: null }],
@@ -422,16 +422,16 @@ test('L84 回归：运行时事件仍是 ol.dt-timeline，一事件一 li，日�
   })]
   const client = loadClient()
   const tree = rendered(client.render, deskOf(client), deskQueue(stateWith(list), null, {}, 'judge'))
-  const timeline = one(tree, (node) => node.type === 'ol' && node.props?.className === 'dt-timeline', '运行时事件必须保留唯一 ol.dt-timeline')
+  const timeline = one(tree, (node) => node.type === 'ol' && node.props?.className === 'dt-timeline', 'les événements d’exécution doivent conserver leur unique ol.dt-timeline')
   const items = timeline.children.filter((node) => node.type === 'li')
   assert.equal(items.length, 2)
   assert.ok(items.every((node) => node.props?.className === 'dt-event'))
-  assert.ok(text(items[0]).includes('第二次唤醒'), '运行时事件仍按倒序')
+  assert.ok(text(items[0]).includes('第二次唤醒'), 'les événements d’exécution restent en ordre inverse')
   assert.ok(text(items[1]).includes('第一次轮询'))
   assert.equal(all(timeline, (node) => node.props?.className === 'dt-timeline-day').length, 0)
 })
 
-test('L84 回归：TraceTimeline 仍是一标题加一事件一 li 的 ol.dt-timeline', () => {
+test('L84 régression : TraceTimeline reste un ol.dt-timeline avec un titre puis un li par événement', () => {
   const payload = {
     ok: true,
     traces: [{
@@ -446,12 +446,12 @@ test('L84 回归：TraceTimeline 仍是一标题加一事件一 li 的 ol.dt-tim
   const queue = deskQueue(stateWith([watcher('a/b')]), null, {}, 'judge', '42')
   queue[queue.length - 4] = payload // #29 : gitlabToken ajouté en fin de file — traceResult décale de 1
   const tree = rendered(client.render, deskOf(client), queue)
-  const timeline = one(tree, (node) => node.type === 'ol' && node.props?.className === 'dt-timeline' && text(node).includes('#42 @ a/b'), '缺 TraceTimeline')
+  const timeline = one(tree, (node) => node.type === 'ol' && node.props?.className === 'dt-timeline' && text(node).includes('#42 @ a/b'), 'TraceTimeline manquante')
   const items = timeline.children.filter((node) => node.type === 'li')
-  assert.equal(items.length, 5, '1 个标题 + 4 个事件，每个都是独立 li')
+  assert.equal(items.length, 5, '1 titre + 4 événements, chacun dans son li indépendant')
   assert.ok(items.every((node) => node.props?.className === 'dt-event'))
   for (const expected of ['#42 @ a/b：被过滤', '被过滤：机器人', '被冷却期吸收', '唤醒成功']) {
-    assert.equal(items.filter((item) => text(item).includes(expected)).length, 1, 'Trace 项必须一事件一 li：' + expected)
+    assert.equal(items.filter((item) => text(item).includes(expected)).length, 1, 'chaque élément Trace doit être un li par événement : ' + expected)
   }
-  assert.equal(all(timeline, (node) => hasClass(node, 'dt-ticket')).length, 0, 'Trace 不应被 DecisionLine 重构污染')
+  assert.equal(all(timeline, (node) => hasClass(node, 'dt-ticket')).length, 0, 'Trace ne doit pas être pollué par la refactorisation DecisionLine')
 })

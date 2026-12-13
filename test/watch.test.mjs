@@ -1,5 +1,5 @@
 import test from 'node:test'
-// 审核 T30：这些用例会改 process.env.DSH_SUPERAGENT_STATE 却从不还原 ——
+// Audit T30 : ces cas modifiaient process.env.DSH_SUPERAGENT_STATE sans jamais le restaurer —
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
@@ -87,16 +87,16 @@ test('decideWake refuses a running agent and allows an idle one', () => {
   assert.match(decideWake('running').reason, /busy/)
   assert.equal(decideWake('idle').ok, true)
   assert.equal(decideWake(undefined).ok, true, 'unknown status is not a blocker')
-  // 主 agent 在等子任务时 status 仍是 idle（status 只反映它自己的 phase）——
-  // 只有子任务探针能挡住这条路径（2026-11-15 用户实测：主任务没对话、两个子任务在跑）。
+  // quand l’agent principal attend une sous-tâche, son status reste idle (le status ne reflète que sa propre phase) —
+  // seul la sonde de sous-tâches peut bloquer ce chemin (test utilisateur du 2026-11-15 : tâche principale sans conversation, deux sous-tâches en cours).
   const busySub = decideWake('idle', { known: true, running: 2 })
-  assert.equal(busySub.ok, false, '子任务在跑时必须拒绝唤醒')
+  assert.equal(busySub.ok, false, 'quand une sous-tâche tourne, le réveil doit être refusé')
   assert.match(busySub.reason, /2 个子任务/)
-  assert.equal(decideWake('idle', { known: true, running: 0 }).ok, true, '子任务都结束了照常唤醒')
-  assert.equal(decideWake('idle', { known: false, running: 0 }).ok, true, '探针拿不到时按旧行为继续')
+  assert.equal(decideWake('idle', { known: true, running: 0 }).ok, true, 'quand toutes les sous-tâches sont terminées, réveil normal')
+  assert.equal(decideWake('idle', { known: false, running: 0 }).ok, true, 'quand la sonde est injoignable, continuer selon l’ancien comportement')
 })
 
-test('formatWatchText 是任务书：类型/标签/指派/链接齐全', () => {
+test('formatWatchText est le bon de tâche : type/étiquettes/assignation/lien complets', () => {
   const rich = {
     number: 7, updated_at: '2026-01-07T00:00:00Z', state: 'open', title: 't7',
     html_url: 'https://x/7', user: { login: 'me' },
@@ -110,7 +110,7 @@ test('formatWatchText 是任务书：类型/标签/指派/链接齐全', () => {
   assert.match(text, /不要扩大范围/)
 })
 
-test('formatWatchText 把没铺开的条目给成编号，不丢信息', () => {
+test('formatWatchText donne les entrées non dépliées sous forme de numéros, sans perdre d’information', () => {
   const text = formatWatchText('o/r', [item(1, '2026-01-01T00:00:00Z')], { more: 3, restNumbers: [2, 3, 4] })
   assert.match(text, /另有 3 条：#2 #3 #4/)
 })
@@ -135,13 +135,13 @@ test('after the cooldown a new update is reported again', () => {
   assert.equal(splitFresh(items, state, { now, cooldownMs: 180_000 }).length, 1)
 })
 
-test('recordReported stamps every reported item（并丢掉过期的）', () => {
+test('recordReported tamponne chaque élément signalé (et jette les périmés)', () => {
   const now = 1_700_000_000_000
-  const recent = now - 60 * 1000          // 一分钟前：还在窗口内
-  const ancient = now - 40 * 24 * 3600 * 1000  // 40 天前：早该扔了
+  const recent = now - 60 * 1000          // il y a une minute : encore dans la fenêtre
+  const ancient = now - 40 * 24 * 3600 * 1000  // il y a 40 jours : devrait depuis longtemps être jeté
   const next = recordReported({ lastReported: { 1: recent, 2: ancient } }, [item(3, 'x')], now)
-  assert.equal(next[1], recent, '窗口内的要保留（冷却判断还要用）')
-  assert.equal(next[2], undefined, '窗口外的要丢掉（T36 M1：以前只增不减，30 天能到 14 MB）')
+  assert.equal(next[1], recent, 'celui qui est dans la fenêtre doit être conservé (le jugement de cooldown en a encore besoin)')
+  assert.equal(next[2], undefined, 'celui qui est hors fenêtre doit être jeté (T36 M1 : auparavant, ça ne faisait qu’augmenter ; 30 jours pouvaient atteindre 14 Mo)')
   assert.equal(next[3], now)
 })
 
@@ -165,7 +165,7 @@ test('absorbed bumps never resurface once the cooldown is over', () => {
   assert.equal(later.absorbed.length, 0)
 })
 
-test('applyWatcherAction: pause / resume / delete 只动目标那一条', () => {
+test('applyWatcherAction : pause / resume / delete ne touchent que la ligne cible', () => {
   const makeState = () => ({
     watchers: {
       'a/b#s1': { id: 'a/b#s1', repo: 'a/b', sessionId: 's1', enabled: true, lastError: 'boom' },
@@ -176,40 +176,40 @@ test('applyWatcherAction: pause / resume / delete 只动目标那一条', () => 
   let state = makeState()
   assert.deepEqual(applyWatcherAction(state, { action: 'pause', id: 'a/b#s1' }), { ok: true, action: 'pause', id: 'a/b#s1', enabled: false })
   assert.equal(state.watchers['a/b#s1'].enabled, false)
-  assert.equal(state.watchers['c/d#s2'].enabled, true, '不该顺手动别的条目')
+  assert.equal(state.watchers['c/d#s2'].enabled, true, 'ne doit pas toucher aux autres entrées en passant')
 
   state = makeState()
   state.watchers['a/b#s1'].enabled = false
-  // 暂停前正处在连续失败退避里：nextAt 是未来时间。恢复时若不清它，
-  // 定时器 tick 的第一句就会静默跳过 —— 用户看到的就是「恢复后怎么也不触发」。
+  // avant la pause, on était en backoff d’échecs consécutifs : nextAt est dans le futur. À la reprise, s’il n’est pas effacé,
+  // la première instruction du tick du minuteur sautera en silence — l’utilisateur voit « après la reprise, rien ne se déclenche jamais ».
   state.watchers['a/b#s1'].nextAt = new Date(Date.now() + 25 * 60 * 1000).toISOString()
   state.watchers['a/b#s1'].deferReason = 'backoff'
-  // 失败计数一起清：`bumpFailure` 按它算指数退避，留着高位等于人工重试只要
-  // 失败一次就立刻跳回 30 分钟上限（PR #65 review Low 2）。
+  // le compteur d’échecs se nettoie aussi : `bumpFailure` s’en sert pour le backoff exponentiel ; le laisser haut revient à dire qu’un retry manuel
+  // qui échoue une fois retombe immédiatement sur le maximum de 30 minutes (PR #65 review Low 2).
   state.watchers['a/b#s1'].consecutiveFailures = 4
   assert.deepEqual(applyWatcherAction(state, { action: 'resume', id: 'a/b#s1' }), { ok: true, action: 'resume', id: 'a/b#s1', enabled: true })
-  assert.equal(state.watchers['a/b#s1'].lastError, null, '恢复时清掉旧的错误，别让卫星一上来就是红的')
-  assert.equal(state.watchers['a/b#s1'].nextAt, null, '恢复时必须清退避窗口，否则 tick 会静默跳过（2026-11-17 用户报障）')
-  assert.equal(state.watchers['a/b#s1'].deferReason, null, '恢复时清掉旧的推迟原因')
-  assert.equal(state.watchers['a/b#s1'].consecutiveFailures, 0, '恢复时清掉失败计数，从最短间隔重新算退避')
-  assert.equal(state.watchers['c/d#s2'].nextAt, undefined, '不该动别的条目')
-  assert.equal(state.watchers['c/d#s2'].consecutiveFailures, undefined, '不该动别的条目')
+  assert.equal(state.watchers['a/b#s1'].lastError, null, 'à la reprise, effacer l’ancienne erreur ; ne pas laisser le satellite rouge dès le départ')
+  assert.equal(state.watchers['a/b#s1'].nextAt, null, 'à la reprise, la fenêtre de backoff doit être effacée, sinon le tick sautera en silence (rapport utilisateur du 2026-11-17)')
+  assert.equal(state.watchers['a/b#s1'].deferReason, null, 'à la reprise, effacer l’ancienne raison de report')
+  assert.equal(state.watchers['a/b#s1'].consecutiveFailures, 0, 'à la reprise, effacer le compteur d’échecs et recalculer le backoff depuis l’intervalle le plus court')
+  assert.equal(state.watchers['c/d#s2'].nextAt, undefined, 'ne doit pas toucher aux autres entrées')
+  assert.equal(state.watchers['c/d#s2'].consecutiveFailures, undefined, 'ne doit pas toucher aux autres entrées')
 
   state = makeState()
   assert.deepEqual(applyWatcherAction(state, { action: 'delete', id: 'a/b#s1' }), { ok: true, action: 'delete', id: 'a/b#s1', deleted: true })
   assert.equal(state.watchers['a/b#s1'], undefined)
-  assert.ok(state.watchers['c/d#s2'], '删除不该连带别的条目')
+  assert.ok(state.watchers['c/d#s2'], 'la suppression ne doit pas emporter les autres entrées')
 
   state = makeState()
-  assert.equal(applyWatcherAction(state, { action: 'nope', id: 'a/b#s1' }).ok, false, '未知动作要拒绝')
-  assert.equal(applyWatcherAction(state, { action: 'pause', id: 'x/y#zz' }).ok, false, '未知 id 要拒绝')
-  assert.equal(applyWatcherAction({}, { action: 'pause', id: 'a/b#s1' }).ok, false, '空状态要拒绝')
-  assert.equal(Object.keys(makeState().watchers).length, 2, '被拒绝的调用不能改状态')
+  assert.equal(applyWatcherAction(state, { action: 'nope', id: 'a/b#s1' }).ok, false, 'une action inconnue doit être refusée')
+  assert.equal(applyWatcherAction(state, { action: 'pause', id: 'x/y#zz' }).ok, false, 'un id inconnu doit être refusé')
+  assert.equal(applyWatcherAction({}, { action: 'pause', id: 'a/b#s1' }).ok, false, 'un état vide doit être refusé')
+  assert.equal(Object.keys(makeState().watchers).length, 2, 'un appel refusé ne doit pas changer l’état')
 })
 
-// ── 竞品蒸馏：过滤器 / 批量 / 退避 / 每小时上限 ──────────────────────────
+// ── distillation concurrentielle : filtres / lot / backoff / limite horaire ──────────────────────────
 
-test('passesFilters：默认跳过机器人、草稿、非 open', () => {
+test('passesFilters : saute par défaut les bots, les brouillons et les non-open', () => {
   const bot = { number: 1, state: 'open', user: { login: 'dependabot[bot]', type: 'Bot' } }
   const draft = { number: 2, state: 'open', user: { login: 'me' }, draft: true, pull_request: {} }
   const closed = { number: 3, state: 'closed', user: { login: 'me' } }
@@ -218,15 +218,15 @@ test('passesFilters：默认跳过机器人、草稿、非 open', () => {
   assert.equal(passesFilters(draft), false)
   assert.equal(passesFilters(closed), false)
   assert.equal(passesFilters(ok), true)
-  // 显式关掉这些闸就别拦
+  // si ces vannes sont explicitement désactivées, ne pas bloquer
   assert.equal(passesFilters(bot, { skipBots: false }), true)
   assert.equal(passesFilters(closed, { skipClosed: false }), true)
 })
 
-test('passesFilters：label 白名单/黑名单与「只看指派」', () => {
+test('passesFilters : liste blanche/noire de labels et « assignés uniquement »', () => {
   const withLabels = (names) => ({ number: 9, state: 'open', user: { login: 'me' }, labels: names.map((name) => ({ name })) })
-  assert.equal(passesFilters(withLabels(['bug']), normalizeFilters({ labels: ['AI-Fix'] })), false, '大小写不同但没这个标签')
-  assert.equal(passesFilters(withLabels(['ai-fix']), normalizeFilters({ labels: ['AI-Fix'] })), true, '标签匹配忽略大小写')
+  assert.equal(passesFilters(withLabels(['bug']), normalizeFilters({ labels: ['AI-Fix'] })), false, 'casse différente mais ce label n’est pas là')
+  assert.equal(passesFilters(withLabels(['ai-fix']), normalizeFilters({ labels: ['AI-Fix'] })), true, 'la correspondance des labels ignore la casse')
   assert.equal(passesFilters(withLabels(['bug', 'wontfix']), normalizeFilters({ ignoreLabels: ['wontfix'] })), false)
   assert.equal(passesFilters(withLabels(['bug']), normalizeFilters({ ignoreLabels: ['wontfix'] })), true)
 
@@ -234,10 +234,10 @@ test('passesFilters：label 白名单/黑名单与「只看指派」', () => {
   assert.equal(passesFilters(assigned, normalizeFilters({ onlyAssigned: true })), true)
   assert.equal(passesFilters(assigned, normalizeFilters({ onlyAssigned: true, assignee: 'alice' })), true)
   assert.equal(passesFilters(assigned, normalizeFilters({ onlyAssigned: true, assignee: 'bob' })), false)
-  assert.equal(passesFilters(withLabels(['bug']), normalizeFilters({ onlyAssigned: true })), false, '没人指派就跳过')
+  assert.equal(passesFilters(withLabels(['bug']), normalizeFilters({ onlyAssigned: true })), false, 'sans assignation, sauter')
 })
 
-test('normalizeFilters 宽容处理脏输入', () => {
+test('normalizeFilters traite avec indulgence les entrées sales', () => {
   const f = normalizeFilters({ labels: [' a ', '', 'b'], skipBots: false, assignee: '  ' })
   assert.deepEqual(f.labels, ['a', 'b'])
   assert.equal(f.skipBots, false)
@@ -245,31 +245,31 @@ test('normalizeFilters 宽容处理脏输入', () => {
   assert.equal(normalizeFilters(null).skipDrafts, true)
 })
 
-test('batchFresh 只取前 N 条，N 非法时退回 3', () => {
+test('batchFresh ne prend que les N premières ; N invalide retombe sur 3', () => {
   const list = [1, 2, 3, 4, 5]
   assert.deepEqual(batchFresh(list, 2), [1, 2])
   assert.deepEqual(batchFresh(list, 0), [1, 2, 3])
   assert.deepEqual(batchFresh([], 5), [])
 })
 
-test('nextDelayMs：失败翻倍；预算内封顶 30 分钟，超出预算封顶 2 小时', () => {
+test('nextDelayMs : les échecs doublent ; dans le budget, maximum 30 minutes ; au-delà du budget, maximum 2 heures', () => {
   const base = 30000
   assert.equal(nextDelayMs({ consecutiveFailures: 0 }, base), base)
   assert.equal(nextDelayMs({ consecutiveFailures: 1 }, base), 60000)
   assert.equal(nextDelayMs({ consecutiveFailures: 3 }, base), 240000)
-  // 第 5 次仍在预算内：最多 30 分钟
-  // base=30s 时：5 次失败 = 30s×32 = 16 分钟（还没到 30 分钟上限）
+  // le 5ᵉ est encore dans le budget : 30 minutes maximum
+  // avec base=30 s : 5 échecs = 30 s×32 = 16 minutes (pas encore le maximum de 30 minutes)
   assert.equal(nextDelayMs({ consecutiveFailures: 5 }, base), 16 * 60 * 1000)
-  // 换成 60s 基准才看得到上限：5 次 → 被 30 分钟截住
-  assert.equal(nextDelayMs({ consecutiveFailures: 5 }, 60000), 30 * 60 * 1000, '预算内封顶 30 分钟')
-  // 第 6 次起超出预算：改 2 小时一次（原来是 30 分钟一直重试到天荒地老）
-  // base=30s：20 次 = 30s×120 = 1 小时（预算外的倍率上限 120）
+  // avec une base de 60 s, le maximum devient visible : 5 fois → coupé à 30 minutes
+  assert.equal(nextDelayMs({ consecutiveFailures: 5 }, 60000), 30 * 60 * 1000, 'dans le budget, maximum 30 minutes')
+  // à partir du 6ᵉ, on dépasse le budget : une fois toutes les 2 heures (auparavant, 30 minutes en retry jusqu’à la fin des temps)
+  // base 30 s : 20 fois = 30 s×120 = 1 heure (plafond du multiplicateur hors budget : 120)
   assert.equal(nextDelayMs({ consecutiveFailures: 20 }, base), 60 * 60 * 1000)
-  // base=60s 才真正碰到 2 小时上限
-  assert.equal(nextDelayMs({ consecutiveFailures: 20 }, 60000), 2 * 60 * 60 * 1000, '超出预算封顶 2 小时')
+  // avec base 60 s, on atteint vraiment le maximum de 2 heures
+  assert.equal(nextDelayMs({ consecutiveFailures: 20 }, 60000), 2 * 60 * 60 * 1000, 'au-delà du budget, maximum 2 heures')
 })
 
-test('pruneWakeTimes 只保留最近一小时的唤醒', () => {
+test('pruneWakeTimes ne conserve que les réveils de la dernière heure', () => {
   const now = Date.parse('2026-11-01T12:00:00Z')
   const times = [
     Date.parse('2026-11-01T10:00:00Z'),
@@ -280,22 +280,22 @@ test('pruneWakeTimes 只保留最近一小时的唤醒', () => {
   assert.deepEqual(pruneWakeTimes(undefined, now), [])
 })
 
-test('hasAckLabel：大小写无关，认标签', () => {
+test('hasAckLabel : insensible à la casse, reconnaît l’étiquette', () => {
   const done = { labels: [{ name: 'bug' }, { name: '主理鱼:已处理' }] }
   const nope = { labels: [{ name: 'bug' }] }
   assert.equal(hasAckLabel(done), true)
   assert.equal(hasAckLabel(done, '主理鱼:已处理'), true)
   assert.equal(hasAckLabel(nope), false)
   assert.equal(hasAckLabel({}), false)
-  assert.equal(hasAckLabel({ labels: ['主理鱼:已处理'] }), true, '字符串标签也要认')
+  assert.equal(hasAckLabel({ labels: ['主理鱼:已处理'] }), true, 'les étiquettes sous forme de chaîne doivent aussi être reconnues')
 })
 
-test('pruneSeen：超龄与超量的记录都被丢掉，留下的按新到旧', () => {
+test('pruneSeen : les enregistrements trop âgés et trop nombreux sont jetés ; les restants du plus récent au plus ancien', () => {
   const now = Date.parse('2026-11-01T12:00:00Z')
   const seen = {
-    1: '2026-08-01T00:00:00Z',   // 90 多天前，超龄
-    2: '2026-10-31T12:00:00Z',   // 1 天前
-    3: '2026-10-20T12:00:00Z',   // 12 天前
+    1: '2026-08-01T00:00:00Z',   // il y a plus de 90 jours, trop âgé
+    2: '2026-10-31T12:00:00Z',   // il y a 1 jour
+    3: '2026-10-20T12:00:00Z',   // il y a 12 jours
     4: '不是时间',
   }
   const kept = pruneSeen(seen, { now })
@@ -303,22 +303,22 @@ test('pruneSeen：超龄与超量的记录都被丢掉，留下的按新到旧',
   assert.equal(kept['2'], '2026-10-31T12:00:00.000Z')
 
   const capped = pruneSeen(seen, { now, maxEntries: 1 })
-  assert.deepEqual(Object.keys(capped), ['2'], '超量时只留最新的')
+  assert.deepEqual(Object.keys(capped), ['2'], 'quand il y en a trop, seul le plus récent reste')
   assert.deepEqual(pruneSeen(undefined, { now }), {})
 })
 
-test('worktreePlan：路径安全、分支成对、每次不同', () => {
+test('worktreePlan : chemins sûrs, branches par paires, différents à chaque fois', () => {
   const a = worktreePlan({ workdir: 'D:/repo/', repo: 'MYCF711/dsh-session-superagent', sessionTag: 'session-1e82afca-8be2', stamp: 1730000000000 })
   assert.ok(a.dir.startsWith('D:/repo/.dsh-zhuli/MYCF711-dsh-session-superagent-1e82afca-'), a.dir)
   assert.equal(a.branch, 'zhuli/' + a.id)
   const b = worktreePlan({ workdir: 'D:/repo', repo: 'MYCF711/dsh-session-superagent', sessionTag: 'session-1e82afca-8be2', stamp: 1730000001000 })
-  assert.notEqual(a.id, b.id, '时间戳不同就该是不同 worktree')
+  assert.notEqual(a.id, b.id, 'des horodatages différents doivent donner des worktrees différents')
   const odd = worktreePlan({ workdir: 'D:/repo', repo: 'a b/c!d', sessionTag: 'session-!!!', stamp: 1 })
-  assert.ok(!odd.id.includes(' '), '空格要清洗掉：' + odd.id)
-  assert.ok(!odd.id.includes('!'), '特殊字符要清洗掉：' + odd.id)
+  assert.ok(!odd.id.includes(' '), 'les espaces doivent être nettoyés : ' + odd.id)
+  assert.ok(!odd.id.includes('!'), 'les caractères spéciaux doivent être nettoyés : ' + odd.id)
 })
 
-test('formatWatchText 带隔离工作区/隔离失败说明', () => {
+test('formatWatchText avec explication de l’espace de travail isolé / de l’échec d’isolation', () => {
   const one = [item(1, '2026-01-01T00:00:00Z')]
   const ok = formatWatchText('o/r', one, { isolation: { dir: 'D:/x/.dsh-zhuli/a', branch: 'zhuli/a' } })
   assert.ok(ok.includes('【隔离工作区】D:/x/.dsh-zhuli/a'), ok)
@@ -327,19 +327,19 @@ test('formatWatchText 带隔离工作区/隔离失败说明', () => {
   const bad = formatWatchText('o/r', one, { isolation: { error: 'not a git repo' } })
   assert.ok(bad.includes('【隔离失败】not a git repo'), bad)
   const plain = formatWatchText('o/r', one)
-  assert.ok(!plain.includes('隔离'), '没有隔离选项时不该出现这段')
+  assert.ok(!plain.includes('隔离'), 'sans option d’isolement, ce passage ne doit pas apparaître')
 })
 
-test('decodeBody：UTF-8 正常解，GBK 字节自动兜底', () => {
+test('decodeBody : UTF-8 décodé normalement, les octets GBK pris en charge en secours automatique', () => {
   const utf8 = Buffer.from('D:/中文路径/x', 'utf8')
   assert.equal(decodeBody(utf8), 'D:/中文路径/x')
-  // "D:/中文路径" 的 GBK 字节：中=D6D0 文=CEC4 路=C2B7 径=BEB6
+  // octets GBK de « D:/中文路径 » : 中=D6D0 文=CEC4 路=C2B7 径=BEB6
   const gbk = Buffer.from([0x44, 0x3a, 0x2f, 0xd6, 0xd0, 0xce, 0xc4, 0xc2, 0xb7, 0xbe, 0xb6])
   assert.equal(decodeBody(gbk), 'D:/中文路径')
   assert.equal(decodeBody(Buffer.alloc(0)), '')
 })
 
-test('staleWorktrees：只挑超龄的，脏输入直接跳过', () => {
+test('staleWorktrees : ne choisit que les trop âgés ; les entrées sales sont sautées', () => {
   const now = Date.parse('2026-11-01T12:00:00Z')
   const entries = [
     { name: 'old', mtimeMs: now - 5 * 24 * 3600 * 1000 },
@@ -353,72 +353,72 @@ test('staleWorktrees：只挑超龄的，脏输入直接跳过', () => {
   assert.equal(staleWorktrees(undefined).length, 0)
 })
 
-test('lib/index.js 从 watch.js 导入的每个名字都必须真的导出', () => {
-  // 踩过：给 watch.js 加函数时忘了写文件，index.js 却先 import 了 —— node --check 查不出来，
-  // 宿主重启时才会整块插件加载失败。这条用例专门守这个洞。
+test('chaque nom que lib/index.js importe de watch.js doit vraiment être exporté', () => {
+  // déjà vécu : en ajoutant une fonction à watch.js, on a oublié d’écrire le fichier, alors que index.js l’importait déjà — node --check ne le détecte pas,
+  // c’est au redémarrage de l’hôte que tout le plugin échoue au chargement. Ce cas garde précisément ce trou.
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   const marker = "} from './watch.js'"
   const end = src.indexOf(marker)
-  assert.ok(end > 0, '找不到 index.js 里对 watch.js 的 import 块')
+  assert.ok(end > 0, 'le bloc d’import de watch.js dans index.js est introuvable')
   const start = src.lastIndexOf('import {', end) + 'import {'.length
   const names = src.slice(start, end).split(',').map((v) => v.trim()).filter(Boolean)
-  assert.ok(names.length > 5, '只解析到 ' + names.length + ' 个名字，解析逻辑可能错了')
+  assert.ok(names.length > 5, 'seulement ' + names.length + ' noms analysés ; la logique d’analyse est peut-être fausse')
   const missing = names.filter((n) => !(n in watchModule))
-  assert.deepEqual(missing, [], '这些名字没从 watch.js 导出：' + missing.join(', '))
+  assert.deepEqual(missing, [], 'ces noms ne sont pas exportés depuis watch.js : ' + missing.join(', '))
 })
 
-test('inActiveHours：普通时段 / 跨夜 / 空值', () => {
+test('inActiveHours : plage ordinaire / traversée de nuit / valeur vide', () => {
   const at = (h, m = 0) => new Date(2026, 10, 1, h, m)
   assert.equal(inActiveHours('09:00-23:00', at(12)), true)
   assert.equal(inActiveHours('09:00-23:00', at(3)), false)
-  assert.equal(inActiveHours('09:00-23:00', at(23, 0)), false, '右开区间，23:00 已经不算')
-  assert.equal(inActiveHours('22:00-06:00', at(2)), true, '跨夜要成立')
+  assert.equal(inActiveHours('09:00-23:00', at(23, 0)), false, 'intervalle ouvert à droite ; 23:00 ne compte plus')
+  assert.equal(inActiveHours('22:00-06:00', at(2)), true, 'la traversée de nuit doit tenir')
   assert.equal(inActiveHours('22:00-06:00', at(12)), false)
-  assert.equal(inActiveHours('', at(3)), true, '空 = 一直活跃')
-  assert.equal(inActiveHours('乱写', at(3)), true, '格式不对就退化成一直活跃')
-  assert.equal(inActiveHours('09:00-09:00', at(3)), true, '起止相同也按一直活跃处理')
+  assert.equal(inActiveHours('', at(3)), true, 'vide = toujours actif')
+  assert.equal(inActiveHours('乱写', at(3)), true, 'un format incorrect dégénère en toujours actif')
+  assert.equal(inActiveHours('09:00-09:00', at(3)), true, 'des bornes identiques sont aussi traitées comme toujours actif')
 })
 
-test('inActiveHours：多段任一段命中，分号与混合跨夜生效，非法整串仍 fail-open', () => {
+test('inActiveHours : n’importe quelle plage multi-segments hit, points-virgules et nuit mixte actifs, chaîne entière invalide toujours fail-open', () => {
   const at = (h, m = 0) => new Date(2026, 10, 1, h, m)
   const office = '09:00-12:00,14:00-23:00'
   assert.equal(inActiveHours(office, at(13)), false)
   assert.equal(inActiveHours(office, at(13, 59)), false)
   assert.equal(inActiveHours(office, at(14)), true)
   assert.equal(inActiveHours(office, at(22, 59)), true)
-  assert.equal(inActiveHours(office, at(23)), false, '保持单段右开区间，23:00 已结束')
-  assert.equal(inActiveHours(office, at(23, 59)), false, '14:00-23:00 不包含 23:59')
+  assert.equal(inActiveHours(office, at(23)), false, 'conserver l’intervalle ouvert à droite d’un segment ; 23:00 est terminé')
+  assert.equal(inActiveHours(office, at(23, 59)), false, '14:00-23:00 ne contient pas 23:59')
 
   const mixed = '22:00-02:00;09:00-10:00'
-  assert.equal(inActiveHours(mixed, at(23, 59)), true, '跨夜段覆盖 23:59')
+  assert.equal(inActiveHours(mixed, at(23, 59)), true, 'le segment de nuit traverse couvre 23:59')
   assert.equal(inActiveHours(mixed, at(1, 59)), true)
   assert.equal(inActiveHours(mixed, at(2)), false)
-  assert.equal(inActiveHours(mixed, at(9, 30)), true, '第二段也要参与 some')
+  assert.equal(inActiveHours(mixed, at(9, 30)), true, 'le deuxième segment doit aussi participer au some')
   assert.equal(inActiveHours(mixed, at(10)), false)
   assert.equal(inActiveHours(mixed, at(12)), false)
 
   for (const bad of ['09:00-12:00,', ',09:00-12:00', '09:00-12:00,,14:00-23:00', '09:00-12:00; ;14:00-23:00', '09:00-12:00,bad']) {
-    assert.equal(inActiveHours(bad, at(13)), true, '旧非法值兼容：整串解析失败仍 fail-open：' + bad)
+    assert.equal(inActiveHours(bad, at(13)), true, 'compatibilité avec les anciennes valeurs invalides : échec d’analyse de la chaîne entière, toujours fail-open : ' + bad)
   }
-  assert.equal(inActiveHours('09:00-12:00,00:00-00:00', at(13)), true, '任一全天段仍是全天')
+  assert.equal(inActiveHours('09:00-12:00,00:00-00:00', at(13)), true, 'n’importe quelle plage toute la journée reste toute la journée')
 })
 
-test('mergePollResult：配置字段以盘上为准，轮询结果才写回', () => {
+test('mergePollResult : les champs de config font foi depuis le disque ; seuls les résultats de sondage sont réécrits', () => {
   const stored = { id: 'a/b#s1', enabled: false, intervalSec: 30, filters: { labels: ['x'] }, seen: {}, lastPoll: 'old' }
   const polled = { id: 'a/b#s1', enabled: true, intervalSec: 999, seen: { 1: 'now' }, lastPoll: 'new', lastWake: 'w', extraGarbage: 1 }
   const merged = mergePollResult(stored, polled)
-  assert.equal(merged.enabled, false, '暂停不能被 tick 收尾写回成运行中')
-  assert.equal(merged.intervalSec, 30, '间隔属于配置，不从内存覆盖')
-  assert.deepEqual(merged.filters, { labels: ['x'] }, '过滤器属于配置')
-  assert.deepEqual(merged.seen, { 1: 'now' }, 'seen 是轮询结果，要写回')
+  assert.equal(merged.enabled, false, 'la pause ne doit pas être réécrite en « en cours » par la fin du tick')
+  assert.equal(merged.intervalSec, 30, 'l’intervalle appartient à la config ; il n’est pas écrasé depuis la mémoire')
+  assert.deepEqual(merged.filters, { labels: ['x'] }, 'les filtres appartiennent à la config')
+  assert.deepEqual(merged.seen, { 1: 'now' }, 'seen est un résultat de sondage ; il doit être réécrit')
   assert.equal(merged.lastPoll, 'new')
   assert.equal(merged.lastWake, 'w')
-  assert.equal(merged.extraGarbage, undefined, '白名单之外的内存字段不落盘')
+  assert.equal(merged.extraGarbage, undefined, 'les champs mémoire hors liste blanche ne vont pas sur le disque')
 })
 
-test('filterReason：每种过滤都给得出人话原因', () => {
+test('filterReason : chaque filtrage donne une raison en langage humain', () => {
   const base = { number: 1, state: 'open', user: { login: 'me' } }
-  assert.equal(filterReason(base), null, '什么都没配时应该通过')
+  assert.equal(filterReason(base), null, 'quand rien n’est configuré, cela doit passer')
   assert.equal(filterReason({ ...base, state: 'closed' }), '已关闭')
   assert.equal(filterReason({ ...base, draft: true }), '草稿 PR')
   assert.equal(filterReason({ ...base, user: { login: 'x[bot]' } }), '机器人')
@@ -428,29 +428,29 @@ test('filterReason：每种过滤都给得出人话原因', () => {
   assert.equal(filterReason({ ...base, assignees: [{ login: 'bob' }] }, normalizeFilters({ onlyAssigned: true, assignee: 'alice' })), '未指派给 @alice')
 })
 
-test('pushFiltered：环形缓冲只留最近 max 条', () => {
+test('pushFiltered : le tampon circulaire ne garde que les max plus récents', () => {
   let log
   for (let i = 0; i < 8; i += 1) log = pushFiltered(log, { number: i, reason: 'r' + i }, 5)
   assert.equal(log.length, 5)
   assert.deepEqual(log.map((x) => x.number), [3, 4, 5, 6, 7])
 })
 
-test('formatWatchText 把 watcher 的「目标/规则」带进消息，并压平换行', () => {
+test('formatWatchText apporte le « goal/règles » du watcher dans le message, et aplatit les retours à la ligne', () => {
   const one = [item(1, '2026-01-01T00:00:00Z')]
   const without = formatWatchText('o/r', one)
   const withGoal = formatWatchText('o/r', one, { goal: '把 widget 的 issue 都处理完' + String.fromCharCode(10) + '第二行' })
-  assert.notEqual(without, withGoal, '带 goal 的消息必须和不带的不同（0.8.8 曾忘了拼接）')
+  assert.notEqual(without, withGoal, 'le message avec goal doit différer de celui sans (0.8.8 avait oublié la concaténation)')
   assert.ok(withGoal.includes('本条目主理目标：把 widget 的 issue 都处理完 第二行'), withGoal)
 })
 
-test('mergePollResult 必须保留 filteredLog（面板「最近被过滤」靠它落盘）', () => {
+test('mergePollResult doit préserver filteredLog (le « récemment filtré » du panneau s’appuie sur lui pour atterrir sur le disque)', () => {
   const stored = { id: 'a/b#s1', enabled: true, filters: { labels: [] } }
   const polled = { id: 'a/b#s1', filteredLog: [{ at: 'now', number: 7, title: 't', reason: '机器人' }] }
   const merged = mergePollResult(stored, polled)
-  assert.deepEqual(merged.filteredLog, polled.filteredLog, 'filteredLog 漏出白名单就会永远读不到')
+  assert.deepEqual(merged.filteredLog, polled.filteredLog, 'si filteredLog fuit la liste blanche, il sera illisible pour toujours')
 })
 
-test('classifyGhError：把 gh 的原始报错变成人话（真机踩过 EOF）', () => {
+test('classifyGhError : transforme les erreurs brutes de gh en langage humain (EOF déjà vécu en vrai)', () => {
   const cases = [
     ['Get "https://api.github.com/repos/a/b/issues?per_page=20": EOF', 'network', '网络抖动'],
     ['HTTP 401: Bad credentials', 'auth', 'gh auth login'],
@@ -462,22 +462,22 @@ test('classifyGhError：把 gh 的原始报错变成人话（真机踩过 EOF）
   for (const [input, kind, hintPart] of cases) {
     const got = classifyGhError(input)
     assert.equal(got.kind, kind, input)
-    assert.equal(typeof got.hint, 'string', input + ' 的 hint 必须是字符串')
+    assert.equal(typeof got.hint, 'string', input + ' : le hint doit être une chaîne')
     if (hintPart) {
       assert.ok(got.hint.includes(hintPart), `${input} -> ${got.hint}`)
     } else {
-      // 'other' 现在也有兜底提示：必须有"下一步"，只是不针对具体原因
-      assert.ok(got.hint.length > 0, `${input} 的兜底提示不能为空`)
-      assert.ok(got.hint.includes('watch_doctor') || got.hint.includes('重试'), `${input} 的兜底要给出下一步：${got.hint}`)
+      // « other » a maintenant aussi une indication de secours : il doit y avoir une « prochaine étape », sans cibler une cause précise
+      assert.ok(got.hint.length > 0, `${input} : l’indication de secours ne peut pas être vide`)
+      assert.ok(got.hint.includes('watch_doctor') || got.hint.includes('重试'), `${input} : le secours doit donner la prochaine étape : ${got.hint}`)
     }
   }
-  // 长 URL 必须被压缩，否则面板会被一整条 API 地址占满
+  // les URL longues doivent être comprimées, sinon le panneau sera envahi par une adresse API entière
   const short = classifyGhError('Get "https://api.github.com/repos/a/b/issues?state=all&per_page=20": EOF').short
   assert.ok(!short.includes('api.github.com'), short)
   assert.ok(short.length <= 60, short)
 })
 
-test('parseGhInclude：解析 --include 的状态行 / ETag / 正文', () => {
+test('parseGhInclude : analyse de la ligne de statut / ETag / corps de --include', () => {
   const LF = String.fromCharCode(10)
   const sample = [
     'HTTP/2.0 200 OK',
@@ -491,31 +491,31 @@ test('parseGhInclude：解析 --include 的状态行 / ETag / 正文', () => {
   assert.equal(parsed.etag, 'W/"abc123"')
   assert.equal(parsed.body, '[{"number":1}]')
 
-  // 304：没有正文，但状态要能认出来（这条路径不计入速率限制）
+  // 304 : pas de corps, mais le statut doit être reconnaissable (ce chemin ne compte pas dans la limite de débit)
   const notModified = ['HTTP/2.0 304 Not Modified', 'etag: W/"abc123"', '', ''].join(LF)
   assert.equal(parseGhInclude(notModified).status, 304)
 
-  // 纯正文（老版本 gh 或将来格式变化）：不炸，当 0 处理
+  // corps pur (ancien gh ou changement de format futur) : ne pas casser, traiter comme 0
   const plain = parseGhInclude('[1,2,3]')
   assert.equal(plain.status, 0)
   assert.equal(plain.body, '[1,2,3]')
 })
 
-test('ETag 只在真正消费这一轮之后前移（推迟时不前移，否则 304 会把待办吞掉）', async () => {
+test('l’ETag n’avance qu’après la réelle consommation de ce cycle (pas d’avance en report, sinon le 304 avalerait le reste à faire)', async () => {
   const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   const lines = source.split(/\r?\n/)
 
-  // 1) 不能再有「解析出 etag 就立刻写进 entry」的写法
+  // 1) la forme « etag analysé = écrit dans entry immédiatement » ne doit plus exister
   const eager = lines.filter((line) => /entry\.etag\s*=/.test(line) && !/\bcommitEtag\b/.test(line))
-  assert.equal(eager.length, 0, 'ETag 必须经 commitEtag 提交，不能就地赋值：' + eager.join(' | '))
+  assert.equal(eager.length, 0, 'l’ETag doit être soumis via commitEtag, pas assigné sur place : ' + eager.join(' | '))
 
-  // 2) commitEtag 必须存在，且只在 pendingEtag 有值时才写
-  assert.ok(/const pendingEtag = parsed\.etag/.test(source), '要从这一轮解析结果里取 pendingEtag')
+  // 2) commitEtag doit exister et n’écrire que quand pendingEtag a une valeur
+  assert.ok(/const pendingEtag = parsed\.etag/.test(source), 'pendingEtag doit venir du résultat d’analyse de ce cycle')
   assert.ok(/const commitEtag = \(\) => \{ if \(pendingEtag\) entry\.etag = pendingEtag \}/.test(source),
-    'commitEtag 只在有值的时候写')
+    'commitEtag n’écrit que quand il y a une valeur')
 
-  // 3) 每个「推迟」分支的 return 之前不能提交 ETag —— 这几个分支故意不动 seen/cursor，
-  //    ETag 若前移，下一轮条件请求拿到 304 就直接 return，fresh 不再重算，等于丢事件。
+  // 3) aucune soumission d’ETag avant le return de chaque branche « report » — ces branches laissent volontairement seen/cursor intacts,
+  //    si l’ETag avançait, la requête conditionnelle suivante recevrait 304 et repartirait directement, fresh ne serait pas recalculé — perte d’événements.
   const deferMarkers = [
     '会话正忙，下一轮重试',
     '这条会话一小时内已被唤醒',
@@ -525,40 +525,40 @@ test('ETag 只在真正消费这一轮之后前移（推迟时不前移，否则
   ]
   for (const marker of deferMarkers) {
     const at = lines.findIndex((line) => line.includes(marker) && /lastDeferred\s*=/.test(line))
-    if (at < 0) continue // 文案随版本变化时不阻断，只校验存在的那几处
+    if (at < 0) continue // ne pas bloquer quand le texte change selon les versions ; on ne valide que les endroits présents
     const window = lines.slice(at, Math.min(at + 7, lines.length)).join('\n')
-    assert.ok(!/commitEtag\(\)/.test(window), '推迟分支「' + marker + '」不得提交 ETag')
+    assert.ok(!/commitEtag\(\)/.test(window), 'la branche de report « ' + marker + ' » ne doit pas soumettre l’ETag')
   }
 
-  // 4) 模块仍能正常加载，__test 接口未变
+  // 4) le module se charge toujours normalement, l’interface __test n’a pas changé
   const mod = await import('../lib/index.js?etag=' + Date.now())
   assert.equal(typeof mod.apply, 'function')
   assert.equal(typeof mod.__test.readState, 'function')
 })
 
-test('304 超过 10 分钟不再信任 ETag（真机 #11 评论被 304 吞掉）', async () => {
+test('au-delà de 10 minutes, un 304 n’est plus censé faire confiance à l’ETag (en vrai, le commentaire #11 avait été avalé par un 304)', async () => {
   const mod = await import('../lib/index.js?etag-behavior=' + Date.now())
   const stale = { etag: 'W/"old"', lastFreshAt: new Date(Date.now() - 11 * 60 * 1000).toISOString() }
   assert.equal(mod.__test.settleNotModified(stale, Date.now()), 'etag-stale')
-  assert.equal(stale.etag, undefined, '过期后要丢掉 ETag，下一轮全量重取')
+  assert.equal(stale.etag, undefined, 'après expiration, l’ETag doit être jeté ; le cycle suivant re-récupère tout')
   assert.equal(stale.deferReason, 'etag-stale')
   const fresh = { etag: 'W/"new"', lastFreshAt: new Date().toISOString() }
   assert.equal(mod.__test.settleNotModified(fresh, Date.now()), 'unchanged')
-  assert.equal(fresh.etag, 'W/"new"', '新鲜 ETag 不能误删')
+  assert.equal(fresh.etag, 'W/"new"', 'un ETag frais ne doit pas être effacé par erreur')
 })
 
-test('jitterMs：同一条守永远同一个偏移，且在窗口内', () => {
+test('jitterMs : une même veille a toujours le même décalage, et il reste dans la fenêtre', () => {
   const a = jitterMs('owner/repo#session-1', 5000)
   const b = jitterMs('owner/repo#session-1', 5000)
-  assert.equal(a, b, '同一个 key 必须稳定，否则调试时对不上')
-  assert.ok(a >= 0 && a < 5000, '偏移必须落在窗口内：' + a)
-  // 不同 key 不应该全都挤在同一个点（取 20 条看分布）
+  assert.equal(a, b, 'la même clé doit être stable, sinon le débogage n’y retrouve pas son compte')
+  assert.ok(a >= 0 && a < 5000, 'le décalage doit tomber dans la fenêtre : ' + a)
+  // des clés différentes ne doivent pas s’entasser au même point (prendre 20 entrées pour voir la distribution)
   const offsets = new Set(Array.from({ length: 20 }, (_, i) => jitterMs('repo#' + i, 5000)))
-  assert.ok(offsets.size > 8, '20 条守应该散开，实际只用了 ' + offsets.size + ' 个偏移')
-  assert.equal(jitterMs('x', 0), 0, '窗口为 0 时不出抖动')
+  assert.ok(offsets.size > 8, '20 veilles doivent se disperser ; en réalité, seulement ' + offsets.size + ' décalages ont été utilisés')
+  assert.equal(jitterMs('x', 0), 0, 'quand la fenêtre est 0, pas de gigue')
 })
 
-test('parseGhInclude 读得出限流头（真实 gh 输出格式）', () => {
+test('parseGhInclude lit les en-têtes de limite de débit (format de sortie gh réel)', () => {
   const LF = String.fromCharCode(10)
   const sample = [
     'HTTP/2.0 200 OK',
@@ -575,28 +575,28 @@ test('parseGhInclude 读得出限流头（真实 gh 输出格式）', () => {
   assert.equal(parsed.resetAt, new Date(1793608466 * 1000).toISOString())
 })
 
-test('throttleDelayMs：额度充足不动，紧张时推到重置（最多 1 小时）', () => {
+test('throttleDelayMs : quota suffisant = on n’y touche pas ; quota serré = on repousse jusqu’à la réinitialisation (1 heure max)', () => {
   const now = Date.parse('2026-11-02T08:00:00.000Z')
-  // 充足：不推迟
+  // suffisant : pas de report
   assert.equal(throttleDelayMs({ remaining: 4000, resetAt: '2026-11-02T09:00:00.000Z', now }), 0)
-  // 没拿到头：不推迟
+  // en-tête absent : pas de report
   assert.equal(throttleDelayMs({ remaining: null, now }), 0)
-  // 紧张：等到重置（+1 秒缓冲）
+  // serré : attendre la réinitialisation (+1 s de marge)
   const wait = throttleDelayMs({ remaining: 10, resetAt: '2026-11-02T08:10:00.000Z', now })
   assert.equal(wait, 10 * 60 * 1000 + 1000)
-  // 重置时间超过 1 小时：封顶 1 小时
+  // réinitialisation au-delà de 1 heure : maximum 1 heure
   assert.equal(throttleDelayMs({ remaining: 10, resetAt: '2026-11-02T12:00:00.000Z', now }), 3600 * 1000)
-  // 重置时间已过：不推迟
+  // réinitialisation déjà passée : pas de report
   assert.equal(throttleDelayMs({ remaining: 10, resetAt: '2026-11-02T07:00:00.000Z', now }), 0)
 })
 
-test('Retry-After：stage 2 限流按服务端说的等，别瞎猜', () => {
+test('Retry-After : en limite de débit stage 2, on attend ce que dit le serveur, sans deviner', () => {
   const LF = String.fromCharCode(10)
   const sample = ['HTTP/2.0 403 Forbidden', 'Retry-After: 42', '', ''].join(LF)
   assert.equal(parseGhInclude(sample).retryAfter, 42)
   assert.equal(retryAfterMs(42), 42000)
-  assert.equal(retryAfterMs(0), 0, '没给就别推迟')
-  assert.equal(retryAfterMs('abc'), 0, '解析不了当没给')
+  assert.equal(retryAfterMs(0), 0, 's’il n’en donne pas, ne pas reporter')
+  assert.equal(retryAfterMs('abc'), 0, 'quand il ne se parse pas, traiter comme absent')
   // Issue #76 : on ne bride plus Retry-After — au minimum le délai communiqué par GitHub.
   assert.equal(retryAfterMs(3599), 3599 * 1000, 'sous 1 h')
   assert.equal(retryAfterMs(3600), 3600 * 1000, 'égal à 1 h')
@@ -609,21 +609,21 @@ test('Retry-After：stage 2 限流按服务端说的等，别瞎猜', () => {
   assert.equal(scheduleNextPollIso(T0, retryAfterMs('abc')), new Date(T0).toISOString(), 'en-tête absent -> aucun report')
 })
 
-test('countReasons：按原因累计并按次数排序（客户问「为什么没叫醒」要有答案）', () => {
+test('countReasons : cumule par raison et trie par nombre (quand le client demande « pourquoi pas de réveil », il faut une réponse)', () => {
   let counts = {}
   counts = countReasons(counts, '不在标签白名单: ai-fix')
   counts = countReasons(counts, '不在标签白名单: ai-fix')
   counts = countReasons(counts, '机器人')
   assert.deepEqual(counts, { '不在标签白名单: ai-fix': 2, 机器人: 1 })
-  assert.deepEqual(countReasons(counts, ''), counts, '空原因不记')
-  // 种类有上限，且保留次数最多的
+  assert.deepEqual(countReasons(counts, ''), counts, 'une raison vide n’est pas comptée')
+  // les kinds ont une limite, et ce sont les plus nombreux qui sont conservés
   let many = {}
   for (let i = 0; i < 30; i += 1) many = countReasons(many, '原因' + i, { maxKinds: 5 })
   assert.equal(Object.keys(many).length, 5)
   assert.deepEqual(Object.keys(countReasons({}, 'x', { maxKinds: 5 })), ['x'])
 })
 
-test('唤醒消息带「为什么是这几条」（只给结果不给依据，接收方没法调过滤）', () => {
+test('le message de réveil apporte « pourquoi ces entrées » (donner seulement le résultat sans les bases empêche le destinataire de régler les filtres)', () => {
   const items = [{ number: 7, title: '修一下登录', state: 'open', html_url: 'https://x/7', user: { login: 'a' }, labels: [], assignees: [] }]
   const text = formatWatchText('o/r', items, {
     changedTotal: 9,
@@ -631,50 +631,50 @@ test('唤醒消息带「为什么是这几条」（只给结果不给依据，�
     skippedReasons: { '不在标签白名单: ai-fix': 5, '机器人': 3, '草稿': 0 },
   })
   assert.ok(text.includes('【为什么是这几条】'), text.slice(0, 120))
-  assert.ok(text.includes('本轮共 9 条变化'), '要说清总共多少变化')
-  assert.ok(text.includes('取前 1 条'), '要说清这批是怎么截的')
-  assert.ok(text.includes('不在标签白名单: ai-fix × 5') && text.includes('机器人 × 3'), '要说清跳过了什么')
-  assert.ok(!text.includes('草稿 × 0'), '次数为 0 的不要凑数')
+  assert.ok(text.includes('本轮共 9 条变化'), 'il doit être dit combien de changements au total')
+  assert.ok(text.includes('取前 1 条'), 'il doit être dit comment ce lot a été tronqué')
+  assert.ok(text.includes('不在标签白名单: ai-fix × 5') && text.includes('机器人 × 3'), 'il doit être dit ce qui a été sauté')
+  assert.ok(!text.includes('草稿 × 0'), 'ne pas gonfler avec les comptes à 0')
 
-  // 没有依据信息时不要凭空加一行
+  // sans information de base, ne pas ajouter une ligne sortie de nulle part
   const plain = formatWatchText('o/r', items, {})
-  assert.ok(!plain.includes('【为什么是这几条】'), '没信息就别硬编')
+  assert.ok(!plain.includes('【为什么是这几条】'), 'sans information, ne pas inventer')
 })
 
-test('唤醒消息的完成标准是可观测的三条（Given-When-Then 思路）', () => {
+test('les critères d’achèvement du message de réveil sont trois observations (esprit Given-When-Then)', () => {
   const items = [{ number: 1, title: 'x', state: 'open', html_url: 'https://x/1', user: { login: 'u' }, labels: [], assignees: [] }]
   const text = formatWatchText('o/r', items, { criteria: ['改了什么', '怎么验证的', '回写到哪', '第四条留着', '第五条会被截'] })
-  assert.ok(text.includes('【完成标准】'), '要有独立的完成标准块')
-  assert.ok(text.includes('1. 改了什么') && text.includes('3. 回写到哪'), '按序号列出来')
-  assert.ok(text.includes('第四条留着') && !text.includes('第五条'), '最多 4 条，第 5 条起丢掉')
-  // 不给标准时退回原来的一句话
+  assert.ok(text.includes('【完成标准】'), 'un bloc de critères d’achèvement indépendant doit exister')
+  assert.ok(text.includes('1. 改了什么') && text.includes('3. 回写到哪'), 'listés par numéro d’ordre')
+  assert.ok(text.includes('第四条留着') && !text.includes('第五条'), '4 au maximum ; à partir de la 5ᵉ, on jette')
+  // sans critères fournis, retour à la phrase d’origine
   const plain = formatWatchText('o/r', items, {})
   assert.ok(!plain.includes('【完成标准】'))
-  // 没有显式 standard 时，末尾仍要有可观测的验收要求（现在拆成了编号三行）
-  assert.ok(plain.includes('没有测试结果不算完成'), '要保留“没有测试结果不算完成”这条底线')
+  // sans standard explicite, la fin doit quand même contenir une exigence de recette observable (désormais répartie sur trois lignes numérotées)
+  assert.ok(plain.includes('没有测试结果不算完成'), 'il faut préserver la ligne de fond « 没有测试结果不算完成 »')
 })
 
-test('只读仓库要在任务书里直说（否则会话会去试写然后吃 403）', () => {
-  assert.equal(accessNote({ push: true }), '', '有写权限就不该提示')
+test('un dépôt en lecture seule doit être dit franchement dans le bon de tâche (sinon la session tente d’écrire et prend 403)', () => {
+  assert.equal(accessNote({ push: true }), '', 'avec le droit d’écrire, aucun avertissement ne doit apparaître')
   assert.equal(accessNote(null), '')
-  assert.equal(accessNote({}), '', '未知时不猜')
+  assert.equal(accessNote({}), '', 'quand c’est inconnu, ne pas deviner')
   const note = accessNote({ repo: 'o/r', push: false })
   assert.ok(note.includes('只有读权限'), note)
   assert.ok(note.includes('没法回写'), note)
 
   const items = [{ number: 1, title: 'x', state: 'open', html_url: 'https://x/1', user: { login: 'u' }, labels: [], assignees: [] }]
   const text = formatWatchText('o/r', items, { access: note })
-  assert.ok(text.includes('【权限提示】'), '要单独成行，别混在正文里')
+  assert.ok(text.includes('【权限提示】'), 'doit tenir sa propre ligne, pas mélangé au corps')
 })
 
-test('仓库结构提示：关闭 Issues / 是 fork 都要提前说（否则守着一个永远没条目的仓库）', () => {
+test('note de structure du dépôt : Issues désactivées / fork — il faut le dire à l’avance (sinon on surveille un dépôt qui n’aura jamais d’entrées)', () => {
   assert.equal(repoStructureNote(null), '')
   assert.equal(repoStructureNote({ hasIssues: true, fork: false }), '')
   const closed = repoStructureNote({ repo: 'o/r', hasIssues: false })
   assert.ok(closed.includes('关闭了 Issues'), closed)
   const fork = repoStructureNote({ repo: 'me/r', fork: true, parent: 'up/r' })
   assert.ok(fork.includes('fork') && fork.includes('up/r'), fork)
-  // 有 issue 的 fork（用户自己开了）不提示
+  // un fork avec des issues (ouvertes par l’utilisateur lui-même) : pas d’avertissement
   assert.equal(repoStructureNote({ repo: 'me/r', fork: true, parent: 'up/r', hasIssues: true }), '')
 })
 
@@ -694,29 +694,29 @@ test("#108 : avertissement « Issues désactivées » selon le type de veille �
     "dépôt avec Issues → pas d'avertissement")
 })
 
-test('仓库能力徽章：归档/禁用/无 Issues/fork/只读/私有', () => {
+test('badges de capacité du dépôt : archivé/désactivé/sans Issues/fork/lecture seule/privé', () => {
   assert.deepEqual(repoBadges(null), [])
-  assert.deepEqual(repoBadges({ push: true, hasIssues: true }), [], '正常仓库不该有徽章')
+  assert.deepEqual(repoBadges({ push: true, hasIssues: true }), [], 'un dépôt normal ne doit pas avoir de badge')
   const archived = repoBadges({ archived: true })
   assert.ok(archived.some((b) => b.text === '已归档' && b.tone === 'warning'))
   const full = repoBadges({ archived: true, disabled: true, hasIssues: false, fork: true, parent: 'up/r', push: false, private: true })
   assert.equal(full.length, 6, full.map((b) => b.text).join('|'))
-  assert.ok(full.some((b) => b.tone === 'danger'), '禁用要用危险色')
-  // fork 自己开了 Issues：不给 fork 徽章（避免误伤）
+  assert.ok(full.some((b) => b.tone === 'danger'), 'désactivé doit utiliser la couleur dangereuse')
+  // un fork qui a ouvert lui-même ses Issues : pas de badge fork (éviter les faux positifs)
   assert.ok(!repoBadges({ fork: true, parent: 'up/r', hasIssues: true }).some((b) => b.text.startsWith('fork')))
 })
 
-test('仓库名纠错：优先同名、其次包含、别乱猜', () => {
+test('correction du nom de dépôt : priorité au nom identique, puis au contenu, sans deviner', () => {
   const candidates = ['MYCF711/dsh-session-superagent', 'someone/dsh-session-superagent-fork', 'other/unrelated']
-  assert.equal(pickSuggestion('me/dsh-session-superagent', candidates), 'MYCF711/dsh-session-superagent', '仓库名相同就是它')
-  assert.equal(pickSuggestion('me/dsh-session', candidates), 'MYCF711/dsh-session-superagent', '包含关系也能推')
-  assert.equal(pickSuggestion('me/zzz', candidates), null, '完全不相关就别乱建议')
+  assert.equal(pickSuggestion('me/dsh-session-superagent', candidates), 'MYCF711/dsh-session-superagent', 'Nom de dépôt identique : c’est lui')
+  assert.equal(pickSuggestion('me/dsh-session', candidates), 'MYCF711/dsh-session-superagent', 'la relation de contenu permet aussi de déduire')
+  assert.equal(pickSuggestion('me/zzz', candidates), null, 'totalement sans rapport : ne pas proposer n’importe quoi')
   assert.equal(pickSuggestion('', candidates), null)
-  assert.equal(pickSuggestion('me/x', null), null, '没有候选不崩')
-  assert.equal(pickSuggestion('me/abc', ['x/abc']), 'x/abc', '短名字只要同名仍然可用')
+  assert.equal(pickSuggestion('me/x', null), null, 'sans candidats, ne pas casser')
+  assert.equal(pickSuggestion('me/abc', ['x/abc']), 'x/abc', 'un nom court reste utilisable s’il est identique')
 })
 
-test('「最后是谁在说话」：有就给一行，没就给空（不许瞎编）', () => {
+test('« qui a parlé en dernier » : une ligne si connu, vide sinon (interdit d’inventer)', () => {
   assert.equal(commentSummaryLine(null), '')
   assert.equal(commentSummaryLine({}), '')
   assert.equal(commentSummaryLine({ login: 'octocat' }), '@octocat')
@@ -731,10 +731,10 @@ test('「最后是谁在说话」：有就给一行，没就给空（不许瞎�
   assert.ok(text.includes('最后评论: @helper'), text.slice(0, 200))
 })
 
-test('最后评论是"我自己发的"要说清楚（那不是有人在处理，是上一轮的痕迹）', () => {
+test('Quand le dernier commentaire est « le mien », il faut le dire clairement (ce n’est pas que quelqu’un traite : c’est la trace du tour précédent)', () => {
   assert.equal(commentSummaryLine({ login: 'helper', at: 't' }, 'me'), '@helper t')
-  assert.equal(commentSummaryLine({ login: 'ME', at: 't' }, 'me'), '我（上一轮留的） t', '大小写不敏感')
-  assert.equal(commentSummaryLine({ login: 'helper', at: 't' }, null), '@helper t', '不知道我是谁时照常显示')
+  assert.equal(commentSummaryLine({ login: 'ME', at: 't' }, 'me'), '我（上一轮留的） t', 'insensible à la casse')
+  assert.equal(commentSummaryLine({ login: 'helper', at: 't' }, null), '@helper t', 'quand on ne sait pas qui « moi » est, afficher normalement')
 
   const items = [{
     number: 6, title: '上一轮我评论过', state: 'open', html_url: 'https://x/6',
@@ -745,12 +745,12 @@ test('最后评论是"我自己发的"要说清楚（那不是有人在处理，
   assert.ok(text.includes('我（上一轮留的）'), text.slice(0, 200))
 })
 
-test('GraphQL 批量：一次查多条，单条 NOT_FOUND 不影响其他条', () => {
+test('GraphQL en lot : plusieurs entrées d’un coup, un NOT_FOUND isolé n’affecte pas les autres', () => {
   const q3 = buildCommentBatchQuery(3)
-  assert.ok(q3.includes('i0:') && q3.includes('i2:'), '要有 3 个别名')
-  assert.ok(q3.includes('$n0: Int!') && q3.includes('$n2: Int!'), '变量声明要齐')
-  assert.equal(buildCommentBatchQuery(0).includes('i0:'), false, '0 条时不生成别名')
-  assert.equal(buildCommentBatchQuery(99).match(/i\d+:/g).length, 10, '上限 10')
+  assert.ok(q3.includes('i0:') && q3.includes('i2:'), '3 alias doivent exister')
+  assert.ok(q3.includes('$n0: Int!') && q3.includes('$n2: Int!'), 'les déclarations de variables doivent être complètes')
+  assert.equal(buildCommentBatchQuery(0).includes('i0:'), false, 'avec 0 entrée, ne pas générer d’alias')
+  assert.equal(buildCommentBatchQuery(99).match(/i\d+:/g).length, 10, 'limite 10')
 
   const payload = {
     data: { repository: {
@@ -762,26 +762,26 @@ test('GraphQL 批量：一次查多条，单条 NOT_FOUND 不影响其他条', (
   }
   const parsed = parseCommentBatch(payload)
   assert.deepEqual(parsed['7'], { login: 'helper', at: '2026-11-02T07:00:00Z', images: [], linked: [] },
-    '没关联 PR 时给空数组；评论正文没有图时 images 是空数组')
-  assert.equal(parsed['9'], undefined, '没有评论就不放进来')
+    'sans PR associée, tableau vide ; quand le corps des commentaires n’a pas d’image, images est un tableau vide')
+  assert.equal(parsed['9'], undefined, 'sans commentaire, ne pas l’inclure')
   assert.equal(parseCommentBatch(null) && Object.keys(parseCommentBatch(null)).length, 0)
 })
 
-test('关闭原因与"反复重开"：只有重开才在消息里警示', () => {
+test('raison de fermeture et « réouvertures à répétition » : seule la réouverture alerte dans le message', () => {
   assert.equal(stateReasonNote(null), '')
-  assert.equal(stateReasonNote({ state: 'open' }), '', '没原因就不说话')
+  assert.equal(stateReasonNote({ state: 'open' }), '', 'sans raison, ne rien dire')
   assert.match(stateReasonNote({ state: 'open', state_reason: 'reopened' }), /重新打开/)
   assert.match(stateReasonNote({ state: 'closed', state_reason: 'not_planned' }), /不做/)
   assert.match(stateReasonNote({ state: 'closed', state_reason: 'completed' }), /已完成/)
 
   const base = { number: 11, title: 'x', html_url: 'https://x/11', user: { login: 'u' }, labels: [], assignees: [] }
   const reopened = formatWatchText('o/r', [{ ...base, state: 'open', state_reason: 'reopened' }], {})
-  assert.ok(reopened.includes('⚠'), '重开的要显眼')
+  assert.ok(reopened.includes('⚠'), 'la réouverture doit être bien visible')
   const closedFine = formatWatchText('o/r', [{ ...base, state: 'closed', state_reason: 'not_planned' }], {})
-  assert.ok(!closedFine.includes('⚠'), '正常的关闭原因不喧哗')
+  assert.ok(!closedFine.includes('⚠'), 'une raison de fermeture normale ne fait pas de bruit')
 })
 
-test('一次只能处理 N 条时，先处理更该处理的（重开 > 有评论 > 有标签 > 其他）', () => {
+test('quand on ne peut traiter que N entrées à la fois, traiter d’abord celles qui le méritent (réouverture > commentaires > labels > autres)', () => {
   assert.equal(priorityScore(null), 0)
   assert.equal(priorityScore({}), 0)
   assert.equal(priorityScore({ state_reason: 'reopened' }), 100)
@@ -794,29 +794,29 @@ test('一次只能处理 N 条时，先处理更该处理的（重开 > 有评�
   const commented = { number: 3, title: 'c', comments: 4 }
   const reopened = { number: 4, title: 'd', state_reason: 'reopened' }
   const picked = batchFresh([plain, tagged, commented, reopened], 2)
-  assert.deepEqual(picked.map((i) => i.number), [4, 3], '重开第一、有评论第二')
+  assert.deepEqual(picked.map((i) => i.number), [4, 3], 'réouverture première, commentaires deuxième')
 
-  // 分数相同保持 GitHub 的 updated 顺序（稳定）
+  // à score égal, on garde l’ordre updated de GitHub (stable)
   const a = { number: 11 }, b = { number: 12 }, c = { number: 13 }
   assert.deepEqual(batchFresh([a, b, c], 3).map((i) => i.number), [11, 12, 13])
-  assert.deepEqual(batchFresh([a, b, c], 3).map((i) => i.number), [11, 12, 13], '多次调用顺序一致')
+  assert.deepEqual(batchFresh([a, b, c], 3).map((i) => i.number), [11, 12, 13], 'ordre identique aux appels répétés')
 })
 
-test('优先级开关：关掉某一类加权后，就按"最近更新"顺序处理', () => {
+test('interrupteurs de priorité : une fois une pondération désactivée, on traite selon l’ordre « mis à jour récemment »', () => {
   const reopened = { number: 1, state_reason: 'reopened' }
   const plain = { number: 2 }
-  // 全开：重开在前
+  // tout activé : les réouvertures d’abord
   assert.deepEqual(batchFresh([plain, reopened], 2).map((i) => i.number), [1, 2])
-  // 关掉重开加权：退回原顺序（稳定）
+  // pondération des réouvertures désactivée : retour à l’ordre d’origine (stable)
   assert.deepEqual(batchFresh([plain, reopened], 2, { reopened: false }).map((i) => i.number), [2, 1])
-  // 三项全关 == 原顺序
+  // les trois désactivés == ordre d’origine
   assert.deepEqual(batchFresh([plain, reopened], 2, { reopened: false, comments: false, labels: false }).map((i) => i.number), [2, 1])
-  // 权重本身不受影响
+  // les poids eux-mêmes ne sont pas affectés
   assert.equal(priorityScore(reopened, { reopened: false }), 0)
   assert.equal(priorityScore({ comments: 1, labels: [{}] }, { comments: false }), 5)
 })
 
-test('认领状态：无人认领如实标注，加权默认关闭', () => {
+test('état d’assignation : sans assignation, le dire franchement ; pondération désactivée par défaut', () => {
   assert.equal(assignmentNote(null), '')
   assert.equal(assignmentNote({ assignees: [{ login: 'a' }] }), '')
   assert.equal(assignmentNote({ assignees: [] }), '未认领')
@@ -824,51 +824,51 @@ test('认领状态：无人认领如实标注，加权默认关闭', () => {
 
   const item = { number: 9, title: 'x', state: 'open', html_url: 'https://x/9', user: { login: 'u' }, labels: [], assignees: [] }
   const text = formatWatchText('o/r', [item], {})
-  assert.ok(text.includes('未认领'), '消息里要如实标注')
+  assert.ok(text.includes('未认领'), 'le message doit le dire franchement')
 
-  // 默认不加权；显式打开才有
+  // pas de pondération par défaut ; seulement si activée explicitement
   assert.equal(priorityScore(item), 0)
   assert.equal(priorityScore(item, { unassigned: true }), 3)
-  // 已认领的不受 unassigned 影响
+  // les déjà assignés ne sont pas touchés par unassigned
   assert.equal(priorityScore({ assignees: [{ login: 'a' }] }, { unassigned: true }), 0)
 })
 
-test('分诊信号表：每条都要说清"事实还是判断""默认开不开"', () => {
+test('table des signaux de triage : chaque entrée doit dire « fait ou jugement » et « activé par défaut ou non »', () => {
   assert.ok(Array.isArray(TRIAGE_SIGNALS) && TRIAGE_SIGNALS.length >= 4)
   for (const sig of TRIAGE_SIGNALS) {
     for (const field of ['key', 'label', 'kind', 'weight', 'default', 'why']) {
-      assert.ok(sig[field] !== undefined, sig.key + ' 缺字段 ' + field)
+      assert.ok(sig[field] !== undefined, sig.key + ' : champ manquant ' + field)
     }
-    assert.ok(['fact', 'judgment'].includes(sig.kind), sig.key + ' 的 kind 只能是 fact/judgment')
+    assert.ok(['fact', 'judgment'].includes(sig.kind), sig.key + ' : le kind ne peut être que fact/judgment')
     assert.equal(typeof sig.default, 'boolean')
   }
-  // 判断类的默认必须是关的：我们的判断不该默认生效
+  // le défaut des kinds jugement doit être désactivé : nos jugements ne doivent pas s’appliquer par défaut
   for (const sig of TRIAGE_SIGNALS.filter((item) => item.kind === 'judgment')) {
-    assert.equal(sig.default, false, sig.key + ' 是判断类，默认必须关')
+    assert.equal(sig.default, false, sig.key + ' est de type jugement : le défaut doit être désactivé')
   }
-  // 表里的权重必须和实际打分一致（防止文档与代码走偏）
+  // les poids de la table doivent concorder avec le score réel (empêcher document et code de dériver)
   const reopened = { state_reason: 'reopened' }
   assert.equal(priorityScore(reopened), TRIAGE_SIGNALS.find((s) => s.key === 'reopened').weight)
   const commented = { comments: 1 }
   assert.equal(priorityScore(commented), TRIAGE_SIGNALS.find((s) => s.key === 'comments').weight)
 })
 
-test('躺了多久：open 且超过阈值才说，closed 不吵', () => {
+test('depuis combien de temps c’est à l’abandon : open et au-delà du seuil seulement ; closed ne fait pas de bruit', () => {
   const now = Date.parse('2026-11-02T00:00:00Z')
-  const old = { state: 'open', updated_at: '2026-09-01T00:00:00Z' } // 62 天
+  const old = { state: 'open', updated_at: '2026-09-01T00:00:00Z' } // 62 jours
   assert.match(stalenessNote(old, { now }), /躺了 62 天/)
-  assert.equal(stalenessNote({ state: 'open', updated_at: '2026-11-01T00:00:00Z' }, { now }), '', '刚更新过不算躺')
-  assert.equal(stalenessNote({ state: 'closed', updated_at: '2026-09-01T00:00:00Z' }, { now }), '', 'closed 不标')
-  assert.equal(stalenessNote({ state: 'open' }, { now }), '', '没有时间戳就不猜')
-  assert.equal(stalenessNote({ state: 'open', updated_at: '2026-09-01T00:00:00Z' }, { now, thresholdDays: 90 }), '', '阈值可调')
+  assert.equal(stalenessNote({ state: 'open', updated_at: '2026-11-01T00:00:00Z' }, { now }), '', 'récemment mis à jour ne compte pas comme à l’abandon')
+  assert.equal(stalenessNote({ state: 'closed', updated_at: '2026-09-01T00:00:00Z' }, { now }), '', 'closed : pas de marque')
+  assert.equal(stalenessNote({ state: 'open' }, { now }), '', 'sans horodatage, ne pas deviner')
+  assert.equal(stalenessNote({ state: 'open', updated_at: '2026-09-01T00:00:00Z' }, { now, thresholdDays: 90 }), '', 'le seuil est réglable')
 
   const item = { number: 3, title: 'x', state: 'open', html_url: 'https://x/3', user: { login: 'u' }, labels: [], assignees: [], updated_at: new Date(Date.now() - 40 * 86400000).toISOString() }
-  assert.ok(formatWatchText('o/r', [item], {}).includes('躺了 40 天'), '消息里要标出来')
-  assert.equal(priorityScore(item), 0, '默认不参与排序')
-  assert.equal(priorityScore(item, { stale: true }), 2, '开启后 +2')
+  assert.ok(formatWatchText('o/r', [item], {}).includes('躺了 40 天'), 'le message doit le marquer')
+  assert.equal(priorityScore(item), 0, 'par défaut, ne participe pas au tri')
+  assert.equal(priorityScore(item, { stale: true }), 2, 'une fois activé : +2')
 })
 
-test('关联 PR：open 优先、去重、消息里提醒"已有 PR 在做"', () => {
+test('PR associées : open d’abord, déduplication, et le message rappelle « une PR est déjà en cours »', () => {
   const nodes = [
     { __typename: 'CrossReferencedEvent', source: { __typename: 'PullRequest', number: 21, state: 'CLOSED', url: 'u21' } },
     { __typename: 'CrossReferencedEvent', source: { __typename: 'PullRequest', number: 20, state: 'OPEN', url: 'u20' } },
@@ -877,33 +877,33 @@ test('关联 PR：open 优先、去重、消息里提醒"已有 PR 在做"', () 
     { __typename: 'CrossReferencedEvent', source: null },
   ]
   const picked = pickLinkedPullRequests(nodes)
-  assert.deepEqual(picked.map((p) => p.number), [20, 21], 'open 在前、去重、非 PR 忽略')
+  assert.deepEqual(picked.map((p) => p.number), [20, 21], 'open d’abord, déduplication, non-PR ignorées')
   assert.equal(pickLinkedPullRequests(null).length, 0)
 
   assert.equal(linkedPrNote(null), '')
   assert.equal(linkedPrNote([]), '')
   assert.equal(linkedPrNote([{ number: 20, state: 'OPEN' }]), '已有 PR #20（进行中）')
-  assert.equal(linkedPrNote([{ number: 20, state: 'OPEN', draft: true }]), '已有 PR #20（进行中·草稿）', '草稿要说清楚')
-  assert.equal(linkedPrNote([{ number: 21, state: 'MERGED', draft: true }]), '已有 PR #21（已合并）', '合并不可能是草稿，不加后缀')
-  assert.equal(linkedPrNote([{ number: 22, state: 'OPEN', mergeable: 'CONFLICTING' }]), '已有 PR #22（进行中·有冲突）', '冲突要说')
+  assert.equal(linkedPrNote([{ number: 20, state: 'OPEN', draft: true }]), '已有 PR #20（进行中·草稿）', 'le brouillon doit être clairement dit')
+  assert.equal(linkedPrNote([{ number: 21, state: 'MERGED', draft: true }]), '已有 PR #21（已合并）', 'Une fusionnée ne peut pas être un brouillon ; pas de suffixe')
+  assert.equal(linkedPrNote([{ number: 22, state: 'OPEN', mergeable: 'CONFLICTING' }]), '已有 PR #22（进行中·有冲突）', 'le conflit doit être dit')
   assert.equal(linkedPrNote([{ number: 23, state: 'OPEN', review: 'REVIEW_REQUIRED' }]), '已有 PR #23（进行中·等 review）')
   assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'FAILURE' }]), '已有 PR #26（进行中·CI 失败）')
   assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'PENDING' }]), '已有 PR #26（进行中·CI 运行中）')
-  assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'SUCCESS' }]), '已有 PR #26（进行中）', 'CI 绿了不用提')
+  assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'SUCCESS' }]), '已有 PR #26（进行中）', 'CI au vert : inutile de le mentionner')
   assert.equal(linkedPrNote([{ number: 24, state: 'OPEN', review: 'CHANGES_REQUESTED' }]), '已有 PR #24（进行中·被要求修改）')
   assert.equal(
     linkedPrNote([{ number: 25, state: 'OPEN', mergeable: 'CONFLICTING', review: 'REVIEW_REQUIRED', draft: true }]),
     '已有 PR #25（进行中·草稿·有冲突·等 review）',
-    '多个状态可叠加',
+    'plusieurs statuts peuvent se cumuler',
   )
   assert.equal(linkedPrNote([{ number: 21, state: 'MERGED' }]), '已有 PR #21（已合并）')
   assert.match(linkedPrNote([{ number: 20, state: 'OPEN' }, { number: 21, state: 'CLOSED' }]), /等 2 个/)
 
   const item = { number: 7, title: 'x', state: 'open', html_url: 'u7', user: { login: 'u' }, labels: [], assignees: [], linkedPr: [{ number: 20, state: 'OPEN' }] }
-  assert.ok(formatWatchText('o/r', [item], {}).includes('已有 PR #20'), '消息里要提醒')
+  assert.ok(formatWatchText('o/r', [item], {}).includes('已有 PR #20'), 'le message doit le rappeler')
 })
 
-test('错误归类覆盖真实见过的 12 种（别退回 other）', () => {
+test('la classification des erreurs couvre les 12 cas réellement vus (ne pas retomber sur other)', () => {
   const cases = [
     ['unexpected EOF', 'network'],
     ['HTTP 403: API rate limit exceeded for user ID 1.', 'ratelimit'],
@@ -920,117 +920,117 @@ test('错误归类覆盖真实见过的 12 种（别退回 other）', () => {
   ]
   for (const [text, kind] of cases) {
     const r = classifyGhError(text)
-    assert.equal(r.kind, kind, `「${text}」应归为 ${kind}，实际 ${r.kind}`)
-    assert.ok(r.hint && r.hint.length > 4, `「${text}」必须带一句人话提示`)
+    assert.equal(r.kind, kind, `« ${text} » devrait être classé en ${kind} ; réel ${r.kind}`)
+    assert.ok(r.hint && r.hint.length > 4, `« ${text} » doit apporter une indication en langage humain`)
   }
-  // "command not found" 不能被当成 notfound 仓库
+  // « command not found » ne doit pas être pris pour un dépôt notfound
   assert.equal(classifyGhError('gh: command not found').kind, 'nogh')
 })
 
-test('时段外要算清"还有多久开门"（并把轮询安排到那一刻）', () => {
+test('hors plage horaire, il faut calculer « combien de temps avant l’ouverture » (et y planifier le sondage)', () => {
   const at = (h, m) => new Date(2026, 10, 2, h, m, 0)
-  // 时段内：0
+  // dans la plage : 0
   assert.equal(msUntilActiveWindow('09:00-18:00', at(10, 0)), 0)
-  // 夜里 23:30，第二天 09:00 开门 → 9.5 小时
+  // la nuit 23:30, ouverture le lendemain à 09:00 → 9,5 heures
   assert.equal(msUntilActiveWindow('09:00-18:00', at(23, 30)), (9 * 60 + 30) * 60 * 1000)
-  // 早上 07:00 → 2 小时
+  // le matin 07:00 → 2 heures
   assert.equal(msUntilActiveWindow('09:00-18:00', at(7, 0)), 2 * 60 * 60 * 1000)
-  // 跨夜时段 22:00-06:00：凌晨 3 点在时段内
+  // plage de nuit 22:00-06:00 : 3 h du matin est dans la plage
   assert.equal(msUntilActiveWindow('22:00-06:00', at(3, 0)), 0)
-  // 跨夜时段：下午 15:00 → 到 22:00 还有 7 小时
+  // plage de nuit : 15:00 → encore 7 heures jusqu’à 22:00
   assert.equal(msUntilActiveWindow('22:00-06:00', at(15, 0)), 7 * 60 * 60 * 1000)
-  // 非法/空 → 0（当作一直活跃）
+  // invalide/vide → 0 (considéré comme toujours actif)
   assert.equal(msUntilActiveWindow('', at(3, 0)), 0)
   assert.equal(msUntilActiveWindow('乱写', at(3, 0)), 0)
-  // 永远 >= 1 秒，避免 0 延迟死循环
+  // toujours >= 1 seconde, pour éviter la boucle infinie à délai 0
   assert.ok(msUntilActiveWindow('09:00-18:00', at(8, 59)) >= 1000)
 })
 
-test('msUntilActiveWindow：多段取最小正向等待并精确扣除当前秒数', () => {
+test('msUntilActiveWindow : multi-segments, on prend la plus petite attente positive et on déduit exactement la seconde courante', () => {
   const at = (h, m, s = 0) => new Date(2026, 10, 2, h, m, s)
   const office = '09:00-12:00,14:00-23:00'
   assert.equal(msUntilActiveWindow(office, at(12, 30)), 90 * 60 * 1000)
   assert.equal(msUntilActiveWindow(office, at(12, 30, 45)), (90 * 60 - 45) * 1000)
   assert.equal(msUntilActiveWindow(office, at(13, 59, 59)), 1000)
-  assert.equal(msUntilActiveWindow(office, at(14, 0, 30)), 0, '已在任一段就直接为 0')
+  assert.equal(msUntilActiveWindow(office, at(14, 0, 30)), 0, 'déjà dans un segment : directement 0')
 
   const mixed = '22:00-02:00;09:00-10:00'
   assert.equal(msUntilActiveWindow(mixed, at(2, 30)), 390 * 60 * 1000)
   assert.equal(msUntilActiveWindow(mixed, at(2, 30, 30)), (390 * 60 - 30) * 1000)
-  assert.equal(msUntilActiveWindow(mixed, at(12, 30)), 570 * 60 * 1000, '跨夜段的下一次开门也要参与取最小值')
+  assert.equal(msUntilActiveWindow(mixed, at(12, 30)), 570 * 60 * 1000, 'la prochaine ouverture de la plage de nuit doit aussi participer au minimum')
   assert.equal(msUntilActiveWindow(mixed, at(23, 0)), 0)
-  assert.equal(msUntilActiveWindow('09:00-18:00', at(8, 59, 59)), 1000, '单段秒数精度不变')
-  assert.equal(msUntilActiveWindow('09:00-12:00,', at(13, 0, 30)), 0, '非法整串继续 fail-open')
+  assert.equal(msUntilActiveWindow('09:00-18:00', at(8, 59, 59)), 1000, 'la précision à la seconde d’un segment unique reste inchangée')
+  assert.equal(msUntilActiveWindow('09:00-12:00,', at(13, 0, 30)), 0, 'chaîne entière invalide : toujours fail-open')
 })
 
-test('被每小时上限挡住时，要算得出"还有多久有名额"', () => {
+test('quand la limite horaire bloque, il faut savoir calculer « combien de temps avant une place »', () => {
   const now = Date.UTC(2026, 10, 2, 10, 0, 0)
-  // 名额没满 -> 现在就可以
+  // places pas pleines -> tout de suite
   assert.equal(nextWaketimeAt([now - 60_000], 6, now), now)
-  // 满 6 次，最早那次在 30 分钟前 -> 还要等 30 分钟
+  // 6 fois pleines, la plus ancienne il y a 30 min -> encore 30 minutes d’attente
   const times = [30, 25, 20, 15, 10, 5].map((min) => now - min * 60_000)
   assert.equal(nextWaketimeAt(times, 6, now), now - 30 * 60_000 + 60 * 60_000)
-  // 过期的不算（超过 1 小时的自动剔除）
+  // les expirés ne comptent pas (ceux de plus d’1 heure sont retirés automatiquement)
   assert.equal(nextWaketimeAt([now - 70 * 60_000], 6, now), now)
-  // cap 非法/0 时按 6 兜底，不崩
-  // 审核 T23：只断言 typeof 太弱 —— 返回任意数字都能过。真正的判据是「0 与默认 6 等价」。
-  assert.equal(nextWaketimeAt(times, 0, now), nextWaketimeAt(times, 6, now), 'cap=0 应按 6 兜底')
+  // cap invalide/0 : repli sur 6, sans casser
+  // audit T23 : n’assertion typeof est trop faible — n’importe quel nombre passerait. Le vrai critère : « 0 équivalent au 6 par défaut ».
+  assert.equal(nextWaketimeAt(times, 0, now), nextWaketimeAt(times, 6, now), 'cap=0 doit retomber sur 6')
   assert.equal(typeof nextWaketimeAt(times, 0, now), 'number')
 })
 
-test('隔离区回收：年龄线之外再加数量线（否则 6 次/小时 × 3 天 = 432 个副本）', () => {
+test('recyclage des isolats : en plus de la ligne d’âge, une ligne de quantité (sinon 6 fois/heure × 3 jours = 432 copies)', () => {
   const now = Date.UTC(2026, 10, 2, 12, 0, 0)
   const mk = (name, minsAgo) => ({ name, mtimeMs: now - minsAgo * 60_000 })
-  const entries = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => mk('wt' + i, i)) // wt1 最新
+  const entries = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => mk('wt' + i, i)) // wt1 la plus récente
 
-  // 都在 3 天内（年龄线不回收），但数量线只留 5 个 -> 回收最旧的 3 个
+  // toutes dans les 3 jours (la ligne d’âge ne recyclage pas), mais la ligne de quantité ne garde que 5 -> recyclage des 3 plus anciennes
   const out = staleWorktrees(entries, { now, keepMs: 3 * 86400_000, keepCount: 5 })
   assert.deepEqual(out.map((e) => e.name).sort(), ['wt6', 'wt7', 'wt8'])
 
-  // keepCount 足够大时，只剩年龄线生效
+  // quand keepCount est assez grand, seule la ligne d’âge agit
   assert.equal(staleWorktrees(entries, { now, keepMs: 3 * 86400_000, keepCount: 100 }).length, 0)
 
-  // 超龄的即使很新也要回收（wt1 是 3 天前的？不：这里造一个超龄的）
-  const oldOne = [mk('old', 60 * 24 * 60)] // 60 天前
+  // les trop âgées se recyclent même si fraîches (wt1 date de 3 jours ? non : on en fabrique une trop ici)
+  const oldOne = [mk('old', 60 * 24 * 60)] // il y a 60 jours
   const aged = staleWorktrees([...entries, ...oldOne], { now, keepMs: 3 * 86400_000, keepCount: 100 })
   assert.deepEqual(aged.map((e) => e.name), ['old'])
 
-  // 非法 entry 不该让它崩
+  // une entrée invalide ne doit pas le faire casser
   assert.equal(staleWorktrees([null, {}, { name: 'x' }], { now }).length, 0)
 })
 
-test('会话级上限：多个守的唤醒次数要累加（单守上限挡不住多守叠加）', () => {
+test('limite au niveau de la session : les réveils de plusieurs veilles s’additionnent (la limite par veille ne suffit pas contre l’accumulation)', () => {
   const now = Date.now()
   const mk = (id, sessionId, times) => ({ id, sessionId, wakeTimes: times })
   const entries = [
     mk('a#s1', 's1', [now - 60_000, now - 120_000, now - 180_000]),
     mk('b#s1', 's1', [now - 90_000, now - 200_000]),
     mk('c#s2', 's2', [now - 60_000]),
-    mk('d#s1', 's1', [now - 2 * 3600_000]), // 超过 1 小时，不计入
+    mk('d#s1', 's1', [now - 2 * 3600_000]), // plus d’1 heure, non comptée
   ]
-  assert.equal(sessionWakesLastHour(entries, 's1', now), 5, 'a 3 次 + b 2 次；过期的不算')
+  assert.equal(sessionWakesLastHour(entries, 's1', now), 5, 'a 3 fois + b 2 fois ; les expirés ne comptent pas')
   assert.equal(sessionWakesLastHour(entries, 's2', now), 1)
   assert.equal(sessionWakesLastHour(entries, 'nope', now), 0)
-  // 也支持传对象（readState().watchers 的形态）
+  // accepter aussi un objet (forme de readState().watchers)
   const asObject = Object.fromEntries(entries.map((e) => [e.id, e]))
   assert.equal(sessionWakesLastHour(asObject, 's1', now), 5)
-  // 空/坏数据不崩
+  // vide / mauvaises données : ne pas casser
   assert.equal(sessionWakesLastHour(null, 's1', now), 0)
   assert.equal(sessionWakesLastHour([null, {}], 's1', now), 0)
   assert.equal(sessionWakesLastHour(entries, '', now), 0)
 })
 
-test('同会话多条唤醒要合并成一条（实测三守相位只差 1 秒）', () => {
+test('plusieurs réveils d’une même session fusionnés en un seul (mesuré : trois veilles avec à peine 1 s d’écart)', () => {
   assert.equal(mergeWakeTexts([]), '')
-  assert.equal(mergeWakeTexts(['只有一条']), '只有一条', '单条不加包装')
-  assert.equal(mergeWakeTexts(['', '   ']), '', '空内容丢掉')
+  assert.equal(mergeWakeTexts(['只有一条']), '只有一条', 'une seule : pas d’emballage')
+  assert.equal(mergeWakeTexts(['', '   ']), '', 'contenu vide jeté')
   const merged = mergeWakeTexts(['A 仓库有 2 条', 'B 仓库有 1 条', 'C 仓库有 3 条'])
-  assert.ok(merged.includes('3 处变化'), '要说清合并了几处：' + merged.slice(0, 60))
-  assert.ok(merged.includes('第 1 处') && merged.includes('第 3 处'), '每处都要有分隔')
-  assert.ok(merged.includes('A 仓库有 2 条') && merged.includes('C 仓库有 3 条'), '内容不能丢')
+  assert.ok(merged.includes('3 处变化'), 'il doit être dit combien d’endroits ont été fusionnés : ' + merged.slice(0, 60))
+  assert.ok(merged.includes('第 1 处') && merged.includes('第 3 处'), 'chaque endroit doit avoir son séparateur')
+  assert.ok(merged.includes('A 仓库有 2 条') && merged.includes('C 仓库有 3 条'), 'le contenu ne doit pas se perdre')
 })
 
-test('合并时同一段【完成标准】只保留一份（实测能砍掉近一半长度）', () => {
+test('à la fusion, le même bloc 【完成标准】 ne reste qu’une seule fois (mesuré : jusqu’à presque la moitié de la longueur en moins)', () => {
   const item = (n, repo) => ({ number: n, title: repo + ' 的标题', state: 'open', html_url: 'https://x/' + n, user: { login: 'u' }, labels: [], assignees: [] })
   const opts = {
     criteria: ['改了什么：…', '怎么验证的：…', '回写到哪：…'],
@@ -1040,106 +1040,106 @@ test('合并时同一段【完成标准】只保留一份（实测能砍掉近�
   const b = formatWatchText('o/repoB', [item(2, 'repoB')], opts)
   const merged = mergeWakeTexts([a, b])
   const count = (needle) => (merged.match(new RegExp(needle, 'g')) || []).length
-  assert.equal(count('【完成标准】'), 1, '完成标准只该出现一次')
-  assert.equal(count('本条目主理目标'), 1, '目标行只该出现一次')
-  assert.ok(merged.includes('repoA') && merged.includes('repoB'), '两个仓库的内容都要在')
-  assert.ok(merged.length < a.length * 2, '合并后应明显短于简单拼接：' + merged.length + ' vs ' + a.length * 2)
+  assert.equal(count('【完成标准】'), 1, 'les critères d’achèvement ne doivent apparaître qu’une fois')
+  assert.equal(count('本条目主理目标'), 1, 'la ligne de goal ne doit apparaître qu’une fois')
+  assert.ok(merged.includes('repoA') && merged.includes('repoB'), 'le contenu des deux dépôts doit être là')
+  assert.ok(merged.length < a.length * 2, 'après fusion, ce doit être nettement plus court qu’une simple concaténation : ' + merged.length + ' vs ' + a.length * 2)
 
-  // 完成标准不同则各自保留（不能误删）
+  // des critères d’achèvement différents sont chacun conservés (ne pas supprimer par erreur)
   const c = formatWatchText('o/repoC', [item(3, 'c')], { criteria: ['另一套标准'] })
   const mixed = mergeWakeTexts([a, c])
-  assert.equal((mixed.match(new RegExp('【完成标准】', 'g')) || []).length, 2, '不同的完成标准要都留着')
+  assert.equal((mixed.match(new RegExp('【完成标准】', 'g')) || []).length, 2, 'des critères d’achèvement différents doivent tous être conservés')
 })
 
-test('回收节流：没超额且刚跑过就跳过；超额必须立刻跑', () => {
+test('bridage du recyclage : sans dépassement et tout juste exécuté, on saute ; en dépassement, exécution immédiate', () => {
   const now = Date.UTC(2026, 10, 2, 12, 0, 0)
-  // 刚跑过（1 分钟前），数量没超额 -> 跳过
+  // tout juste exécuté (il y a 1 min), quantité sans dépassement -> sauter
   assert.equal(shouldRunCleanup({ count: 3, keepCount: 5, lastRunAt: now - 60_000, now, intervalMs: 600_000 }).run, false)
-  // 超过 10 分钟 -> 跑
+  // plus de 10 minutes -> exécuter
   assert.equal(shouldRunCleanup({ count: 3, keepCount: 5, lastRunAt: now - 11 * 60_000, now, intervalMs: 600_000 }).run, true)
-  // 超额：无论刚跑没跑过都要跑（否则会堆）
+  // dépassement : exécuter qu’il vient d’être exécuté ou non (sinon ça s’accumule)
   const over = shouldRunCleanup({ count: 9, keepCount: 5, lastRunAt: now - 1000, now, intervalMs: 600_000 })
   assert.equal(over.run, true)
   assert.equal(over.reason, 'over-cap')
-  // 从没跑过 -> 跑
+  // jamais exécuté -> exécuter
   assert.equal(shouldRunCleanup({ count: 1, keepCount: 5, lastRunAt: 0, now }).run, true)
-  // 坏数据不崩
+  // mauvaises données : ne pas casser
   assert.equal(typeof shouldRunCleanup({}).run, 'boolean')
   assert.equal(typeof shouldRunCleanup().run, 'boolean')
 })
 
-test('迷你时间线：有界、只留最近 N 条、坏数据不崩', () => {
+test('mini timeline : bornée, ne garde que les N plus récentes, ne casse pas avec de mauvaises données', () => {
   assert.deepEqual(pushEvent(null, { kind: 'wake', text: 'x' }).length, 1)
-  assert.deepEqual(pushEvent([], null), [], '没有 kind 的事件丢掉')
+  assert.deepEqual(pushEvent([], null), [], 'les événements sans kind sont jetés')
   let events = []
   for (let i = 0; i < 30; i += 1) events = pushEvent(events, { kind: 'wake', text: 'e' + i }, 20)
-  assert.equal(events.length, 20, '必须有界')
-  assert.ok(events[19].text === 'e29', '保留最近的：' + events[19].text)
-  assert.ok(!events.some((e) => e.text === 'e0'), '最早的被挤掉')
-  // 字段会被裁剪，避免脏数据撑大状态文件
+  assert.equal(events.length, 20, 'doit être bornée')
+  assert.ok(events[19].text === 'e29', 'les plus récentes sont conservées : ' + events[19].text)
+  assert.ok(!events.some((e) => e.text === 'e0'), 'la plus ancienne est éjectée')
+  // les champs sont tronqués, pour éviter que de sales données gonflent le fichier d’état
   const long = pushEvent([], { kind: 'x'.repeat(80), text: 'y'.repeat(400) })
   assert.ok(long[0].kind.length <= 24 && long[0].text.length <= 160)
-  assert.ok(/T/.test(long[0].at), '要带时间戳')
+  assert.ok(/T/.test(long[0].at), 'un horodatage doit être présent')
 })
 
-test('连续同一条事件合并成带次数的一条（否则每轮一样的记录会刷满 20 条）', () => {
+test('les mêmes événements consécutifs fusionnés en un avec un compteur (sinon des enregistrements identiques à chaque cycle rempliraient les 20 entrées)', () => {
   let events = []
   for (let i = 0; i < 10; i += 1) events = pushEvent(events, { kind: 'cap-watcher', text: '每小时最多唤醒 6 次' })
-  assert.equal(events.length, 1, '连续 10 次应合并成 1 条')
-  assert.equal(events[0].count, 10, '次数要记下来：' + JSON.stringify(events[0]))
+  assert.equal(events.length, 1, '10 fois de suite doivent fusionner en 1')
+  assert.equal(events[0].count, 10, 'le comptage doit être noté : ' + JSON.stringify(events[0]))
 
-  // 中间夹了别的事件就不合并，且合并后计数重新开始
+  // un autre événement intercalé empêche la fusion, et le compteur repart après fusion
   events = pushEvent(events, { kind: 'wake', text: '唤醒了 2 条：#1 #2' })
   events = pushEvent(events, { kind: 'cap-watcher', text: '每小时最多唤醒 6 次' })
-  assert.equal(events.length, 3, '不连续就不该合并：' + JSON.stringify(events.map((e) => e.kind)))
-  assert.equal(events[2].count, undefined, '新的一条没有次数')
+  assert.equal(events.length, 3, 'non consécutifs : ne pas fusionner : ' + JSON.stringify(events.map((e) => e.kind)))
+  assert.equal(events[2].count, undefined, 'la nouvelle entrée n’a pas de comptage')
 
-  // 同样的 kind 但文案不同也不合并（不同原因要分开看）
+  // même kind mais texte différent : pas de fusion non plus (des raisons différentes doivent se voir séparément)
   events = pushEvent(events, { kind: 'cap-watcher', text: '这条会话一小时内已被唤醒 12 次' })
   assert.equal(events.length, 4)
 
-  // 合并后仍然有界
+  // après fusion, toujours bornée
   let many = []
   for (let i = 0; i < 50; i += 1) many = pushEvent(many, { kind: 'k' + (i % 3), text: 't' + i })
   assert.equal(many.length, 20)
 })
 
-test('合并事件要能回答"持续了多久"（at 是最新、since 是首次）', () => {
+test('les événements fusionnés doivent répondre « cela a duré combien de temps » (at = le plus récent, since = le premier)', () => {
   const t0 = '2026-11-02T10:00:00.000Z'
   const t1 = '2026-11-02T10:42:00.000Z'
   let events = pushEvent([], { kind: 'cap-watcher', text: 'x', at: t0 })
-  assert.equal(events[0].since, t0, '首次发生时间要记下来')
+  assert.equal(events[0].since, t0, 'l’heure de la première occurrence doit être notée')
   events = pushEvent(events, { kind: 'cap-watcher', text: 'x', at: t1 })
   assert.equal(events.length, 1)
-  assert.equal(events[0].since, t0, 'since 不能被覆盖成最新时间')
-  assert.equal(events[0].at, t1, 'at 要更新为最新')
+  assert.equal(events[0].since, t0, 'since ne doit pas être écrasé par l’heure la plus récente')
+  assert.equal(events[0].at, t1, 'at doit être mis à jour avec la plus récente')
   assert.equal(events[0].count, 2)
 
   assert.equal(durationText(t0, t1), '42 分钟')
   assert.equal(durationText(t0, '2026-11-02T12:05:00.000Z'), '2 小时 5 分')
   assert.equal(durationText(t0, '2026-11-02T12:00:00.000Z'), '2 小时')
   assert.equal(durationText(t0, t0), '不到 1 分钟')
-  assert.equal(durationText(null, t1), '', '缺输入给空')
-  assert.equal(durationText(t1, t0), '', '反向时间给空')
+  assert.equal(durationText(null, t1), '', 'entrée manquante : vide')
+  assert.equal(durationText(t1, t0), '', 'temps inversé : vide')
 })
 
-test('叫醒了但没回音：ack 出现过就清零，没有就累加', () => {
+test('réveillé mais sans réponse : un ack réinitialise le compteur, sinon il s’incrémente', () => {
   const wake = '2026-11-02T10:00:00.000Z'
-  // 还没唤醒过：保持原状
+  // jamais réveillé : rester tel quel
   assert.equal(silentStreak({ previousWakeAt: null, lastAckedAt: null, previousStreak: 0 }), 0)
-  // 唤醒过、没有 ack -> 累加
+  // réveillé, pas d’ack -> incrémenter
   assert.equal(silentStreak({ previousWakeAt: wake, lastAckedAt: null, previousStreak: 0 }), 1)
   assert.equal(silentStreak({ previousWakeAt: wake, lastAckedAt: null, previousStreak: 2 }), 3)
-  // 唤醒后出现了 ack -> 清零
+  // ack apparu après le réveil -> réinitialiser
   assert.equal(silentStreak({ previousWakeAt: wake, lastAckedAt: '2026-11-02T10:05:00.000Z', previousStreak: 4 }), 0)
-  // ack 在唤醒之前（上一轮的 ack）-> 不算这次的回音
+  // ack antérieur au réveil (ack du tour précédent) -> ne compte pas comme la réponse de celui-ci
   assert.equal(silentStreak({ previousWakeAt: wake, lastAckedAt: '2026-11-02T09:00:00.000Z', previousStreak: 1 }), 2)
-  // 坏数据不崩
+  // mauvaises données : ne pas casser
   assert.equal(silentStreak({ previousWakeAt: '乱写', previousStreak: 2 }), 2)
   assert.equal(typeof silentStreak(), 'number')
 })
 
-test('按仓库汇总：同仓库合并、有问题的排前面、徽章去重', () => {
+test('agrégation par dépôt : même dépôt fusionné, ceux qui ont des problèmes d’abord, badges dédupliqués', () => {
   const list = [
     { repo: 'ok/one', enabled: true, lastWake: '2026-11-02T09:00:00Z', silentWakes: 0 },
     { repo: 'bad/two', enabled: false, lastWake: '2026-11-02T10:00:00Z', silentWakes: 0, lastError: 'boom' },
@@ -1148,20 +1148,20 @@ test('按仓库汇总：同仓库合并、有问题的排前面、徽章去重',
     { repo: 'ok/one', enabled: true, silentWakes: 0, repoAccess: { repo: 'ok/one', push: false } },
   ]
   const groups = summarizeByRepo(list)
-  assert.deepEqual(groups.map((g) => g.repo), ['bad/two', 'silent/three', 'ok/one'], '错误优先、其次未回音、最后正常')
+  assert.deepEqual(groups.map((g) => g.repo), ['bad/two', 'silent/three', 'ok/one'], 'erreurs d’abord, puis sans réponse, puis normales')
   const one = groups.find((g) => g.repo === 'ok/one')
-  assert.equal(one.count, 3, '三条守合成一组')
+  assert.equal(one.count, 3, 'trois veilles regroupées en une')
   assert.equal(one.enabled, 3)
-  assert.equal(one.lastWake, '2026-11-02T11:00:00Z', '取最近的唤醒时间')
-  assert.equal(one.silentWakes, 1, '取最大的未回音次数')
-  assert.equal(one.badges.length, 1, '同样的徽章只留一枚：' + JSON.stringify(one.badges))
+  assert.equal(one.lastWake, '2026-11-02T11:00:00Z', 'prendre l’heure du réveil la plus récente')
+  assert.equal(one.silentWakes, 1, 'prendre le plus grand nombre de réveils sans réponse')
+  assert.equal(one.badges.length, 1, 'le même badge ne reste qu’une seule fois : ' + JSON.stringify(one.badges))
   const bad = groups.find((g) => g.repo === 'bad/two')
   assert.equal(bad.errors, 1)
   assert.deepEqual(summarizeByRepo(null), [])
   assert.deepEqual(summarizeByRepo([null, {}]), [])
 })
 
-test('被上限挡住的数量按字段统计，不靠匹配文案', () => {
+test('le nombre bloqué par la limite est compté par champ, sans correspondance de texte', () => {
   const list = [
     { id: 'a#s', deferReason: 'cap-session' },
     { id: 'b#s', deferReason: 'cap-watcher' },
@@ -1171,14 +1171,14 @@ test('被上限挡住的数量按字段统计，不靠匹配文案', () => {
     null,
   ]
   assert.equal(countCapped(list), 2)
-  // 就算文案里写着"上限"，只要没字段就不算（这正是旧实现的误判来源）
+  // même si le texte écrit « limite », sans champ cela ne compte pas (c’est exactement la source des faux jugements de l’ancienne implémentation)
   assert.equal(countCapped([{ id: 'x', lastDeferred: '每小时最多唤醒 6 次' }]), 0)
-  assert.equal(countCapped({ a: { deferReason: 'cap-session' } }), 1, '支持对象入参')
+  assert.equal(countCapped({ a: { deferReason: 'cap-session' } }), 1, 'accepte un objet en argument')
   assert.equal(countCapped(null), 0)
 })
 
-test('拆分批量：剩余里绝不能出现已被选中的条目（真实消息里出现过重复）', () => {
-  // 三条里按优先级会挑中 #42 和 #77（#77 在原始顺序里排最后）
+test('découpe du lot : le reste ne doit jamais contenir d’entrée déjà sélectionnée (des doublons sont apparus dans de vrais messages)', () => {
+  // sur trois, la priorité choisirait #42 et #77 (#77 en dernier dans l’ordre d’origine)
   const fresh = [
     { number: 42, updated_at: '2026-11-02T09:58:00Z', labels: [] },
     { number: 43, updated_at: '2026-11-02T09:20:00Z', labels: [] },
@@ -1187,12 +1187,12 @@ test('拆分批量：剩余里绝不能出现已被选中的条目（真实消�
   const { listed, rest } = splitBatch(fresh, 2)
   const listedNumbers = listed.map((i) => i.number)
   const restNumbers = rest.map((i) => i.number)
-  assert.equal(listed.length + rest.length, fresh.length, '两边加起来必须是全部')
-  for (const n of restNumbers) assert.ok(!listedNumbers.includes(n), '#' + n + ' 同时出现在两边：' + JSON.stringify({ listedNumbers, restNumbers }))
+  assert.equal(listed.length + rest.length, fresh.length, 'l’addition des deux côtés doit faire le tout')
+  for (const n of restNumbers) assert.ok(!listedNumbers.includes(n), '#' + n + ' apparaît des deux côtés : ' + JSON.stringify({ listedNumbers, restNumbers }))
   assert.deepEqual([...listedNumbers, ...restNumbers].sort(), [42, 43, 77])
 })
 
-test('单条追溯：把"为什么没叫醒"拼成一条结论', () => {
+test('traçabilité unitaire : assembler « pourquoi pas de réveil » en une conclusion', () => {
   const watcher = {
     repo: 'acme/x',
     seen: { 42: '2026-11-02T09:55:00.000Z' },
@@ -1222,57 +1222,57 @@ test('单条追溯：把"为什么没叫醒"拼成一条结论', () => {
   assert.equal(itemTrace(null, 1), null)
 })
 
-test('用满了要给具体数字建议（别让客户自己算）', () => {
-  // 没用满 -> 不给建议
+test('quand le quota est plein, donner un conseil chiffré (ne pas laisser le client calculer)', () => {
+  // pas plein -> pas de conseil
   assert.equal(suggestSessionCap({ used: 3, cap: 12, capped: 0 }), null)
-  // 用满但没守着被挡 -> 温和上调（1.5 倍）
+  // plein mais aucune veille bloquée -> hausse modérée (×1,5)
   assert.equal(suggestSessionCap({ used: 12, cap: 12, capped: 0 }), 18)
-  // 用满且有守被挡 -> 翻倍
+  // plein et une veille bloquée -> double
   assert.equal(suggestSessionCap({ used: 12, cap: 12, capped: 3 }), 24)
-  // 封顶 60
+  // maximum 60
   assert.equal(suggestSessionCap({ used: 40, cap: 40, capped: 2 }), 60)
-  // 坏数据不崩，且不低于 1
+  // mauvaises données : ne pas casser, et jamais en dessous de 1
   const weird = suggestSessionCap({ used: 'x', cap: 'y', capped: 'z' })
   assert.equal(weird, null)
   assert.ok(suggestSessionCap({ used: 99, cap: 1, capped: 1 }) >= 1)
 })
 
-test('按天累计：同日累加、只留最近 N 天、坏数据不崩', () => {
+test('cumul par jour : même jour additionné, ne garde que les N derniers jours, ne casse pas avec de mauvaises données', () => {
   let daily = {}
   daily = bumpDailyWakes(daily, '2026-11-02T10:00:00Z')
   daily = bumpDailyWakes(daily, '2026-11-02T11:00:00Z')
-  assert.equal(daily['2026-11-02'], 2, '同一天要累加')
+  assert.equal(daily['2026-11-02'], 2, 'le même jour doit additionner')
 
   for (let i = 1; i <= 9; i += 1) {
     daily = bumpDailyWakes(daily, '2026-10-' + String(i).padStart(2, '0') + 'T10:00:00Z')
   }
-  assert.ok(Object.keys(daily).length <= 7, '最多保留 7 天：' + Object.keys(daily).length)
-  assert.ok(!('2026-10-01' in daily), '最早的那天应被挤掉')
+  assert.ok(Object.keys(daily).length <= 7, '7 jours conservés au maximum : ' + Object.keys(daily).length)
+  assert.ok(!('2026-10-01' in daily), 'le jour le plus ancien doit être éjecté')
 
-  assert.deepEqual(bumpDailyWakes(null, 'bad-input'), {}, '坏日期不写入')
+  assert.deepEqual(bumpDailyWakes(null, 'bad-input'), {}, 'mauvaise date : ne pas écrire')
   assert.equal(dailySummary({}), null)
   assert.deepEqual(dailySummary({ a: '3', b: 2 }), { days: 2, total: 5, avg: 2.5, today: 0 })
-  // today 取当天那一格
+  // today prend la case du jour
   assert.equal(dailySummary({ '2026-11-02': 4, '2026-11-01': 2 }, '2026-11-02T09:00:00Z').today, 4)
 })
 
-test('"今天明显比平时忙"要保守：历史不足或高得不多都不提示', () => {
-  // 历史不足 3 天 -> 不提示
+test('« aujourd’hui nettement plus occupé qu’à l’habitude » doit être prudent : historique insuffisant ou hausse modeste = pas d’alerte', () => {
+  // historique de moins de 3 jours -> pas d’alerte
   assert.equal(busierThanUsual({ days: 2, avg: 3, today: 99 }), false)
-  // 历史为 0 -> 没有基线，不提示
+  // historique à 0 -> pas de baseline, pas d’alerte
   assert.equal(busierThanUsual({ days: 5, avg: 0, today: 10 }), false)
-  // 高出不到 2 倍 -> 不提示
+  // hausse inférieure à 2 fois -> pas d’alerte
   assert.equal(busierThanUsual({ days: 4, avg: 5, today: 9 }), false)
-  // 刚好 2 倍 -> 提示
+  // exactement 2 fois -> alerte
   assert.equal(busierThanUsual({ days: 4, avg: 5, today: 10 }), true)
-  // 明显更忙 -> 提示
+  // nettement plus occupé -> alerte
   assert.equal(busierThanUsual({ days: 7, avg: 3, today: 20 }), true)
-  // 坏输入不崩
+  // entrée invalide : ne pas casser
   assert.equal(busierThanUsual(null), false)
   assert.equal(busierThanUsual({}), false)
 })
 
-test('结构化状态视图：文本与 JSON 出自同一份数据', () => {
+test('vue d’état structurée : le texte et le JSON proviennent des mêmes données', () => {
   const entries = [
     { repo: 'a/x', sessionId: 's1', intervalSec: 60, enabled: true, deferReason: 'cap-session', silentWakes: 2, wakeTimes: [], sessionMaxWakes: 12 },
     { repo: 'b/y', sessionId: 's1', intervalSec: 120, enabled: false, observe: true, filters: { labels: ['bug'], onlyAssigned: true }, wakeTimes: [] },
@@ -1283,34 +1283,34 @@ test('结构化状态视图：文本与 JSON 出自同一份数据', () => {
   assert.equal(view.session.cap, 12)
   assert.equal(view.watchers[0].deferReason, 'cap-session')
   assert.equal(view.watchers[0].silentWakes, 2)
-  assert.equal(view.watchers[1].enabled, false, '暂停要如实反映')
+  assert.equal(view.watchers[1].enabled, false, 'la pause doit être reflétée franchement')
   assert.equal(view.watchers[1].observe, true)
   assert.deepEqual(view.watchers[1].labels, ['bug'])
   assert.equal(view.watchers[1].onlyAssigned, true)
-  // 空输入不崩
+  // entrée vide : ne pas casser
   const empty = statusView([])
   assert.equal(empty.watchers.length, 0)
   assert.equal(empty.session.used, 0)
 })
 
-test('跳过行要说总数（只说前三个原因会让人以为只有这些）', () => {
+test('la ligne des sauts doit donner le total (ne citer que les trois premières raisons ferait croire qu’il n’y en a pas d’autres)', () => {
   const items = [{ number: 1, title: 'x', state: 'open', html_url: 'https://x/1', user: { login: 'u' }, labels: [], assignees: [] }]
   const text = formatWatchText('o/r', items, {
     changedTotal: 9, batchLimit: 1,
     skippedReasons: { '已关闭': 5, '机器人': 2, '草稿 PR': 1, '已 ack': 1 },
   })
-  assert.ok(text.includes('本轮跳过 9 条'), '总数要是 5+2+1+1=9：' + text.split(String.fromCharCode(10)).find((l) => l.includes('跳过')))
-  assert.ok(text.includes('已关闭 × 5'), '前三个原因要列出')
-  assert.ok(text.includes('草稿 PR × 1'), '第三个原因在列表里')
-  assert.ok(!text.includes('已 ack × 1'), '第四个原因不再列（只列前三个）')
-  assert.ok(text.includes('等）'), '被截断时要标"等"')
+  assert.ok(text.includes('本轮跳过 9 条'), 'le total doit faire 5+2+1+1=9 : ' + text.split(String.fromCharCode(10)).find((l) => l.includes('跳过')))
+  assert.ok(text.includes('已关闭 × 5'), 'les trois premières raisons doivent être listées')
+  assert.ok(text.includes('草稿 PR × 1'), 'la troisième raison est dans la liste')
+  assert.ok(!text.includes('已 ack × 1'), 'la quatrième raison n’est plus listée (les trois premières seulement)')
+  assert.ok(text.includes('等）'), 'quand c’est tronqué, il faut marquer « 等 »')
 
-  // 没有跳过时不该出现这一行
+  // sans saut, cette ligne ne doit pas apparaître
   const none = formatWatchText('o/r', items, { changedTotal: 1, batchLimit: 1, skippedReasons: {} })
-  assert.ok(!none.includes('本轮跳过'), '没有跳过就不要提')
+  assert.ok(!none.includes('本轮跳过'), 'sans saut, ne pas en parler')
 })
 
-test('每一类错误都要给出"下一步"（客户看到错误时最怕不知道做什么）', () => {
+test('chaque catégorie d’erreur doit donner la « prochaine étape » (ce que le client redoute le plus face à une erreur, c’est de ne pas savoir quoi faire)', () => {
   const samples = [
     'HTTP 401: Bad credentials',
     'HTTP 403: API rate limit exceeded',
@@ -1322,33 +1322,33 @@ test('每一类错误都要给出"下一步"（客户看到错误时最怕不知
   ]
   for (const raw of samples) {
     const got = classifyGhError(raw)
-    assert.ok(got.hint && got.hint.length > 0, got.kind + ' 缺下一步：' + raw)
-    assert.ok(got.short.length > 0, got.kind + ' 缺可读描述')
+    assert.ok(got.hint && got.hint.length > 0, got.kind + ' : prochaine étape manquante : ' + raw)
+    assert.ok(got.short.length > 0, got.kind + ' : description lisible manquante')
   }
-  // 兜底类必须指向一个可执行动作
+  // la catégorie de secours doit pointer vers une action exécutable
   const fallback = classifyGhError('something totally unexpected')
   assert.equal(fallback.kind, 'other')
   assert.match(fallback.hint, /watch_doctor|重试/)
 })
 
-test('只有一条变化时不再解释「为什么是这几条」（那是噪音）', () => {
+test('avec une seule modification, ne plus expliquer « pourquoi ces entrées » (c’est du bruit)', () => {
   const one = [{ number: 7, title: 'x', state: 'open', html_url: 'https://x/7', user: { login: 'u' }, labels: [], assignees: [] }]
   const single = formatWatchText('o/r', one, { changedTotal: 1, batchLimit: 5 })
-  assert.ok(!single.includes('【为什么是这几条】'), '单条不该解释排序：' + single.slice(0, 120))
-  assert.ok(single.includes('#7'), '条目本身还要在')
+  assert.ok(!single.includes('【为什么是这几条】'), 'une seule entrée ne doit pas expliquer le tri : ' + single.slice(0, 120))
+  assert.ok(single.includes('#7'), 'l’entrée elle-même doit encore être là')
 
-  // 多条时解释必须保留（客户要知道为什么没铺开）
+  // avec plusieurs entrées, l’explication doit être conservée (le client doit savoir pourquoi elles ne sont pas dépliées)
   const many = [one[0], { ...one[0], number: 8 }]
   const multi = formatWatchText('o/r', many, { changedTotal: 9, batchLimit: 5 })
-  assert.ok(multi.includes('【为什么是这几条】'), '多条要有解释')
-  assert.ok(multi.includes('本轮共 9 条变化'), '解释里要带总数')
+  assert.ok(multi.includes('【为什么是这几条】'), 'avec plusieurs entrées, il faut une explication')
+  assert.ok(multi.includes('本轮共 9 条变化'), 'l’explication doit apporter le total')
 
-  // 单条但有跳过时，跳过信息仍要说（那不是排序解释，是"我还看过别的"）
+  // une seule entrée mais avec sauts : l’information de saut doit quand même être dite (ce n’est pas une explication de tri, c’est « j’ai aussi regardé autre chose »)
   const withSkip = formatWatchText('o/r', one, { changedTotal: 1, batchLimit: 5, skippedReasons: { '已关闭': 2 } })
-  assert.ok(withSkip.includes('本轮跳过 2 条'), '跳过信息不能丢')
+  assert.ok(withSkip.includes('本轮跳过 2 条'), 'l’information de saut ne doit pas se perdre')
 })
 
-test('之前叫醒过的条目要在消息里标出来（这不是新问题）', () => {
+test('les entrées déjà réveillées auparavant doivent être marquées dans le message (ce n’est pas un nouveau problème)', () => {
   const item = (n) => ({ number: n, title: 't' + n, state: 'open', html_url: 'https://x/' + n, user: { login: 'u' }, labels: [], assignees: [], updated_at: '2026-11-01T10:00:00Z' })
   const text = formatWatchText('o/r', [item(7), item(8)], {
     changedTotal: 4, batchLimit: 5,
@@ -1356,16 +1356,16 @@ test('之前叫醒过的条目要在消息里标出来（这不是新问题）',
   })
   const line7 = text.split(String.fromCharCode(10)).find((l) => l.startsWith('#7')) || ''
   const line8 = text.split(String.fromCharCode(10)).find((l) => l.startsWith('#8')) || ''
-  assert.ok(line7.includes('之前叫醒过'), '叫醒过的要标：' + line7)
-  assert.ok(line7.includes('2026-10-30'), '要带日期')
-  assert.ok(!line8.includes('之前叫醒过'), '没叫醒过的不该标')
+  assert.ok(line7.includes('之前叫醒过'), 'les déjà réveillés doivent être marqués : ' + line7)
+  assert.ok(line7.includes('2026-10-30'), 'la date doit être présente')
+  assert.ok(!line8.includes('之前叫醒过'), 'ceux qui n’ont pas été réveillés ne doivent pas être marqués')
 
-  // 没有 seenBefore 时行为不变
+  // sans seenBefore, comportement inchangé
   const plain = formatWatchText('o/r', [item(7)], { changedTotal: 1, batchLimit: 5 })
   assert.ok(!plain.includes('之前叫醒过'))
 })
 
-test('ack 标签被人手动删掉：本地水位仍然挡住重复叫醒（三种情形都验一遍）', () => {
+test('l’étiquette ack supprimée à la main : le watermark local bloque toujours les réveils en double (les trois cas vérifiés)', () => {
   const item = (over = {}) => ({
     number: 12, title: 't', state: 'open', html_url: 'https://x/12',
     user: { login: 'u' }, labels: [], assignees: [],
@@ -1373,36 +1373,36 @@ test('ack 标签被人手动删掉：本地水位仍然挡住重复叫醒（三�
   })
   const labelled = item({ labels: [{ name: '主理鱼:已处理' }] })
 
-  // ① 标签在：跳过，并留下可追溯的记录
-  assert.equal(hasAckLabel(labelled), true, '有标签就要认出来')
+  // ① étiquette présente : sauter, et laisser un enregistrement traçable
+  assert.equal(hasAckLabel(labelled), true, 'avec étiquette, elle doit être reconnue')
   assert.equal(hasAckLabel(item()), false)
 
-  // ② 标签被删、但本地水位还在：不重复叫醒（updated_at 没有变新）
+  // ② étiquette supprimée mais watermark local encore là : pas de réveil en double (updated_at pas devenu plus récent)
   const state = { seen: { 12: '2026-11-02T10:00:00.000Z' }, cursor: '2026-11-01T00:00:00.000Z' }
   const afterDelete = partitionItems([item()], state, { cooldownMs: 180000 })
-  assert.equal(afterDelete.fresh.length, 0, '水位挡住重复叫醒')
+  assert.equal(afterDelete.fresh.length, 0, 'le watermark bloque le réveil en double')
 
-  // ③ 标签被删、水位也没了（换了机器 / 状态重建）：会再叫醒一次 —— 这是设计取舍
+  // ③ étiquette supprimée et watermark perdu (changement de machine / état reconstruit) : un réveil aura lieu — c’est un choix de conception
   const afterLoss = partitionItems([item()], { seen: {}, cursor: '2026-11-01T00:00:00.000Z' })
-  assert.equal(afterLoss.fresh.length, 1, '两边都没痕迹时会再叫醒一次（可接受）')
+  assert.equal(afterLoss.fresh.length, 1, 'sans trace des deux côtés, un réveil aura lieu (acceptable)')
 
-  // 边界：条目被编辑过（updated 变新）时，即使有水位也会重新叫醒 —— 客户改了内容
+  // limite : quand l’entrée a été éditée (updated devenu plus récent), le réveil a lieu même avec watermark — le client a modifié le contenu
   const edited = item({ updated_at: '2026-11-03T00:00:00.000Z' })
   const afterEdit = partitionItems([edited], state, { cooldownMs: 180000 })
-  assert.equal(afterEdit.fresh.length, 1, '内容变了要重新处理')
+  assert.equal(afterEdit.fresh.length, 1, 'contenu modifié : à traiter à nouveau')
 })
 
-test('永久性错误（404 / 改名）至少等半小时再试 —— 别反复撞不存在的资源', () => {
-  // 依据：GitHub 最佳实践「wait much longer before you check again」
+test('erreurs permanentes (404 / renommage) : attendre au moins une demi-heure avant de réessayer — ne pas heter encore et encore une ressource inexistante', () => {
+  // base : meilleure pratique GitHub « wait much longer before you check again »
   assert.equal(watchModule.permanentBackoffMs('notfound', 60000), 30 * 60 * 1000)
   assert.equal(watchModule.permanentBackoffMs('moved', 60000), 30 * 60 * 1000)
-  assert.equal(watchModule.permanentBackoffMs('network', 60000), 0, '网络问题不该被当成永久错误')
+  assert.equal(watchModule.permanentBackoffMs('network', 60000), 0, 'les problèmes réseau ne doivent pas être pris pour des erreurs permanentes')
   assert.equal(watchModule.permanentBackoffMs('ratelimit', 60000), 0)
-  // 配置的间隔更长时取配置
+  // quand l’intervalle configuré est plus long, c’est lui qui prime
   assert.equal(watchModule.permanentBackoffMs('notfound', 45 * 60 * 1000), 45 * 60 * 1000)
 })
 
-test('进入时段外等待时清掉旧错误（否则面板会一直显示「异常」）', () => {
+test('à l’entrée en attente hors plage, effacer les anciennes erreurs (sinon le panneau affichera « anomalie » en permanence)', () => {
   const entry = {
     activeHours: '09:00-23:00',
     lastError: 'gh: HTTP 304（没归类的错误）',
@@ -1411,20 +1411,20 @@ test('进入时段外等待时清掉旧错误（否则面板会一直显示「�
   }
   watchModule.enterActiveHoursDefer(entry, 597 * 60000, '09:00-23:00')
   assert.equal(entry.deferReason, 'active-hours')
-  assert.equal(entry.lastError, null, '旧错误要清掉')
+  assert.equal(entry.lastError, null, 'l’ancienne erreur doit être effacée')
   assert.equal(entry.lastErrorAt, null)
-  assert.equal(entry.consecutiveFailures, 0, '失败计数也要归零')
-  assert.ok(entry.lastDeferred.includes('597 分钟'), '要说清多久后开始：' + entry.lastDeferred)
-  assert.ok(Date.parse(entry.nextAt) > Date.now(), 'nextAt 要指向未来')
+  assert.equal(entry.consecutiveFailures, 0, 'le compteur d’échecs doit aussi revenir à zéro')
+  assert.ok(entry.lastDeferred.includes('597 分钟'), 'il doit être dit après combien de temps commencer : ' + entry.lastDeferred)
+  assert.ok(Date.parse(entry.nextAt) > Date.now(), 'nextAt doit pointer vers le futur')
 })
 
-test('凭证失效要走 30 分钟退避（auth 不会自己好）', () => {
-  // 依据：401 重试无意义，反复 401 还可能被风控当成异常
+test('identifiants invalides : backoff de 30 minutes (l’auth ne guérit pas toute seule)', () => {
+  // base : réessayer un 401 est inutile ; des 401 répétés peuvent même être pris pour une anomalie par la détection de risque
   assert.equal(watchModule.permanentBackoffMs('auth', 60000), 30 * 60 * 1000)
-  assert.equal(watchModule.permanentBackoffMs('network', 60000), 0, '网络抖动仍按指数退避')
+  assert.equal(watchModule.permanentBackoffMs('network', 60000), 0, 'les soubresauts réseau restent en backoff exponentiel')
 })
 
-test('合并唤醒消息：收尾的「接下来」只保留一份（内容不同的完成标准照样各留）', () => {
+test('fusion des messages de réveil : le « ensuite » final ne reste qu’une seule fois (les critères d’achèvement au contenu différent sont chacun conservés)', () => {
   const tail = String.fromCharCode(10, 10) + '接下来：' + String.fromCharCode(10)
     + '1. 先读仓库 AGENTS.md 的判断规则；' + String.fromCharCode(10)
     + '2. 没有测试结果不算完成；' + String.fromCharCode(10)
@@ -1434,28 +1434,28 @@ test('合并唤醒消息：收尾的「接下来」只保留一份（内容不�
     + '1. 第 ' + n + ' 条的标准' + tail)
   const merged = watchModule.mergeWakeTexts(items)
   const tailCount = (merged.match(/接下来：/g) || []).length
-  assert.equal(tailCount, 1, '收尾只该出现一次（实际 ' + tailCount + '）')
+  assert.equal(tailCount, 1, 'la fin ne doit apparaître qu’une fois (réel ' + tailCount + ')')
   for (const n of [1, 2, 3]) {
-    assert.ok(merged.includes('第 ' + n + ' 条的标准'), '每条各自的完成标准要保留')
+    assert.ok(merged.includes('第 ' + n + ' 条的标准'), 'les critères d’achèvement propres à chaque entrée doivent être conservés')
   }
-  // 结构断言为主：合并后会多出「—— 第 N 处 ——」分隔行，所以长度只要求净省下一点
+  // assertions surtout structurelles : la fusion ajoute des lignes de séparation « —— Nᵉ endroit —— », donc la longueur n’exige qu’une petite économie nette
   const saved = items.join('').length - merged.length
-  assert.ok(saved > 30, '合并后要净省下长度（实际省 ' + saved + '）')
+  assert.ok(saved > 30, 'la fusion doit économiser de la longueur nette (économie réelle ' + saved + ')')
 })
 
-test('重试预算：连续失败到第 6 次就放慢到 2 小时一次（不再密集重试）', () => {
+test('budget de retry : au 6ᵉ échec consécutif, ralentir à une fois toutes les 2 heures (fini les retries denses)', () => {
   const base = 60000
   const at = (f) => Math.round(watchModule.nextDelayMs({ consecutiveFailures: f }, base) / 60000)
-  assert.equal(at(0), 1, '没失败就按配置间隔')
+  assert.equal(at(0), 1, 'sans échec, l’intervalle configuré')
   assert.equal(at(1), 2)
   assert.equal(at(3), 8)
-  assert.ok(at(5) <= 30, '预算内不超过 30 分钟')
-  assert.ok(at(6) >= 60, '到预算后明显放慢（实际 ' + at(6) + ' 分钟）')
-  assert.equal(at(20), 120, '最多 2 小时一次')
+  assert.ok(at(5) <= 30, 'dans le budget, pas plus de 30 minutes')
+  assert.ok(at(6) >= 60, 'au-delà du budget, ralentissement net (réel ' + at(6) + ' minutes)')
+  assert.equal(at(20), 120, 'au maximum une fois toutes les 2 heures')
 })
 
-test('找不到 gh 的报法要认全（Windows 的 cmd 措辞与 Node 的 ENOENT）', () => {
-  // 出处：https://nodejs.org/api/errors.html#common-system-errors
+test('les formulations « gh introuvable » doivent toutes être reconnues (libellé cmd de Windows et ENOENT de Node)', () => {
+  // source : https://nodejs.org/api/errors.html#common-system-errors
   const cases = [
     'spawn gh ENOENT',
     'gh: command not found',
@@ -1464,62 +1464,62 @@ test('找不到 gh 的报法要认全（Windows 的 cmd 措辞与 Node 的 ENOEN
   for (const text of cases) {
     const why = watchModule.classifyGhError(text)
     assert.equal(why.kind, 'nogh', text + ' → ' + why.kind)
-    assert.ok(why.hint.includes('PATH'), '要指向 PATH：' + why.hint)
+    assert.ok(why.hint.includes('PATH'), 'doit pointer vers PATH : ' + why.hint)
   }
 })
 
-test('403 要分成两件事：限流（等着）与权限不足（要改 token/仓库权限）', () => {
+test('403 à diviser en deux choses : limite de débit (attendre) et droits insuffisants (modifier le token / les droits du dépôt)', () => {
   const rate = watchModule.classifyGhError('gh: HTTP 403: API rate limit exceeded for 1.2.3.4')
   assert.equal(rate.kind, 'ratelimit')
-  assert.ok(rate.hint.includes('等'), '限流只要等：' + rate.hint)
+  assert.ok(rate.hint.includes('等'), 'la limite de débit demande seulement d’attendre : ' + rate.hint)
 
   const perm = watchModule.classifyGhError('HTTP 403: Resource not accessible by integration')
-  assert.equal(perm.kind, 'permission', '权限问题不能算限流')
-  assert.ok(/token|权限/.test(perm.hint), '要指向 token/权限：' + perm.hint)
+  assert.equal(perm.kind, 'permission', 'un problème de droits ne compte pas comme limite de débit')
+  assert.ok(/token|权限/.test(perm.hint), 'doit pointer vers le token / les droits : ' + perm.hint)
 
   const admin = watchModule.classifyGhError('HTTP 403: Must have admin rights to Repository.')
   assert.equal(admin.kind, 'permission')
 })
 
-test('未归类的错误要在事件流里留样本（否则永远补不上分类）', () => {
+test('les erreurs non classées doivent laisser un échantillon dans le flux d’événements (sinon la classification ne pourra jamais être complétée)', () => {
   const entry = { events: [] }
   watchModule.recordOtherError(entry, 'something nobody has seen before: xyz-123')
   assert.equal(entry.events.length, 1)
   assert.equal(entry.events[0].kind, 'other')
-  assert.ok(entry.events[0].text.includes('xyz-123'), '要留下原始措辞')
+  assert.ok(entry.events[0].text.includes('xyz-123'), 'la formulation d’origine doit être laissée')
 
-  // 空内容不记（避免噪音）
+  // contenu vide non enregistré (éviter le bruit)
   watchModule.recordOtherError(entry, '   ')
   assert.equal(entry.events.length, 1)
 
-  // 最多留 3 条：一直记会刷满事件列表
+  // 3 au maximum : tout enregistrer remplirait la liste d’événements
   for (let i = 0; i < 6; i += 1) watchModule.recordOtherError(entry, 'sample-' + i)
-  // 审核 T23：以前断言 <= 22 —— 恒真（实际最多 7 条），等于没测。断言真实上限。
-  assert.ok(entry.events.length <= 8, '事件流上限该是 8 条以内：' + entry.events.length)
-  assert.ok(entry.events.length >= 1, '刚记的几条不该被清空')
+  // audit T23 : l’assertion <= 22 d’auparavant — toujours vraie (7 au maximum en réalité) — revenait à ne pas tester. On asserte la vraie limite.
+  assert.ok(entry.events.length <= 8, 'la limite du flux d’événements devrait être de 8 au maximum : ' + entry.events.length)
+  assert.ok(entry.events.length >= 1, 'les dernières entrées enregistrées ne doivent pas être vidées')
 })
 
-test('系统错误码各归其类：EACCES 是权限、EPIPE/ETIMEDOUT 是网络', () => {
+test('les codes d’erreur système vont chacun à leur catégorie : EACCES = droits, EPIPE/ETIMEDOUT = réseau', () => {
   assert.equal(watchModule.classifyGhError('spawn gh EACCES').kind, 'permfile')
   assert.equal(watchModule.classifyGhError('spawn gh EPERM').kind, 'permfile')
   assert.equal(watchModule.classifyGhError('EPIPE: broken pipe, write').kind, 'network')
   assert.equal(watchModule.classifyGhError('ETIMEDOUT connect').kind, 'network')
 })
 
-test('唤醒消息的完成标准：有/无隔离区两种情况都对（曾经引用过不存在的 iso）', async () => {
+test('critères d’achèvement du message de réveil : corrects avec et sans isolat (une version référençait autrefois un iso inexistant)', async () => {
   const { wakeCriteria } = await import('../lib/watch.js')
   const plain = wakeCriteria({})
   assert.equal(plain.length, 3)
-  assert.ok(plain[2].includes('在 issue 里留言'), '没有隔离区时不该提分支：' + plain[2])
-  assert.ok(!plain[2].includes('推分支'), '没有隔离区却说推分支 = 骗人：' + plain[2])
+  assert.ok(plain[2].includes('在 issue 里留言'), 'sans isolat, il ne faut pas parler de branche : ' + plain[2])
+  assert.ok(!plain[2].includes('推分支'), 'dire « pousser la branche » sans isolat = mentir : ' + plain[2])
 
   const isolated = wakeCriteria({ isolation: { dir: '/tmp/wt', branch: 'b' } })
-  assert.ok(isolated[2].includes('推分支并开 PR'), '有隔离区时要教它推分支：' + isolated[2])
+  assert.ok(isolated[2].includes('推分支并开 PR'), 'avec isolat, il faut lui apprendre à pousser la branche : ' + isolated[2])
 
   assert.ok(wakeCriteria()[2].includes('在 issue 里留言'))
 })
 
-test('lib/index.js 里不再引用未声明的 iso（那条 ReferenceError 只在空闲会话真发消息时才爆）', () => {
+test('lib/index.js ne référence plus d’iso non déclaré (cette ReferenceError n’éclatait que lorsqu’une session inerte envoie vraiment un message)', () => {
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   const bad = src.split(/\r?\n/).filter((line) => {
     if (!/\biso\b/.test(line)) return false
@@ -1527,68 +1527,68 @@ test('lib/index.js 里不再引用未声明的 iso（那条 ReferenceError 只�
     if (/^\s*(\/\/|\*)/.test(line)) return false
     return true
   })
-  assert.deepEqual(bad, [], '发现未声明的 iso 引用：' + bad.join(' | '))
+  assert.deepEqual(bad, [], 'références iso non déclarées trouvées : ' + bad.join(' | '))
 })
 
-test('「找不到会话」先给宽限期：重启后别让客户看到「请删除或重建」', async () => {
+test('« session introuvable » : d’abord un délai de grâce — après un redémarrage, le client ne doit pas voir « veuillez supprimer ou reconstruire »', async () => {
   const { sessionMissingVerdict, SESSION_MISSING_GRACE_MS } = await import('../lib/watch.js')
   const now = Date.parse('2026-11-04T12:00:00Z')
 
-  // 第一次发现：进入宽限期，并记下起点
+  // première découverte : entrée en grâce, avec point de départ noté
   const first = sessionMissingVerdict({ now })
-  assert.equal(first.grace, true, '第一次不该直接判死')
+  assert.equal(first.grace, true, 'la première fois ne doit pas condamner directement')
   assert.equal(first.justNow, true)
-  assert.ok(first.startedAt, '要记下起点，下一轮才知道过了多久')
+  assert.ok(first.startedAt, 'le point de départ doit être noté pour savoir combien de temps s’est écoulé au cycle suivant')
 
-  // 宽限期内：还是宽限
+  // dans la grâce : toujours grâce
   const inside = sessionMissingVerdict({ missingSince: new Date(now - 2 * 60000).toISOString(), now })
-  assert.equal(inside.grace, true, '两分钟还在宽限期内')
+  assert.equal(inside.grace, true, 'à deux minutes, toujours dans la grâce')
   assert.ok(inside.waitMin >= 1)
 
-  // 超过宽限期：判为真的没了
+  // au-delà de la grâce : jugé réellement disparu
   const expired = sessionMissingVerdict({ missingSince: new Date(now - SESSION_MISSING_GRACE_MS - 60000).toISOString(), now })
-  assert.equal(expired.grace, false, '超过宽限期要判死')
-  assert.ok(expired.waitedMin >= 11, '要报等了多久：' + expired.waitedMin)
+  assert.equal(expired.grace, false, 'au-delà de la grâce, il faut condamner')
+  assert.ok(expired.waitedMin >= 11, 'il faut annoncer combien de temps on a attendu : ' + expired.waitedMin)
 
-  // 时间戳坏掉也不能卡死：当作刚发现
+  // horodatage cassé ne doit pas bloquer : traiter comme découvert à l’instant
   assert.equal(sessionMissingVerdict({ missingSince: 'not-a-date', now }).justNow, true)
 })
 
-test('lib/index.js 里「会话已不在」必须走宽限期判断，而不是直接判死', () => {
+test('dans lib/index.js, « la session n’est plus là » doit passer par le jugement de grâce, pas par une condamnation directe', () => {
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
-  assert.ok(src.includes('sessionMissingVerdict('), '要调用宽限期判断')
-  assert.ok(!/setEntryError\(entry, '会话已不在：请删除或重建这条主理鱼'\)/.test(src), '不许再出现那句不可逆的建议原文')
+  assert.ok(src.includes('sessionMissingVerdict('), 'le jugement de grâce doit être appelé')
+  assert.ok(!/setEntryError\(entry, '会话已不在：请删除或重建这条主理鱼'\)/.test(src), 'la formulation d’origine de ce conseil irréversible ne doit plus réapparaître')
 })
 
-test('首次同步不能说「新动态」：接上之前就在的条目要如实说', async () => {
+test('la première synchronisation ne doit pas dire « nouvelle activité » : les entrées déjà là avant doivent être dites franchement', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
   const item = { number: 7, title: 'x', user: { login: 'a' }, html_url: 'u', state: 'open' }
 
   const first = formatWatchText('o/r', [item], { firstSync: true }).split(String.fromCharCode(10))[0]
-  assert.ok(first.includes('首次同步'), '第一次要说明这是首次同步：' + first)
-  assert.ok(!first.includes('新动态'), '首次同步不该说「新动态」：' + first)
+  assert.ok(first.includes('首次同步'), 'la première fois doit expliquer qu’il s’agit de la première synchronisation : ' + first)
+  assert.ok(!first.includes('新动态'), 'la première synchronisation ne doit pas dire « nouvelle activité » : ' + first)
 
   const normal = formatWatchText('o/r', [item], {}).split(String.fromCharCode(10))[0]
-  assert.ok(normal.includes('新动态'), '平时仍是新动态：' + normal)
+  assert.ok(normal.includes('新动态'), 'd’habitude, c’est bien « nouvelle activité » : ' + normal)
 })
 
-test('绑了智能体账号：唤醒消息要提身份，但**不许带路径**（PR #7 原设计会漏本机目录）', async () => {
+test('compte d’agent lié : le message de réveil doit mentionner l’identité, mais **ne doit pas contenir de chemin** (la conception d’origine de la PR #7 laissait fuir le répertoire local)', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
   const item = { number: 7, title: 'x', user: { login: 'a' }, html_url: 'u', state: 'open' }
 
   const bound = formatWatchText('o/r', [item], { identityBound: true })
-  assert.ok(bound.includes('【提交身份】'), '要提醒会话身份可能不一致')
-  assert.ok(bound.includes('请向用户索取'), '要说清路径从哪来')
-  assert.ok(!bound.includes('GH_CONFIG_DIR='), '不许把环境变量赋值整段塞进消息：' + bound.slice(0, 120))
-  assert.ok(!/AppData|Users\\|\/home\//.test(bound), '不许出现本机路径')
+  assert.ok(bound.includes('【提交身份】'), 'il doit rappeler que l’identité de session peut différer')
+  assert.ok(bound.includes('请向用户索取'), 'il doit être dit d’où vient le chemin')
+  assert.ok(!bound.includes('GH_CONFIG_DIR='), 'ne pas fourrer l’assignation complète de la variable d’environnement dans le message : ' + bound.slice(0, 120))
+  assert.ok(!/AppData|Users\\|\/home\//.test(bound), 'aucun chemin local ne doit apparaître')
 
-  assert.ok(!formatWatchText('o/r', [item], {}).includes('【提交身份】'), '没绑就不该提')
+  assert.ok(!formatWatchText('o/r', [item], {}).includes('【提交身份】'), 'sans liaison, il ne faut pas en parler')
 })
 
-test('lastReopened / lastStates 必须能跨轮存活（漏了白名单，面板永远看不到「被重新打开」）', async () => {
+test('lastReopened / lastStates doivent survivre entre les cycles (un oubli de la liste blanche = le panneau ne verrait jamais « rouvert »)', async () => {
   const { mergePollResult, POLL_RESULT_FIELDS } = await import('../lib/watch.js')
-  assert.ok(POLL_RESULT_FIELDS.includes('lastReopened'), 'lastReopened 要在白名单里')
-  assert.ok(POLL_RESULT_FIELDS.includes('lastStates'), 'lastStates 要在白名单里')
+  assert.ok(POLL_RESULT_FIELDS.includes('lastReopened'), 'lastReopened doit être dans la liste blanche')
+  assert.ok(POLL_RESULT_FIELDS.includes('lastStates'), 'lastStates doit être dans la liste blanche')
 
   const merged = mergePollResult({ id: 'x', lastPoll: '2026-11-05T00:00:00Z' }, {
     lastReopened: 'IK1', lastStates: { IK1: 'open' }, lastPoll: '2026-11-05T01:00:00Z',
@@ -1597,95 +1597,95 @@ test('lastReopened / lastStates 必须能跨轮存活（漏了白名单，面板
   assert.deepEqual(merged.lastStates, { IK1: 'open' })
 })
 
-test('白名单必须覆盖所有「轮询结果」字段（M1：漏一个就是「算出来了但没存」）', async () => {
+test('la liste blanche doit couvrir tous les champs « résultat de sondage » (M1 : un oubli = « calculé mais non stocké »)', async () => {
   const { POLL_RESULT_FIELDS, mergePollResult } = await import('../lib/watch.js')
-  // 这些字段都是轮询算出来的：漏一个，对应的功能就静默失效
+  // ces champs sont tous calculés par le sondage : un oubli et la fonction correspondante cesse silencieusement
   const must = [
     'etag', 'needsReauth', 'lastErrorAt', 'deferReason', 'silentWakes', 'prevWakeAt',
     'dailyWakes', 'absorbedLog', 'filterCounts', 'repoAccess', 'sessionMissingSince',
     'minIntervalSec', 'lastCleanupAt', 'lastReopened', 'lastStates',
-    // 弹层「最近唤醒的是哪一条」：只在内存里算、漏了白名单就永远写不进状态文件
+    // la bulle « quelle a été la dernière entrée réveillée » : calculé seulement en mémoire ; hors liste blanche, il ne sera jamais écrit dans le fichier d’état
     'lastWakeItem',
   ]
   const missing = must.filter((f) => !POLL_RESULT_FIELDS.includes(f))
-  assert.deepEqual(missing, [], '白名单漏了：' + missing.join(','))
+  assert.deepEqual(missing, [], 'oubli de la liste blanche : ' + missing.join(','))
 
-  // 逐字段验证「真的能过去」
+  // vérifier champ par champ que « cela passe vraiment »
   const polled = {}; for (const f of must) polled[f] = 'x'
   const merged = mergePollResult({ id: 'r#s' }, polled)
   const dropped = must.filter((f) => merged[f] === undefined)
-  assert.deepEqual(dropped, [], '这些字段在合并时被丢弃：' + dropped.join(','))
+  assert.deepEqual(dropped, [], 'ces champs sont jetés à la fusion : ' + dropped.join(','))
 })
 
-test('wakeTimes 被写成非数组也不许崩（坏数据的代价不该是整个面板 500）', async () => {
+test('wakeTimes écrit en non-tableau ne doit pas faire casser (le prix d’une mauvaise donnée ne doit pas être un 500 de tout le panneau)', async () => {
   const { pruneWakeTimes } = await import('../lib/watch.js')
   for (const bad of ['abc', {}, 0, true, { a: 1 }]) {
-    assert.doesNotThrow(() => pruneWakeTimes(bad), '输入 ' + JSON.stringify(bad) + ' 不该抛')
-    assert.deepEqual(pruneWakeTimes(bad), [], '输入 ' + JSON.stringify(bad) + ' 应得空数组')
+    assert.doesNotThrow(() => pruneWakeTimes(bad), '输入 ' + JSON.stringify(bad) + ' ne doit pas lever')
+    assert.deepEqual(pruneWakeTimes(bad), [], '输入 ' + JSON.stringify(bad) + ' doit donner un tableau vide')
   }
-  // 正常输入照旧
+  // entrée normale : comme avant
   const now = Date.now()
   assert.equal(pruneWakeTimes([now - 1000, now - 7200_000], now).length, 1)
 })
 
-test('水位只许前进：并发 tick 手里的旧快照不许把 watch_ack 推进的 seen 写回去', async () => {
+test('le watermark ne recule pas : un vieux snapshot dans les mains d’un tick concurrent ne doit pas réécrire le seen avancé par watch_ack', async () => {
   const { mergeLegacyPollResult: mergePollResult } = await import('./fixtures/legacy-merge.mjs')
-  // 模拟 writeState 的合并：盘上已是 05:00（ack 写的），内存里 tick 手里是 04:59
+  // simuler la fusion de writeState : sur le disque c’est déjà 05:00 (écrit par l’ack), dans les mains du tick mémoire c’est 04:59
   const disk = { id: 'r#s', lastPoll: '2026-11-05T05:00:00.000Z', seen: { 42: '2026-11-05T05:00:00.000Z', 41: '2026-11-05T04:00:00.000Z' } }
   const mem = { id: 'r#s', lastPoll: '2026-11-05T04:59:00.000Z', seen: { 42: '2026-11-05T04:59:00.000Z' } }
-  // mergePollResult 是「轮询结果并入盘上」，方向是 disk ← mem；这里验证它不会让 42 后退
+  // mergePollResult « fusionne le résultat de sondage dans le disque », direction disk ← mem ; on vérifie ici qu’il ne fait pas reculer 42
   const merged = mergePollResult(disk, mem)
   assert.ok(
     Date.parse(merged.seen[42]) >= Date.parse(disk.seen[42]),
-    'seen[42] 后退了：' + merged.seen[42] + ' < ' + disk.seen[42],
+    'seen[42] a reculé : ' + merged.seen[42] + ' < ' + disk.seen[42],
   )
 })
 
-test('partitionItems 收到非数组不许抛（坏状态会让该守永久退避）', async () => {
+test('partitionItems recevant un non-tableau ne doit pas lever (un mauvais état mettrait la veille en backoff permanent)', async () => {
   const { partitionItems } = await import('./fixtures/legacy-watermark.mjs')
   for (const bad of ['abc', {}, 0, true, undefined, null]) {
-    assert.doesNotThrow(() => partitionItems(bad, {}), '输入 ' + JSON.stringify(bad) + ' 不该抛')
+    assert.doesNotThrow(() => partitionItems(bad, {}), '输入 ' + JSON.stringify(bad) + ' ne doit pas lever')
     const { fresh, absorbed } = partitionItems(bad, {})
     assert.deepEqual(fresh, [])
     assert.deepEqual(absorbed, [])
   }
-  // 正常输入照旧
+  // entrée normale : comme avant
   const { fresh } = partitionItems([{ number: 1, updated_at: '2026-11-05T00:00:00Z' }], {})
   assert.equal(fresh.length, 1)
 })
 
-test('repo 不许是 . 或 ..（能过字符类，但会拼进 URL 与磁盘路径）', async () => {
+test('repo ne doit pas être . ou .. (cela passe la classe de caractères, mais atterrit dans les URL et les chemins disque)', async () => {
   const { parseRepoSpec } = await import('../lib/watch.js')
   for (const bad of ['../..', 'o/..', '../name', './name']) {
     const res = parseRepoSpec(bad)
-    assert.equal(res.ok, false, bad + ' 应该被拒绝')
+    assert.equal(res.ok, false, bad + ' devrait être refusé')
   }
   assert.equal(parseRepoSpec('o/r').ok, true)
   assert.equal(parseRepoSpec('gitee:o/r').provider, 'gitee')
 })
 
-test('id=__proto__ 不能污染原型（T19：一次请求改掉 Object.prototype.enabled）', async () => {
+test('id=__proto__ ne doit pas polluer le prototype (T19 : une seule requête modifiait Object.prototype.enabled)', async () => {
   const { applyWatcherAction } = await import('../lib/watch.js')
   const state = { watchers: { 'a#b': { enabled: true } } }
   const res = applyWatcherAction(state, { action: 'pause', id: '__proto__' })
-  assert.equal(res.ok, false, '__proto__ 必须被拒')
-  assert.equal(({}).enabled, undefined, 'Object.prototype 被污染了')
-  assert.equal(state.watchers['a#b'].enabled, true, '正常条目不该被动')
+  assert.equal(res.ok, false, '__proto__ doit être refusé')
+  assert.equal(({}).enabled, undefined, 'Object.prototype a été pollué')
+  assert.equal(state.watchers['a#b'].enabled, true, 'les entrées normales ne doivent pas être touchées')
 })
 
-test('会话忙时**不许**推进水位（T20：否则下一轮 304，那条评论永远不再叫）', async () => {
+test('quand la session est occupée, **ne pas** avancer le watermark (T20 : sinon le 304 du cycle suivant ferait taire ce commentaire pour toujours)', async () => {
   const { planWakeSettlement } = await import('./fixtures/legacy-plan.mjs')
   const entry = { seen: { 1: 'x' }, wakeTimes: [], history: [], silentWakes: 0, cursor: 'c0' }
   const busy = planWakeSettlement(entry, { ok: false, reason: 'session busy', fresh: [{ number: 42 }] })
-  assert.equal(busy.advanceWatermark, false, '失败分支不许推进水位')
-  assert.equal(busy.commitEtag, false, '失败分支不许提交 ETag（否则下一轮 304 直接 return）')
-  assert.equal(busy.seen, undefined, '不该产出新的 seen')
-  assert.equal(busy.cursor, undefined, '不该产出新的 cursor')
+  assert.equal(busy.advanceWatermark, false, 'la branche d’échec ne doit pas avancer le watermark')
+  assert.equal(busy.commitEtag, false, 'la branche d’échec ne doit pas soumettre l’ETag (sinon le 304 du suivant repart directement)')
+  assert.equal(busy.seen, undefined, 'aucun nouveau seen ne doit être produit')
+  assert.equal(busy.cursor, undefined, 'aucun nouveau cursor ne doit être produit')
   assert.equal(busy.deferReason, 'busy')
-  assert.ok(!busy.bumpBackoff, '会话忙是暂时的，别退避')
+  assert.ok(!busy.bumpBackoff, 'la session occupée est temporaire ; pas de backoff')
 })
 
-test('真正发出去之后才推进水位，且记账（T20：入队即记账会丢消息）', async () => {
+test('avancer le watermark seulement après l’envoi réel, et comptabiliser (T20 : comptabiliser à la mise en file ferait perdre les messages)', async () => {
   const { planWakeSettlement } = await import('./fixtures/legacy-plan.mjs')
   const entry = { seen: { 1: 'x' }, wakeTimes: [], history: [], silentWakes: 0 }
   const ok = planWakeSettlement(entry, {
@@ -1695,14 +1695,14 @@ test('真正发出去之后才推进水位，且记账（T20：入队即记账�
   })
   assert.equal(ok.advanceWatermark, true)
   assert.equal(ok.commitEtag, true)
-  assert.ok(ok.seen['42'], '水位要包含这一批')
-  assert.equal(ok.wakeTimes.length, 1, '唤醒次数要记')
-  assert.ok(ok.dailyWakes, '当日唤醒数要记')
+  assert.ok(ok.seen['42'], 'le watermark doit contenir ce lot')
+  assert.equal(ok.wakeTimes.length, 1, 'le nombre de réveils doit être noté')
+  assert.ok(ok.dailyWakes, 'le nombre de réveils du jour doit être noté')
   assert.equal(ok.deferReason, null)
   assert.match(ok.eventText, /#42/)
 })
 
-test('水位只推「这次列出去的」：没列出的条目下一轮还要能提（T38：整批 fresh 全进水位 = 静默丢弃）', async () => {
+test('le watermark ne pousse que « ce qui est listé cette fois » : les entrées non listées doivent encore pouvoir être proposées au cycle suivant (T38 : tout le lot fresh dans le watermark = rejet silencieux)', async () => {
   const { planWakeSettlement } = await import('./fixtures/legacy-plan.mjs')
   const fresh = [
     { number: 11, updated_at: '2026-11-05T00:01:00.000Z' },
@@ -1712,14 +1712,14 @@ test('水位只推「这次列出去的」：没列出的条目下一轮还要�
   const listed = fresh.slice(0, 2)
   const entry = { seen: {}, cursor: '2026-11-01T00:00:00.000Z', wakeTimes: [], history: [], silentWakes: 0 }
   const ok = planWakeSettlement(entry, { ok: true, fresh, listed, now: 1770000000000 })
-  assert.deepEqual(Object.keys(ok.seen).sort(), ['11', '12'], '只有列出去的进 seen')
-  assert.equal(ok.cursor, entry.cursor, '没全列出时全局水位不许前移（否则 #13 被 floor 挡住）')
-  // 全部列出去时才推全局水位
+  assert.deepEqual(Object.keys(ok.seen).sort(), ['11', '12'], 'seul ce qui est listé entre dans seen')
+  assert.equal(ok.cursor, entry.cursor, 'quand tout n’est pas listé, le watermark global ne doit pas avancer (sinon #13 se fait bloquer par le floor)')
+  // ce n’est qu’à tout lister que le watermark global est poussé
   const all = planWakeSettlement(entry, { ok: true, fresh: listed, listed, now: 1770000000000 })
-  assert.equal(all.cursor, '2026-11-05T00:02:00.000Z', '全列出时水位推到这批最新')
+  assert.equal(all.cursor, '2026-11-05T00:02:00.000Z', 'à tout lister, le watermark est poussé jusqu’au plus récent du lot')
 })
 
-test('「静默丢弃」回归：只列了 2/3 条时，第 3 条下一轮仍是 fresh', async () => {
+test('régression du « rejet silencieux » : quand 2/3 entrées sont listées, la 3ᵉ reste fresh au cycle suivant', async () => {
   const { planWakeSettlement } = await import('./fixtures/legacy-plan.mjs')
     const { partitionItems } = await import('./fixtures/legacy-watermark.mjs')
   const items = [
@@ -1730,10 +1730,10 @@ test('「静默丢弃」回归：只列了 2/3 条时，第 3 条下一轮仍是
   const entry = { seen: {}, cursor: '2026-11-01T00:00:00.000Z', wakeTimes: [], history: [], silentWakes: 0 }
   const settled = planWakeSettlement(entry, { ok: true, fresh: items, listed: items.slice(0, 2), now: 1770000000000 })
   const { fresh } = partitionItems(items, { seen: settled.seen, cursor: settled.cursor }, {})
-  assert.deepEqual(fresh.map((item) => item.number), [23], '没列出的 #23 必须还能被提，不能静默消失')
+  assert.deepEqual(fresh.map((item) => item.number), [23], '#23 non listé doit encore pouvoir être proposé ; il ne doit pas disparaître en silence')
 })
 
-test('失败的唤醒也要进 history（客户能看到「叫过但没叫醒」）', async () => {
+test('les réveils échoués doivent aussi entrer dans l’historique (le client doit voir « appelé mais pas réveillé »)', async () => {
   const { planWakeSettlement } = await import('./fixtures/legacy-plan.mjs')
   const res = planWakeSettlement({ history: [] }, { ok: false, reason: 'session not live', fresh: [{ number: 7 }] })
   assert.equal(res.history.length, 1)
@@ -1742,7 +1742,7 @@ test('失败的唤醒也要进 history（客户能看到「叫过但没叫醒」
   assert.deepEqual(res.lastBatch, [7])
 })
 
-test('fresh 为空时水位不许清空（T39：pending 非空但本轮没新增 → cursor 被写成 null，下一轮重复唤醒）', async () => {
+test('quand fresh est vide, le watermark ne doit pas être vidé (T39 : pending non vide mais aucun ajout ce cycle → cursor écrit null, réveil en double au suivant)', async () => {
   const { planWakeSettlement } = await import('./fixtures/legacy-plan.mjs')
   const entry = { cursor: '2026-11-01T00:00:00.000Z', seen: {}, wakeTimes: [], history: [], silentWakes: 0 }
   const out = planWakeSettlement(entry, {
@@ -1750,95 +1750,95 @@ test('fresh 为空时水位不许清空（T39：pending 非空但本轮没新增
     fresh: [],
     listed: [{ number: 41, updated_at: '2026-10-01T00:00:00.000Z' }],
   })
-  // 纯函数层的防线：正常路径根本走不到这里（调用方 `fresh.length === 0` 就早退了），
-  // 但一旦有人再放开那个早退，这里必须挡住 —— newestUpdatedAt([]) 是 null，
-  // 写回等于把水位清空，下一轮旧内容会被当成「首次同步」重提。
-  assert.equal(out.cursor, entry.cursor, 'fresh 为空时 newestUpdatedAt 返回 null，不许写回')
-  assert.deepEqual(Object.keys(out.seen), ['41'], 'listed 里的条目照常进 seen')
+  // défense au niveau fonction pure : le chemin normal n’arrive jamais ici (l’appelant sort déjà sur `fresh.length === 0`),
+  // mais si quelqu’un relâche à nouveau cette sortie anticipée, cela doit bloquer ici — newestUpdatedAt([]) vaut null,
+  // réécrire revient à vider le watermark ; au cycle suivant, l’ancien contenu serait représenté comme « première synchronisation ».
+  assert.equal(out.cursor, entry.cursor, 'quand fresh est vide, newestUpdatedAt renvoie null ; ne pas réécrire')
+  assert.deepEqual(Object.keys(out.seen), ['41'], 'les entrées de listed entrent dans seen normalement')
 })
 
-test('batchLimit=1 连续两轮：先提第 1 条、下轮提第 2 条，且不重复第 1 条', async () => {
+test('batchLimit=1 sur deux cycles : d’abord la 1ʳᵉ, puis la 2ᵉ au suivant, sans répéter la 1ʳᵉ', async () => {
   const { planWakeSettlement } = await import('./fixtures/legacy-plan.mjs')
     const { partitionItems } = await import('./fixtures/legacy-watermark.mjs')
-  // 真实 API 是 sort=updated&direction=desc（新→旧）：fixture 必须降序，
-  // 否则「batchLimit=1 时第一轮列哪条」会和真机反着来（desc 下先列 #32）。
+  // la vraie API est sort=updated&direction=desc (récent→ancien) : la fixture doit être en ordre décroissant,
+  // sinon « quelle entrée le premier cycle liste avec batchLimit=1 » irait à l’envers de la machine réelle (en desc, #32 d’abord).
   const items = [
     { number: 32, updated_at: '2026-11-05T00:02:00.000Z' },
     { number: 31, updated_at: '2026-11-05T00:01:00.000Z' },
   ]
-  // 旧水位必须**非 null**：`cursor: null` 会让「保留」与「清空」同值，断言等于空转。
+  // l’ancien watermark doit être **non null** : `cursor: null` donnerait « conserver » et « vider » la même valeur ; l’assertion tournerait à vide.
   const entry = { seen: {}, cursor: '2026-10-01T00:00:00.000Z', wakeTimes: [], history: [], silentWakes: 0 }
-  // 第一轮：只列第 1 条（batchLimit=1 的等价形状）
+  // premier cycle : lister seulement la 1ʳᵉ (forme équivalente de batchLimit=1)
   const round1 = planWakeSettlement(entry, { ok: true, fresh: items, listed: items.slice(0, 1) })
-  assert.deepEqual(Object.keys(round1.seen), ['32'], '第一轮只记列出去的第 1 条')
-  assert.equal(round1.cursor, entry.cursor, '没全列出时全局水位不动（保持旧水位，不是 null）')
-  // 第二轮：第 2 条仍是 fresh，第 1 条不能重复
+  assert.deepEqual(Object.keys(round1.seen), ['32'], 'le premier cycle ne note que la 1ʳᵉ listée')
+  assert.equal(round1.cursor, entry.cursor, 'quand tout n’est pas listé, le watermark global ne bouge pas (garde l’ancien, pas null)')
+  // deuxième cycle : la 2ᵉ est toujours fresh, la 1ʳᵉ ne doit pas se répéter
   const r2 = partitionItems(items, { seen: round1.seen, cursor: round1.cursor }, {})
-  assert.deepEqual(r2.fresh.map((i) => i.number), [31], '第 2 条要能被提，第 1 条不能重复')
+  assert.deepEqual(r2.fresh.map((i) => i.number), [31], 'la 2ᵉ doit pouvoir être proposée, la 1ʳᵉ ne doit pas se répéter')
   const round2 = planWakeSettlement(
     { ...entry, seen: round1.seen, cursor: round1.cursor },
     { ok: true, fresh: r2.fresh, listed: r2.fresh },
   )
-  assert.deepEqual(Object.keys(round2.seen).sort(), ['31', '32'], '两轮之后两条都记过')
-  assert.equal(round2.cursor, '2026-11-05T00:01:00.000Z', '全部列出时才推全局水位')
+  assert.deepEqual(Object.keys(round2.seen).sort(), ['31', '32'], 'après deux cycles, les deux ont été notées')
+  assert.equal(round2.cursor, '2026-11-05T00:01:00.000Z', 'ce n’est qu’à tout lister que le watermark global est poussé')
 })
 
-test('实际间隔 = 自己配置与 x-poll-interval 取大者（T23：以前测试在算自己的算术）', async () => {
+test('l’intervalle réel = le plus grand entre la config et x-poll-interval (T23 : le test calculait sa propre arithmétique)', async () => {
   const { effectiveIntervalMs } = await import('../lib/watch.js')
-  // 没有下限：用自己的
+  // pas de plancher : c’est le sien qui est utilisé
   assert.equal(effectiveIntervalMs({ minIntervalSec: 0 }, 60000), 60000)
-  // 下限更大：用下限（**且乘 1000** —— 忘了乘就是 60 毫秒，轮询会变成疯转）
+  // plancher plus grand : c’est le plancher qui est utilisé (**et multiplié par 1000** — l’oublier, c’est 60 ms, et le sondage se met à tourner à l’excès)
   assert.equal(effectiveIntervalMs({ minIntervalSec: 120 }, 60000), 120000)
-  // 自己更大：用自己
+  // le sien plus grand : c’est le sien qui est utilisé
   assert.equal(effectiveIntervalMs({ minIntervalSec: 10 }, 300000), 300000)
-  // 坏值不该产出 NaN / 负数
+  // les valeurs cassées ne doivent pas produire NaN / négatif
   assert.equal(effectiveIntervalMs({ minIntervalSec: 'abc' }, 60000), 60000)
   assert.equal(effectiveIntervalMs(null, 60000), 60000)
   assert.ok(effectiveIntervalMs({ minIntervalSec: -99 }, 60000) > 0)
 })
 
-test('合并多条唤醒时「接下来」必须还在（T31 M2：去重把整段指令吃掉了）', async () => {
+test('à la fusion de plusieurs réveils, le « ensuite » doit rester (T31 M2 : la déduplication avalait toute la série d’instructions)', async () => {
   const { mergeWakeTexts } = await import('../lib/watch.js')
   const one = '第 1 处\n【完成标准】\n- 有 ack\n接下来：\n1. 读 AGENTS.md\n2. 改\n3. 回'
   const two = '第 2 处\n【完成标准】\n- 有 ack\n接下来：\n1. 读 AGENTS.md\n2. 改\n3. 回'
   const merged = mergeWakeTexts([one, two])
   const tails = (merged.match(/接下来：/g) || []).length
-  assert.equal(tails, 1, '合并后「接下来」应当恰好出现 1 次，实际 ' + tails)
-  assert.match(merged, /读 AGENTS\.md/, '下一步指令不能丢')
-  // 完成标准该去重（只留一份）
-  assert.equal((merged.match(/【完成标准】/g) || []).length, 1, '完成标准应当只留一份')
+  assert.equal(tails, 1, 'après fusion, le « ensuite » doit apparaître exactement 1 fois ; réel ' + tails)
+  assert.match(merged, /读 AGENTS\.md/, 'la série d’instructions suivantes ne doit pas se perdre')
+  // les critères d’achèvement doivent être dédupliqués (une seule copie)
+  assert.equal((merged.match(/【完成标准】/g) || []).length, 1, 'les critères d’achèvement ne doivent rester qu’en une copie')
 })
 
-test('「取前 N 条」说的是优先级，不是「最近更新」（T31 M3：文案与实际排序不符）', async () => {
+test('« prendre les N premières » veut dire priorité, pas « mis à jour récemment » (T31 M3 : le texte ne concordait pas avec le tri réel)', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
   const list = [1, 2, 3, 4, 5].map((n) => ({ number: n, title: 't' + n, state: 'open', html_url: 'u' + n, updated_at: '2026-11-05T00:00:00Z' }))
   const text = formatWatchText('o/r', list, { batchLimit: 3, changedTotal: 9 })
-  assert.ok(!text.includes('最近更新'), '不该再写「按最近更新」—— 实际按 priorityScore 排')
+  assert.ok(!text.includes('最近更新'), 'ne plus écrire « par mis à jour récemment » — le tri réel est par priorityScore')
   assert.match(text, /按优先级取前 3 条/)
 })
 
-test('超长标题不会把行撑过 120 字符（T31 M1：175 字符的行会让聊天窗口一堵墙）', async () => {
+test('un titre très long ne fait pas dépasser 120 caractères aux lignes (T31 M1 : une ligne de 175 caractères fait un mur dans la fenêtre de chat)', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
   const huge = '【超长标题】' + '很长的说明文字'.repeat(30)
   const text = formatWatchText('o/r', [{ number: 55, title: huge, state: 'open', html_url: 'https://example.invalid/55' }], {})
   const over = text.split(String.fromCharCode(10)).filter((line) => [...line].length > 120)
-  assert.equal(over.length, 0, '有行超过 120 字符：' + over.map((l) => [...l].length).join(','))
-  assert.match(text, /…/, '超长标题应当带省略号，而不是硬切')
+  assert.equal(over.length, 0, 'des lignes dépassent 120 caractères : ' + over.map((l) => [...l].length).join(','))
+  assert.match(text, /…/, 'le titre très long doit porter des points de suspension, pas une coupe nette')
 })
 
-test('activeHours 格式写错要拒绝，不能静默变成全天有效（T32：回执照打 [activeHours=9-23]）', async () => {
+test('un activeHours mal formaté doit être refusé, sans devenir silencieusement valable toute la journée (T32 : l’accusé de réception affichait [activeHours=9-23])', async () => {
   const { validateActiveHours } = await import('../lib/watch.js')
   assert.equal(validateActiveHours('09:00-23:00').ok, true)
-  assert.equal(validateActiveHours('').ok, true, '空 = 不限时段')
+  assert.equal(validateActiveHours('').ok, true, 'vide = aucune limite horaire')
   assert.equal(validateActiveHours(null).ok, true)
   for (const bad of ['9-23', '09:00~23:00', '9:00-25:00', '25:00-26:00', 'ab:cd-ef:gh']) {
     const res = validateActiveHours(bad)
-    assert.equal(res.ok, false, bad + ' 应当被拒绝')
-    assert.ok(res.reason && res.reason.includes('HH:MM'), bad + ' 要说明正确格式')
+    assert.equal(res.ok, false, bad + ' devrait être refusé')
+    assert.ok(res.reason && res.reason.includes('HH:MM'), bad + ' : le format correct doit être expliqué')
   }
 })
 
-test('validateActiveHours：逐段严格校验，逗号/分号规范化且保留段内空格', async () => {
+test('validateActiveHours : validation stricte segment par segment, normalisation virgules/points-virgules et espaces internes conservés', async () => {
   const { validateActiveHours } = await import('../lib/watch.js')
   assert.deepEqual(validateActiveHours('09:00-12:00, 14:00 - 23:00'), {
     ok: true, normalized: '09:00-12:00,14:00 - 23:00',
@@ -1846,7 +1846,7 @@ test('validateActiveHours：逐段严格校验，逗号/分号规范化且保留
   assert.deepEqual(validateActiveHours('22:00 - 02:00; 09:00-10:00'), {
     ok: true, normalized: '22:00 - 02:00,09:00-10:00',
   })
-  assert.equal(validateActiveHours(' 09:00 - 23:00 ').normalized, '09:00 - 23:00', '单段只 trim 首尾，段内空格不变')
+  assert.equal(validateActiveHours(' 09:00 - 23:00 ').normalized, '09:00 - 23:00', 'un segment unique ne tronque que les bords ; les espaces internes sont inchangés')
   assert.equal(validateActiveHours('').empty, true)
   assert.equal(validateActiveHours(null).empty, true)
 
@@ -1858,82 +1858,82 @@ test('validateActiveHours：逐段严格校验，逗号/分号规范化且保留
     '09:00-12:00,bad', '09:00~12:00,14:00-23:00',
   ]) {
     const result = validateActiveHours(bad)
-    assert.equal(result.ok, false, '任一非法段或空段都要拒绝整串：' + JSON.stringify(bad))
+    assert.equal(result.ok, false, 'tout segment invalide ou vide fait refuser la chaîne entière : ' + JSON.stringify(bad))
     assert.match(result.reason, /HH:MM/, bad)
   }
 })
 
-test('唤醒失败的原因要客户能看懂（T33 M3：以前是 session not live 这种英文内部话）', async () => {
+test('la raison d’échec du réveil doit être compréhensible du client (T33 M3 : c’était du jargon interne anglais comme session not live)', async () => {
   const { decideWake } = await import('../lib/watch.js')
   const busy = decideWake('running').reason
-  assert.match(busy, /[\u4e00-\u9fa5]/, '要有中文说明：' + busy)
-  assert.match(busy, /顺延|等/, '要说下一步：' + busy)
-  assert.match(busy, /busy/, '排查用的英文状态值要保留：' + busy)
+  assert.match(busy, /[\u4e00-\u9fa5]/, 'une explication en chinois doit être présente : ' + busy)
+  assert.match(busy, /顺延|等/, 'la prochaine étape doit être dite : ' + busy)
+  assert.match(busy, /busy/, 'la valeur d’état anglaise servant au dépannage doit être conservée : ' + busy)
 })
 
-test('lastReported 必须是有界的（T36 M1：以前只增不减，20 守跑 30 天约 14 MB）', async () => {
+test('lastReported doit être borné (T36 M1 : auparavant ça ne faisait qu’augmenter ; 20 veilles sur 30 jours ≈ 14 Mo)', async () => {
   const { recordReported } = await import('./fixtures/legacy-watermark.mjs')
   const now = Date.now()
   let state = { lastReported: {} }
-  // 模拟 20 条守跑 400 轮（每小时一条新条目）
+  // simuler 20 veilles sur 400 cycles (une nouvelle entrée par heure)
   for (let round = 0; round < 400; round += 1) {
     const fresh = Array.from({ length: 20 }, (_, i) => ({ number: round * 20 + i }))
     state.lastReported = recordReported(state, fresh, now + round * 3600 * 1000)
   }
   const count = Object.keys(state.lastReported).length
-  assert.ok(count <= 200, '条数要有上限，实际 ' + count)
-  assert.ok(JSON.stringify(state.lastReported).length < 8000, '体积要小，实际 ' + JSON.stringify(state.lastReported).length)
+  assert.ok(count <= 200, 'le nombre doit avoir une limite ; réel ' + count)
+  assert.ok(JSON.stringify(state.lastReported).length < 8000, 'le volume doit rester petit ; réel ' + JSON.stringify(state.lastReported).length)
 })
 
-test('只理名单里的人（官方原型的 Policy 最小版：谁可以给你派活）', async () => {
+test('ne traiter que les gens de la liste (version minimale de la Policy du prototype officiel : qui peut vous confier du travail)', async () => {
   const { filterReason, normalizeFilters } = await import('../lib/watch.js')
   const by = (login, allow) => filterReason({ number: 1, state: 'open', user: { login }, labels: [], assignees: [] }, { allowAuthors: allow })
-  assert.equal(by('alice', []), null, '空名单 = 谁都算（保持老行为）')
-  assert.equal(by('alice', ['alice']), null, '名单里有她')
-  assert.equal(by('Alice', ['alice']), null, '大小写不敏感')
-  assert.equal(by('alice', ['@alice']), null, '允许带 @ 前缀')
-  assert.match(String(by('bob', ['alice'])), /作者不在名单/, '不在名单要说明原因（能被 /state 和 trace 看到）')
-  // normalizeFilters 要去掉 @，否则面板存下来的值匹配不上
+  assert.equal(by('alice', []), null, 'liste vide = tout le monde compte (ancien comportement conservé)')
+  assert.equal(by('alice', ['alice']), null, 'elle est dans la liste')
+  assert.equal(by('Alice', ['alice']), null, 'insensible à la casse')
+  assert.equal(by('alice', ['@alice']), null, 'le préfixe @ est autorisé')
+  assert.match(String(by('bob', ['alice'])), /作者不在名单/, 'hors liste : la raison doit être expliquée (visible via /state et trace)')
+  // normalizeFilters doit retirer le @, sinon les valeurs enregistrées par le panneau ne correspondront pas
   assert.deepEqual(normalizeFilters({ allowAuthors: ['@Alice', ' bob '] }).allowAuthors, ['Alice', 'bob'])
 })
 
-test('同一编号再被叫醒时，要带回上次 ack 留的话（诉求 2：不留手尾）', async () => {
+test('quand le même numéro est réveillé à nouveau, il faut rapporter les mots laissés par l’ack précédent (demande 2 : ne pas laisser de fils pendant)', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
   const items = [{ number: 7, title: '修登录', state: 'open', user: { login: 'alice' }, labels: [], assignees: [], html_url: 'https://x/7' }]
   const withNote = formatWatchText('o/r', items, { acked: { 7: { at: '2026-11-01T10:00:00Z', note: '已修，见 #57' } } })
-  assert.match(withNote, /上次处理/, '要提示这条以前处理过')
-  assert.match(withNote, /已修，见 #57/, '要把上次留的话原样带回')
-  assert.match(withNote, /2026-11-01/, '要带日期，方便判断多久以前')
+  assert.match(withNote, /上次处理/, 'il faut indiquer que cette entrée a déjà été traitée')
+  assert.match(withNote, /已修，见 #57/, 'les mots laissés la dernière fois doivent être rapportés tels quels')
+  assert.match(withNote, /2026-11-01/, 'la date doit être présente, pour juger de l’ancienneté')
   const without = formatWatchText('o/r', items, {})
-  assert.ok(!without.includes('上次处理'), '没记过就别硬编')
+  assert.ok(!without.includes('上次处理'), 'jamais enregistré : ne pas inventer')
 })
 
-test('提过但没回执的条目，下一轮再提一次（Ticket「open」的最小版）', async () => {
+test('les entrées proposées sans accusé de réception sont représentées au cycle suivant (version minimale du Ticket « open »)', async () => {
   const { recordPendingWake, clearPending, pendingRetry } = await import('./fixtures/legacy-watermark.mjs')
   const t0 = '2026-11-05T00:00:00.000Z'
   const pending = recordPendingWake({}, [7, 8], t0)
   assert.equal(pending['7'].tries, 1)
 
   const items = [{ number: 7, state: 'open' }, { number: 8, state: 'open' }]
-  // 冷却期内不提（不打断）
-  assert.equal(pendingRetry(pending, items, { now: Date.parse('2026-11-05T00:05:00Z') }).retry.length, 0, '刚提过就别紧接着再提')
-  // 过冷却期要提，并带上「第几次」
+  // pendant le cooldown : ne pas proposer (ne pas interrompre)
+  assert.equal(pendingRetry(pending, items, { now: Date.parse('2026-11-05T00:05:00Z') }).retry.length, 0, 'juste proposé : ne pas enchaîner immédiatement')
+  // après le cooldown : proposer, avec « à quelle itération »
   const later = pendingRetry(pending, items, { now: Date.parse('2026-11-05T00:20:00Z') })
   assert.equal(later.retry.length, 2)
   assert.equal(later.retry[0].retryOf.tries, 1)
-  // 次数用完就放弃（不打扰）
+  // essais épuisés : abandonner (ne pas déranger)
   const twice = recordPendingWake(pending, [7], '2026-11-05T00:20:00Z')
-  assert.equal(pendingRetry(twice, items, { now: Date.parse('2026-11-05T00:40:00Z') }).retry.length, 1, '8 还能提一次，7 提满了')
-  // 关掉的不提
+  assert.equal(pendingRetry(twice, items, { now: Date.parse('2026-11-05T00:40:00Z') }).retry.length, 1, '8 peut encore être proposé une fois ; 7 est à épuisement')
+  // désactivé : ne pas proposer
   assert.equal(pendingRetry(pending, [{ number: 7, state: 'closed' }], { now: Date.parse('2026-11-05T00:20:00Z') }).retry.length, 0)
-  // ack 之后彻底不提
+  // après l’ack : plus jamais proposer
   assert.equal(pendingRetry(clearPending(pending, [7, 8]), items, { now: Date.parse('2026-11-05T00:20:00Z') }).retry.length, 0)
 })
 
-test('★★★ ack 清空 pending 后，旧轮询快照不许把它复活（自激唤醒，2026-11-16 真机 #97）', async () => {
+test('★★★ après que l’ack a vidé pending, un vieux snapshot de sondage ne doit pas le ressusciter (auto-réveil, machine réelle #97 du 2026-11-16)', async () => {
   const { mergeLegacyPollResult: mergePollResult } = await import('./fixtures/legacy-merge.mjs')
-  // 真机时间线：15:13:36 watch_ack 清空 pending 并写下 lastAcked / acked；
-  // 并发 tick 手里还是 ack **之前**的快照（15:09:09 那次 recordPendingWake）。
+  // chronologie machine réelle : 15:13:36 watch_ack vide pending et écrit lastAcked / acked ;
+  // le tick concurrent tient encore le snapshot **d’avant** l’ack (celui du recordPendingWake de 15:09:09).
   const stored = {
     pending: {},
     lastAcked: { numbers: [97], at: '2026-11-16T15:13:36.271Z' },
@@ -1948,17 +1948,17 @@ test('★★★ ack 清空 pending 后，旧轮询快照不许把它复活（自
   const merged = mergePollResult(stored, polled)
 
   assert.deepEqual(merged.pending, {},
-    'ack 之后（at <= ackAt）的旧 pending 必须被丢掉，否则下一轮又重提一次')
+    'les vieux pending d’après l’ack (at <= ackAt) doivent être jetés, sinon ils seront représentés encore une fois au cycle suivant')
   assert.deepEqual(merged.acked, { 97: { at: '2026-11-16T15:13:36.271Z' } },
-    'acked 只增不删 —— 旧快照的 null 不能把它抹掉')
+    'acked s’ajoute sans se supprimer — le null d’un vieux snapshot ne doit pas l’effacer')
   assert.deepEqual(merged.lastAcked, stored.lastAcked,
-    'lastAcked 只许前进')
+    'lastAcked ne recule pas')
 })
 
-test('★★★ ack #7 时，未 ack 的 #8 即使时间更早也必须保留（2026-11-17 外部 review 第二轮）', async () => {
+test('★★★ à l’ack #7, le #8 non acké doit être conservé même si son heure est plus ancienne (2026-11-17, deuxième revue externe)', async () => {
   const { mergeLegacyPollResult: mergePollResult } = await import('./fixtures/legacy-merge.mjs')
-  // 上一版拿全局 lastAcked.at（所有 ack 里最晚的 00:20）当阈值，#8 的 00:10 被
-  // 判成「早于 ack」直接删掉 —— 可 #8 根本没 ack，下一轮该重提的重提不了。
+  // la version précédente prenait le lastAcked.at global (le plus tardif de tous les acks, 00:20) comme seuil ; le 00:10 de #8 était
+  // jugé « antérieur à l’ack » et supprimé d’office — or #8 n’a pas d’ack ; au cycle suivant, ce qu’il fallait représenter ne pouvait pas l’être.
   const stored = {
     pending: { 8: { tries: 1, at: '2026-11-05T00:10:00.000Z' } },
     lastAcked: { numbers: [7], at: '2026-11-05T00:20:00.000Z' },
@@ -1976,27 +1976,27 @@ test('★★★ ack #7 时，未 ack 的 #8 即使时间更早也必须保留（
   const merged = mergePollResult(stored, polled)
 
   assert.deepEqual(merged.pending, { 8: { tries: 1, at: '2026-11-05T00:10:00.000Z' } },
-    '#7 被 ack（00:00 <= 00:20）要删；#8 没 ack，00:10 不是它的 ack 时间，必须留')
+    '#7 acké (00:00 <= 00:20) doit être supprimé ; #8 non acké, 00:10 n’est pas son heure d’ack — il doit rester')
 })
 
-test('★★★ 老状态文件只有 lastAcked.numbers 没有 acked 明细时，按 lastAcked.at 兜底', async () => {
+test('★★★ quand l’ancien fichier d’état n’a que lastAcked.numbers sans le détail acked, repli sur lastAcked.at', async () => {
   const { mergeLegacyPollResult: mergePollResult } = await import('./fixtures/legacy-merge.mjs')
   const stored = {
     pending: { 7: { tries: 1, at: '2026-11-05T00:00:00.000Z' } },
     lastAcked: { numbers: [7], at: '2026-11-05T00:20:00.000Z' },
-    // acked 缺失（升级前的状态文件）
+    // acked absent (fichier d’état d’avant la mise à niveau)
   }
   const polled = { pending: {}, lastAcked: null, acked: null }
 
   const merged = mergePollResult(stored, polled)
 
-  assert.deepEqual(merged.pending, {}, '#7 在 lastAcked.numbers 里，00:00 <= 00:20 该删')
+  assert.deepEqual(merged.pending, {}, '#7 est dans lastAcked.numbers ; 00:00 <= 00:20 : à supprimer')
 })
 
-test('正常「已唤醒但还没 ack」的 pending 仍然重提（seen 不是 ack 凭证）', async () => {
+test('un pending normal « réveillé mais pas encore acké » est quand même repassé (seen n’est pas un justificatif d’ack)', async () => {
   const { recordPendingWake, pendingRetry } = await import('./fixtures/legacy-watermark.mjs')
-  // reviewer 给的真实输入：成功唤醒后 seen[number] 本来就会推到 item.updated_at，
-  // 并不要求 ack —— 所以 updated_at <= seen 是常态，不能当「已消费」。
+  // entrée réelle fournie par le relecteur : après un réveil réussi, seen[number] est de toute façon poussé jusqu’à item.updated_at,
+  // sans exiger d’ack — donc updated_at <= seen est la norme ; à ne pas prendre pour « consommé ».
   const pending = recordPendingWake({}, [7, 8], '2026-11-05T00:00:00Z')
   const items = [
     { number: 7, state: 'open', updated_at: '2026-11-05T00:00:00Z' },
@@ -2007,13 +2007,13 @@ test('正常「已唤醒但还没 ack」的 pending 仍然重提（seen 不是 a
     now: Date.parse('2026-11-05T00:20:00Z'),
   })
 
-  assert.equal(retry.length, 2, '#7 只是已唤醒、还没 ack，冷却过了就该继续重提')
+  assert.equal(retry.length, 2, '#7 n’est que réveillé, pas encore acké ; une fois le cooldown passé, il faut continuer à le représenter')
   assert.equal(retry[0].number, 7)
   assert.equal(retry[0].retryOf.tries, 1)
-  assert.equal(stillPending[7] !== undefined, true, '重提过的还留在 pending 里')
+  assert.equal(stillPending[7] !== undefined, true, 'ce qui a été représenté reste dans pending')
 })
 
-test('ack 之后新产生的 pending 必须保留（别被 ack 一起吞掉）', async () => {
+test('les pending apparaissant après l’ack doivent être conservés (ne pas les avaler avec l’ack)', async () => {
   const { mergeLegacyPollResult: mergePollResult } = await import('./fixtures/legacy-merge.mjs')
   const stored = {
     pending: {},
@@ -2029,26 +2029,26 @@ test('ack 之后新产生的 pending 必须保留（别被 ack 一起吞掉）',
   const merged = mergePollResult(stored, polled)
 
   assert.deepEqual(merged.pending, { 8: { tries: 1, at: '2026-11-05T00:30:00Z' } },
-    'ack 之后（at > ackAt）的 pending 是新回执，必须留下')
+    'les pending d’après l’ack (at > ackAt) sont de nouveaux accusés ; ils doivent rester')
 })
 
-test('唤醒消息里要标出「上一轮提过，还没回执」', async () => {
+test('le message de réveil doit marquer « proposé au tour précédent, pas encore d’accusé de réception »', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
   const item = { number: 7, title: 'x', state: 'open', user: { login: 'a' }, labels: [], assignees: [], html_url: 'https://x/7', retryOf: { tries: 1, first: '2026-11-05T00:00:00Z', at: '2026-11-05T00:00:00Z' } }
   const text = formatWatchText('o/r', [item], {})
-  assert.match(text, /上一轮提过/, '要标出来，否则会话以为是新事件')
-  assert.match(text, /第 2 次/, '要说清是第几次')
+  assert.match(text, /上一轮提过/, 'doit être marqué, sinon la session croit à un nouvel événement')
+  assert.match(text, /第 2 次/, 'il doit être dit à quelle itération')
 })
 
-test('acked / pending 必须真的写进状态文件（白名单是手维护的，漏了会静默丢失）', async () => {
+test('acked / pending doivent vraiment être écrits dans le fichier d’état (la liste blanche est maintenue à la main ; un oubli = perte silencieuse)', async () => {
   const { POLL_RESULT_FIELDS } = await import('../lib/watch.js')
-  // seenComments 是 PR 守的水位：漏了它，唤醒成功了但一写盘就被旧值覆盖 → 同一条评论每轮重复叫醒
+  // seenComments est le watermark de la garde PR : son oubli = réveil réussi mais écrasé par l’ancienne valeur à l’écriture → le même commentaire réveillé à chaque cycle
   for (const key of ['acked', 'pending', 'seenComments']) {
-    assert.ok(POLL_RESULT_FIELDS.includes(key), key + ' 必须在落盘白名单里，否则「算出来了但没存」')
+    assert.ok(POLL_RESULT_FIELDS.includes(key), key + ' doit être dans la liste blanche d’écriture, sinon « calculé mais non stocké »')
   }
 })
 
-test('唤醒质量：有动作率 / 开工时延 / 回执空白（《为什么做这个产品》的三个数）', async () => {
+test('qualité du réveil : taux d’action / délai de démarrage / accusés manquants (les trois chiffres de « Pourquoi faire ce produit »)', async () => {
   const { wakeQuality } = await import('../lib/watch.js')
   const entry = {
     history: [
@@ -2061,24 +2061,24 @@ test('唤醒质量：有动作率 / 开工时延 / 回执空白（《为什么�
     silentWakes: 0,
   }
   const q = wakeQuality(entry)
-  assert.equal(q.wakeCount, 2, '失败的那次不算一次成功唤醒')
+  assert.equal(q.wakeCount, 2, 'celle qui a échoué ne compte pas comme réveil réussi')
   assert.equal(q.itemsWoken, 3)
-  assert.equal(q.itemsAcked, 2, 'acked 里的 1 和 lastAcked 里的 3 都算有动作')
+  assert.equal(q.itemsAcked, 2, 'les 1 de acked et les 3 de lastAcked comptent tous comme action')
   assert.equal(q.actionRate, 0.67)
-  assert.equal(q.medianLatencyMs, 180000, '两次都是 3 分钟')
-  assert.match(q.verdict, /偏低/, '2/3 低于 0.7 要说出来')
-  // 没叫醒过 = 没数据，不是 0
+  assert.equal(q.medianLatencyMs, 180000, 'les deux sont à 3 minutes')
+  assert.match(q.verdict, /偏低/, '2/3 sous 0,7 doit être dit')
+  // jamais réveillé = pas de données, pas 0
   const empty = wakeQuality({ history: [] })
-  assert.equal(empty.actionRate, null, '没叫醒过不该显示 0%')
-  // **关键**：不能有每次调用都变的时间戳，否则 /state 的 ETag 永远不命中
-  assert.ok(!('computedAt' in q), 'quality 里不许放每次调用都变的时间戳')
+  assert.equal(empty.actionRate, null, 'jamais réveillé ne doit pas afficher 0 %')
+  // **clé** : pas d’horodatage changeant à chaque appel, sinon l’ETag de /state ne touchera jamais
+  assert.ok(!('computedAt' in q), 'dans quality, aucun horodatage changeant à chaque appel')
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Task 5：PR 响应轮询（pollPrOnce）与 watch_pr_* 工具
+// Task 5 : sondage des réponses PR (pollPrOnce) et outils watch_pr_*
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** 一条 PR 评论（形状与 parsePrSearch 归一后的契约一致）。 */
+/** Un commentaire PR (forme alignée sur le contrat normalisé de parsePrSearch). */
 const prComment = (id, author, body = 'body ' + id) => ({
   id,
   author,
@@ -2086,7 +2086,7 @@ const prComment = (id, author, body = 'body ' + id) => ({
   createdAt: '2026-11-13T00:00:0' + (id % 10) + 'Z',
 })
 
-/** gh api graphql 的原始返回（parsePrSearch 的输入）。 */
+/** Réponse brute de gh api graphql (entrée de parsePrSearch). */
 function prGraphql(rows) {
   return {
     data: {
@@ -2131,7 +2131,7 @@ function prEntry(over = {}) {
   }
 }
 
-/** 注入用的 gh runner：返回固定 GraphQL 载荷，并记录调用。 */
+/** gh runner d’injection : renvoie une charge GraphQL fixe et journalise les appels. */
 function prDeps(rows, over = {}) {
   const calls = []
   return {
@@ -2140,9 +2140,9 @@ function prDeps(rows, over = {}) {
     ghRun: async (file, args) => {
       calls.push({ file, args })
       const joined = (args || []).join(' ')
-      // 首次同步（seenComments 里还没有这个 PR）会走 REST 分页把评论拉全：
-      // `repos/o/r/issues/7/comments?per_page=100&page=1`。这里必须回数组，
-      // 回 GraphQL 形状会让 pollPrOnce 判「评论列表不是数组」→ 整轮跳过。
+      // la première synchronisation (cette PR n’est pas encore dans seenComments) passe par la pagination REST pour tout récupérer :
+      // `repos/o/r/issues/7/comments?per_page=100&page=1`. Il doit renvoyer un tableau ici,
+      // renvoyer une forme GraphQL ferait juger à pollPrOnce « la liste de commentaires n’est pas un tableau » → tour entier sauté.
       const rest = joined.match(/repos\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)\/comments/)
       if (rest) {
         const number = Number(rest[3])
@@ -2165,7 +2165,7 @@ function prDeps(rows, over = {}) {
   }
 }
 
-/** 假的 wakeMerged：立即用给定结果结算，并记录发出去的消息。 */
+/** faux wakeMerged : règle immédiatement avec le résultat donné et journalise les messages envoyés. */
 function fakeWake(result) {
   const calls = []
   const wake = (ctx, sessionId, text, onSettled) => {
@@ -2177,7 +2177,7 @@ function fakeWake(result) {
   return wake
 }
 
-/** 每个 pollPrOnce 用例都要一个临时状态目录：persistEntry 会真的写文件。 */
+/** chaque cas pollPrOnce a besoin d’un répertoire d’état temporaire : persistEntry écrit vraiment des fichiers. */
 async function withPrState(fn) {
   const previous = process.env.DSH_SUPERAGENT_STATE
   process.env.DSH_SUPERAGENT_STATE = tempDir('superagent-pr-')
@@ -2191,12 +2191,12 @@ async function withPrState(fn) {
 }
 
 
-/** 跑一轮 pollPrOnce：造 PR#7 的一条新评论，返回 `{ entry, wake }`。 */
+/** exécuter un cycle pollPrOnce : fabrique un nouveau commentaire sur PR#7, renvoie `{ entry, wake }`. */
 async function prModule(tag) {
   return import('../lib/index.js?pr=' + tag + '=' + Date.now())
 }
 
-test('pollPrOnce 无新评论不唤醒也不推进水位', async () => {
+test('pollPrOnce sans nouveau commentaire : ni réveil ni avancée du watermark', async () => {
   await withPrState(async () => {
     const mod = await prModule('no-new')
     const wake = fakeWake({ ok: true })
@@ -2205,14 +2205,14 @@ test('pollPrOnce 无新评论不唤醒也不推进水位', async () => {
       ...prDeps([{ number: 7, comments: [prComment(100, 'alice')] }]),
       wake,
     })
-    assert.equal(wake.calls.length, 0, '没有 id 大于水位的评论，不该叫醒')
-    assert.deepEqual(entry.seenComments, { 7: 100 }, '水位必须原样保留，且关掉的 PR 被剪掉')
-    assert.ok(entry.lastPoll, '轮询成功要记 lastPoll')
+    assert.equal(wake.calls.length, 0, 'aucun commentaire d’id supérieur au watermark : ne pas réveiller')
+    assert.deepEqual(entry.seenComments, { 7: 100 }, 'le watermark doit être préservé tel quel, et la PR fermée taillée')
+    assert.ok(entry.lastPoll, 'un sondage réussi doit journaliser lastPoll')
     assert.equal(entry.deferReason, 'unchanged')
   })
 })
 
-test('pollPrOnce 自己发的最后一条不唤醒', async () => {
+test('pollPrOnce ne réveille pas sur le dernier message envoyé par soi-même', async () => {
   await withPrState(async () => {
     const mod = await prModule('self')
     const wake = fakeWake({ ok: true })
@@ -2221,17 +2221,17 @@ test('pollPrOnce 自己发的最后一条不唤醒', async () => {
       ...prDeps([{ number: 7, comments: [prComment(1, 'me'), prComment(2, 'Me')] }]),
       wake,
     })
-    assert.equal(wake.calls.length, 0, '本人评论（大小写不同也是本人）不叫醒')
-    assert.deepEqual(entry.seenComments, {}, '没消费就不许推进水位')
+    assert.equal(wake.calls.length, 0, 'commentaire de soi (casse différente comprise) : ne pas réveiller')
+    assert.deepEqual(entry.seenComments, {}, 'sans consommation, pas d’avancée du watermark')
   })
 })
 
-test('pollPrOnce 唤醒成功后水位推进到最后一条', async () => {
+test('pollPrOnce : après un réveil réussi, le watermark avance jusqu’au dernier commentaire', async () => {
   await withPrState(async () => {
     const mod = await prModule('advance')
     const wake = fakeWake({ ok: true })
     const entry = prEntry({ goal: '把 CI 修绿', audit: true })
-    // 生产里这条守已经在状态文件里（tick 拿着盘上同一份对象），这里先落盘再轮询
+    // en production, cette veille est déjà dans le fichier d’état (le tick tient le même objet que le disque) ; ici on écrit d’abord puis on sonde
     mod.__test.writeState({ watchers: { [entry.id]: entry } })
     await mod.__test.pollPrOnce({}, entry, 300_000, null, {
       ...prDeps([{ number: 7, title: 'T7', headRef: 'feat/x', comments: [prComment(11, 'alice'), prComment(12, 'bob')] }]),
@@ -2244,16 +2244,16 @@ test('pollPrOnce 唤醒成功后水位推进到最后一条', async () => {
     assert.match(text, /分支: feat\/x/)
     assert.match(text, /评论者: alice（非本人）/)
     assert.match(text, /目标: 把 CI 修绿/)
-    assert.match(text, /审计: 开启（subagent 模式）/, '审计说明段要拼在消息末尾')
-    assert.deepEqual(entry.seenComments, { 7: 12 }, '真正发出去之后才推进水位')
-    // 内存里推进还不够：persistEntry 走 mergePollResult 的白名单，漏字段就「算出来了但没存」
+    assert.match(text, /审计: 开启（subagent 模式）/, 'le paragraphe d’explication d’audit doit être ajouté à la fin du message')
+    assert.deepEqual(entry.seenComments, { 7: 12 }, 'le watermark n’avance qu’après l’envoi réel')
+    // avancer en mémoire ne suffit pas : persistEntry passe par la liste blanche de mergePollResult ; un champ oublié = « calculé mais non stocké »
     const stored = mod.__test.readState().watchers['pr:o/r#session-pr']
-    assert.deepEqual(stored.seenComments, { 7: 12 }, '水位必须真的落盘')
+    assert.deepEqual(stored.seenComments, { 7: 12 }, 'le watermark doit vraiment atterrir sur le disque')
     assert.ok(entry.lastWake)
   })
 })
 
-test('pollPrOnce：审计与对抗性审计都开时两条说明都在（旧实现 else if 只剩一条）', async () => {
+test('pollPrOnce : quand l’audit et l’audit adversarial sont tous activés, les deux explications sont présentes (l’ancienne implémentation à else if n’en gardait qu’une)', async () => {
   await withPrState(async () => {
     const mod = await prModule('both-audits')
     const wake = fakeWake({ ok: true })
@@ -2266,37 +2266,37 @@ test('pollPrOnce：审计与对抗性审计都开时两条说明都在（旧实�
     assert.equal(wake.calls.length, 1)
     const text = wake.calls[0].text
     const auditLines = text.split('\n').filter((line) => line.startsWith('审计:') || line.startsWith('对抗性审计:'))
-    // 严格相等：2026-11-13 实测两项都开时消息里只有「对抗性审计」——
-    // 当时是 `if (adversarialAudit) ... else if (audit) ...`，对抗性审计把审计吞掉了。
+    // égalité stricte : mesuré le 2026-11-13, quand les deux sont activés, le message ne contenait que « audit adversarial » —
+    // c’était alors `if (adversarialAudit) ... else if (audit) ...` ; l’audit adversarial avalait l’audit.
     assert.deepEqual(auditLines, [
       '审计: 开启（inline 模式）',
       '对抗性审计: 开启（inline 模式）',
-    ], '两项都开必须各占一行，顺序是「先审计、后对抗性」')
+    ], 'les deux activés doivent chacun tenir une ligne, dans l’ordre « audit d’abord, puis adversarial »')
   })
 })
 
-test('pollPrOnce 唤醒失败不推进水位', async () => {
+test('pollPrOnce : échec du réveil, pas d’avancée du watermark', async () => {
   await withPrState(async () => {
     const mod = await prModule('failed')
     const rows = [{ number: 7, comments: [prComment(11, 'alice')] }]
 
-    // 会话忙：这轮本来就不该消费，水位不动、也不该退避（下一轮立刻重试）
+    // session occupée : ce cycle ne doit de toute façon pas consommer ; le watermark ne bouge pas et pas de backoff non plus (retry immédiat au suivant)
     const busyEntry = prEntry()
     await mod.__test.pollPrOnce({}, busyEntry, 300_000, null, { ...prDeps(rows), wake: fakeWake({ ok: false, reason: '会话正忙（agent busy）' }) })
     assert.deepEqual(busyEntry.seenComments, {})
-    assert.equal(busyEntry.consecutiveFailures || 0, 0, '会话忙不是失败，不该退避')
+    assert.equal(busyEntry.consecutiveFailures || 0, 0, 'session occupée n’est pas un échec ; pas de backoff')
     assert.match(String(busyEntry.lastDeferred), /会话正忙/)
 
-    // 真正的投递失败：要退避，但同样不许推进水位
+    // vrai échec de livraison : backoff requis, mais l’avancée du watermark reste interdite
     const brokenEntry = prEntry()
     await mod.__test.pollPrOnce({}, brokenEntry, 300_000, null, { ...prDeps(rows), wake: fakeWake({ ok: false, reason: '宿主没给这个会话提供投递入口' }) })
     assert.deepEqual(brokenEntry.seenComments, {})
     assert.equal(brokenEntry.consecutiveFailures, 1)
-    assert.ok(brokenEntry.nextAt, '失败要排下一次退避时间')
+    assert.ok(brokenEntry.nextAt, 'un échec doit planifier la prochaine heure de backoff')
   })
 })
 
-test('pollPrOnce 跳过非 fork PR', async () => {
+test('pollPrOnce saute les PR non fork', async () => {
   await withPrState(async () => {
     const mod = await prModule('fork')
     const wake = fakeWake({ ok: true })
@@ -2310,12 +2310,12 @@ test('pollPrOnce 跳过非 fork PR', async () => {
     })
     const text = wake.calls[0].text
     assert.match(text, /#9/)
-    assert.doesNotMatch(text, /#8/, '同仓库的分支不是 fork PR，不跟')
+    assert.doesNotMatch(text, /#8/, 'une branche du même dépôt n’est pas une PR fork : on ne suit pas')
     assert.deepEqual(entry.seenComments, { 9: 2 })
   })
 })
 
-test('pollPrOnce 仅观察模式不推进水位', async () => {
+test('pollPrOnce : en mode observation seule, pas d’avancée du watermark', async () => {
   await withPrState(async () => {
     const mod = await prModule('observe')
     const wake = fakeWake({ ok: true })
@@ -2324,14 +2324,14 @@ test('pollPrOnce 仅观察模式不推进水位', async () => {
       ...prDeps([{ number: 7, comments: [prComment(11, 'alice')] }]),
       wake,
     })
-    assert.equal(wake.calls.length, 0, '仅观察不真唤醒')
-    assert.deepEqual(entry.seenComments, {}, '仅观察不推进水位')
+    assert.equal(wake.calls.length, 0, 'observation seule : pas de vrai réveil')
+    assert.deepEqual(entry.seenComments, {}, 'observation seule : pas d’avancée du watermark')
     assert.equal(entry.deferReason, 'observe')
     assert.match(String(entry.lastDeferred), /仅观察/)
   })
 })
 
-test('pollPrOnce 超过 10 条评论时截断消息，水位只推到「真正展开的最后一条」', async () => {
+test('pollPrOnce : au-delà de 10 commentaires, le message est tronqué et le watermark ne progresse que jusqu’au dernier réellement déplié', async () => {
   await withPrState(async () => {
     const mod = await prModule('truncate')
     const wake = fakeWake({ ok: true })
@@ -2339,24 +2339,24 @@ test('pollPrOnce 超过 10 条评论时截断消息，水位只推到「真正�
     const comments = Array.from({ length: 12 }, (_, i) => prComment(i + 1, 'alice'))
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...prDeps([{ number: 7, comments }]), wake })
     const text = wake.calls[0].text
-    assert.equal(text.split('评论者:').length - 1, 10, '一条消息最多列 10 条评论')
-    assert.match(text, /还有 2 条/, '其余要给出条数，不能静默丢掉')
-    assert.deepEqual(entry.seenComments, { 7: 10 }, '水位只推到展开的第 10 条：没展开的 11/12 不能被判成已读')
+    assert.equal(text.split('评论者:').length - 1, 10, '10 commentaires au plus par message')
+    assert.match(text, /还有 2 条/, 'le reste doit donner son nombre ; impossible de le perdre en silence')
+    assert.deepEqual(entry.seenComments, { 7: 10 }, 'le watermark ne progresse que jusqu’au 10ᵉ déplié : les 11/12 non dépliés ne doivent pas être jugés lus')
 
-    // 第二轮：上一轮没展开的两条必须重报 —— PR 守没有 pending 兜底，水位推过头就是永久静默。
+    // deuxième cycle : les deux non dépliées au cycle précédent doivent être re-signalées — la garde PR n’a pas de pending de secours ; pousser le watermark trop loin, c’est le silence permanent.
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...prDeps([{ number: 7, comments }]), wake })
-    assert.equal(wake.calls.length, 2, '没展开的评论下一轮必须重报')
-    assert.deepEqual(entry.seenComments, { 7: 12 }, '第二轮把 11/12 展开后水位才到 12')
+    assert.equal(wake.calls.length, 2, 'les commentaires non dépliés doivent être re-signalés au cycle suivant')
+    assert.deepEqual(entry.seenComments, { 7: 12 }, 'ce n’est qu’au deuxième cycle, une fois 11/12 dépliés, que le watermark atteint 12')
   })
 })
 
-test('mergePollResult：一次性 v1Migrated=false 必须能落盘', async () => {
+test('mergePollResult : le v1Migrated=false jetable doit pouvoir atterrir sur le disque', async () => {
   const { mergeLegacyPollResult: mergePollResult } = await import('./fixtures/legacy-merge.mjs')
   const merged = mergePollResult({ watermarkVersion: 2, v1Migrated: true }, { watermarkVersion: 2, v1Migrated: false })
   assert.equal(merged.v1Migrated, false)
 })
 
-test('mergePollResult：obs 处置轮次不被旧轮询回退', async () => {
+test('mergePollResult : le tour de traitement obs n’est pas fait reculer par un vieux sondage', async () => {
   const { mergeLegacyPollResult: mergePollResult } = await import('./fixtures/legacy-merge.mjs')
   const merged = mergePollResult(
     { watermarkVersion: 2, round: 3, obs: { 'pr:7/comment': { cursor: 12, delivered: null, handled: { cursor: 12, round: 3, at: 'a' }, retries: 0, round: 3 } } },
@@ -2365,15 +2365,15 @@ test('mergePollResult：obs 处置轮次不被旧轮询回退', async () => {
   assert.equal(merged.obs['pr:7/comment'].handled.cursor, 12)
 })
 
-test('pollPrOnce 原生 v2：评论 11/12 分两轮交付，obs 逐轮前进', async () => {
+test('pollPrOnce v2 natif : commentaires 11/12 livrés en deux cycles, obs avance à chaque cycle', async () => {
   await withPrState(async () => {
     const mod = await prModule('truncate-v2')
     const wake = fakeWake({ ok: true })
     const entry = prEntry({ watermarkVersion: 2, round: 0, obs: {} })
     const comments = Array.from({ length: 12 }, (_, i) => prComment(i + 1, 'alice'))
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...prDeps([{ number: 7, comments }]), wake })
-    // cursor 是 p1:评论:review:sha 的复合值（review / commit 也是水位的一部分），
-    // 所以断言**语义**：评论通道只推到展开的第 10 条。
+    // le cursor est une valeur composite p1:commentaire:review:sha (review / commit font aussi partie du watermark),
+    // d’où l’assertion de **sémantique** : le canal commentaires ne progresse que jusqu’au 10ᵉ déplié.
     const { parsePrCursor } = await import('../lib/pr-watch.js')
     assert.equal(parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor).commentId, 10)
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...prDeps([{ number: 7, comments }]), wake })
@@ -2383,7 +2383,7 @@ test('pollPrOnce 原生 v2：评论 11/12 分两轮交付，obs 逐轮前进', a
   })
 })
 
-test('pollPrOnce legacy seen=10：11 立即交付，12 下轮交付且不夹带 11', async () => {
+test('pollPrOnce legacy seen=10 : 11 livré immédiatement, 12 au cycle suivant sans embarquer 11', async () => {
   await withPrState(async () => {
     const mod = await prModule('legacy-pr-seen')
     const wake = fakeWake({ ok: true })
@@ -2394,7 +2394,7 @@ test('pollPrOnce legacy seen=10：11 立即交付，12 下轮交付且不夹带 
     await mod.__test.pollPrOnce({}, entry, 300_000, null, {
       ...prDeps([{ number: 7, comments: Array.from({ length: 11 }, (_, i) => prComment(i + 1, 'alice')) }]), wake,
     })
-    assert.equal(wake.calls.length, 1, 'legacy 对齐不得吞掉 11')
+    assert.equal(wake.calls.length, 1, 'l’alignement legacy ne doit pas avaler 11')
     assert.match(wake.calls[0].text, /body 11/)
     const { parsePrCursor } = await import('../lib/pr-watch.js')
     assert.equal(parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor).commentId, 11)
@@ -2407,7 +2407,7 @@ test('pollPrOnce legacy seen=10：11 立即交付，12 下轮交付且不夹带 
   })
 })
 
-test('pollPrOnce 走 Gitee：fetchImpl 注入，评论按 id 归一', async () => {
+test('pollPrOnce via Gitee : fetchImpl injecté, commentaires normalisés par id', async () => {
   await withPrState(async () => {
     const mod = await prModule('gitee')
     const wake = fakeWake({ ok: true })
@@ -2429,11 +2429,11 @@ test('pollPrOnce 走 Gitee：fetchImpl 注入，评论按 id 归一', async () =
     const text = wake.calls[0].text
     assert.match(text, /o\/r#5/)
     assert.match(text, /评论者: alice（非本人）/)
-    assert.deepEqual(entry.seenComments, { 5: 31 }, '字符串 id 必须转成数字再比水位')
+    assert.deepEqual(entry.seenComments, { 5: 31 }, 'les id sous forme de chaîne doivent être convertis en nombres avant la comparaison du watermark')
   })
 })
 
-test('watch_pr_start 存 kind:pr 与 seenComments，并注册成 pr: 前缀', async () => {
+test('watch_pr_start stocke kind:pr et seenComments, et enregistre avec le préfixe pr:', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2450,7 +2450,7 @@ test('watch_pr_start 存 kind:pr 与 seenComments，并注册成 pr: 前缀', as
       }
       mod.apply(ctx)
       const start = tools.find((tool) => tool.name === 'watch_pr_start')
-      assert.ok(start, '没注册 watch_pr_start')
+      assert.ok(start, 'watch_pr_start n’est pas enregistré')
       const out = JSON.parse(await start.execute({ repo: 'o/r', format: 'json' }))
       assert.equal(out.ok, true)
       assert.equal(out.id, 'pr:o/r#session-pr')
@@ -2460,7 +2460,7 @@ test('watch_pr_start 存 kind:pr 与 seenComments，并注册成 pr: 前缀', as
       assert.equal(state.watchers['pr:o/r#session-pr'].kind, 'pr')
       assert.deepEqual(state.watchers['pr:o/r#session-pr'].seenComments, {})
       assert.equal(state.watchers['pr:o/r#session-pr'].auditMode, 'subagent')
-      // 收尾：清掉定时器，别让测试进程吊着
+      // finalisation : nettoyer le minuteur, ne pas laisser le processus de test pendouiller
       const stop = tools.find((tool) => tool.name === 'watch_pr_stop')
       await stop.execute({ repo: 'o/r', delete: true })
     })
@@ -2470,7 +2470,7 @@ test('watch_pr_start 存 kind:pr 与 seenComments，并注册成 pr: 前缀', as
   }
 })
 
-test('watch_pr_start auditMode 非法值被拒', async () => {
+test('watch_pr_start refuse les valeurs invalides de auditMode', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2490,7 +2490,7 @@ test('watch_pr_start auditMode 非法值被拒', async () => {
       assert.match(out, /auditMode/)
       assert.match(out, /inline/)
       assert.match(out, /subagent/)
-      assert.equal(mod.__test.readState().watchers['pr:o/r#session-pr'], undefined, '非法参数不该落状态')
+      assert.equal(mod.__test.readState().watchers['pr:o/r#session-pr'], undefined, 'les paramètres invalides ne doivent pas atterrir dans l’état')
     })
   } finally {
     if (previousNoPoll === undefined) delete process.env.DSH_SUPERAGENT_NO_POLL
@@ -2499,12 +2499,12 @@ test('watch_pr_start auditMode 非法值被拒', async () => {
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Task 5 review 补测：Minor 3（watch_pr_status 零测试）、Minor 6（activeHours /
-// nextAt 早退）、Important 1c（截断改用 Gitee 真实形状）、wakeTimes 记账、
-// watch_pr_stop 的 URL 归一
+// Tests complémentaires de la review de la Task 5 : Minor 3 (watch_pr_status sans test), Minor 6 (activeHours /
+// sortie anticipée nextAt), Important 1c (troncature reformulée en vraie forme Gitee), journalisation wakeTimes,
+// normalisation d’URL de watch_pr_stop
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** 造一个「下一分钟」的活跃时段：现在必然不在窗口内，跨午夜也成立。 */
+/** Fabrique une plage active « la minute suivante » : maintenant est forcément hors fenêtre, et la traversée de minuit tient aussi. */
 function nextMinuteWindow() {
   const now = new Date()
   const start = (now.getHours() * 60 + now.getMinutes() + 1) % 1440
@@ -2512,16 +2512,16 @@ function nextMinuteWindow() {
   return fmt(start) + '-' + fmt((start + 1) % 1440)
 }
 
-test('pollPrOnce 单 PR 评论超过 10 条时截断消息但水位推进到最后一条（Gitee 形状）', async () => {
-  // GitHub 的 `comments(last:10)` 一次最多 10 条，产不出 12 条的截断形状；
-  // 这条路径只可能由 Gitee 触发（per_page=100 取回全部），所以用 Gitee provider。
+test('pollPrOnce : au-delà de 10 commentaires sur une seule PR, le message est tronqué mais le watermark avance jusqu’au dernier (forme Gitee)', async () => {
+  // le `comments(last:10)` de GitHub donne 10 au maximum d’un coup ; il ne produit pas la forme tronquée à 12 ;
+  // ce chemin ne peut être déclenché que par Gitee (per_page=100 récupère tout) : on utilise le provider Gitee.
   await withPrState(async () => {
     const mod = await prModule('truncate-gitee')
     const wake = fakeWake({ ok: true })
     const entry = prEntry({ provider: 'gitee', id: 'pr:gitee:o/r#session-pr' })
-    // 真实 Gitee 带 `direction=desc`：id 降序，最新一条在**首条**。
-    // 这里必须是降序 —— 曾经用升序 mock 把这个 bug 断言成「通过」了：
-    // 取末条拿到的是最旧 id，水位永远只前进一条，同一批评论每轮重报。
+    // le vrai Gitee ajoute `direction=desc` : id décroissants, le plus récent en **première position**.
+    // ici il faut absolument décroissant — un mock croissant avait autrefois fait « passer » ce bug :
+    // prendre le dernier donnait l’id le plus ancien ; le watermark n’avançait que d’un cran et le même lot de commentaires était re-signalé à chaque cycle.
     const comments = Array.from({ length: 12 }, (_, i) => ({
       id: String(12 - i),
       user: { login: 'alice' },
@@ -2543,67 +2543,67 @@ test('pollPrOnce 单 PR 评论超过 10 条时截断消息但水位推进到最�
     })
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { fetchImpl, selfLogin: 'me', wake })
     const text = wake.calls[0].text
-    assert.equal(text.split('评论者:').length - 1, 10, '一条消息最多列 10 条评论')
-    assert.match(text, /还有 2 条/, '其余要给出条数，不能静默丢掉')
-    assert.deepEqual(entry.seenComments, { 7: 10 }, '降序输入也要先按 id 升序排、再只推到展开的第 10 条')
+    assert.equal(text.split('评论者:').length - 1, 10, '10 commentaires au plus par message')
+    assert.match(text, /还有 2 条/, 'le reste doit donner son nombre ; impossible de le perdre en silence')
+    assert.deepEqual(entry.seenComments, { 7: 10 }, 'entrée décroissante : d’abord trier par id croissant, puis ne pousser que jusqu’au 10ᵉ déplié')
   })
 })
 
-test('pollPrOnce 不在活跃时段时早退：不发请求、不唤醒、不推水位', async () => {
+test('pollPrOnce hors plage active sort en avance : pas de requête, pas de réveil, pas d’avancée du watermark', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-active-hours')
     const wake = fakeWake({ ok: true })
     const entry = prEntry({ activeHours: nextMinuteWindow() })
     const deps = prDeps([{ number: 7, comments: [prComment(1, 'alice')] }])
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps, wake })
-    assert.equal(deps.calls.length, 0, '活跃时段外不该发 gh 请求')
-    assert.equal(wake.calls.length, 0, '活跃时段外不该唤醒')
-    assert.deepEqual(entry.seenComments, {}, '活跃时段外不推进水位')
+    assert.equal(deps.calls.length, 0, 'hors plage active : aucune requête gh')
+    assert.equal(wake.calls.length, 0, 'hors plage active : pas de réveil')
+    assert.deepEqual(entry.seenComments, {}, 'hors plage active : pas d’avancée du watermark')
     assert.equal(entry.deferReason, 'active-hours')
     assert.match(String(entry.lastDeferred), /不在活跃时段/)
-    // 顺带记住下一次窗口时间：enterActiveHoursDefer 必须写 nextAt，否则 tick 会立刻重试
-    assert.ok(entry.nextAt, '要排下一次')
+    // au passage, noter la prochaine heure de fenêtre : enterActiveHoursDefer doit écrire nextAt, sinon le tick réessaie immédiatement
+    assert.ok(entry.nextAt, 'la prochaine doit être planifiée')
   })
 })
 
-test('pollPrOnce 列表 gh 超时只等 ~30 秒重试，不进 30 分钟退避（PR #65 review Medium）', async () => {
+test('pollPrOnce : timeout gh sur la liste = attente d’environ 30 s puis retry, pas de backoff de 30 minutes (PR #65 review Medium)', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-gh-timeout')
     const entry = prEntry()
     mod.__test.writeState({ watchers: { [entry.id]: entry } })
-    // `run()` 超时时的真实形状：`resolve({ code: 'timeout', stdout, stderr })`
+    // forme réelle au timeout de `run()` : `resolve({ code: 'timeout', stdout, stderr })`
     const ghRun = async () => ({ code: 'timeout', stdout: '', stderr: '' })
     const before = Date.now()
-    // `pollPrOnce` 只改内存里的 entry，写盘由调用方（tick / runManualPoll）负责 ——
-    // 所以断言要看这个对象本身，回来再 readState 拿到的是上一轮的旧值。
+    // `pollPrOnce` ne modifie que l’entry en mémoire ; l’écriture disque revient à l’appelant (tick / runManualPoll) —
+    // l’assertion doit donc regarder cet objet lui-même ; un readState ensuite renvoie les anciennes valeurs du cycle précédent.
     const target = mod.__test.readState().watchers[entry.id]
     await mod.__test.pollPrOnce({ get: () => undefined }, target, 300_000, null, { ghRun, selfLogin: 'me' })
     const after = target
-    // 关键：超时不能算「仓库有问题」。以前它被 classifyGhError 归到 network 分类，
-    // 走 permanentBackoffMs / 指数退避，最长 30 分钟 —— 正是用户抱怨的「网络一抖就长时间不叫」。
-    assert.equal(Number(after.consecutiveFailures) || 0, 0, '超时不是失败，不该累加退避级数')
-    assert.equal(after.deferReason, 'timeout', '推迟原因要能区分超时和真报错')
-    assert.match(String(after.lastError), /超时/, '错误文案要说人话：' + after.lastError)
+    // clé : un timeout ne doit pas compter comme « problème de dépôt ». Auparavant, classifyGhError le classait en network,
+    // avec permanentBackoffMs / backoff exponentiel, jusqu’à 30 minutes — exactement ce que les utilisateurs plaignaient : « le réseau tremble et plus rien ne s’appelle pendant longtemps ».
+    assert.equal(Number(after.consecutiveFailures) || 0, 0, 'un timeout n’est pas un échec ; les niveaux de backoff ne doivent pas s’additionner')
+    assert.equal(after.deferReason, 'timeout', 'la raison de report doit distinguer le timeout des vraies erreurs')
+    assert.match(String(after.lastError), /超时/, 'le texte d’erreur doit parler en langage humain : ' + after.lastError)
     const waitMs = Date.parse(after.nextAt) - before
-    assert.ok(waitMs > 0 && waitMs <= 40_000, '只等 ~30 秒，不是 30 分钟：' + waitMs)
+    assert.ok(waitMs > 0 && waitMs <= 40_000, 'environ 30 s d’attente, pas 30 minutes : ' + waitMs)
   })
 })
 
-test('pollPrOnce 处于退避期时不发请求、不唤醒、不推水位', async () => {
+test('pollPrOnce en période de backoff : pas de requête, pas de réveil, pas d’avancée du watermark', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-backoff')
     const wake = fakeWake({ ok: true })
     const entry = prEntry({ nextAt: new Date(Date.now() + 60_000).toISOString() })
     const deps = prDeps([{ number: 7, comments: [prComment(1, 'alice')] }])
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps, wake })
-    assert.equal(deps.calls.length, 0, '退避期不碰 API')
-    assert.equal(wake.calls.length, 0, '退避期不唤醒')
-    assert.deepEqual(entry.seenComments, {}, '退避期不推进水位')
-    assert.equal(entry.consecutiveFailures || 0, 0, '退避不是新失败，不该累加')
+    assert.equal(deps.calls.length, 0, 'en backoff : l’API n’est pas touchée')
+    assert.equal(wake.calls.length, 0, 'en backoff : pas de réveil')
+    assert.deepEqual(entry.seenComments, {}, 'en backoff : pas d’avancée du watermark')
+    assert.equal(entry.consecutiveFailures || 0, 0, 'le backoff n’est pas un nouvel échec ; il ne doit pas s’additionner')
   })
 })
 
-test('pollPrOnce 唤醒成功记一次 wakeTimes（面板 used 才不是 0）', async () => {
+test('pollPrOnce : un réveil réussi journalise un wakeTimes (le « used » du panneau n’est alors pas 0)', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-waketimes')
     const wake = fakeWake({ ok: true })
@@ -2611,12 +2611,12 @@ test('pollPrOnce 唤醒成功记一次 wakeTimes（面板 used 才不是 0）', 
     const deps = prDeps([{ number: 7, comments: [prComment(1, 'alice')] }])
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps, wake })
     assert.equal(wake.calls.length, 1)
-    assert.equal(entry.wakeTimes.length, 1, '成功唤醒记一次')
-    assert.ok(Number.isFinite(entry.wakeTimes[0]), '记的是时间戳')
+    assert.equal(entry.wakeTimes.length, 1, 'un réveil réussi journalise une fois')
+    assert.ok(Number.isFinite(entry.wakeTimes[0]), 'ce qui est journalisé, c’est un horodatage')
   })
 })
 
-test('pollPrOnce busy / 投递失败 / 仅观察 都不记 wakeTimes', async () => {
+test('pollPrOnce : busy / échec de livraison / observation seule ne journalisent pas wakeTimes', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-waketimes-no')
     const rows = [{ number: 7, comments: [prComment(1, 'alice')] }]
@@ -2628,12 +2628,12 @@ test('pollPrOnce busy / 投递失败 / 仅观察 都不记 wakeTimes', async () 
       const entry = prEntry({ id: 'pr:o/r#' + tag, wakeTimes: [], ...over })
       const wake = fakeWake(result)
       await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...prDeps(rows), wake })
-      assert.deepEqual(entry.wakeTimes, [], tag + ' 不该算唤醒')
+      assert.deepEqual(entry.wakeTimes, [], tag + ' ne doit pas compter comme réveil')
     }
   })
 })
 
-test('watch_pr_status 只报 PR 守，输出水位与审计开关', async () => {
+test('watch_pr_status ne rapporte que les gardes PR, avec watermark et interrupteurs d’audit', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2648,7 +2648,7 @@ test('watch_pr_status 只报 PR 守，输出水位与审计开关', async () => 
         effect: (fn) => fn(),
         inject: () => {},
       })
-      // 直接写状态：一条 PR 守 + 一条 issue 守，status 只能报前者
+      // écrire directement l’état : une garde PR + une garde issue ; status ne doit rapporter que la première
       const state = mod.__test.readState()
       state.watchers = {
         'pr:o/r#session-pr': prEntry({ seenComments: { 7: 12, 9: 3 }, audit: true, auditMode: 'inline', wakeTimes: [Date.now()] }),
@@ -2656,21 +2656,21 @@ test('watch_pr_status 只报 PR 守，输出水位与审计开关', async () => 
       }
       mod.__test.writeState(state)
       const status = tools.find((tool) => tool.name === 'watch_pr_status')
-      assert.ok(status, '没注册 watch_pr_status')
+      assert.ok(status, 'watch_pr_status n’est pas enregistré')
       const view = JSON.parse(await status.execute({ format: 'json' }))
       assert.equal(view.schemaVersion, 1)
       assert.equal(view.session.id, 'session-pr')
-      assert.equal(view.session.used, 1, 'wakeTimes 里 1 次')
-      assert.equal(view.watchers.length, 1, 'issue 守不该出现')
+      assert.equal(view.session.used, 1, '1 fois dans wakeTimes')
+      assert.equal(view.watchers.length, 1, 'la garde issue ne doit pas apparaître')
       const w = view.watchers[0]
       assert.equal(w.id, 'pr:o/r#session-pr')
       assert.equal(w.kind, 'pr')
-      assert.equal(w.tracked, 2, '跟 2 个 PR')
+      assert.equal(w.tracked, 2, 'suit 2 PR')
       assert.deepEqual(w.seenComments, { 7: 12, 9: 3 })
       assert.equal(w.audit, true)
       assert.equal(w.auditMode, 'inline')
       assert.equal(w.intervalSec, 300)
-      // 文本模式：一行一条守
+      // mode texte : une ligne par garde
       const text = await status.execute({})
       assert.match(text, /o\/r → session-pr \| 每 300s \| 跟 2 个 PR/)
       assert.match(text, /审计=inline/)
@@ -2681,7 +2681,7 @@ test('watch_pr_status 只报 PR 守，输出水位与审计开关', async () => 
   }
 })
 
-test('watch_pr_status 没有 PR 守时给空视图', async () => {
+test('watch_pr_status renvoie une vue vide quand il n’y a pas de garde PR', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2708,7 +2708,7 @@ test('watch_pr_status 没有 PR 守时给空视图', async () => {
   }
 })
 
-test('watch_pr_stop 能用 gitee.com URL 停掉 start 建的守', async () => {
+test('watch_pr_stop peut arrêter par URL gitee.com la veille créée par start', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2723,16 +2723,16 @@ test('watch_pr_stop 能用 gitee.com URL 停掉 start 建的守', async () => {
         effect: (fn) => fn(),
         inject: () => {},
       })
-      // start 用 URL 建的守，id 是 pr:gitee:o/r#...；stop 也必须能用 URL 找到它
+      // la veille créée par start via URL a pour id pr:gitee:o/r#... ; stop doit aussi pouvoir la trouver par URL
       const state = mod.__test.readState()
       state.watchers = { 'pr:gitee:o/r#session-pr': prEntry({ id: 'pr:gitee:o/r#session-pr', provider: 'gitee' }) }
       mod.__test.writeState(state)
       const stop = tools.find((tool) => tool.name === 'watch_pr_stop')
-      assert.ok(stop, '没注册 watch_pr_stop')
-      // 注意必须带协议：不带协议时 parseRepoSpec 会把 `gitee.com` 当成 owner（既有行为），
-      // 那不是本用例要覆盖的东西。
+      assert.ok(stop, 'watch_pr_stop n’est pas enregistré')
+      // attention, le protocole est obligatoire : sans protocole, parseRepoSpec prend `gitee.com` pour owner (comportement existant),
+      // ce n’est pas ce que ce cas doit couvrir.
       const out = JSON.parse(await stop.execute({ repo: 'https://gitee.com/o/r', delete: true, format: 'json' }))
-      assert.equal(out.ok, true, 'URL 建的守必须能停掉')
+      assert.equal(out.ok, true, 'la veille créée par URL doit pouvoir être arrêtée')
       assert.equal(mod.__test.readState().watchers['pr:gitee:o/r#session-pr'], undefined)
     })
   } finally {
@@ -2741,58 +2741,58 @@ test('watch_pr_stop 能用 gitee.com URL 停掉 start 建的守', async () => {
   }
 })
 
-test('pollPrOnce 评论乱序时水位取最大 id（不依赖接口返回顺序）', async () => {
-  // GitHub 升序、Gitee 降序、分页拼接后可能整体乱序 —— 三种都不能让水位退回去
+test('pollPrOnce : commentaires en désordre, le watermark prend le plus grand id (indépendant de l’ordre de réponse de l’API)', async () => {
+  // GitHub croissant, Gitee décroissant, pagination assemblée potentiellement en désordre global — aucun des trois ne doit faire reculer le watermark
   await withPrState(async () => {
     const mod = await prModule('out-of-order')
     const wake = fakeWake({ ok: true })
     const entry = prEntry()
     const comments = [prComment(5, 'alice'), prComment(9, 'bob'), prComment(2, 'carol')]
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...prDeps([{ number: 7, comments }]), wake })
-    assert.deepEqual(entry.seenComments, { 7: 9 }, '取最大 id，不是末条 id')
+    assert.deepEqual(entry.seenComments, { 7: 9 }, 'prendre le plus grand id, pas l’id du dernier')
     assert.equal(wake.calls.length, 1)
   })
 })
 
-test('pollPrOnce 取不到当前账号时早退：不拉 PR、不唤醒、不推水位', async () => {
-  // self 为空时 Gitee 的 author 过滤会被跳过（返回仓库全部 open PR），
-  // 而「非本人」判定在 me='' 时恒真 —— 会指使会话去陌生人的 PR 下回评。
+test('pollPrOnce ne parvenant pas à obtenir le compte courant : sortie en avance, pas de PR récupérée, pas de réveil, pas d’avancée du watermark', async () => {
+  // quand self est vide, le filtre author de Gitee est sauté (toutes les PR open du dépôt reviennent),
+  // et le jugement « non-soi » est toujours vrai quand me='' — cela enverrait la session commenter les PR d’inconnus.
   await withPrState(async () => {
     const mod = await prModule('no-self')
     const wake = fakeWake({ ok: true })
     const entry = prEntry()
     const deps = prDeps([{ number: 7, comments: [prComment(1, 'alice')] }], { selfLogin: '' })
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps, wake })
-    assert.equal(deps.calls.length, 0, '认不出自己是谁就不该发请求')
-    assert.equal(wake.calls.length, 0, '不能唤醒')
-    assert.deepEqual(entry.seenComments, {}, '不推进水位')
+    assert.equal(deps.calls.length, 0, 'ne pas se reconnaître : aucune requête ne doit partir')
+    assert.equal(wake.calls.length, 0, 'pas de réveil')
+    assert.deepEqual(entry.seenComments, {}, 'pas d’avancée du watermark')
     assert.match(String(entry.lastError), /取不到当前账号/)
-    assert.ok(entry.consecutiveFailures > 0, '算一次失败，走退避')
+    assert.ok(entry.consecutiveFailures > 0, 'compter comme un échec, avec backoff')
   })
 })
 
-test('pollPrOnce 达到单守每小时上限时只记 defer，绝不动水位', async () => {
+test('pollPrOnce : limite horaire par veille atteinte, seul defer est journalisé ; le watermark ne bouge jamais', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-cap-watcher')
     const wake = fakeWake({ ok: true })
-    // 6 次都在最近一小时内 → 达到默认上限 6
+    // 6 fois toutes dans la dernière heure → limite par défaut 6 atteinte
     const recent = Array.from({ length: 6 }, (_, i) => Date.now() - i * 1000)
     const entry = prEntry({ wakeTimes: recent })
     const deps = prDeps([{ number: 7, comments: [prComment(1, 'alice')] }])
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps, wake })
-    assert.equal(wake.calls.length, 0, '到上限不唤醒')
-    assert.deepEqual(entry.seenComments, {}, '攒着不能等于丢掉')
+    assert.equal(wake.calls.length, 0, 'limite atteinte : pas de réveil')
+    assert.deepEqual(entry.seenComments, {}, 'accumuler ne doit pas vouloir dire jeter')
     assert.equal(entry.deferReason, 'cap-watcher')
     assert.match(String(entry.lastDeferred), /每小时最多唤醒 6 次/)
     assert.match(String(entry.lastDeferred), /攒 1 条/)
   })
 })
 
-test('pollPrOnce 达到会话级上限时只记 defer，绝不动水位', async () => {
+test('pollPrOnce : limite au niveau de la session atteinte, seul defer est journalisé ; le watermark ne bouge jamais', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-cap-session')
     const wake = fakeWake({ ok: true })
-    // 同会话另一条守已经用掉 12 次（默认 sessionMaxWakes=12）—— 会话级预算跨守累计
+    // une autre veille de la même session a déjà consommé 12 fois (sessionMaxWakes=12 par défaut) — le budget session se cumule entre les gardes
     const state = mod.__test.readState()
     state.watchers = {
       'pr:other/r#session-pr': prEntry({
@@ -2805,15 +2805,15 @@ test('pollPrOnce 达到会话级上限时只记 defer，绝不动水位', async 
     const entry = prEntry()
     const deps = prDeps([{ number: 7, comments: [prComment(1, 'alice')] }])
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps, wake })
-    assert.equal(wake.calls.length, 0, '会话预算用完不唤醒')
-    assert.deepEqual(entry.seenComments, {}, '水位不动')
+    assert.equal(wake.calls.length, 0, 'budget de session épuisé : pas de réveil')
+    assert.deepEqual(entry.seenComments, {}, 'le watermark ne bouge pas')
     assert.equal(entry.deferReason, 'cap-session')
     assert.match(String(entry.lastDeferred), /上限 12/)
   })
 })
 
-// watch_pr_ack：手动把某个 PR 的评论水位推到指定 id（「这条我看过了，别再叫我」）
-test('watch_pr_ack：显式 commentId 直接推水位，不调 API', async () => {
+// watch_pr_ack : pousser manuellement le watermark de commentaires d’une PR jusqu’à un id donné (« j’ai lu celle-ci, ne m’appelle plus »)
+test('watch_pr_ack : un commentId explicite pousse directement le watermark, sans appeler l’API', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2832,7 +2832,7 @@ test('watch_pr_ack：显式 commentId 直接推水位，不调 API', async () =>
       state.watchers = { 'pr:o/r#session-pr': prEntry({ seenComments: { 7: 3, 9: 5 } }) }
       mod.__test.writeState(state)
       const ack = tools.find((tool) => tool.name === 'watch_pr_ack')
-      assert.ok(ack, '没注册 watch_pr_ack')
+      assert.ok(ack, 'watch_pr_ack n’est pas enregistré')
       const out = JSON.parse(await ack.execute({ repo: 'o/r', pr: 7, commentId: 12, format: 'json' }))
       assert.equal(out.ok, true)
       assert.equal(out.pr, 7)
@@ -2840,7 +2840,7 @@ test('watch_pr_ack：显式 commentId 直接推水位，不调 API', async () =>
       assert.equal(out.seenCommentId, 12)
       assert.equal(out.moved, true)
       const after = mod.__test.readState().watchers['pr:o/r#session-pr']
-      assert.deepEqual(after.seenComments, { 7: 12, 9: 5 }, '只动指定 PR 的水位')
+      assert.deepEqual(after.seenComments, { 7: 12, 9: 5 }, 'seul le watermark de la PR indiquée bouge')
     })
   } finally {
     if (previousNoPoll === undefined) delete process.env.DSH_SUPERAGENT_NO_POLL
@@ -2848,7 +2848,7 @@ test('watch_pr_ack：显式 commentId 直接推水位，不调 API', async () =>
   }
 })
 
-test('watch_pr_ack：给更旧的 id 不回退（advanceSeen 只许前进）', async () => {
+test('watch_pr_ack : un id plus ancien ne fait pas reculer (advanceSeen ne recule pas)', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2870,7 +2870,7 @@ test('watch_pr_ack：给更旧的 id 不回退（advanceSeen 只许前进）', a
       const out = JSON.parse(await ack.execute({ repo: 'o/r', pr: 7, commentId: 5, format: 'json' }))
       assert.equal(out.ok, true)
       assert.equal(out.before, 12)
-      assert.equal(out.seenCommentId, 12, '仍停在 12，不回退')
+      assert.equal(out.seenCommentId, 12, 'reste à 12, sans recul')
       assert.equal(out.moved, false)
       assert.deepEqual(mod.__test.readState().watchers['pr:o/r#session-pr'].seenComments, { 7: 12 })
     })
@@ -2880,7 +2880,7 @@ test('watch_pr_ack：给更旧的 id 不回退（advanceSeen 只许前进）', a
   }
 })
 
-test('watch_pr_ack：省略 repo 且只有一条 PR 守时自动匹配', async () => {
+test('watch_pr_ack : repo omis et une seule veille PR, correspondance automatique', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2913,7 +2913,7 @@ test('watch_pr_ack：省略 repo 且只有一条 PR 守时自动匹配', async (
   }
 })
 
-test('watch_pr_ack：多条 PR 守没给 repo → 要求指定', async () => {
+test('watch_pr_ack : plusieurs gardes PR sans repo → demande de précision', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2947,7 +2947,7 @@ test('watch_pr_ack：多条 PR 守没给 repo → 要求指定', async () => {
   }
 })
 
-test('watch_pr_ack：没有 PR 守 → 报错', async () => {
+test('watch_pr_ack : aucune garde PR → erreur', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2973,7 +2973,7 @@ test('watch_pr_ack：没有 PR 守 → 报错', async () => {
   }
 })
 
-test('watch_pr_ack：不传 commentId 且拿不到最新 → 报错而不是瞎推', async () => {
+test('watch_pr_ack : sans commentId et sans accès au plus récent → erreur au lieu de pousser à l’aveugle', async () => {
   const previousNoPoll = process.env.DSH_SUPERAGENT_NO_POLL
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   try {
@@ -2992,11 +2992,11 @@ test('watch_pr_ack：不传 commentId 且拿不到最新 → 报错而不是瞎�
       state.watchers = { 'pr:o/r#session-pr': prEntry({ seenComments: { 7: 3 } }) }
       mod.__test.writeState(state)
       const ack = tools.find((tool) => tool.name === 'watch_pr_ack')
-      // offline 下 gh 返回的对象不是数组 → 拿不到最新评论 → 必须报错，不能把水位推到 undefined
+      // hors ligne, l’objet renvoyé par gh n’est pas un tableau → pas de dernier commentaire → une erreur est obligatoire ; le watermark ne doit pas être poussé à undefined
       const out = JSON.parse(await ack.execute({ repo: 'o/r', pr: 7, format: 'json' }))
       assert.equal(out.ok, false)
       assert.match(String(out.error), /最新评论/)
-      assert.deepEqual(mod.__test.readState().watchers['pr:o/r#session-pr'].seenComments, { 7: 3 }, '失败不动水位')
+      assert.deepEqual(mod.__test.readState().watchers['pr:o/r#session-pr'].seenComments, { 7: 3 }, 'en cas d’échec, le watermark ne bouge pas')
     })
   } finally {
     if (previousNoPoll === undefined) delete process.env.DSH_SUPERAGENT_NO_POLL
@@ -3004,7 +3004,7 @@ test('watch_pr_ack：不传 commentId 且拿不到最新 → 报错而不是瞎�
   }
 })
 
-test('pollPrOnce：Gitee 单个 PR 评论失败只跳过该 PR，其他 PR 照常叫醒（A2）', async () => {
+test('pollPrOnce : chez Gitee, l’échec commentaires d’une seule PR ne saute que cette PR ; les autres sont réveillées normalement (A2)', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-gitee-one-fail')
     const wake = fakeWake({ ok: true })
@@ -3020,14 +3020,14 @@ test('pollPrOnce：Gitee 单个 PR 评论失败只跳过该 PR，其他 PR 照�
       return { ok: false, status: 404, text: async () => '' }
     }
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { fetchImpl, wake, selfLogin: 'me' })
-    assert.equal(wake.calls.length, 1, 'PR#7 的 500 不该把 PR#8 的新评论一起拖住')
-    assert.match(wake.calls[0].text, /#8/, '叫醒消息必须指向 PR#8')
-    assert.deepEqual(entry.seenComments, { 8: 200 }, 'PR#7 的水位不许动，PR#8 推进到 200')
-    assert.equal(entry.consecutiveFailures, 0, '单个 PR 的错不该让整个 watcher 退避')
+    assert.equal(wake.calls.length, 1, 'le 500 de PR#7 ne doit pas traîner les nouveaux commentaires de PR#8')
+    assert.match(wake.calls[0].text, /#8/, 'le message de réveil doit pointer vers PR#8')
+    assert.deepEqual(entry.seenComments, { 8: 200 }, 'le watermark de PR#7 ne doit pas bouger ; PR#8 avance jusqu’à 200')
+    assert.equal(entry.consecutiveFailures, 0, 'l’erreur d’une seule PR ne doit pas mettre tout le watcher en backoff')
   })
 })
 
-test('pollPrOnce：Gitee 列表拿满一页（可能截断）时不剪水位（A4）', async () => {
+test('pollPrOnce : quand la liste Gitee remplit une page (troncature possible), le watermark n’est pas taillé (A4)', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-gitee-truncated')
     const wake = fakeWake({ ok: true })
@@ -3042,12 +3042,152 @@ test('pollPrOnce：Gitee 列表拿满一页（可能截断）时不剪水位（A
       return { ok: false, status: 404, text: async () => '' }
     }
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { fetchImpl, wake, selfLogin: 'me' })
-    assert.deepEqual(entry.seenComments, { 7: 10, 200: 20 }, '列表可能被截断时，离窗的 PR#200 水位必须保留（否则回窗后旧评论重报）')
-    assert.equal(wake.calls.length, 0, '没有新评论')
+    assert.deepEqual(entry.seenComments, { 7: 10, 200: 20 }, 'quand la liste peut être tronquée, le watermark de PR#200 hors fenêtre doit être préservé (sinon, au retour en fenêtre, les anciens commentaires sont re-signalés)')
+    assert.equal(wake.calls.length, 0, 'pas de nouveau commentaire')
   })
 })
 
-test('watch_pr_status：只返回本会话的 PR 守，不抖出别的会话（B8）', async () => {
+test('pollPrOnce : réponse GraphQL partielle (errors + nodes=[null]) — le watermark n’est pas taillé, la reprise ne re-signalera pas l’historique (#58)', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-graphql-partial')
+    const wake = fakeWake({ ok: true })
+    // watermark existant : PR#7 a lu le commentaire 14 (forme de projection, sans ligne obs — état légal de la v2 ;
+    // le migrateV1Watermark en tête de pollPrOnce le migrera en ligne obs legacy).
+    const entry = prEntry({ seenComments: { 7: 14 } })
+    // cycle 1 : charge exacte de l’issue #58 — errors non vides + nodes=[null] + hasNextPage=false.
+    // cycle 2 : réponse complète, toujours le seul commentaire 14 (déjà lu).
+    let round = 0
+    const restCalls = []
+    const ghRun = async (file, args) => {
+      const joined = (args || []).join(' ')
+      const rest = joined.match(/repos\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)\/comments/)
+      if (rest) {
+        // seul la première synchronisation (seenId=0) passe par le REST complet : s’il est appelé ici, c’est que le watermark a été taillé.
+        restCalls.push(Number(rest[3]))
+        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'alice' }, body: '旧评论', created_at: '2026-11-13T00:00:00Z' }]) }
+      }
+      round += 1
+      const payload = round === 1
+        ? { errors: [{ message: 'Could not resolve to a PullRequest.' }], data: { search: { nodes: [null], pageInfo: { hasNextPage: false } } } }
+        : { data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
+            number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+            headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+            comments: { nodes: [{ databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' }] },
+          }] } } }
+      return { code: 0, stderr: '', stdout: JSON.stringify(payload) }
+    }
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    // réponse partielle : la discipline « ce cycle ne taille pas le watermark » doit couvrir de la même façon les errors GraphQL (GitLab truncated l’a déjà).
+    assert.equal(entry.seenComments[7], 14, 'en réponse GraphQL partielle, le watermark de PR#7 doit être préservé (sinon la reprise re-signalera les anciens commentaires avec seenId=0)')
+    assert.ok((entry.events || []).some((event) => event.kind === 'defer'), 'un cycle en réponse partielle doit journaliser un événement defer (ce cycle ne taille pas le watermark)')
+    assert.equal(wake.calls.length, 0, 'réponse partielle sans liste exploitable : pas de réveil')
+    // cycle 2 : réponse complète, commentaire 14 déjà lu → pas de réveil, plus de passage par le REST complet de la première synchronisation.
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(wake.calls.length, 0, 'en reprise, les commentaires historiques ne doivent pas déclencher de réveil')
+    assert.deepEqual(restCalls, [], 'watermark préservé → ne pas repasser par la pagination REST complète de la première synchronisation')
+    assert.equal(entry.seenComments[7], 14, 'le watermark reste à 14')
+  })
+})
+
+test('pollPrOnce : troncature de la fenêtre de commentaires (commentsTruncated) — ce cycle ne taille pas le watermark, événement defer (#35)', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-comments-truncated')
+    const wake = fakeWake({ ok: true })
+    // watermark existant : PR#7 → 14, PR#8 → 20 (forme de projection ; le migrateV1Watermark en tête de pollPrOnce
+    // le migrera en lignes obs legacy).
+    const entry = prEntry({ seenComments: { 7: 14, 8: 20 } })
+    // charge : la liste elle-même est complète (hasNextPage=false, pas d’errors), mais la fenêtre de commentaires de PR#7 est
+    // tronquée par comments(last:100) (hasPreviousPage=true — il y a des commentaires plus anciens hors fenêtre),
+    // et PR#8 n’est pas dans la liste (fusionnée/fermée).
+    // avant #35 : listComplete ne regardait que hasNextPage → ce cycle était déclaré « complet » → la ligne de PR#8 était taillée →
+    // au retour de PR#8 en fenêtre, tous les anciens commentaires étaient re-signalés avec seenId=0 (bug de la même famille que #58).
+    const payload = { data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+      { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+        headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+        comments: { pageInfo: { hasPreviousPage: true }, nodes: [
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        ] },
+      },
+    ] } } }
+    const ghRun = async () => ({ code: 0, stderr: '', stdout: JSON.stringify(payload) })
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(entry.seenComments[8], 20, 'un cycle avec fenêtre de commentaires tronquée ne doit pas tailler le watermark de PR#8 hors fenêtre (#35)')
+    assert.ok((entry.events || []).some((event) => event.kind === 'defer'), 'un cycle avec fenêtre tronquée doit journaliser un événement defer (ce cycle ne taille pas le watermark)')
+    assert.equal(wake.calls.length, 0, 'la fenêtre ne contient que des commentaires lus : pas de réveil')
+
+    // variante : fenêtre tronquée + hasNextPage=true au niveau de la liste → de même, pas de taille du watermark, defer journalisé (avant #35,
+    // hasNextPage seul suffisait à déclencher ; ici on cloue l’invariance de la discipline dans la combinaison « signal de sous-liste + troncature de liste »).
+    const entry2 = prEntry({ seenComments: { 7: 14, 8: 20 } })
+    const payload2 = { data: { search: { pageInfo: { hasNextPage: true }, nodes: [
+      { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+        headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+        comments: { pageInfo: { hasPreviousPage: true }, nodes: [
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        ] },
+      },
+    ] } } }
+    await mod.__test.pollPrOnce({}, entry2, 300_000, null, {
+      ghRun: async () => ({ code: 0, stderr: '', stdout: JSON.stringify(payload2) }),
+      wake: fakeWake({ ok: true }), selfLogin: 'me',
+    })
+    assert.equal(entry2.seenComments[8], 20, 'hasNextPage + troncature de la fenêtre de commentaires : le watermark de PR#8 doit aussi être préservé')
+    assert.ok((entry2.events || []).some((event) => event.kind === 'defer'), 'la troncature combinée doit aussi journaliser un événement defer')
+  })
+})
+
+test('pollPrOnce : troncature de la fenêtre de revues (reviewsTruncated) — ce cycle ne taille pas le watermark, événement defer (#35)', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-reviews-truncated')
+    const wake = fakeWake({ ok: true })
+    const entry = prEntry({ seenComments: { 7: 14, 8: 20 } })
+    // charge : liste complète, fenêtre de commentaires complète, mais la fenêtre de revues de PR#7 est tronquée par reviews(last:5)
+    //(hasPreviousPage=true — il y a des revues plus anciennes hors fenêtre). La revue dans la fenêtre est émise par soi-même
+    //(filtre self) ; l’accent est mis sur « watermark préservé + defer », sans faire entrer de réveil.
+    const payload = { data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+      { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+        headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+        comments: { pageInfo: { hasPreviousPage: false }, nodes: [
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        ] },
+        reviews: { pageInfo: { hasPreviousPage: true }, nodes: [
+          { databaseId: 21, state: 'APPROVED', submittedAt: '2026-11-13T00:00:00Z', author: { login: 'me' }, comments: { totalCount: 0 } },
+        ] },
+      },
+    ] } } }
+    const ghRun = async () => ({ code: 0, stderr: '', stdout: JSON.stringify(payload) })
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(entry.seenComments[8], 20, 'un cycle avec fenêtre de revues tronquée ne doit pas tailler le watermark de PR#8 hors fenêtre (#35)')
+    assert.ok((entry.events || []).some((event) => event.kind === 'defer'), 'un cycle avec fenêtre de revues tronquée doit journaliser un événement defer (ce cycle ne taille pas le watermark)')
+    assert.equal(wake.calls.length, 0, 'une revue de soi-même ne déclenche pas de réveil')
+  })
+})
+
+test('pollPrOnce : liste complète (fenêtres de sous-listes complètes) — le watermark est taillé comme avant (contre-exemple #35)', async () => {
+  await withPrState(async () => {
+    const mod = await prModule('pr-complete-list')
+    const wake = fakeWake({ ok: true })
+    const entry = prEntry({ seenComments: { 7: 14, 8: 20 } })
+    // charge : liste complète + fenêtres commentaires/revues complètes (hasPreviousPage=false).
+    // contre-exemple : les signaux de troncature de #35 ne doivent pas malmener la « réponse complète » — la ligne de PR#8 hors fenêtre est taillée comme avant.
+    const payload = { data: { search: { pageInfo: { hasNextPage: false }, nodes: [
+      { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
+        headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
+        comments: { pageInfo: { hasPreviousPage: false }, nodes: [
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        ] },
+        reviews: { pageInfo: { hasPreviousPage: false }, nodes: [] },
+      },
+    ] } } }
+    const ghRun = async () => ({ code: 0, stderr: '', stdout: JSON.stringify(payload) })
+    await mod.__test.pollPrOnce({}, entry, 300_000, null, { ghRun, wake, selfLogin: 'me' })
+    assert.equal(entry.seenComments[8], undefined, 'la liste complète taille toujours le watermark de la PR hors fenêtre (comportement existant ; #35 ne doit pas le changer)')
+    assert.equal(entry.seenComments[7], 14, 'le watermark de PR#7 dans la fenêtre est préservé')
+    assert.ok(!(entry.events || []).some((event) => event.kind === 'defer'), 'la liste complète ne doit pas journaliser d’événement defer')
+    assert.equal(wake.calls.length, 0, 'pas de nouveau commentaire : pas de réveil')
+  })
+})
+
+test('watch_pr_status : ne renvoie que les gardes PR de cette session, sans débusquer celles des autres sessions (B8)', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-status-session')
     const tools = []
@@ -3069,13 +3209,13 @@ test('watch_pr_status：只返回本会话的 PR 守，不抖出别的会话（B
     const out = JSON.parse(await status.execute({ format: 'json' }))
     assert.equal(out.schemaVersion, 1)
     const ids = out.watchers.map((w) => w.id)
-    assert.deepEqual(ids, ['pr:o/r#session-a'], '别的会话的 PR 守不许出现')
+    assert.deepEqual(ids, ['pr:o/r#session-a'], 'les gardes PR des autres sessions ne doivent pas apparaître')
     assert.equal(out.session.id, 'session-a')
-    assert.ok(!JSON.stringify(out).includes('B 的私有目标'), '不许泄露别的会话的 goal')
+    assert.ok(!JSON.stringify(out).includes('B 的私有目标'), 'le goal d’une autre session ne doit pas fuiter')
   })
 })
 
-test('watch_ack：只有 PR 守时明确报「这是 PR 守」，不去改 issue 水位（B9）', async () => {
+test('watch_ack : quand il n’y a que des gardes PR, il dit clairement « c’est une garde PR » et ne va pas modifier le watermark issue (B9)', async () => {
   await withPrState(async () => {
     const mod = await prModule('ack-pr-only')
     const tools = []
@@ -3092,9 +3232,9 @@ test('watch_ack：只有 PR 守时明确报「这是 PR 守」，不去改 issue
     mod.__test.writeState(state)
     const ack = tools.find((tool) => tool.name === 'watch_ack')
     const out = JSON.parse(await ack.execute({ repo: 'o/r', numbers: 7, format: 'json' }))
-    assert.equal(out.ok, false, '只有 PR 守时 watch_ack 必须拒绝')
-    assert.match(String(out.error), /PR 守/, '错误要说清是 PR 守，而不是「没有守」')
-    assert.deepEqual(mod.__test.readState().watchers['pr:o/r#session-pr'].seenComments, { 7: 3 }, '不许把 PR 的评论水位写进 issue 水位')
+    assert.equal(out.ok, false, 'quand il n’y a que des gardes PR, watch_ack doit refuser')
+    assert.match(String(out.error), /PR 守/, 'l’erreur doit dire clairement qu’il s’agit d’une garde PR, pas « aucune veille »')
+    assert.deepEqual(mod.__test.readState().watchers['pr:o/r#session-pr'].seenComments, { 7: 3 }, 'le watermark de commentaires PR ne doit pas être écrit dans le watermark issue')
   })
 })
 
@@ -3137,13 +3277,13 @@ async function callIssueAck(tag, { sessionId = 'session-a', watchers, args = {} 
   return result
 }
 
-test('issue #54：同 repo 两会话只返回并推进 currentInitiator=A 的 ackLabel 与水位', async () => {
+test('issue #54 : deux sessions du même repo — seul le ackLabel et le watermark de currentInitiator=A sont renvoyés et avancés', async () => {
   const a = issueAckEntry({
     seen: { 54: '2026-01-01T00:00:00.000Z' },
     cursor: '2026-01-01T00:00:00.000Z',
     lastAcked: { numbers: ['1'], label: 'A:done', at: '2026-01-01T00:00:00.000Z' },
   })
-  // B 故意放在第一条：旧实现按 repo find 会错误选中它。
+  // B est placé exprès en première position : l’ancienne implémentation qui faisait find par repo le sélectionnait à tort.
   const b = issueAckEntry({
     id: 'o/r#session-b', sessionId: 'session-b', ackLabel: 'B:done',
     seen: { 54: '2026-02-01T00:00:00.000Z' },
@@ -3155,16 +3295,16 @@ test('issue #54：同 repo 两会话只返回并推进 currentInitiator=A 的 ac
     args: { repo: 'o/r' },
   })
   assert.equal(out.ok, true, JSON.stringify(out))
-  assert.equal(out.label, 'A:done', '返回标签必须来自 A，不得来自同 repo 的 B')
+  assert.equal(out.label, 'A:done', 'l’étiquette renvoyée doit venir de A, pas de B du même repo')
   const afterA = after.watchers[a.id]
-  assert.ok(afterA.obs['issue:54'].handled, 'A 的 obs 必须记录本次 ack 的 post-cursor')
+  assert.ok(afterA.obs['issue:54'].handled, 'l’obs de A doit journaliser le post-cursor de cet ack')
   assert.equal(afterA.obs['issue:54'].handled.at, out.at)
-  assert.equal(afterA.cursor, '2026-01-01T00:00:00.000Z', 'ack 只写本行，不抬全仓库共享的 cursor')
+  assert.equal(afterA.cursor, '2026-01-01T00:00:00.000Z', 'l’ack n’écrit que sa propre ligne ; il ne soulève pas le cursor partagé par tout le repo')
   assert.deepEqual(afterA.lastAcked, { numbers: ['54'], label: 'A:done', at: out.at })
-  assert.deepEqual(after.watchers[b.id], before.watchers[b.id], 'B 的 seen/cursor/lastAcked 等全部字段必须原样不变')
+  assert.deepEqual(after.watchers[b.id], before.watchers[b.id], 'tous les champs de B (seen/cursor/lastAcked etc.) doivent rester tels quels')
 })
 
-test('issue #54：无 live session 明确拒绝，不回退到第一条守', async () => {
+test('issue #54 : sans session vivante, refus explicite, pas de repli sur la première veille', async () => {
   const b = issueAckEntry({ id: 'o/r#session-b', sessionId: 'session-b', ackLabel: 'B:done' })
   const { out, before, after } = await callIssueAck('issue-54-no-session', {
     sessionId: null,
@@ -3173,10 +3313,10 @@ test('issue #54：无 live session 明确拒绝，不回退到第一条守', asy
   assert.equal(out.ok, false)
   assert.match(String(out.error), /no live session/)
   assert.match(String(out.error), /watch_ack/)
-  assert.deepEqual(after, before, '拒绝时任何会话的状态都不能变')
+  assert.deepEqual(after, before, 'au refus, l’état d’aucune session ne doit changer')
 })
 
-test('issue #54：省略 repo 且本会话有多条启用 issue 守时要求指定 repo', async () => {
+test('issue #54 : repo omis et plusieurs gardes issue actives dans cette session — le repo doit être précisé', async () => {
   const other = issueAckEntry({ id: 'o/other#session-b', repo: 'o/other', sessionId: 'session-b', ackLabel: 'B:done' })
   const one = issueAckEntry({ id: 'o/one#session-a', repo: 'o/one' })
   const two = issueAckEntry({ id: 'o/two#session-a', repo: 'o/two' })
@@ -3187,11 +3327,11 @@ test('issue #54：省略 repo 且本会话有多条启用 issue 守时要求指�
   assert.match(String(out.error), /repo/)
   assert.match(String(out.error), /o\/one/)
   assert.match(String(out.error), /o\/two/)
-  assert.doesNotMatch(String(out.error), /o\/other/, '歧义清单只列本会话的守')
-  assert.deepEqual(after, before, '歧义时不能静默推进第一条')
+  assert.doesNotMatch(String(out.error), /o\/other/, 'la liste d’ambiguïté ne liste que les veilles de cette session')
+  assert.deepEqual(after, before, 'en cas d’ambiguïté, la première ne doit pas être avancée en silence')
 })
 
-test('issue #54：其它会话的 PR 守不会触发本会话的 PR-only 提示', async () => {
+test('issue #54 : les gardes PR d’une autre session ne déclenchent pas le message PR-only de cette session', async () => {
   const otherPr = prEntry({ id: 'pr:o/r#session-b', sessionId: 'session-b', seenComments: { 54: 3 } })
   const { out, before, after } = await callIssueAck('issue-54-other-pr', {
     watchers: { [otherPr.id]: otherPr },
@@ -3200,11 +3340,11 @@ test('issue #54：其它会话的 PR 守不会触发本会话的 PR-only 提示'
   assert.equal(out.ok, false)
   assert.match(String(out.error), /本会话/)
   assert.match(String(out.error), /其它会话/)
-  assert.doesNotMatch(String(out.error), /PR 守/, '其它会话有 PR 守不代表本会话是 PR-only')
+  assert.doesNotMatch(String(out.error), /PR 守/, 'une autre session ayant des gardes PR ne rend pas cette session PR-only')
   assert.deepEqual(after, before)
 })
 
-test('issue #54：显式 repo 只有其它会话的守时明确报错且状态不动', async () => {
+test('issue #54 : repo explicite avec des gardes uniquement dans une autre session — erreur explicite et l’état ne bouge pas', async () => {
   const b = issueAckEntry({ id: 'o/r#session-b', sessionId: 'session-b', ackLabel: 'B:done' })
   const { out, before, after } = await callIssueAck('issue-54-other-repo', {
     watchers: { [b.id]: b },
@@ -3213,10 +3353,10 @@ test('issue #54：显式 repo 只有其它会话的守时明确报错且状态�
   assert.equal(out.ok, false)
   assert.match(String(out.error), /本会话/)
   assert.match(String(out.error), /其它会话/)
-  assert.deepEqual(after, before, '不得给 B 打标签或推进 B 的水位')
+  assert.deepEqual(after, before, 'ni étiquetage de B ni avancée de son watermark ne doivent être faits')
 })
 
-test('issue #54：远端 await 期间并发删除守，明确返回本地水位未推进的失败', async () => {
+test('issue #54 : suppression de la veille pendant l’await distant — renvoie clairement l’échec « watermark local non avancé »', async () => {
   await withPrState(async () => {
     const mod = await prModule('issue-54-ack-delete-race')
     const tools = []
@@ -3236,24 +3376,24 @@ test('issue #54：远端 await 期间并发删除守，明确返回本地水位�
     const ack = tools.find((tool) => tool.name === 'watch_ack')
     const stop = tools.find((tool) => tool.name === 'watch_stop')
 
-    // execute 在第一次 gh await 处让出；走真实 watch_stop 工具删除并写正式墓碑。
+    // execute cède au premier await gh ; la suppression passe par le vrai outil watch_stop et écrit une tombstone officielle.
     const pending = ack.execute({ repo: 'o/r', number: 54, format: 'json' })
     const stopped = JSON.parse(await stop.execute({ repo: 'o/r', delete: true, format: 'json' }))
     assert.equal(stopped.ok, true)
     assert.equal(stopped.deleted, true)
     const out = JSON.parse(await pending)
 
-    assert.equal(out.ok, false, '本地守已删除时不得把未结算的 ack 报成 ok:true')
+    assert.equal(out.ok, false, 'quand la veille locale est supprimée, un ack non soldé ne doit pas être rapporté comme ok:true')
     assert.match(String(out.error), /远端标签可能已写入/)
     assert.match(String(out.error), /本地水位未推进/)
     assert.match(String(out.error), /删除或替换/)
     const after = mod.__test.readState()
-    assert.deepEqual(after.watchers, {}, '并发删除不得被 ack 结算复活')
-    assert.equal(typeof after.deleted[original.id], 'string', '正式墓碑必须保留')
+    assert.deepEqual(after.watchers, {}, 'la suppression concurrente ne doit pas être ressuscitée par le solde de l’ack')
+    assert.equal(typeof after.deleted[original.id], 'string', 'la tombstone officielle doit être préservée')
   })
 })
 
-test('issue #54：删除并重建同 ID 守后，旧 ack 不得写入新世代', async () => {
+test('issue #54 : après suppression et reconstruction d’une veille de même ID, l’ancien ack ne doit pas écrire dans la nouvelle génération', async () => {
   await withPrState(async () => {
     const mod = await prModule('issue-54-ack-recreated')
     const tools = []
@@ -3281,7 +3421,7 @@ test('issue #54：删除并重建同 ID 守后，旧 ack 不得写入新世代',
   })
 })
 
-test('pollPrOnce：首次同步走 REST 全量拉评论，之后走列表自带的 comments（A3）', async () => {
+test('pollPrOnce : la première synchronisation récupère les commentaires en REST complet, ensuite c’est les comments embarqués dans la liste (A3)', async () => {
   await withPrState(async () => {
     const mod = await prModule('pr-a3-rest')
     const wake = fakeWake({ ok: true })
@@ -3290,22 +3430,22 @@ test('pollPrOnce：首次同步走 REST 全量拉评论，之后走列表自带�
     const entry = prEntry({ seenComments: {} })
     await mod.__test.pollPrOnce({}, entry, 300_000, null, deps)
     const firstRest = deps.calls.filter((c) => (c.args || []).join(' ').includes('issues/7/comments'))
-    assert.equal(firstRest.length, 1, '首次同步（seenId=0）必须走 REST 分页把评论拉全，否则更早的评论永久漏报')
+    assert.equal(firstRest.length, 1, 'la première synchronisation (seenId=0) doit tout récupérer via la pagination REST, sinon les commentaires plus anciens sont manquants pour toujours')
     assert.deepEqual(entry.seenComments, { 7: 101 })
     assert.equal(wake.calls.length, 1)
 
-    // 第二轮：水位已建，走列表里带回来的 comments，不再打 REST
+    // deuxième cycle : watermark déjà établi ; on utilise les comments embarqués dans la liste, plus de REST
     deps.calls.length = 0
     await mod.__test.pollPrOnce({}, entry, 300_000, null, deps)
     const secondRest = deps.calls.filter((c) => (c.args || []).join(' ').includes('issues/7/comments'))
-    assert.equal(secondRest.length, 0, '增量轮不该再打 REST')
-    assert.equal(wake.calls.length, 1, '没有新评论不重复叫醒')
+    assert.equal(secondRest.length, 0, 'un cycle incrémental ne doit plus taper le REST')
+    assert.equal(wake.calls.length, 1, 'pas de nouveau commentaire : pas de réveil en double')
   })
 })
 
-test('pollPrOnce：上一轮排队的唤醒先送出，本轮不按旧水位重复投递（A1）', async () => {
+test('pollPrOnce : le réveil mis en file au cycle précédent part d’abord ; ce cycle ne re-livre pas selon l’ancien watermark (A1)', async () => {
   await withPrState(async () => {
-    // WAKE_WINDOW_MS 在模块加载时读：用带 query 的新实例拿到 20ms 的合并窗口
+    // WAKE_WINDOW_MS est lu au chargement du module : une nouvelle instance avec query donne une fenêtre de fusion de 20 ms
     const previousWindow = process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS
     process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS = '20'
     const mod = await prModule('flush-before-read')
@@ -3313,7 +3453,7 @@ test('pollPrOnce：上一轮排队的唤醒先送出，本轮不按旧水位重�
     else process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS = previousWindow
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-    // 会话先忙后闲：忙时唤醒进队列，空闲后（下一轮开轮）flush 送出并推进水位
+    // la session est d’abord occupée puis libre : pendant l’occupation le réveil part en file ; une fois libre (début du cycle suivant), flush l’envoie et le watermark avance
     let busy = true
     const followed = []
     const ctx = {
@@ -3336,7 +3476,7 @@ test('pollPrOnce：上一轮排队的唤醒先送出，本轮不按旧水位重�
     }]
     const ghRun = async (file, args) => {
       const joined = (args || []).join(' ')
-      // 首次同步（seenId=0）走 REST 全量：必须回数组，否则被判「评论列表不是数组」
+      // la première synchronisation (seenId=0) passe par le REST complet : un tableau est obligatoire, sinon c’est jugé « la liste de commentaires n’est pas un tableau »
       if (joined.includes('/issues/7/comments')) {
         return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'someone' }, body: 'review 意见', created_at: '2026-11-13T00:00:00Z' }]) }
       }
@@ -3346,30 +3486,30 @@ test('pollPrOnce：上一轮排队的唤醒先送出，本轮不按旧水位重�
     const entry = prEntry()
     mod.__test.writeState({ watchers: { [entry.id]: entry } })
 
-    // 第一轮：会话忙 → 进队列，水位不动
+    // premier cycle : session occupée → mise en file, le watermark ne bouge pas
     await mod.__test.pollPrOnce(ctx, mod.__test.readState().watchers[entry.id], 300000, null, { ghRun, selfLogin: 'me' })
     await sleep(150)
     const afterFirst = mod.__test.readState().watchers[entry.id]
-    assert.equal(mod.__test.wakeQueueCount('session-pr'), 1, '忙时唤醒必须进队列')
-    assert.equal(afterFirst.seenComments[7], undefined, '忙时不能推进水位')
-    assert.equal(afterFirst.deferReason, 'busy', '忙时记 busy')
+    assert.equal(mod.__test.wakeQueueCount('session-pr'), 1, 'pendant l’occupation, le réveil doit partir en file')
+    assert.equal(afterFirst.seenComments[7], undefined, 'pendant l’occupation, le watermark ne doit pas avancer')
+    assert.equal(afterFirst.deferReason, 'busy', 'pendant l’occupation, busy est journalisé')
 
-    // 第二轮：会话空闲 → 开轮 flush 旧队列 → 送出 → 回调推进水位 → 本轮无新评论
+    // deuxième cycle : session libre → le début de cycle vide l’ancienne file → envoi → le callback fait avancer le watermark → aucun nouveau commentaire ce cycle
     busy = false
     await mod.__test.pollPrOnce(ctx, mod.__test.readState().watchers[entry.id], 300000, null, { ghRun, selfLogin: 'me' })
     await sleep(150)
     const afterSecond = mod.__test.readState().watchers[entry.id]
-    assert.equal(followed.length, 1, '同一条评论只能投递一次，实际投递了 ' + followed.length + ' 次')
-    assert.equal(afterSecond.seenComments[7], 14, '水位必须推进到 14')
+    assert.equal(followed.length, 1, 'le même commentaire ne doit être livré qu’une seule fois ; livré ' + followed.length + ' fois en réalité')
+    assert.equal(afterSecond.seenComments[7], 14, 'le watermark doit avancer jusqu’à 14')
     mod.__test.clearWakeQueues()
   })
 })
 
-test('pollPrOnce：主任务空闲但有子任务在跑时不唤醒（只记 defer，不动水位）', async () => {
+test('pollPrOnce : la tâche principale est inactive mais une sous-tâche tourne — pas de réveil (seul defer est journalisé, le watermark ne bouge pas)', async () => {
   await withPrState(async () => {
     const mod = await prModule('subagent-gate')
     const followed = []
-    // 主 agent 自己报告 idle（它的 status 不看子任务），但 sessionQuery 里还有两个 child 在跑。
+    // l’agent principal se déclare idle lui-même (son status ne regarde pas les sous-tâches), mais sessionQuery contient encore deux enfants en cours.
     const ctx = {
       get: (name) => {
         if (name === 'agents') {
@@ -3408,23 +3548,23 @@ test('pollPrOnce：主任务空闲但有子任务在跑时不唤醒（只记 def
 
     const entry = prEntry()
     mod.__test.writeState({ watchers: { [entry.id]: entry } })
-    // 直接驱动这个 entry 对象：落盘在 tick 的 finally 里做，单测拿内存里的那份断言。
+    // piloter directement cet objet entry : l’écriture disque se fait dans le finally du tick ; le test asserte sur la copie en mémoire.
     await mod.__test.pollPrOnce(ctx, entry, 300000, null, { ghRun, selfLogin: 'me' })
 
-    assert.equal(followed.length, 0, '子任务在跑时不能叫醒主任务')
-    assert.equal(entry.seenComments[7], undefined, '没叫醒就不能推进水位（否则评论会被当成已处理）')
-    assert.equal(entry.deferReason, 'busy', '记 busy，子任务结束后这轮自然重试')
-    assert.match(String(entry.lastDeferred), /2 个子任务/, '要写清为什么顺延')
+    assert.equal(followed.length, 0, 'tant qu’une sous-tâche tourne, la tâche principale ne doit pas être réveillée')
+    assert.equal(entry.seenComments[7], undefined, 'pas de réveil = pas d’avancée du watermark (sinon les commentaires seraient traités comme déjà pris en charge)')
+    assert.equal(entry.deferReason, 'busy', 'busy journalisé ; une fois la sous-tâche terminée, ce cycle réessaie naturellement')
+    assert.match(String(entry.lastDeferred), /2 个子任务/, 'il doit être écrit clairement pourquoi c’est reporté')
   })
 })
 
 
-test('pollPrOnce：running 的 grandchild 也拦住唤醒（review 实证 1）', async () => {
+test('pollPrOnce : un petit-enfant running bloque aussi le réveil (preuve de revue 1)', async () => {
   await withPrState(async () => {
     const mod = await prModule('grandchild')
     const followed = []
-    // 真实 catalog 每层只有直接 child：root → child-1 → grandchild-1。
-    // 只有 grandchild-1 是 live —— 只 observeSession(root) 会漏掉它。
+    // le catalog réel n’a que des enfants directs par niveau : root → child-1 → grandchild-1.
+    // seul grandchild-1 est live — observeSession(root) seul le manquerait.
     const catalogs = {
       'session-pr': [{ id: 'child-1', mode: 'subagent' }],
       'child-1': [{ id: 'grandchild-1', mode: 'subagent' }],
@@ -3466,14 +3606,14 @@ test('pollPrOnce：running 的 grandchild 也拦住唤醒（review 实证 1）',
     mod.__test.writeState({ watchers: { [entry.id]: entry } })
     await mod.__test.pollPrOnce(ctx, entry, 300000, null, { ghRun, selfLogin: 'me' })
 
-    assert.equal(followed.length, 0, 'grandchild 在跑时也不能插话（只看直接 child 会漏）')
-    assert.equal(entry.seenComments[7], undefined, '没叫醒就不能推进水位')
-    assert.equal(entry.deferReason, 'busy', 'grandchild 拒绝也要记 busy')
-    assert.match(String(entry.lastDeferred), /1 个子任务/, '要数到 grandchild')
+    assert.equal(followed.length, 0, 'tant que le petit-enfant tourne, il ne faut pas non plus s’interposer (ne regarder que les enfants directs le manquerait)')
+    assert.equal(entry.seenComments[7], undefined, 'pas de réveil = pas d’avancée du watermark')
+    assert.equal(entry.deferReason, 'busy', 'le refus du petit-enfant doit aussi journaliser busy')
+    assert.match(String(entry.lastDeferred), /1 个子任务/, 'il faut compter jusqu’au petit-enfant')
   })
 })
 
-test('pollPrOnce：已排队的唤醒在子任务仍在跑时不许发送（review 实证 2）', async () => {
+test('pollPrOnce : le réveil déjà mis en file ne doit pas partir tant que la sous-tâche tourne (preuve de revue 2)', async () => {
   const previousWindow = process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS
   process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS = '20'
   try {
@@ -3495,7 +3635,7 @@ test('pollPrOnce：已排队的唤醒在子任务仍在跑时不许发送（revi
       const ctx = {
         get: (name) => {
           if (name === 'agents') {
-            // 第一轮「会话忙」把消息排进队列；之后空闲下来，但子任务在跑。
+            // le premier cycle « session occupée » met le message en file ; ensuite la session se libère, mais la sous-tâche tourne.
             return { get: () => ({ status: agentStatus, followup: async (text) => { followed.push(text) } }) }
           }
           if (name === 'sessionQuery') {
@@ -3512,25 +3652,25 @@ test('pollPrOnce：已排队的唤醒在子任务仍在跑时不许发送（revi
 
       const entry = prEntry()
       mod.__test.writeState({ watchers: { [entry.id]: entry } })
-      // 第一轮：会话忙 → 队列里攒一条（合并窗口 20ms，要等 timer 触发）
+      // premier cycle : session occupée → un élément s’accumule dans la file (fenêtre de fusion 20 ms ; il faut attendre le timer)
       await mod.__test.pollPrOnce(ctx, entry, 300000, null, deps)
       await new Promise((resolve) => setTimeout(resolve, 80))
-      assert.equal(mod.__test.wakeQueueCount(entry.sessionId), 1, '第一轮应当入队')
+      assert.equal(mod.__test.wakeQueueCount(entry.sessionId), 1, 'le premier cycle doit mettre en file')
 
-      // 下一轮：会话空闲了，但子任务**仍在跑** —— 已排队的 flush 不能把消息发出去
+      // cycle suivant : la session est libre, mais la sous-tâche **tourne toujours** — le flush déjà mis en file ne doit pas envoyer le message
       agentStatus = 'idle'
       running = true
       await mod.__test.pollPrOnce(ctx, entry, 300000, null, deps)
       await new Promise((resolve) => setTimeout(resolve, 80))
-      assert.equal(followed.length, 0, '子任务还在跑时，排队的唤醒也不许发送')
-      assert.equal(entry.seenComments[7], undefined, '没发送就不能推进水位')
-      assert.equal(mod.__test.wakeQueueCount(entry.sessionId), 1, '队列必须保留，等子任务结束再送')
+      assert.equal(followed.length, 0, 'tant que la sous-tâche tourne, le réveil en file ne doit pas partir non plus')
+      assert.equal(entry.seenComments[7], undefined, 'pas d’envoi = pas d’avancée du watermark')
+      assert.equal(mod.__test.wakeQueueCount(entry.sessionId), 1, 'la file doit être conservée ; l’envoi attendra la fin de la sous-tâche')
 
-      // 子任务结束后：这条排队的消息终于能送出
+      // une fois la sous-tâche terminée : ce message en file peut enfin partir
       running = false
       await mod.__test.pollPrOnce(ctx, entry, 300000, null, deps)
       await new Promise((resolve) => setTimeout(resolve, 80))
-      assert.equal(followed.length, 1, '子任务结束后排队的那条必须送达')
+      assert.equal(followed.length, 1, 'une fois la sous-tâche terminée, celui qui était en file doit être livré')
     })
   } finally {
     if (previousWindow === undefined) delete process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS
@@ -3538,7 +3678,7 @@ test('pollPrOnce：已排队的唤醒在子任务仍在跑时不许发送（revi
   }
 })
 
-test('pollPrOnce：检查时空闲、发送前 child 启动 → 记 busy 不退避（review 实证 3）', async () => {
+test('pollPrOnce : inactive au moment du contrôle, l’enfant démarre avant l’envoi → busy journalisé, pas de backoff (preuve de revue 3)', async () => {
   const previousWindow = process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS
   process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS = '20'
   try {
@@ -3555,7 +3695,7 @@ test('pollPrOnce：检查时空闲、发送前 child 启动 → 记 busy 不退�
       }], { selfLogin: 'me' })
 
       const followed = []
-      // 第 1 次探针（pollPrOnce 的子任务闸）时空闲；第 2 次（合并窗口回调）时 child 已起。
+      // au 1ᵉʳ contrôle (la barrière de sous-tâches de pollPrOnce) : inactive ; au 2ᵉ (callback de la fenêtre de fusion) : l’enfant a démarré.
       let probes = 0
       const runningNow = () => probes > 1
       const ctx = {
@@ -3578,15 +3718,15 @@ test('pollPrOnce：检查时空闲、发送前 child 启动 → 记 busy 不退�
 
       const entry = prEntry()
       mod.__test.writeState({ watchers: { [entry.id]: entry } })
-      // 检查时空闲（入队），合并窗口 20ms 内 child 起来了
+      // au contrôle : inactive (mise en file) ; dans les 20 ms de la fenêtre de fusion, l’enfant démarre
       await mod.__test.pollPrOnce(ctx, entry, 300000, null, deps)
       await new Promise((resolve) => setTimeout(resolve, 80))
 
-      assert.equal(followed.length, 0, '合并窗口内起来的 child 也拦住发送')
-      assert.equal(entry.seenComments[7], undefined, '没发送就不能推进水位')
-      // 子任务拒绝走「忙」：消息进队列等下一轮，而不是当投递失败去退避
-      assert.equal(mod.__test.wakeQueueCount(entry.sessionId), 1, '要排队，不能丢')
-      assert.equal(Number(entry.consecutiveFailures) || 0, 0, '子任务在跑不是失败，不能退避')
+      assert.equal(followed.length, 0, 'l’enfant démarré dans la fenêtre de fusion bloque aussi l’envoi')
+      assert.equal(entry.seenComments[7], undefined, 'pas d’envoi = pas d’avancée du watermark')
+      // le refus de la sous-tâche passe par « occupé » : le message part en file pour le cycle suivant, au lieu d’être traité comme un échec de livraison avec backoff
+      assert.equal(mod.__test.wakeQueueCount(entry.sessionId), 1, 'il faut mettre en file, pas perdre')
+      assert.equal(Number(entry.consecutiveFailures) || 0, 0, 'une sous-tâche qui tourne n’est pas un échec ; pas de backoff')
     })
   } finally {
     if (previousWindow === undefined) delete process.env.DSH_SUPERAGENT_WAKE_WINDOW_MS
@@ -3594,36 +3734,36 @@ test('pollPrOnce：检查时空闲、发送前 child 启动 → 记 busy 不退�
   }
 })
 
-// ── 可信机器人白名单（取经官方 002-authorization 的 bot list）──────────────
-// 官方原话："A Source can list bots such as dependabot[bot] whose messages may become
-// inferred candidates." —— 「哪些机器人值得听」是显式名单，不是「机器人一律不看」。
-// 我们原来只有 skipBots 一刀切：开着它，dependabot 的安全更新 PR 一起被跳过；
-// 关掉它，所有机器人噪音全进来。没有中间档。
-test('filterReason：白名单里的机器人不受 skipBots 影响，其余照旧', () => {
+// ── liste de confiance des bots (d’après la bot list officielle 002-authorization)──────────────
+// Texte officiel : « A Source can list bots such as dependabot[bot] whose messages may become
+// inferred candidates.» — « quels bots écouter » est une liste explicite, pas « on ne regarde aucun bot ».
+// nous n’avions d’abord que skipBots en couperet : activé, il sautait aussi les PR de mise à jour sécurité de dependabot ;
+// désactivé, tout le bruit des bots entrait. Pas de terme moyen.
+test('filterReason : les bots de la liste de confiance ne sont pas affectés par skipBots ; les autres, comme avant', () => {
   const dep = { number: 1, user: { login: 'dependabot[bot]', type: 'Bot' }, state: 'open', labels: [] }
   const other = { number: 2, user: { login: 'random-bot[bot]', type: 'Bot' }, state: 'open', labels: [] }
 
-  // 没有白名单 → 与旧行为完全一致（一刀切）
+  // sans liste de confiance → exactement l’ancien comportement (couperet)
   assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: [] }), '机器人')
-  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS }), '机器人', '缺省值必须等于旧行为')
+  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS }), '机器人', 'la valeur par défaut doit égaler l’ancien comportement')
 
-  // 白名单命中 → 放行
+  // hit dans la liste de confiance → laisser passer
   assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), null)
-  // 白名单不命中 → 仍然跳过（不能因为开了白名单就把所有机器人都放进来）
+  // pas de hit dans la liste → toujours sauter (ne pas tout ouvrir aux bots parce qu’une liste existe)
   assert.equal(filterReason(other, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), '机器人')
 
-  // 容错：@ 前缀、大小写
-  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: ['@dependabot[bot]'] }), null, '带 @ 前缀也要认')
-  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: ['Dependabot[bot]'] }), null, '大小写不敏感')
+  // tolérance : préfixe @, casse
+  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: ['@dependabot[bot]'] }), null, 'avec le préfixe @, il doit aussi être reconnu')
+  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: ['Dependabot[bot]'] }), null, 'insensible à la casse')
 
-  // 人类作者不受这条影响
+  // les auteurs humains ne sont pas affectés par ceci
   const human = { number: 3, user: { login: 'alice', type: 'User' }, state: 'open', labels: [] }
   assert.equal(filterReason(human, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), null)
 })
 
-test('filterReason：白名单不能绕过其它过滤条件（它不是万能钥匙）', () => {
+test('filterReason : la liste de confiance ne contourne pas les autres filtres (ce n’est pas un passe-partout)', () => {
   const depDraft = { number: 1, draft: true, user: { login: 'dependabot[bot]', type: 'Bot' }, state: 'open', labels: [] }
-  // 草稿过滤仍然生效：白名单只解「机器人」这一条
+  // le filtre brouillon reste actif : la liste de confiance ne débloque que la clause « bot »
   assert.equal(filterReason(depDraft, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), '草稿 PR')
 
   const depClosed = { number: 1, user: { login: 'dependabot[bot]', type: 'Bot' }, state: 'closed', labels: [] }
@@ -3633,22 +3773,22 @@ test('filterReason：白名单不能绕过其它过滤条件（它不是万能�
   assert.equal(filterReason(depIgnored, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'], ignoreLabels: ['wontfix'] }), '排除标签: wontfix')
 })
 
-// normalizeFilters 会**丢弃未知字段** —— 新加的配置项如果忘了在这里登记，
-// 用户填了也会被静默吞掉（本项目踩过一次：字段加在 DEFAULT_FILTERS 但没进 normalize）。
-test('normalizeFilters：trustedBots 必须被保留并剥掉 @ 前缀', () => {
+// normalizeFilters **jette les champs inconnus** — une option de config nouvellement ajoutée et non enregistrée ici,
+// sera avalée en silence même si l’utilisateur la remplit (déjà vécu ici : champ ajouté à DEFAULT_FILTERS mais absent de normalize).
+test('normalizeFilters : trustedBots doit être préservé et débarrassé du préfixe @', () => {
   assert.deepEqual(normalizeFilters({ trustedBots: ['@dependabot[bot]', 'renovate[bot]'] }).trustedBots,
     ['dependabot[bot]', 'renovate[bot]'])
-  assert.deepEqual(normalizeFilters({}).trustedBots, [], '不填时是空数组（等于旧的一刀切行为）')
-  assert.deepEqual(normalizeFilters({ trustedBots: 'not-an-array' }).trustedBots, [], '异形输入不能炸')
+  assert.deepEqual(normalizeFilters({}).trustedBots, [], 'quand rien n’est rempli, tableau vide (= l’ancien comportement couperet)')
+  assert.deepEqual(normalizeFilters({ trustedBots: 'not-an-array' }).trustedBots, [], 'une entrée de forme bizarre ne doit pas faire exploser')
 })
 
-// ── 正则护栏（双盲 A 组实测：旧判据被一层括号绕过，宿主冻结 90 秒）──────────
-// 旧判据是正则套正则：/\([^)]*[+*][^)]*\)[+*]/，而 [^)]* 不能跨右括号 ——
-// 所以 `((a+))+b`、`(?:(a+))+b` 整体逃过检查，原生正则实测跑 90 秒，
-// 期间宿主事件循环 0 次触发（所有会话一起停摆）。
-// 同时旧判据把 `(feat|fix)+` 这类安全写法一刀切掉 —— 两个方向都错。
-test('isUnsafePattern：多包一层括号不能绕过护栏，安全交替必须放行', () => {
-  // 危险：全部必须拒绝（括号层数不设限）
+// ── rampe de protection des regex (mesure du groupe A en double aveugle : l’ancien critère contourné par une couche de parenthèses, l’hôte gelé 90 secondes)──────────
+// l’ancien critère était une regex dans une regex : /\([^)]*[+*][^)]*\)[+*]/, et [^)]* ne peut pas franchir la parenthèse fermante —
+// ainsi `((a+))+b` et `(?:(a+))+b` échappaient entièrement au contrôle ; mesuré, la regex native tournait 90 secondes,
+// pendant que la boucle d’événements de l’hôte se déclenchait 0 fois (toutes les sessions à l’arrêt ensemble).
+// et l’ancien critère taillait d’un même geste les écritures sûres comme `(feat|fix)+` — erreur dans les deux sens.
+test('isUnsafePattern : une couche de parenthèses de plus ne contourne pas la rampe ; les alternances sûres doivent passer', () => {
+  // dangereux : tout doit être refusé (nombre de couches de parenthèses illimité)
   const dangerous = [
     ['(a+)+b', 'nested-quantifier'],
     ['(a*)*', 'nested-quantifier'],
@@ -3660,78 +3800,78 @@ test('isUnsafePattern：多包一层括号不能绕过护栏，安全交替必�
   ]
   for (const [pat, reason] of dangerous) {
     const got = isUnsafePattern(pat)
-    assert.ok(got, '必须拒绝但放过了：' + pat)
-    assert.equal(got.reason, reason, '拒绝原因不对：' + pat)
+    assert.ok(got, 'doit être refusé mais a été laissé passer : ' + pat)
+    assert.equal(got.reason, reason, 'mauvaise raison de refus : ' + pat)
   }
-  // 嵌套层的风险交替，被量化后一样会爆：`((a|a))+b` 外层组自己没写 |，
-  // 风险在里层 —— 只要被量化就必须拒绝（原因标签可以是两者之一，行为一致即可）。
+  // l’alternance à risque dans une couche imbriquée explose aussi une fois quantifiée : dans `((a|a))+b`, le groupe externe n’écrit pas | lui-même,
+  // le risque est dans la couche interne — dès qu’elle est quantifiée, le refus est obligatoire (l’étiquette de raison peut être l’une ou l’autre ; l’essentiel est que le comportement soit cohérent).
   for (const pat of ['((a|a))+b', '(((a|a)))+b']) {
     const got = isUnsafePattern(pat)
-    assert.ok(got, '嵌套风险交替必须拒绝：' + pat)
+    assert.ok(got, 'l’alternance à risque imbriquée doit être refusée : ' + pat)
   }
-  // 安全：这些原生正则 1ms 跑完，不能误伤（旧判据会把带 | 的全部拒掉）
+  // sûr : ces regex natives finissent en 1 ms ; elles ne doivent pas être touchées à tort (l’ancien critère refusait tout ce qui contenait |)
   for (const pat of ['^repo:acme/', '(a|b)?c', '(hotfix|urgent)', '(p1|p2)+', '(feat|fix)+', '(feat|fix):\\s*(add|remove)']) {
-    assert.equal(isUnsafePattern(pat), null, '安全写法被误伤：' + pat)
+    assert.equal(isUnsafePattern(pat), null, 'écriture sûre touchée à tort : ' + pat)
   }
 })
 
-// H3（双盲 A 组实测）：漏写 match 的规则原来会变成空正则 → 匹配一切，
-// 而且 targetSessionId 非空所以不进收件箱，用户看到「一切正常」。
-test('resolveTarget：pattern 规则漏写 match 必须跳过，不能变成全匹配', () => {
+// H3 (mesure du groupe A en double aveugle) : une règle sans match écrit devenait une regex vide → correspond à tout,
+// et comme targetSessionId est non vide, elle n’entre pas dans la boîte de réception ; l’utilisateur voit « tout va bien ».
+test('resolveTarget : une règle pattern sans match écrit doit être sautée, elle ne doit pas devenir une correspondance totale', () => {
   for (const bad of [undefined, null, 0, '', '   ']) {
     const r = resolveTarget({
       subject: 'channel:slack msg-999', candidates: ['A'],
       rules: [{ kind: 'pattern', match: bad, sessionId: 'A' }],
     })
-    assert.equal(r.targetSessionId, null, '漏写 match 不能路由到任何会话：' + String(bad))
+    assert.equal(r.targetSessionId, null, 'le match manquant ne doit router vers aucune session : ' + String(bad))
     assert.equal(r.reason, 'unrouted')
     assert.ok(Array.isArray(r.skipped) && r.skipped[0].reason === 'missing-match',
-      '必须留下「缺匹配式」的原因：' + JSON.stringify(r.skipped))
+      'la raison « motif de correspondance manquant » doit être laissée : ' + JSON.stringify(r.skipped))
   }
 })
 
-// H4：被护栏拒绝的规则要能解释，否则用户会去改一条本来正确的规则。
-test('resolveTarget：被护栏拒绝的规则必须留下原因', () => {
+// H4 : une règle refusée par la rampe doit être explicable, sinon l’utilisateur va modifier une règle qui était correcte.
+test('resolveTarget : une règle refusée par la rampe doit laisser une raison', () => {
   const r = resolveTarget({
     subject: 'x', candidates: ['S1'],
     rules: [{ kind: 'pattern', match: '((a+))+b', sessionId: 'S1' }],
   })
   assert.equal(r.reason, 'unrouted')
-  assert.equal(r.skipped[0].reason, 'nested-quantifier', '要说清是哪个形态被拒')
+  assert.equal(r.skipped[0].reason, 'nested-quantifier', 'il doit être dit quelle forme a été refusée')
 })
 
-// ── 收件箱超限截断（双盲 A 组实测：截断方向反了，50 条新事件被过期快照整批挤掉）──
-// mergeUnrouted 的调用是 mergeUnrouted(disk, state)：盘上在前、调用方快照在后。
-// 原来写 `out.slice(out.length - MAX)` —— 保留拼接顺序的**后段**，
-// 于是总长超限时保下来的是「调用方那份可能过期的快照」，盘上更新的整批被扔。
-// 这与「没命中规则的事件不会静默丢弃」直接冲突，也会在真机上发生：
-// 面板点「添加守」时要 await precheckRepo（真实 gh api，最长 10 秒），
-// 那几秒里进收件箱的事件全部消失。
-test('mergeUnrouted：超限时按时间丢最旧，不能把盘上更新的事件整批挤掉', async () => {
+// ── troncature au-delà de la boîte de réception (mesure du groupe A en double aveugle : direction inversée, 50 nouveaux événements éjectés d’un bloc par un snapshot périmé)──
+// l’appel de mergeUnrouted est mergeUnrouted(disk, state) : le disque d’abord, le snapshot de l’appelant ensuite.
+// c’écrivait `out.slice(out.length - MAX)` — on conservait le **segment final** de l’assemblage,
+// si bien qu’au-delà de la longueur totale, ce qui était conservé, c’était « le snapshot potentiellement périmé de l’appelant » ; le bloc plus récent sur le disque était jeté.
+// cela contredit directement « les événements sans règle correspondante ne sont pas silencieusement jetés », et cela se produit en vrai :
+// cliquer « ajouter une veille » dans le panneau met en attente precheckRepo (vrai gh api, jusqu’à 10 s),
+// et les événements entrant dans la boîte de réception pendant ces secondes disparaissent tous.
+test('mergeUnrouted : au-delà de la limite, jeter le plus ancien par le temps ; ne pas éjecter d’un bloc les événements plus récents sur le disque', async () => {
   const { mergeUnrouted } = await import('../lib/index.js').then((m) => m.__test)
   const mk = (tag, n, base) => Array.from({ length: n }, (_, i) => ({
     at: new Date(Date.parse(base) + i * 1000).toISOString(),
     subject: tag + i, reason: 'unrouted', seenCount: 1,
   }))
-  // 盘上：50 条「较新」；调用方快照：50 条「更旧」
+  // disque : 50 « plus récents » ; snapshot de l’appelant : 50 « plus anciens »
   const disk = mk('NEW', 50, '2026-01-01T05:00:00Z')
   const stale = mk('OLD', 50, '2026-01-01T00:00:00Z')
   const merged = mergeUnrouted(disk, stale)
-  assert.equal(merged.length, 50, '不能超过上限')
+  assert.equal(merged.length, 50, 'ne doit pas dépasser la limite')
   const newKept = merged.filter((r) => r.subject.startsWith('NEW')).length
   const oldKept = merged.filter((r) => r.subject.startsWith('OLD')).length
-  assert.equal(newKept, 50, '盘上较新的 50 条必须全部保留，实际留下 ' + newKept)
-  assert.equal(oldKept, 0, '过期快照不该挤掉更新的，实际留下 ' + oldKept)
-  // 反过来也要对：盘上旧、快照新 —— 该留快照的（它才是更新的）
+  assert.equal(newKept, 50, 'les 50 plus récents sur le disque doivent tous être conservés ; conservés en réalité ' + newKept)
+  assert.equal(oldKept, 0, 'un snapshot périmé ne doit pas éjecter les plus récents ; conservés en réalité ' + oldKept)
+  // l’inverse aussi doit être juste : disque ancien, snapshot récent — c’est le snapshot qu’il faut garder (c’est lui le plus récent)
   const merged2 = mergeUnrouted(stale, disk)
-  assert.equal(merged2.filter((r) => r.subject.startsWith('NEW')).length, 50, '方向无关：永远留最新的')
+  assert.equal(merged2.filter((r) => r.subject.startsWith('NEW')).length, 50, 'indépendant de la direction : toujours garder les plus récents')
 })
 
-// ── 崩溃残留锁（双盲 A 组实测：单次 writeState 阻塞 35.6 秒，事件循环完全冻结）──
-// 进程被 kill / OOM / 断电会留下锁文件。旧实现先空转满 600 次重试（约 36 秒）
-// 才在循环里判断「超过 60 秒可以回收」—— 而超龄的锁本来第一眼就该收掉。
-// 期间 10ms 心跳应触发 3560 次、实际 0 次：整个宿主所有会话一起停摆。
-test('状态写锁：超龄的残留锁必须立刻回收，不能空转几十秒', async () => {
+// ── verrous résiduels de crash (mesure du groupe A en double aveugle : un writeState bloquait 35,6 s, boucle d’événements entièrement gelée)──
+// un processus tué / OOM / coupure de courant laisse un fichier de verrou. L’ancienne implémentation faisait d’abord 600 retries à vide (~36 s)
+// avant de juger dans la boucle « au-delà de 60 s, recyclable » — or un verrou trop âgé devrait être repris au premier coup d’œil.
+// pendant ce temps, le battement de 10 ms aurait dû se déclencher 3560 fois, 0 fois en réalité : tout l’hôte, toutes les sessions à l’arrêt ensemble.
+test('verrou d’écriture d’état : un verrou résiduel trop âgé doit être recyclé immédiatement, pas de demi-minutes à vide', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync, utimesSync, mkdirSync, existsSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -3741,7 +3881,7 @@ test('状态写锁：超龄的残留锁必须立刻回收，不能空转几十�
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
   const mod = await import('../lib/index.js?lock-stale=' + Date.now())
-  // 造一把 5 分钟前的残留锁
+  // fabriquer un verrou résiduel d’il y a 5 minutes
   const lockPath = join(dir, 'watchers.json.lock')
   writeFileSync(lockPath, 'stale-owner')
   const old = new Date(Date.now() - 5 * 60 * 1000)
@@ -3749,42 +3889,42 @@ test('状态写锁：超龄的残留锁必须立刻回收，不能空转几十�
   const t0 = Date.now()
   mod.__test.writeState({ watchers: {} })
   const ms = Date.now() - t0
-  assert.ok(ms < 3000, '超龄锁应秒级回收，实际耗时 ' + ms + 'ms（旧版约 35 秒）')
-  // 写完之后锁必须已被释放，不能留残留
-  assert.equal(existsSync(lockPath), false, '自己持有的锁在 finally 里应被清掉')
+  assert.ok(ms < 3000, 'un verrou trop âgé doit être recyclé à la seconde ; temps réel ' + ms + 'ms (l’ancienne version ~35 s)')
+  // une fois l’écriture terminée, le verrou doit avoir été libéré ; pas de résidu
+  assert.equal(existsSync(lockPath), false, 'le verrou que l’on tient doit être nettoyé dans le finally')
 })
 
-// ── 手改 filters 的容错（双盲 A 组 M3）──────────────────────────────
-// `watchers.json` 是**人会手改**的文件（lib/index.js 注释自己这么写）。
-// `normalizeFilters` 对任何输入都不抛，但**读盘路径不经过它** ——
-// 所以有人把 `labels: ["p1"]` 写成 `labels: "p1"` 时，整轮轮询抛 TypeError，
-// 面板显示「异常：(arr || []).map is not a function」，用户完全不知道是自己改错了。
-test('filterReason：filters 被手改成异形时不能抛，字符串按逗号拆', () => {
+// ── tolérance aux filters modifiés à la main (M3 du groupe A en double aveugle)──────────────────────────────
+// `watchers.json` est un fichier que **les humains modifient à la main** (le commentaire de lib/index.js le dit lui-même).
+// `normalizeFilters` ne lève pour aucune entrée, mais **le chemin de lecture disque ne passe pas par lui** —
+// si quelqu’un écrit `labels: "p1"` au lieu de `labels: ["p1"]`, tout le cycle de sondage lève une TypeError,
+// le panneau affiche « anomalie : (arr || []).map is not a function » ; l’utilisateur ne devine pas que c’est lui qui a mal modifié.
+test('filterReason : des filters modifiés à la main en forme bizarre ne doivent pas lever ; les chaînes se décomposent par virgules', () => {
   const item = { number: 1, user: { login: 'alice', type: 'User' }, state: 'open', labels: [] }
   const run = (extra) => {
     try { return { ok: true, value: filterReason(item, { ...DEFAULT_FILTERS, ...extra }) } }
     catch (e) { return { ok: false, error: String(e && e.message) } }
   }
-  // 字符串必须被当成「一个标签」或「逗号分隔的多个标签」，不能抛
+  // la chaîne doit être traitée comme « un label » ou « plusieurs labels séparés par des virgules » ; pas d’exception
   const s1 = run({ labels: 'p1' })
-  assert.ok(s1.ok, 'labels 是字符串时不能抛：' + s1.error)
-  assert.equal(s1.value, '不在标签白名单: p1', '字符串要能被正确解释成白名单')
+  assert.ok(s1.ok, 'labels en chaîne ne doit pas lever : ' + s1.error)
+  assert.equal(s1.value, '不在标签白名单: p1', 'la chaîne doit être correctement interprétée comme liste de confiance')
   const s2 = run({ ignoreLabels: 'wontfix' })
-  assert.ok(s2.ok, 'ignoreLabels 是字符串时不能抛：' + s2.error)
+  assert.ok(s2.ok, 'ignoreLabels en chaîne ne doit pas lever : ' + s2.error)
   const s3 = run({ allowAuthors: '@alice' })
-  assert.ok(s3.ok, 'allowAuthors 是字符串时不能抛：' + s3.error)
-  // 数组行为必须完全不变
+  assert.ok(s3.ok, 'allowAuthors en chaîne ne doit pas lever : ' + s3.error)
+  // le comportement tableau doit rester exactement le même
   assert.equal(run({ labels: ['p1'] }).value, '不在标签白名单: p1')
-  // 空/异形一律当没配，不抛
+  // vide / forme bizarre : traité comme non configuré, sans lever
   for (const v of [null, undefined, 123, {}, []]) {
     const r = run({ labels: v, ignoreLabels: v, allowAuthors: v })
-    assert.ok(r.ok, '异形值不能抛：' + String(v) + ' → ' + r.error)
-    assert.equal(r.value, null, '当没配处理：' + String(v))
+    assert.ok(r.ok, 'une valeur de forme bizarre ne doit pas lever : ' + String(v) + ' → ' + r.error)
+    assert.equal(r.value, null, 'traité comme non configuré : ' + String(v))
   }
 })
 
-// ── 状态文件不该被内部错误污染（双盲 A 组 M5 / M4）──────────────────
-test('writeState：writeError 不能被序列化进状态文件', async () => {
+// ── le fichier d’état ne doit pas être pollué par des erreurs internes (M5 / M4 du groupe A en double aveugle)──────────────────
+test('writeState : writeError ne doit pas être sérialisé dans le fichier d’état', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { readFileSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -3793,25 +3933,25 @@ test('writeState：writeError 不能被序列化进状态文件', async () => {
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
   const mod = await import('../lib/index.js?we=' + Date.now())
-  // 注入一个「上一次失败」的 writeError，然后正常写
+  // injecter un writeError « échec précédent », puis écrire normalement
   mod.__test.writeState({ watchers: {}, writeError: { at: '2026-01-01T00:00:00Z', message: 'boom' } })
   const disk = JSON.parse(readFileSync(join(dir, 'watchers.json'), 'utf8'))
   assert.equal(Object.hasOwn(disk, 'writeError'), false,
-    'writeError 只是内存里的「上次失败」，不该持久化 —— 否则永久粘在状态文件里')
-  // 再写一次也不能冒出来
+    'writeError n’est que l’« échec précédent » en mémoire ; il ne doit pas être persisté — sinon il reste collé dans le fichier d’état pour toujours')
+  // réécrire une fois ne doit pas le faire réapparaître non plus
   mod.__test.writeState({ watchers: {} })
   const disk2 = JSON.parse(readFileSync(join(dir, 'watchers.json'), 'utf8'))
   assert.equal(Object.hasOwn(disk2, 'writeError'), false)
 })
 
-// ── 活锁场景：别人的新鲜锁一直占着（2026-12-04 自查发现）────────────────
-// 重试原来是「600 次 × 最多 50ms ≈ 30 秒」的纯次数预算。活锁时锁是别人的、又没过期，
-// 等到天荒地老也不可能成功 —— 而实测单次写入要阻塞 35.6 秒，
-// 期间整个宿主事件循环完全冻结。
+// ── scénario de verrou vivant : la clé fraîche d’un autre reste occupée (découvert en auto-contrôle le 2026-12-04)────────────────
+// les retries étaient d’abord un budget pur de comptage « 600 fois × 50 ms max ≈ 30 s ». En verrou vivant, le verrou est à un autre et n’est pas expiré ;
+// attendre la fin des temps ne pourrait pas réussir — et la mesure montre qu’une seule écriture bloque 35,6 s,
+// pendant que toute la boucle d’événements de l’hôte est entièrement gelée.
 //
-// 改成 3 秒总预算：正常竞争（毫秒级）完全够用，真拿不到就快速失败，
-// 由 writeState 的 catch 把 `state write lock timed out` 记进 writeError，让上层能看见。
-test('状态写锁：活锁时必须快速失败并如实报告，不能冻结半分钟', async () => {
+// budget total ramené à 3 s : largement suffisant pour la concurrence normale (millisecondes) ; si vraiment on ne l’obtient pas, échec rapide,
+// et le catch de writeState journalise `state write lock timed out` dans writeError, pour que le niveau supérieur le voie.
+test('verrou d’écriture d’état : en verrou vivant (live-lock), échec rapide et rapport honnête ; pas de demi-minute de gel', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync, mkdirSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -3821,102 +3961,102 @@ test('状态写锁：活锁时必须快速失败并如实报告，不能冻结�
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
   const mod = await import('../lib/index.js?lock-live=' + Date.now())
-  // 先正常写一次（建立状态文件）
+  // écrire d’abord une fois normalement (créer le fichier d’état)
   mod.__test.writeState({ watchers: {} })
-  // 造一把「别人的、新鲜的」锁：mtime 是现在，不会被当过期回收
+  // fabriquer un verrou « à un autre, frais » : mtime maintenant, il ne sera pas recyclé comme expiré
   writeFileSync(join(dir, 'watchers.json.lock'), 'someone-else')
   const t0 = Date.now()
   const merged = mod.__test.writeState({ watchers: { b: { repo: 'c/d' } } })
   const ms = Date.now() - t0
-  // 必须快速失败（预算 3 秒，留些余量给慢机器）
-  assert.ok(ms < 8000, '活锁应快速失败，实际耗时 ' + ms + 'ms（旧版约 35600ms）')
-  // 失败必须可见：返回值上要有 writeError，不能假装成功
-  assert.ok(merged && merged.writeError, '锁超时必须记进 writeError，否则上层以为写成功了')
+  // échec rapide obligatoire (budget 3 s, avec de la marge pour les machines lentes)
+  assert.ok(ms < 8000, 'le verrou vivant doit échouer rapidement ; temps réel ' + ms + 'ms (l’ancienne version ~35600 ms)')
+  // l’échec doit être visible : writeError doit être dans la valeur de retour ; pas de fausse réussite
+  assert.ok(merged && merged.writeError, 'le timeout du verrou doit être journalisé dans writeError, sinon le niveau supérieur croit que l’écriture a réussi')
   assert.ok(String(merged.writeError.message).includes('lock timed out'),
-    '错误信息要说清是锁超时：' + String(merged.writeError.message))
+    'le message d’erreur doit dire clairement qu’il s’agit d’un timeout de verrou : ' + String(merged.writeError.message))
 })
 
-// ── C 组打穿点：`?` 没被算作量词 ──────────────────────────────
-// 上一轮修好「多包一层括号」，这一轮又被「换个量词形态」打穿 —— **同一个失败模式**：
-// 判据只枚举了一部分形态。
+// ── point de percée du groupe C : `?` n’était pas compté comme quantificateur ──────────────────────────────
+// la couche de parenthèses supplémentaire a été réparée au tour précédent ; ce tour-ci, c’est « changer de forme de quantificateur » qui perce — **même mode d’échec** :
+// le critère n’énumérait qu’une partie des formes.
 //
-// `(a|a?)+b` 走真实 hub_route 实测阻塞 17775ms、期间 10ms 心跳 0 次。
-test('isUnsafePattern：? 必须算量词，(a|a?)+ 这类不能放过', () => {
+// `(a|a?)+b` via le vrai hub_route : mesuré, 17775 ms de blocage et 0 battement de 10 ms pendant ce temps.
+test('isUnsafePattern : ? doit compter comme quantificateur ; les cas comme (a|a?)+ ne doivent pas passer', () => {
   for (const pat of [
     '(a|a?)+b', '(?:a|a?)+b', '(a?|a)+b',
-    '(a|aa)+b',   // 一个分支是另一个的前缀，同样指数回溯
+    '(a|aa)+b',   // une branche est le préfixe de l’autre : retour exponentiel aussi
   ]) {
-    assert.ok(isUnsafePattern(pat), '必须拒绝但放过了：' + pat)
+    assert.ok(isUnsafePattern(pat), 'doit être refusé mais a été laissé passer : ' + pat)
   }
 })
 
-// ── {n} 有界重复：我 2.0.71 的判断是错的，2.0.76 按正确测法重标定 ──────
+// ── {n} répétition bornée : mon jugement de 2.0.71 était faux ; 2.0.76 recalibré avec la bonne méthode de mesure ──────
 //
-// 2.0.71 我写的是「{n} 固定次数一律安全」，证据是「(x+){4}y 对 2000 字符输入 0ms」。
-// **那个证据是假的** —— 它用的是**命中**输入。ReDoS 的判据是**不命中**的输入：
-// 回溯要穷举所有切分方式才能确认失败，乘数效应全在这条路径上。
+// en 2.0.71, j’écrivais « {n} à nombre fixe = toujours sûr », avec comme preuve « (x+){4}y, 0 ms sur une entrée de 2000 caractères ».
+// **cette preuve est fausse** — elle utilisait une entrée qui **correspond**. Le critère ReDoS, c’est l’entrée qui **ne correspond pas** :
+// le retour doit épuiser toutes les façons de découper pour confirmer l’échec ; l’effet multiplicateur est tout entier sur ce chemin.
 //
-// 正确测法下的实测（双盲核心组 2026-12-04）：
-//   (x+){2}y        27ms@200      安全
-//   (x+){3}y      1123ms@200      危险
-//   (x+){4}y     49035ms@200      危险 —— 我当初测成 0ms 的就是这条
-//   (\d+){2,6}z 81114ms@400      危险
-//   ([a-z]+){4}! 51444ms@200      危险
-//   (x+){0,30}b  87218ms@200      极危险
-//   (ab+){3}         0ms@200      安全（组内 a 锚定了起点）
-//   (\d+){2}z       27ms@200      安全（上界 2）
-test('isUnsafePattern：{n} 有界重复按实测拦危险、放安全', () => {
-  // 必须拦：全部用不命中输入实测过
+// mesures avec la bonne méthode (groupe central en double aveugle, 2026-12-04) :
+//   (x+){2}y        27ms@200      sûr
+//   (x+){3}y      1123ms@200      dangereux
+//   (x+){4}y     49035ms@200      dangereux — c’est celui que j’avais mesuré à 0 ms
+//   (\d+){2,6}z 81114ms@400      dangereux
+//   ([a-z]+){4}! 51444ms@200      dangereux
+//   (x+){0,30}b  87218ms@200      extrêmement dangereux
+//   (ab+){3}         0ms@200      sûr (le a du groupe ancre le point de départ)
+//   (\d+){2}z       27ms@200      sûr (borne supérieure 2)
+test('isUnsafePattern : les répétitions bornées {n} — bloquer le dangereux, laisser passer le sûr, selon les mesures', () => {
+  // doit être bloqué : tous mesurés avec des entrées qui ne correspondent pas
   for (const pat of [
     '(x+){3}y', '(x+){4}y', '(x+){0,30}b', '(a+){3}z',
     '(\\d+){4}z', '(\\d+){2,6}z', '([a-z]+){4}!',
   ]) {
-    assert.ok(isUnsafePattern(pat), '危险形态必须拦：' + pat)
+    assert.ok(isUnsafePattern(pat), 'la forme dangereuse doit être bloquée : ' + pat)
   }
-  // 必须放：实测 0–30ms
+  // doit passer : mesuré 0–30 ms
   for (const pat of [
     '(x+){2}y', '(\\d+){2}z', '(ab+){3}', '(a+){1,2}b',
   ]) {
-    assert.equal(isUnsafePattern(pat), null, '安全形态被误伤：' + pat)
+    assert.equal(isUnsafePattern(pat), null, 'la forme sûre a été touchée à tort : ' + pat)
   }
-  // {n,} 上界无穷，必须拒绝
-  assert.ok(isUnsafePattern('(a+){2,}b'), '{n,} 是无界重复，必须拒绝')
+  // {n,} : borne supérieure infinie, refus obligatoire
+  assert.ok(isUnsafePattern('(a+){2,}b'), '{n,} est une répétition non bornée ; refus obligatoire')
 })
 
-// ── 组形态标定：裸量词 vs 有锚点（同样是实测，不是猜）──────────────
-// 分界：组内容**整个**就是一个「原子+量词」（既以裸量词开头、又以量词收尾）时，
-// 每次外层重复都要重新枚举所有切分点 → 幂次级回溯。
-// 组内只要还有别的字符（ab+ 的 a、[A-Z]+-\d+ 的连字符）就有锚点，能快速失败。
-test('isUnsafePattern：有锚点的分组不能误伤（实测均 0ms）', () => {
+// ── calibration des formes de groupe : quantificateur nu vs ancré (toujours mesuré, pas deviné)──────────────
+// la frontière : quand le contenu du groupe est **entièrement** un « atome + quantificateur » (commence par un quantificateur nu et finit par un quantificateur),
+// chaque répétition extérieure doit réénumérer tous les points de découpe → retour de niveau exponentiel.
+// dès qu’il reste d’autres caractères dans le groupe (le a de ab+, le trait d’union de [A-Z]+-\d+), il y a une ancre et l’échec est rapide.
+test('isUnsafePattern : les groupes ancrés ne doivent pas être touchés à tort (mesurés tous à 0 ms)', () => {
   for (const pat of [
     '(?:#\\d+)+', '^(?:[A-Z]+-\\d+ )+', '(?:[^\\s]+ ){2,}', '(ab+){3}',
   ]) {
-    assert.equal(isUnsafePattern(pat), null, '有锚点的安全写法被误伤：' + pat)
+    assert.equal(isUnsafePattern(pat), null, 'écriture sûre ancrée touchée à tort : ' + pat)
   }
 })
 
-// ── filters.assignee / item.labels 异形不能打断轮询 ──────────────
-// C 组实测：assignee: 42 → TypeError: f.assignee.toLowerCase is not a function，
-// 整轮轮询中断；item.labels 被 API 返回成字符串同样炸。
-test('filterReason：assignee 与 item.labels 异形也不能抛', () => {
+// ── les formes bizarres de filters.assignee / item.labels ne doivent pas interrompre le sondage ──────────────
+// mesuré par le groupe C : assignee: 42 → TypeError: f.assignee.toLowerCase is not a function,
+// le cycle de sondage entier s’interrompt ; item.labels renvoyé en chaîne par l’API explose pareil.
+test('filterReason : les formes bizarres d’assignee et d’item.labels ne doivent pas lever non plus', () => {
   const base = { number: 1, user: { login: 'a', type: 'User' }, state: 'open', labels: [], assignees: [{ login: 'bob' }] }
-  // assignee 是数字
+  // assignee est un nombre
   assert.doesNotThrow(() => filterReason(base, { ...DEFAULT_FILTERS, onlyAssigned: true, assignee: 42 }))
-  // item.labels 是字符串
+  // item.labels est une chaîne
   assert.doesNotThrow(() => filterReason({ ...base, labels: 'p1' }, { ...DEFAULT_FILTERS }))
-  // 正常语义不受影响
+  // la sémantique normale n’est pas affectée
   assert.equal(filterReason(base, { ...DEFAULT_FILTERS, onlyAssigned: true, assignee: 'bob' }), null)
   assert.equal(filterReason(base, { ...DEFAULT_FILTERS, onlyAssigned: true, assignee: 'carol' }), '未指派给 @carol')
 })
 
-// ── 崩溃残留锁：持有者进程已死应立刻回收（双盲 C 组指出的缺口）──────
-// 只看 mtime 的话，「进程刚崩溃就重启」这个**最常见的场景**反而最慢：
-// 锁的 mtime 就是崩溃时刻，必然 < 60 秒，于是要白等满 60 秒才回收。
-// 实测单次写入阻塞 35624ms。
+// ── verrou résiduel de crash : le processus détenteur mort doit être recyclé immédiatement (lacune signalée par le groupe C en double aveugle)──────
+// si l’on ne regarde que le mtime, le **scénario le plus courant** — « le processus vient de casser et redémarre » — est le plus lent :
+// le mtime du verrou est l’instant du crash, donc forcément < 60 s ; il faut attendre 60 s pleines pour rien avant de recycler.
+// mesuré : une seule écriture bloque 35624 ms.
 //
-// 本仓 scripts/gate-lock.mjs 早就是「pid 存活 + maxAge」双判据，状态锁没照做。
-// pid 会被复用，所以两个判据都要（gate-lock 的注释记过复用 pid 白等 180 秒的真机事故）。
-test('状态写锁：持有者进程已死时立刻回收，不必等满 60 秒', async () => {
+// scripts/gate-lock.mjs de ce dépôt utilisait depuis longtemps le double critère « pid vivant + maxAge » ; le verrou d’état ne l’avait pas copié.
+// les pid se réutilisent, donc il faut les deux critères (le commentaire de gate-lock documente un incident réel : pid réutilisé, 180 s d’attente inutile).
+test('verrou d’écriture d’état : recyclage immédiat quand le processus détenteur est mort, pas besoin d’attendre 60 s pleines', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync, mkdirSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -3927,17 +4067,17 @@ test('状态写锁：持有者进程已死时立刻回收，不必等满 60 秒'
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
   const mod = await import('../lib/index.js?lock-owner=' + Date.now())
   mod.__test.writeState({ watchers: {} })
-  // 造「刚崩溃」：token 里的 pid 几乎肯定不存在，mtime 是现在（未超 60 秒）
+  // fabriquer un « vient de casser » : le pid du token n’existe presque sûrement pas, mtime = maintenant (moins de 60 s)
   writeFileSync(join(dir, 'watchers.json.lock'), '999999:1700000000000:dead')
   const t0 = Date.now()
   const merged = mod.__test.writeState({ watchers: { x: { repo: 'a/b' } } })
   const ms = Date.now() - t0
-  assert.ok(ms < 2000, '死进程的锁应毫秒级回收，实际 ' + ms + 'ms（旧版约 35600ms）')
-  assert.ok(merged && !merged.writeError, '回收后写入应当成功')
+  assert.ok(ms < 2000, 'le verrou d’un processus mort doit être recyclé à la milliseconde ; réel ' + ms + 'ms (l’ancienne version ~35600 ms)')
+  assert.ok(merged && !merged.writeError, 'après le recyclage, l’écriture doit réussir')
 })
 
-// 反方向必须守住：活进程持有的锁不能被抢（否则临界区重叠）。
-test('状态写锁：活进程持有的锁不能被抢', async () => {
+// la direction opposée doit être tenue : un verrou détenu par un processus vivant ne doit pas être arraché (sinon les sections critiques se chevauchent).
+test('verrou d’écriture d’état : un verrou détenu par un processus vivant ne doit pas être arraché', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync, mkdirSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -3948,80 +4088,80 @@ test('状态写锁：活进程持有的锁不能被抢', async () => {
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
   const mod = await import('../lib/index.js?lock-alive=' + Date.now())
   mod.__test.writeState({ watchers: {} })
-  // 用本进程 pid 造一把「活着、且新鲜」的锁
+  // fabriquer un verrou « vivant et frais » avec le pid de ce processus
   writeFileSync(join(dir, 'watchers.json.lock'), process.pid + ':1:alive')
   const merged = mod.__test.writeState({ watchers: { y: { repo: 'c/d' } } })
-  assert.ok(merged && merged.writeError, '活进程的锁必须挡住我们，并如实报告失败')
+  assert.ok(merged && merged.writeError, 'le verrou d’un processus vivant doit nous bloquer et rapporter honnêtement l’échec')
 })
 
-// ── 收件箱超限截断：排序必须按时间戳，不能按字符串（双盲 C 组 Low）────
-// 全仓 `at` 都是 toISOString() 生成，字符串序恰好等于时间序，平时不出事。
-// 但带偏移的时间 `2026-12-02T23:00:00-05:00` 比 `2026-12-03T00:00:00Z` 更**新**，
-// 字符串比较却更**小** —— 排序反了就会把「更新的」当最旧丢掉。
-test('pushUnrouted：超限丢最旧时按时间戳判，带时区偏移也不丢错', async () => {
+// ── troncature au-delà de la boîte de réception : le tri se fait par horodatage, pas par chaîne (Low du groupe C en double aveugle)────
+// dans tout le dépôt, `at` vient de toISOString() : l’ordre lexicographique coïncide avec l’ordre chronologique ; en temps normal, aucun problème.
+// mais l’heure avec décalage `2026-12-02T23:00:00-05:00` est plus **récente** que `2026-12-03T00:00:00Z`,
+// et sa comparaison lexicographique est plus **petite** — un tri inversé jetterait la « plus récente » comme la plus ancienne.
+test('pushUnrouted : au-delà de la limite, le plus ancien se juge par l’horodatage ; les décalages de fuseau ne font pas jeter la mauvaise entrée', async () => {
   const { pushUnrouted } = await import('../lib/watch.js')
-  // A 字符串序更大（'...03T01' > '...02T23'），但**时间上更早**（UTC 20:00 < 23:00）。
-  // 用字符串排序会把 A 排到最后 → 截断到 1 条时留下更旧的 A，丢掉了更新的 B。
+  // A est lexicographiquement plus grand ('...03T01' > '...02T23'), mais **chronologiquement plus tôt** (UTC 20:00 < 23:00).
+  // un tri par chaîne mettrait A en dernier → en tronquant à 1, on garderait le plus ancien A et on jetterait le plus récent B.
   const earlier = { at: '2026-12-03T01:00:00+05:00', subject: 'A', reason: 'unrouted' }
   const later = { at: '2026-12-02T23:00:00Z', subject: 'B', reason: 'unrouted' }
-  assert.ok(Date.parse(later.at) > Date.parse(earlier.at), '前提：时间上 B 更晚')
-  // 上限设 1：必须留下更新的 B
+  assert.ok(Date.parse(later.at) > Date.parse(earlier.at), 'prémisse : B est chronologiquement plus tard')
+  // limite à 1 : le plus récent B doit être conservé
   const kept = pushUnrouted(pushUnrouted([], earlier), later, 1)
   assert.equal(kept.length, 1)
-  assert.equal(kept[0].subject, 'B', '超限应丢更旧的 A、留下 B，实际留下：' + kept[0].subject)
+  assert.equal(kept[0].subject, 'B', 'au-delà de la limite, il faut jeter le plus ancien A et garder B ; conservé en réalité : ' + kept[0].subject)
 })
 
-// ── 谎报三连（双盲核心组 2026-12-04 全部实测打穿）──────────────────
-// 共同点：**「盘上有东西」被当成「我这条进去了」**。
-// 空收件箱时判据恰好正确，而空收件箱是最罕见的状态 —— 一有历史条目就开始说谎。
-test('pushUnroutedDedup：去重分支必须按时间丢最旧，不能按位置切头部', async () => {
+// ── trio de faux rapports (groupe central en double aveugle, tous percés en mesure le 2026-12-04)──────────────────
+// point commun : **« il y a quelque chose sur le disque » pris pour « le mien est entré »**.
+// avec une boîte de réception vide, le critère est justement correct — et la boîte vide est l’état le plus rare ; dès qu’il y a un historique, il commence à mentir.
+test('pushUnroutedDedup : la branche de déduplication doit jeter le plus ancien par le temps, pas couper la tête par position', async () => {
   const { pushUnroutedDedup, pushUnrouted } = await import('../lib/watch.js')
   const T = Date.parse('2026-12-01T00:00:00Z')
   const at = (sec) => new Date(T + sec * 1000).toISOString()
-  // 最新那条在位置 0 —— 这是 mergeUnrouted 产物的典型顺序（盘上在前）
+  // le plus récent est en position 0 — c’est l’ordre typique du produit de mergeUnrouted (disque d’abord)
   const base = [{ subject: 'NEWEST', reason: 'unrouted', at: at(9999) }]
   for (let i = 1; i < 60; i += 1) base.push({ subject: 'old' + i, reason: 'unrouted', at: at(1000 - i) })
   const a = pushUnroutedDedup(base, { subject: 'old30', reason: 'unrouted', at: at(10000) })
   const b = pushUnrouted(base, { subject: 'BRAND_NEW', reason: 'unrouted', at: at(10000) })
   const droppedA = base.filter((r) => !a.includes(r)).map((r) => r.subject)
   const droppedB = base.filter((r) => !b.includes(r)).map((r) => r.subject)
-  assert.equal(droppedA.includes('NEWEST'), false, '去重分支不能丢掉最新的条目，实际丢了：' + droppedA.slice(0, 5).join(','))
-  assert.equal(droppedB.includes('NEWEST'), false, '新条目分支也不能丢最新')
-  // 两个分支丢的条数必须一致（同一判据）
+  assert.equal(droppedA.includes('NEWEST'), false, 'la branche de déduplication ne doit pas jeter l’entrée la plus récente ; jetée en réalité : ' + droppedA.slice(0, 5).join(','))
+  assert.equal(droppedB.includes('NEWEST'), false, 'la branche des nouvelles entrées non plus ne doit pas jeter la plus récente')
+  // les deux branches doivent jeter le même nombre (même critère)
   assert.equal(droppedA.length, droppedB.length,
-    'dedup 与 push 应丢同样多条：' + droppedA.length + ' vs ' + droppedB.length)
+    'dedup et push doivent jeter autant : ' + droppedA.length + ' vs ' + droppedB.length)
 })
 
-// ── 降级路径必须保住 skipped 与 rejectedTarget（双盲核心组 2026-12-04）──
-// 目标会话不可达时会降级成未路由。原来的降级只重建 4 个字段：
-//   ① skipped 丢了 → 2.0.73 做的「文本回执显示被跳过的规则」在这条路径上不生效
-//   ② rejectedTarget 没传进 decision → unroutedExplain 走到 rule-missed 分支，
-//      回执说「没有任何规则命中」—— 而规则**明明命中了**，只是目标会话不在了。
-// 真实环境里「目标会话不存在」比「规则形态不安全」常见得多，所以这条影响面更大。
-test('unroutedExplain：目标不可达时要说清是「命中了但会话不在」，不能说成「没命中」', async () => {
+// ── le chemin de dégradation doit préserver skipped et rejectedTarget (groupe central en double aveugle, 2026-12-04)──
+// quand la session cible est injoignable, on dégrade vers non-routé. L’ancienne dégradation ne reconstruisait que 4 champs :
+//   ① skipped perdu → le « récépissé texte affichant les règles sautées » de 2.0.73 ne fonctionne pas sur ce chemin
+//   ② rejectedTarget pas passé dans decision → unroutedExplain tombe dans la branche rule-missed,
+//      et le récépissé dit « aucune règle n’a correspondu » — alors que la règle **a clairement correspondu** ; seule la session cible n’est plus là.
+// en vrai, « la session cible n’existe plus » est bien plus fréquent que « la forme de la règle est dangereuse » ; l’impact de ce chemin est donc plus large.
+test('unroutedExplain : quand la cible est injoignable, il faut dire « hit mais la session n’est plus là », pas « pas de hit »', async () => {
   const { unroutedExplain } = await import('../lib/watch.js')
   const r = unroutedExplain({
     reason: 'unrouted',
     rejectedTarget: { sessionId: 'GONE', reason: '目标会话不在宿主里（GONE）' },
     skipped: [],
   }, { candidates: ['LIVE-1', 'GONE'], known: 1 })
-  assert.equal(r.code, 'target-unreachable', '必须报 target-unreachable，不能报 rule-missed')
-  assert.ok(r.text.includes('GONE'), '要点名是哪个会话不可达：' + r.text)
-  assert.equal(r.text.includes('[object Object]'), false, '不能把对象直接 String 出去：' + r.text)
-  assert.equal(r.text.includes('没有任何规则命中'), false, '规则命中了，不能说没命中：' + r.text)
+  assert.equal(r.code, 'target-unreachable', 'doit rapporter target-unreachable, pas rule-missed')
+  assert.ok(r.text.includes('GONE'), 'il doit nommer la session injoignable : ' + r.text)
+  assert.equal(r.text.includes('[object Object]'), false, 'ne pas envoyer l’objet tel quel via String : ' + r.text)
+  assert.equal(r.text.includes('没有任何规则命中'), false, 'la règle a correspondu ; ne pas dire le contraire : ' + r.text)
 })
 
-// 早期形态：rejectedTarget 是纯字符串时也要能读出会话 id（不能显示 (未知)）
-test('unroutedExplain：rejectedTarget 是字符串时也要点名', async () => {
+// forme ancienne : quand rejectedTarget est une chaîne pure, il faut aussi pouvoir lire l’id de session (ne pas afficher (inconnu))
+test('unroutedExplain : rejectedTarget en chaîne doit quand même nommer la session', async () => {
   const { unroutedExplain } = await import('../lib/watch.js')
   const r = unroutedExplain({ reason: 'unrouted', rejectedTarget: 'gone-session' }, { candidates: ['x'], known: 1 })
-  assert.ok(r.text.includes('gone-session'), '字符串形态也要点名：' + r.text)
+  assert.ok(r.text.includes('gone-session'), 'la forme chaîne doit aussi nommer : ' + r.text)
 })
 
-// ── 陈旧 Ticket 扫描（取经客服工单 SLA，文档 A2 项）──────────────────
-// 卡在 running 的 Ticket 和正在跑的看起来完全一样，用户只能靠直觉去翻面板。
-// 这个纯函数不读盘/不写盘/不设定时器 —— 由已有投影顺带算一次，所以是零代价。
-test('scanStaleTickets：按状态 × 龄期判陈旧，终态永不报', async () => {
+// ── balayage des Tickets périmés (d’après le SLA des tickets support, point A2 du document)──────────────────
+// un Ticket bloqué en running et un Ticket en cours d’exécution se ressemblent exactement ; l’utilisateur ne peut que suivre son instinct en fouillant le panneau.
+// cette fonction pure ne lit pas / n’écrit pas / ne programme pas de minuteur — elle est calculée une fois par la projection existante, donc coût nul.
+test('scanStaleTickets : périmé jugé par statut × âge ; les états finaux ne sont jamais rapportés', async () => {
   const { scanStaleTickets } = await import('../lib/watch.js')
   const now = Date.parse('2026-12-04T12:00:00Z')
   const mk = (id, status, minutesAgo) => ({
@@ -4029,117 +4169,117 @@ test('scanStaleTickets：按状态 × 龄期判陈旧，终态永不报', async 
     updatedAt: new Date(now - minutesAgo * 60000).toISOString(),
   })
   const r = scanStaleTickets([
-    mk('run-old', 'running', 120),   // 阈值 60 → 陈旧
-    mk('run-new', 'running', 10),    // 阈值内 → 不报
-    mk('ended-old', 'ended', 9999),  // 终态 → 永不报
+    mk('run-old', 'running', 120),   // seuil 60 → périmé
+    mk('run-new', 'running', 10),    // sous le seuil → non rapporté
+    mk('ended-old', 'ended', 9999),  // état final → jamais rapporté
     mk('failed-old', 'failed', 9999),
-    mk('blocked-old', 'blocked', 300), // 阈值 240 → 陈旧
-    mk('blocked-new', 'blocked', 60),  // 阈值内
+    mk('blocked-old', 'blocked', 300), // seuil 240 → périmé
+    mk('blocked-new', 'blocked', 60),  // sous le seuil
   ], now)
   const ids = r.map((x) => x.ticketId)
-  // 按 sinceMs 降序：blocked-old 停了 300 分钟，比 run-old 的 120 分钟更陈旧，排前面
-  assert.deepEqual(ids, ['blocked-old', 'run-old'], '只报真正陈旧的，按龄期降序：' + JSON.stringify(ids))
-  assert.equal(ids.includes('ended-old'), false, '终态不能被报成陈旧')
-  // r[0] 是 blocked-old（最陈旧），验证 reason 说的是它自己的状态
-  assert.ok(r[0].reason.includes('blocked'), 'reason 要说清状态：' + r[0].reason)
-  assert.ok(/\d+ 分钟/.test(r[0].reason), 'reason 要说清停了多久：' + r[0].reason)
+  // par sinceMs décroissant : blocked-old est arrêté depuis 300 minutes, plus périmé que run-old (120 minutes), il passe devant
+  assert.deepEqual(ids, ['blocked-old', 'run-old'], 'ne rapporter que les vraiment périmés, par âge décroissant : ' + JSON.stringify(ids))
+  assert.equal(ids.includes('ended-old'), false, 'un état final ne doit pas être rapporté comme périmé')
+  // r[0] est blocked-old (le plus périmé) ; on vérifie que reason parle bien de son propre statut
+  assert.ok(r[0].reason.includes('blocked'), 'reason doit dire clairement le statut : ' + r[0].reason)
+  assert.ok(/\d+ 分钟/.test(r[0].reason), 'reason doit dire clairement depuis combien de temps : ' + r[0].reason)
 })
 
-test('scanStaleTickets：畸形入参不崩', async () => {
+test('scanStaleTickets : les entrées malformées ne font pas casser', async () => {
   const { scanStaleTickets } = await import('../lib/watch.js')
   for (const bad of [null, undefined, 42, {}, { a: null }, [null, 1, 'x']]) {
     assert.doesNotThrow(() => scanStaleTickets(bad, Date.now()))
   }
-  assert.deepEqual(scanStaleTickets([], NaN), [], 'now 非法时返回空数组')
+  assert.deepEqual(scanStaleTickets([], NaN), [], 'quand now est invalide, renvoyer un tableau vide')
   assert.deepEqual(scanStaleTickets({}, Date.now()), [])
 })
 
-// ── A3：receiptState 拆「处理中」与「等输入」（取经文档 A3 项）────────
-// 以前这两种都叫 delivered-waiting。面板上「正在跑」和「卡着等你」长得一样，
-// 用户不知道该等还是该动。拆成两档，一句话就能说清。
+// ── A3 : receiptState sépare « en traitement » et « en attente d’entrée » (d’après le point A3 du document)────────
+// les deux s’appelaient autrefois delivered-waiting. Dans le panneau, « en cours » et « bloqué en attendant » se ressemblent ;
+// l’utilisateur ne sait pas s’il doit attendre ou agir. Séparés en deux crans, une phrase suffit à clarifier.
 //
-// 关键约束：**拿不到会话状态就不猜**，退回旧档位 —— 宁可少说，不能瞎说。
-test('receiptState：会话在跑报 delivered-working，空闲才报 delivered-waiting', async () => {
+// contrainte clé : **si le statut de session est inaccessible, ne pas deviner**, retour au cran précédent — mieux vaut en dire moins, jamais en dire n’importe quoi.
+test('receiptState : session en marche = delivered-working ; libre seulement = delivered-waiting', async () => {
   const { receiptState } = await import('../lib/watch.js')
   const now = Date.parse('2026-12-04T12:00:00Z')
   const entry = { lastWake: '2026-12-04T11:50:00Z' }
-  // 会话在跑 → 它在干活，别催
+  // session en marche → elle travaille, ne pas presser
   assert.equal(receiptState(entry, now, 'running').state, 'delivered-working')
   assert.equal(receiptState(entry, now, 'busy').state, 'delivered-working')
-  assert.equal(receiptState(entry, now, 'RUNNING').state, 'delivered-working', '大小写不敏感')
-  // 会话空闲 → 它在等人，该催的是人
+  assert.equal(receiptState(entry, now, 'RUNNING').state, 'delivered-working', 'insensible à la casse')
+  // session libre → elle attend quelqu’un ; c’est l’humain qu’il faut presser
   assert.equal(receiptState(entry, now, 'idle').state, 'delivered-waiting')
-  // 拿不到状态 → 不猜，退回旧档位
+  // statut inaccessible → ne pas deviner, retour au cran précédent
   assert.equal(receiptState(entry, now, '').state, 'delivered-waiting')
-  assert.equal(receiptState(entry, now).state, 'delivered-waiting', '缺参时也不能崩')
+  assert.equal(receiptState(entry, now).state, 'delivered-waiting', 'en paramètre manquant, ne doit pas casser non plus')
   assert.equal(receiptState(entry, now, null).state, 'delivered-waiting')
-  // 已回执的不受会话状态影响
+  // ce qui est déjà acquitté n’est pas affecté par le statut de session
   const acked = { lastWake: '2026-12-04T11:50:00Z', lastAcked: { at: '2026-12-04T11:55:00Z' } }
-  assert.equal(receiptState(acked, now, 'running').state, 'acked', '已回执就是 acked，不再看会话状态')
+  assert.equal(receiptState(acked, now, 'running').state, 'acked', 'acquitté = acked ; le statut de session n’est plus regardé')
 })
 
-// ── ReDoS 护栏：两条被双盲 A 组打穿的路径（2026-12-04）──────────────
-// 这是第六次修同一个护栏。前几次我都在补枚举，这次两个缺口是：
-//   ① 原子白名单漏了点号 —— (.+)+q 被判安全，43 字符 subject 阻塞 79828ms
-//   ② {n} 分支只看 innerUnbounded，漏了内层冒泡的 innerBareQuant ——
-//      ((a+)){4}q 放行，而 ((a+))+b 能拦（两条分支判据不一致）
-test('isUnsafePattern：点号原子与多重括号都拦得住', async () => {
+// ── rampe ReDoS : deux chemins percés par le groupe A en double aveugle (2026-12-04)──────────────
+// c’est la sixième réparation de cette rampe. Les fois précédentes, je complétais l’énumération ; cette fois, les deux lacunes sont :
+//   ① la liste blanche d’atomes oubliait le point — (.+)+q jugé sûr, un subject de 43 caractères bloquait 79828 ms
+//   ② la branche {n} ne regardait que innerUnbounded, oubliant innerBareQuant qui remonte de la couche interne —
+//      ((a+)){4}q laissé passer, alors que ((a+))+b était bloqué (critères incohérents entre les deux branches)
+test('isUnsafePattern : l’atome point et les parenthèses multiples sont tous deux bloqués', async () => {
   const { isUnsafePattern } = await import('../lib/watch.js')
-  // ① 点号能匹配任意长度，不是锚点
+  // ① le point peut correspondre à une longueur quelconque ; ce n’est pas une ancre
   for (const pat of ['(.+)+q', '(.+)*x', '(.*)+z', '(..+)+y']) {
-    assert.ok(isUnsafePattern(pat), '点号构成的嵌套量词必须拦：' + pat)
+    assert.ok(isUnsafePattern(pat), 'la quantification imbriquée formée de points doit être bloquée : ' + pat)
   }
-  // ② 多重括号 + {n}：内层冒泡必须被 {n} 分支看见
+  // ② parenthèses multiples + {n} : la remontée interne doit être vue par la branche {n}
   for (const pat of ['((a+)){4}q', '(((a+))){3}z', '((\\w+)){4}!']) {
-    assert.ok(isUnsafePattern(pat), '多重括号的 {n} 重复必须拦：' + pat)
+    assert.ok(isUnsafePattern(pat), 'la répétition {n} à parenthèses multiples doit être bloquée : ' + pat)
   }
-  // 正常写法仍要放行，不能因为收紧而误杀
+  // les écritures normales doivent toujours passer ; le resserrement ne doit pas tuer à tort
   for (const pat of ['repo:acme/.*', 'issue-\\d+', 'v\\d+\\.\\d+\\.\\d+', '(ab+){3}', '(?:#\\d+)+']) {
-    assert.equal(isUnsafePattern(pat), null, '安全写法被误伤：' + pat)
+    assert.equal(isUnsafePattern(pat), null, 'écriture sûre touchée à tort : ' + pat)
   }
 })
 
-// ── ReDoS：双盲 A 组 2026-12-04 打穿的两条路径 ────────────────────
-// 这是第六次修同一个护栏。前几次我都在补枚举，这次两个缺口都是「判据只看了一部分」：
-//   ① 原子白名单漏了点号 → (.+)+q 放行，43 字符 subject 实测阻塞 79828ms
-//   ② 外层多包一层括号 → ((a+)){4}q 放行，而 ((a+))+b 能拦（两条分支判据不一致）
+// ── ReDoS : les deux chemins percés par le groupe A en double aveugle le 2026-12-04 ────────────────────
+// c’est la sixième réparation de cette rampe. Les fois précédentes, je complétais l’énumération ; cette fois, les deux lacunes viennent toutes dues à « le critère ne regardait qu’une partie » :
+//   ① la liste blanche d’atomes oubliait le point → (.+)+q laissé passer, un subject de 43 caractères bloquait 79828 ms en mesure
+//   ② une couche de parenthèses de plus à l’extérieur → ((a+)){4}q laissé passer, alors que ((a+))+b était bloqué (critères incohérents entre les deux branches)
 //
-// 修法不再堆内联正则，而是抽成 groupHasNoLiteralAnchor 并单独测它：
-// 「剥掉变长原子后还剩不剩定长锚点」。
-test('ReDoS：点号与多重括号都必须拦，正常规则仍放行', async () => {
+// la correction n’ajoute plus de regex en ligne : elle est extraite dans groupHasNoLiteralAnchor et testée séparément :
+// « une fois les atomes à longueur variable retirés, reste-t-il une ancre de longueur fixe ? ».
+test('ReDoS : le point et les parenthèses multiples doivent tous être bloqués ; les règles normales passent toujours', async () => {
   const { isUnsafePattern } = await import('../lib/watch.js')
-  // ① 点号能匹配任意长度，不是锚点
+  // ① le point peut correspondre à une longueur quelconque ; ce n’est pas une ancre
   for (const pat of ['(.+)+q', '(..+)+y', '(.*)+z']) {
-    assert.ok(isUnsafePattern(pat), '点号构成的嵌套量词必须拦：' + pat)
+    assert.ok(isUnsafePattern(pat), 'la quantification imbriquée formée de points doit être bloquée : ' + pat)
   }
-  // ② 多包一层括号不能让判据失效
+  // ② une couche de parenthèses de plus ne doit pas invalider le critère
   for (const pat of ['((a+)){4}q', '(((a+))){3}z', '((\\w+)){4}!']) {
-    assert.ok(isUnsafePattern(pat), '多重括号的重复必须拦：' + pat)
+    assert.ok(isUnsafePattern(pat), 'la répétition à parenthèses multiples doit être bloquée : ' + pat)
   }
-  // 真实规则形态必须放行，不能因为收紧而误杀
+  // les formes de règles réelles doivent passer ; le resserrement ne doit pas tuer à tort
   for (const pat of ['repo:acme/.*', 'issue-\\d+', 'v\\d+\\.\\d+\\.\\d+', '(ab+){3}', '(?:#\\d+)+', '(feat|fix)+']) {
-    assert.equal(isUnsafePattern(pat), null, '安全写法被误伤：' + pat)
+    assert.equal(isUnsafePattern(pat), null, 'écriture sûre touchée à tort : ' + pat)
   }
 })
 
-test('groupHasNoLiteralAnchor：剥掉变长原子后剩不下锚点才算危险', async () => {
+test('groupHasNoLiteralAnchor : ce n’est dangereux que si, une fois les atomes à longueur variable retirés, il ne reste pas d’ancre', async () => {
   const { groupHasNoLiteralAnchor } = await import('../lib/watch.js')
-  // 没有锚点（危险）：全是变长原子或单个字母
+  // pas d’ancre (dangereux) : que des atomes à longueur variable ou des lettres seules
   for (const body of ['x+', '\\w+', '\\d+', '[a-z]+', '.+', '(a+)', '((a+))']) {
-    assert.equal(groupHasNoLiteralAnchor(body), true, '应判无锚点：' + body)
+    assert.equal(groupHasNoLiteralAnchor(body), true, 'doit être jugé sans ancre : ' + body)
   }
-  // 有锚点（安全）：两个以上定长字符，或一个符号
+  // ancre (sûr) : deux caractères de longueur fixe ou plus, ou un symbole
   for (const body of ['ab+', 'issue-\\d+', '#\\d+']) {
-    assert.equal(groupHasNoLiteralAnchor(body), false, '应判有锚点：' + body)
+    assert.equal(groupHasNoLiteralAnchor(body), false, 'doit être jugé avec ancre : ' + body)
   }
 })
 
-// ── 三条「同一输入只有它炸」的健壮性缺口（双盲 A 组 2026-12-04）────────
+// ── trois lacunes de robustesse « seul celui-là explose sur la même entrée » (groupe A en double aveugle, 2026-12-04)────────
 
-// ① watch_ack 裸用 entry.provider：老状态文件缺这个字段时抛未捕获异常
-//    （provider not registered: unknown），而同一份输入下 watch_status / watch_trace
-//    / watch_stop 全部正常 —— 同一文件其它 6 处都写了 `|| 'github'`，只有它没写。
-test('watch_ack：缺 provider 或大小写不一都不抛未捕获异常', async () => {
+// ① watch_ack utilisait entry.provider brut : quand l’ancien fichier d’état n’a pas ce champ, une exception non attrapée est levée
+//    (provider not registered: unknown), alors qu’avec la même entrée watch_status / watch_trace
+//    / watch_stop fonctionnent tous normalement — les 6 autres endroits du même fichier écrivaient `|| 'github'` ; seul celui-ci ne l’écrivait pas.
+test('watch_ack : provider manquant ou casse incohérente — aucune exception non attrapée', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4163,13 +4303,13 @@ test('watch_ack：缺 provider 或大小写不一都不抛未捕获异常', asyn
     const ack = bag.find((t) => t.name === 'watch_ack')
     await assert.doesNotReject(
       () => ack.execute({ repo: 'acme/x', number: 1 }),
-      'provider=' + String(prov) + ' 时不能抛未捕获异常',
+      'provider=' + String(prov) + ' : aucune exception non attrapée ne doit être levée',
     )
   }
 })
 
-// ② hub_inbox 读路径不夹上限：描述写 keeps at most 50，读路径原来原样返回整份列表
-test('hub_inbox：读路径也要夹 50，与写入侧口径一致', async () => {
+// ② le chemin de lecture de hub_inbox ne bornait pas : la description dit keeps at most 50, mais la lecture renvoyait la liste entière telle quelle
+test('hub_inbox : la lecture doit aussi borner à 50, comme le côté écriture', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4191,20 +4331,20 @@ test('hub_inbox：读路径也要夹 50，与写入侧口径一致', async () =>
     effect: (f) => f(), inject: () => {}, on() {},
   })
   const j = JSON.parse(await bag.find((t) => t.name === 'hub_inbox').execute({ format: 'json' }))
-  assert.equal(j.entries.length, 50, '盘上 60 条时读路径只能给 50 条，实际 ' + j.entries.length)
-  assert.equal(j.entries[j.entries.length - 1].subject, 's59', '保留的应是最新那批')
+  assert.equal(j.entries.length, 50, 'quand le disque en contient 60, la lecture ne doit donner que 50 ; réel ' + j.entries.length)
+  assert.equal(j.entries[j.entries.length - 1].subject, 's59', 'ce doit être le lot le plus récent qui est conservé')
 })
 
-// ── 坏时间戳不该让整条记录消失（双盲 A 组 2026-12-04 Medium）────────
-// 原来写的是 `Date.parse(String(t.updatedAt || t.createdAt || ''))` —— `||` 只挡空值。
-// `updatedAt: 'not-a-date'` 是非空真值，被判成「有值」，随后 parse 得 NaN，整条被跳过。
-// 后果是**陈旧项漏报**：它卡了 5 小时，面板上却什么都不显示。
-// 坏字段只该让它退回到下一个可用来源，不该让整条记录消失。
-test('scanStaleTickets：updatedAt 非法时必须回退 createdAt，不能整条跳过', async () => {
+// ── un mauvais horodatage ne doit pas faire disparaître tout l’enregistrement (Medium du groupe A en double aveugle, 2026-12-04)────────
+// c’écrivait `Date.parse(String(t.updatedAt || t.createdAt || ''))` — `||` ne bloque que les valeurs vides.
+// `updatedAt: 'not-a-date'` est une vraie (truthy) non vide, jugée « présente » ; le parse donne ensuite NaN et l’entrée entière est sautée.
+// conséquence : **les périmés sont manquants** — celui-ci est bloqué depuis 5 heures et le panneau n’affiche rien.
+// un champ cassé ne doit faire revenir qu’à la source suivante disponible ; il ne doit pas faire disparaître tout l’enregistrement.
+test('scanStaleTickets : updatedAt invalide doit revenir à createdAt, jamais sauter l’entrée entière', async () => {
   const { scanStaleTickets } = await import('../lib/watch.js')
   const now = Date.parse('2026-12-04T12:00:00Z')
   const fiveHoursAgo = new Date(now - 5 * 3600 * 1000).toISOString()
-  // 五种「updatedAt 不可用」都要能回退到 createdAt
+  // les cinq formes « updatedAt inutilisable » doivent toutes revenir à createdAt
   for (const fields of [
     { updatedAt: 'not-a-date', createdAt: fiveHoursAgo },
     { updatedAt: '', createdAt: fiveHoursAgo },
@@ -4212,22 +4352,22 @@ test('scanStaleTickets：updatedAt 非法时必须回退 createdAt，不能整�
     { createdAt: fiveHoursAgo },
   ]) {
     const r = scanStaleTickets([{ id: 'T', status: 'assigned', ...fields }], now)
-    assert.equal(r.length, 1, 'updatedAt=' + JSON.stringify(fields.updatedAt) + ' 时应回退 createdAt 并报出')
-    assert.ok(r[0].sinceMs >= 4.9 * 3600 * 1000, '龄期应约 5 小时，实际 ' + r[0].sinceMs)
+    assert.equal(r.length, 1, 'updatedAt=' + JSON.stringify(fields.updatedAt) + ' : il faut revenir à createdAt et le rapporter')
+    assert.ok(r[0].sinceMs >= 4.9 * 3600 * 1000, 'l’âge doit être d’environ 5 heures ; réel ' + r[0].sinceMs)
   }
-  // 两个都不可用时，不报（没有可用龄期，不能瞎猜）
+  // quand les deux sont inutilisables, ne pas rapporter (pas d’âge exploitable ; ne pas deviner)
   assert.deepEqual(scanStaleTickets([{ id: 'T', status: 'assigned', updatedAt: 'x', createdAt: 'y' }], now), [])
 })
 
-// ── 跨会话共用 workdir 必须告警（取经 OpenHands，2026-12-04）──────────────
-// OpenHands 明说：「conversations using the same host workspace still share those files;
-// choose separate directories or worktrees to avoid conflicting edits」。
-// 两条守指向同一个 workdir、但唤醒的目标会话不同时，两个会话会同时改同一个目录，
-// 文件互相覆盖，而且事后很难看出是这里造成的。
+// ── le workdir partagé entre sessions doit alerter (d’après OpenHands, 2026-12-04)──────────────
+// OpenHands le dit explicitement : « conversations using the same host workspace still share those files;
+// choose separate directories or worktrees to avoid conflicting edits.»
+// quand deux veilles pointent vers le même workdir mais réveillent des sessions cibles différentes, les deux sessions modifient en même temps le même répertoire,
+// les fichiers s’écrasent mutuellement, et il est difficile de voir après coup que c’est d’ici que ça vient.
 //
-// 只告警不阻止：同目录复用是合法用法（顺序派活、共享依赖缓存）。
-// 同会话的多条守不算冲突 —— 同一会话里任务是串行执行的。
-test('watch_start：跨会话共用 workdir 要告警，同会话不告警', async () => {
+// on alerte sans bloquer : le partage d’un même répertoire est un usage légitime (tâches séquentielles, cache de dépendances partagé).
+// plusieurs veilles d’une même session ne comptent pas comme conflit — dans une même session, les tâches s’exécutent en série.
+test('watch_start : workdir partagé entre sessions = alerte ; même session = pas d’alerte', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { mkdirSync, rmSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4246,28 +4386,28 @@ test('watch_start：跨会话共用 workdir 要告警，同会话不告警', asy
     effect: (f) => f(), inject: () => {}, on() {},
   })
   const start = bag.find((t) => t.name === 'watch_start')
-  // 同一会话里第二条守共用目录：不该告警
+  // dans la même session, la deuxième veille partage le répertoire : pas d’alerte
   await start.execute({ repo: 'acme/one', workdir: shared })
   const sameSession = String(await start.execute({ repo: 'acme/two', workdir: shared }))
-  assert.equal(sameSession.includes('WARN'), false, '同会话共用目录不该告警（任务串行）')
-  // 换一个会话再用同一目录：必须告警
+  assert.equal(sameSession.includes('WARN'), false, 'le partage de répertoire dans la même session ne doit pas alerter (tâches en série)')
+  // une autre session qui réutilise le même répertoire : alerte obligatoire
   who = 'S2'
   const otherSession = String(await start.execute({ repo: 'acme/three', workdir: shared }))
-  assert.ok(otherSession.includes('WARN'), '跨会话共用目录必须告警，实际：' + otherSession.slice(0, 80))
-  assert.ok(otherSession.includes('同一个目录'), '告警要说清后果')
-  assert.ok(otherSession.includes('isolated'), '告警要给出解法')
+  assert.ok(otherSession.includes('WARN'), 'le workdir partagé entre sessions doit alerter ; réel : ' + otherSession.slice(0, 80))
+  assert.ok(otherSession.includes('同一个目录'), 'l’alerte doit dire clairement la conséquence')
+  assert.ok(otherSession.includes('isolated'), 'l’alerte doit donner la solution')
 })
 
-// ── ReDoS 第七次被打穿后改成运行时熔断（2026-12-04 双盲 A 组 Blocker）──────
+// ── après la septième percée ReDoS, passage au coupe-circuit à l’exécution (Blocker du groupe A en double aveugle, 2026-12-04)──────
 //
-// 静态形态判据从 2.0.69 到 2.0.85 被独立双盲打穿七次。第七轮的实测给出决定性证据：
-// 「锚点数」这类静态指标无法区分 (?:#\d+)+（0ms）与 (.*a){12}b（>3000ms）——两者都是 1。
-// 这不是「又漏了一个形态」，而是「用静态形态预测回溯耗时」本身不成立。
+// le critère statique de forme a été percé sept fois en double aveugle indépendant, de 2.0.69 à 2.0.85. La septième mesure apporte la preuve décisive :
+// les métriques statiques comme le « nombre d’ancres » ne distinguent pas (?:#\d+)+ (0 ms) de (.*a){12}b (>3000 ms) — les deux valent 1.
+// ce n’est pas « une forme de plus oubliée », c’est « prédire le coût du retour par la forme statique » qui ne tient pas.
 //
-// 所以改成真的跑一次、但有时间上限：vm.Script 的 timeout 能中断同步的 C++ 正则回溯。
-test('safePatternTest：攻击形态必须被熔断，正常规则必须放行', async () => {
+// d’où le passage à une vraie exécution avec plafond de temps : le timeout de vm.Script peut interrompre un retour de regex C++ synchrone.
+test('safePatternTest : les formes d’attaque doivent être coupées, les règles normales doivent passer', async () => {
   const { safePatternTest } = await import('../lib/watch.js')
-  // 七轮双盲发现的所有攻击形态（用不命中大输入 —— 命中输入测不出 ReDoS）
+  // toutes les formes d’attaque trouvées par les sept tours en double aveugle (avec de grandes entrées qui ne correspondent pas — une entrée qui correspond ne mesure pas le ReDoS)
   const attacks = [
     ['(.*a){12}b', 'a'.repeat(40) + '!'],
     ['(x?y?)+z', 'xy'.repeat(40) + '!'],
@@ -4280,10 +4420,10 @@ test('safePatternTest：攻击形态必须被熔断，正常规则必须放行',
   ]
   for (const [pat, subject] of attacks) {
     const r = safePatternTest(pat, subject)
-    assert.equal(r.ok, false, '必须熔断：' + pat)
-    assert.equal(r.reason, 'pattern-timeout', '原因应是超时：' + pat)
+    assert.equal(r.ok, false, 'doit être coupé : ' + pat)
+    assert.equal(r.reason, 'pattern-timeout', 'la raison doit être le timeout : ' + pat)
   }
-  // 正常规则：必须放行且给出正确匹配结果
+  // règles normales : doivent passer et donner le bon résultat de correspondance
   const sane = [
     ['repo:acme/.*', 'repo:acme/web-dashboard#1234 Fix flaky test', true],
     ['issue-\\d+', 'repo:acme/web-dashboard#1234', false],
@@ -4294,23 +4434,23 @@ test('safePatternTest：攻击形态必须被熔断，正常规则必须放行',
   ]
   for (const [pat, subject, expectHit] of sane) {
     const r = safePatternTest(pat, subject)
-    assert.equal(r.ok, true, '正常规则被误伤：' + pat + ' → ' + r.reason)
-    assert.equal(r.hit, expectHit, '匹配结果不对：' + pat)
+    assert.equal(r.ok, true, 'règle normale touchée à tort : ' + pat + ' → ' + r.reason)
+    assert.equal(r.hit, expectHit, 'résultat de correspondance incorrect : ' + pat)
   }
-  // 非法正则要报 bad-regex，不能报超时
+  // une regex invalide doit rapporter bad-regex, pas timeout
   const bad = safePatternTest('(?i)URGENT', 'x')
   assert.equal(bad.ok, false)
-  assert.equal(bad.reason, 'bad-regex', '非法语法应报 bad-regex')
+  assert.equal(bad.reason, 'bad-regex', 'la syntaxe invalide doit rapporter bad-regex')
 })
 
-// ── 两条 Blocker（双盲 B 组 2026-12-04）────────────────────────────
+// ── deux Blocker (groupe B en double aveugle, 2026-12-04)────────────────────────────
 
-// B1：Gitee 守 ack 失败被判 notfound 时抛 ReferenceError。
-// 根因是暂时性死区：`label` 的 const 声明在使用它的那一行**后面**。
-// 触发条件是「Gitee 守 + ack 失败 + notfound」——新装用户没配 Gitee token 时，
-// acknowledge() 正好返回 404 文本，所以**首次 ack 必崩**。
-// 该分支 test/ 下零覆盖，1511 条单测全绿也测不到。
-test('watch_ack：Gitee notfound 失败路径不能抛 ReferenceError', async () => {
+// B1 : chez Gitee, quand l’échec d’ack est jugé notfound, une ReferenceError est levée.
+// la cause racine est une zone morte temporaire : la déclaration const de `label` est **après** la ligne qui l’utilise.
+// la condition de déclenchement : « veille Gitee + échec d’ack + notfound » — quand un nouvel utilisateur n’a pas configuré de token Gitee,
+// acknowledge() renvoie justement le texte 404 ; le **premier ack casse donc toujours**.
+// cette branche a zéro couverture sous test/ ; les 1511 tests unitaires verts ne pouvaient pas l’attraper.
+test('watch_ack : le chemin d’échec Gitee notfound ne doit pas lever de ReferenceError', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4331,19 +4471,19 @@ test('watch_ack：Gitee notfound 失败路径不能抛 ReferenceError', async ()
     effect: (f) => f(), inject: () => {}, on() {},
   })
   const ack = bag.find((t) => t.name === 'watch_ack')
-  // 不带 gitee: 前缀 —— 与 watch_status 输出的 repo 形式一致（B5）
+  // sans le préfixe gitee: — forme du repo alignée sur la sortie de watch_status (B5)
   await assert.doesNotReject(
     () => ack.execute({ repo: 'acme/x', number: 1, format: 'json' }),
-    'Gitee ack 失败必须返回结构化错误，不能抛异常',
+    'l’échec d’ack Gitee doit renvoyer une erreur structurée, pas lever d’exception',
   )
   const j = JSON.parse(String(await ack.execute({ repo: 'acme/x', number: 1, format: 'json' })))
-  assert.equal(j.ok, false, 'ack 失败要报 ok:false')
-  assert.ok(j.failed && String(j.failed.number) === '1', '要说清是哪个编号失败')
+  assert.equal(j.ok, false, 'un échec d’ack doit rapporter ok:false')
+  assert.ok(j.failed && String(j.failed.number) === '1', 'il doit être dit quel numéro a échoué')
 })
 
-// B2：watch_status 过滤掉全部 PR 守后回「没有守」，与「真的没有守」无法区分。
-// 设计上 PR 守归 watch_pr_status 管（水位语义不同），但**没有任何地方告诉用户这件事**。
-test('watch_status：只有 PR 守时必须提示去 watch_pr_status', async () => {
+// B2 : après avoir filtré toutes les gardes PR, watch_status répond « aucune veille », indiscernable de « n’en avoir vraiment aucune ».
+// par conception, les gardes PR relèvent de watch_pr_status (sémantique de watermark différente), mais **rien n’informe l’utilisateur de ce fait**.
+test('watch_status : quand il n’y a que des gardes PR, il faut renvoyer vers watch_pr_status', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4365,46 +4505,46 @@ test('watch_status：只有 PR 守时必须提示去 watch_pr_status', async () 
   })
   const status = bag.find((t) => t.name === 'watch_status')
   const text = String(await status.execute({}))
-  assert.ok(text.includes('PR 守'), '只有 PR 守时必须说出来，实际：' + text.slice(0, 80))
-  assert.ok(text.includes('watch_pr_status'), '要指路到正确的工具')
+  assert.ok(text.includes('PR 守'), 'quand il n’y a que des gardes PR, il faut le dire ; réel : ' + text.slice(0, 80))
+  assert.ok(text.includes('watch_pr_status'), 'il faut renvoyer vers le bon outil')
   const j = JSON.parse(String(await status.execute({ format: 'json' })))
-  assert.equal(j.prWatchersOnly, 1, 'json 要带上 PR 守的数量')
-  assert.ok(typeof j.hint === 'string' && j.hint.length > 0, 'json 要带 hint')
+  assert.equal(j.prWatchersOnly, 1, 'le json doit porter le nombre de gardes PR')
+  assert.ok(typeof j.hint === 'string' && j.hint.length > 0, 'le json doit porter un hint')
 })
 
-// ── labels 传字符串不能被静默丢弃（双盲 B 组 2026-12-04 Major）─────────
-// `list()` 原来只认数组，`labels: "bug"` 被静默丢成空数组 ——
-// 用户以为只收 bug 标签的 issue，实际在收**全部**，而且回执和面板都不提。
-// 这比报错更糟：报错至少知道错了。
+// ── labels passé en chaîne ne doit pas être silencieusement jeté (Major du groupe B en double aveugle, 2026-12-04)─────────
+// `list()` n’acceptait d’abord que les tableaux ; `labels: "bug"` était silencieusement réduit à un tableau vide —
+// l’utilisateur croit recevoir seulement les issues labellisées bug ; en réalité il reçoit **tout**, sans que le récépissé ni le panneau n’en disent rien.
+// c’est pire qu’une erreur : au moins avec une erreur, on sait que quelque chose va mal.
 //
-// 但 `trustedBots` 必须保持严格：它是「放宽」开关（让哪些机器人绕过 skipBots），
-// 猜错方向会放行不该放行的对象。两个方向要区别对待。
-test('normalizeFilters：labels 容错字符串，trustedBots 保持严格', async () => {
+// mais `trustedBots` doit rester strict : c’est un interrupteur d’« assouplissement » (quels bots contourner skipBots),
+// se tromper de sens laisserait passer ce qu’il ne faut pas laisser passer. Les deux directions doivent être traitées différemment.
+test('normalizeFilters : labels tolère la chaîne, trustedBots reste strict', async () => {
   const { normalizeFilters } = await import('../lib/watch.js')
-  // 容错侧：字符串与逗号分隔都要能用
-  assert.deepEqual(normalizeFilters({ labels: 'bug' }).labels, ['bug'], '单值字符串不能被丢掉')
-  assert.deepEqual(normalizeFilters({ labels: 'bug, p1' }).labels, ['bug', 'p1'], '逗号分隔要切开')
+  // côté tolérance : la chaîne et la forme séparée par virgules doivent toutes deux fonctionner
+  assert.deepEqual(normalizeFilters({ labels: 'bug' }).labels, ['bug'], 'une chaîne à valeur unique ne doit pas être jetée')
+  assert.deepEqual(normalizeFilters({ labels: 'bug, p1' }).labels, ['bug', 'p1'], 'la forme séparée par virgules doit être découpée')
   assert.deepEqual(normalizeFilters({ ignoreLabels: 'wontfix' }).ignoreLabels, ['wontfix'])
   assert.deepEqual(normalizeFilters({ allowAuthors: '@alice' }).allowAuthors, ['alice'])
-  // 数组仍然照旧
+  // les tableaux fonctionnent toujours comme avant
   assert.deepEqual(normalizeFilters({ labels: ['bug', 'p1'] }).labels, ['bug', 'p1'])
-  // 完全非法的类型仍不炸
+  // les types carrément invalides ne font toujours pas exploser
   assert.deepEqual(normalizeFilters({ labels: 123 }).labels, [])
-  // 严格侧：trustedBots 是非数组一律空（保守，不放行任何机器人）
-  assert.deepEqual(normalizeFilters({ trustedBots: 'not-an-array' }).trustedBots, [], 'trustedBots 不能容错')
+  // côté strict : trustedBots non-tableau = vide dans tous les cas (conservateur, aucun bot laissé passer)
+  assert.deepEqual(normalizeFilters({ trustedBots: 'not-an-array' }).trustedBots, [], 'trustedBots ne doit pas tolérer')
   assert.deepEqual(normalizeFilters({ trustedBots: ['@a[bot]'] }).trustedBots, ['a[bot]'])
 })
 
-// ── 三条「说了但没做」（双盲 B 组 2026-12-04 Major）──────────────────
+// ── trois « dit mais non fait » (Major du groupe B en double aveugle, 2026-12-04)──────────────────
 //
-// B1：预设说明书让模型去读 `via` / `queued` 两个字段，而 hub_route 回执里
-//     根本没有它们（它不投递，只判定+记收件箱）。模型照做会拿到 undefined，
-//     再把 undefined 误判成「投递失败」，进而重复派发。
-// B2：面板说「在收件箱里选它重新路由」——全仓 0 处实现，也没有任何重放 API。
-// B3：sat_presets 对 home 层预设返回空 name，只留空无法区分
-//     「真的叫空名字」「解析失败」「数据没这个字段」三种情况。
+// B1 : la notice des presets envoyait le modèle lire les champs `via` / `queued`, alors que dans le récépissé de hub_route
+//     ils n’existent pas (il ne livre pas, il juge + enregistre dans la boîte de réception). Le modèle qui obéit reçoit undefined,
+//     puis prend undefined pour un « échec de livraison » et redistribue en double.
+// B2 : le panneau dit « sélectionnez-le dans la boîte de réception pour le router à nouveau » — 0 implémentation dans tout le dépôt, et aucune API de rejeu.
+// B3 : sat_presets renvoie un name vide pour les presets de niveau home ; laisser le vide ne permet pas de distinguer
+//     les trois cas « appelé vraiment sans nom », « échec d’analyse » et « le champ n’existe pas dans les données ».
 
-test('sat_presets：缺显示名时必须显式标注，不能只留空字符串', async () => {
+test('sat_presets : un nom d’affichage manquant doit être explicitement signalé, pas seulement laissé vide', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4412,7 +4552,7 @@ test('sat_presets：缺显示名时必须显式标注，不能只留空字符串
   process.env.DSH_SUPERAGENT_STATE = dir
   process.env.DSH_SUPERAGENT_OFFLINE = '1'
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
-  // 造一个「只写 id、不写 config.name」的 home patch（真实 $DSH_HOME 就是这样）
+  // fabriquer un home patch « qui n’écrit que l’id, pas config.name » (c’est exactement ce qu’est le vrai $DSH_HOME)
   const home = tempDir('dsh-home-')
   writeFileSync(join(home, 'cordis.patch.yml'), [
     '- id: preset-standard',
@@ -4433,14 +4573,14 @@ test('sat_presets：缺显示名时必须显式标注，不能只留空字符串
   const t = bag.find((x) => x.name === 'sat_presets')
   const j = JSON.parse(String(await t.execute({ format: 'json' })))
   const row = j.presets.find((x) => x.id === 'standard')
-  assert.ok(row, 'standard 预设应被读到')
-  assert.equal(row.name, '', 'name 仍是空（不编造）')
-  assert.equal(row.hasName, false, '必须显式标注 hasName=false')
-  assert.ok(Array.isArray(j.unnamed) && j.unnamed.includes('standard'), 'unnamed 要列出缺名字的 preset')
-  assert.ok(typeof j.unnamedNote === 'string' && j.unnamedNote.length > 0, '要给人能读的说明')
-  // 文本回执也要有说明，不能只在 json 里
+  assert.ok(row, 'le preset standard doit être lu')
+  assert.equal(row.name, '', 'name reste vide (rien d’inventé)')
+  assert.equal(row.hasName, false, 'hasName=false doit être explicitement signalé')
+  assert.ok(Array.isArray(j.unnamed) && j.unnamed.includes('standard'), 'unnamed doit lister les presets sans nom')
+  assert.ok(typeof j.unnamedNote === 'string' && j.unnamedNote.length > 0, 'une explication lisible pour l’humain doit être fournie')
+  // le récépissé texte doit aussi contenir l’explication, pas seulement le json
   const text = String(await t.execute({}))
-  assert.ok(text.includes('没写显示名'), '文本也要说明，实际：' + text.slice(0, 100))
+  assert.ok(text.includes('没写显示名'), 'le texte doit aussi l’expliquer ; réel : ' + text.slice(0, 100))
 })
 
 test('Le guide du Hub décrit les champs du reçu de décision', async () => {
@@ -4452,83 +4592,83 @@ test('Le guide du Hub décrit les champs du reçu de décision', async () => {
   assert.doesNotMatch(doc, /`(?:via|queued(?::\s*true)?)`/)
 })
 
-// ── 落选规则也要留痕（取经 A4，2026-12-04）─────────────────────────────
+// ── les règles écartées doivent aussi laisser une trace (d’après A4, 2026-12-04)─────────────────────────────
 //
-// 以前 skipped 只记「无法评估」的规则（正则危险 / subject 超长 / 缺 match），
-// 「跑过了、没匹配上」直接 continue。于是用户看到 skipped=[] 而事件没派出去，
-// 会以为「没有任何规则被检查过」——实际是全部检查过、全都没中。
-// 这两件事的补救动作完全不同：前者去补规则，后者去改正则。
-test('resolveTarget：评估过但不命中的规则必须出现在 skipped 里', async () => {
+// skipped n’enregistrait d’abord que les règles « impossibles à évaluer » (regex dangereuse / subject trop long / match manquant) ;
+// « exécutées sans correspondre » passaient directement en continue. L’utilisateur voyait donc skipped=[] alors que l’événement n’était pas distribué,
+// et croyait « qu’aucune règle n’avait été vérifiée » — alors qu’elles avaient toutes été vérifiées, sans correspondre.
+// les remédiations sont complètement différentes : compléter les règles dans un cas, corriger la regex dans l’autre.
+test('resolveTarget : les règles évaluées mais sans correspondance doivent apparaître dans skipped', async () => {
   const { resolveTarget } = await import('../lib/watch.js')
   const rules = [
     { id: 'r1', kind: 'pattern', match: 'repo:other/', sessionId: 'S1' },
     { id: 'r2', kind: 'pattern', match: 'repo:acme/', sessionId: 'S1' },
   ]
   const hit = resolveTarget({ subject: 'repo:acme/x#1', rules, candidates: ['S1'] })
-  assert.equal(hit.ruleId, 'r2', '应命中 r2')
+  assert.equal(hit.ruleId, 'r2', 'r2 doit correspondre')
   assert.deepEqual(hit.skipped, [{ ruleId: 'r1', reason: 'pattern-missed' }],
-    '落选的 r1 必须留痕，实际：' + JSON.stringify(hit.skipped))
+    'r1 écarté doit laisser une trace ; réel : ' + JSON.stringify(hit.skipped))
 
-  // 全部不命中：每条都要能报出来
+  // aucune correspondance partout : chacune doit pouvoir être rapportée
   const all = resolveTarget({ subject: 'repo:zzz#1', rules, candidates: ['S1'] })
   assert.equal(all.reason, 'unrouted')
-  assert.equal(all.skipped.length, 2, '两条规则都要出现在 skipped 里')
+  assert.equal(all.skipped.length, 2, 'les deux règles doivent apparaître dans skipped')
   assert.ok(all.skipped.every((x) => x.reason === 'pattern-missed'))
 
-  // 不能把 pattern 原文回显（可能很长或含敏感片段）
+  // ne pas réafficher le pattern brut (il peut être long ou contenir des fragments sensibles)
   for (const item of all.skipped) {
-    assert.equal('match' in item, false, 'skipped 不应回显 pattern 原文')
-    assert.equal('pattern' in item, false, 'skipped 不应回显 pattern 原文')
+    assert.equal('match' in item, false, 'skipped ne doit pas réafficher le pattern brut')
+    assert.equal('pattern' in item, false, 'skipped ne doit pas réafficher le pattern brut')
   }
 })
 
-// ── 护栏自身成为攻击面（双盲 A 组 2026-12-04 两个 Blocker）─────────────
+// ── la rampe elle-même devenue surface d’attaque (deux Blocker du groupe A en double aveugle, 2026-12-04)─────────────
 //
-// 上一轮把正则执行改成 vm 熔断，但**静态形态检查在熔断之前跑**，
-// 而它自己是 O(n²)：128KB pattern → 38 秒，期间 10ms 心跳 0 次。
-// 「防冻死的护栏自己成了冻死的原因」——这是同一个函数里第二次发生。
-test('isUnsafePattern：超长 pattern 必须被长度闸挡住，不能进 O(n²)', async () => {
+// le tour précédent a passé l’exécution de regex au coupe-circuit vm, mais **le contrôle statique de forme tourne avant le coupe-circuit**,
+// et il est lui-même en O(n²) : pattern de 128 Ko → 38 secondes, avec 0 battement de 10 ms pendant ce temps.
+// « la rampe censée éviter le gel est devenue la cause du gel » — la deuxième fois que cela arrive dans la même fonction.
+test('isUnsafePattern : un pattern trop long doit être arrêté par le portillon de longueur, sans entrer en O(n²)', async () => {
   const { isUnsafePattern, PATTERN_MAX } = await import('../lib/watch.js')
-  // 24 000 字节的嵌套括号：不加长度闸时约需 1.1 秒（O(n²) 切片）
+  // 24 000 octets de parenthèses imbriquées : sans portillon de longueur, environ 1,1 seconde (découpages O(n²))
   const huge = '('.repeat(12000) + 'a' + ')'.repeat(12000)
   const t0 = Date.now()
   const r = isUnsafePattern(huge)
   const ms = Date.now() - t0
-  assert.ok(r && r.reason === 'pattern-too-long', '超长必须报 pattern-too-long，实际：' + JSON.stringify(r))
-  assert.ok(ms < 50, '判定本身必须是常数时间，实际 ' + ms + 'ms')
-  assert.ok(huge.length > PATTERN_MAX, '测试输入必须真的超过上限')
-  // 正常规则照旧放行
-  assert.equal(isUnsafePattern('repo:acme/.*'), null, '正常规则不能被误伤')
-  assert.equal(isUnsafePattern('issue-\d+'), null, '正常规则不能被误伤')
+  assert.ok(r && r.reason === 'pattern-too-long', 'trop long doit rapporter pattern-too-long ; réel : ' + JSON.stringify(r))
+  assert.ok(ms < 50, 'le jugement lui-même doit être en temps constant ; réel ' + ms + 'ms')
+  assert.ok(huge.length > PATTERN_MAX, 'l’entrée de test doit vraiment dépasser la limite')
+  // les règles normales passent toujours comme avant
+  assert.equal(isUnsafePattern('repo:acme/.*'), null, 'une règle normale ne doit pas être touchée à tort')
+  assert.equal(isUnsafePattern('issue-\d+'), null, 'une règle normale ne doit pas être touchée à tort')
 })
 
-test('resolveTarget：坏规则不能靠条数把总耗时乘出来', async () => {
+test('resolveTarget : les mauvaises règles ne doivent pas multiplier le temps total par leur nombre', async () => {
   const { resolveTarget, RULES_MAX, REGEX_BUDGET_MS } = await import('../lib/watch.js')
-  // 150 条「跑得动但每条都要烧满熔断」的规则：没有总预算时实测 38.3 秒
+  // 150 règles « qui tournent mais brûlent chacune le coupe-circuit complet » : mesuré 38,3 secondes sans budget global
   const many = Array.from({ length: 150 }, () => ({ kind: 'pattern', match: '(x+x+)+y', sessionId: 'nope' }))
   const t0 = Date.now()
   const r = resolveTarget({ subject: 'x'.repeat(60), rules: many, candidates: ['S1'] })
   const ms = Date.now() - t0
-  assert.ok(ms < REGEX_BUDGET_MS * 3, '总耗时必须被预算钉住，实际 ' + ms + 'ms')
-  // 超预算的规则要标出来，不能静默跳过
+  assert.ok(ms < REGEX_BUDGET_MS * 3, 'le temps total doit être cloué par le budget ; réel ' + ms + 'ms')
+  // les règles au-delà du budget doivent être signalées, pas silencieusement sautées
   const reasons = new Set(r.skipped.map((x) => x.reason))
-  assert.ok(reasons.has('budget-exhausted'), '超预算的规则必须留痕，实际：' + JSON.stringify([...reasons]))
+  assert.ok(reasons.has('budget-exhausted'), 'les règles au-delà du budget doivent laisser une trace ; réel : ' + JSON.stringify([...reasons]))
 
-  // 条数上限：超过就直接拒绝并说清楚
+  // limite de nombre : au-delà, refus direct et explication claire
   const tooMany = Array.from({ length: RULES_MAX + 1 }, () => ({ kind: 'pattern', match: 'a', sessionId: 'S1' }))
   const r2 = resolveTarget({ subject: 'a', rules: tooMany, candidates: ['S1'] })
-  assert.equal(r2.reason, 'too-many-rules', '超条数必须整批拒绝')
-  assert.ok(typeof r2.whyText === 'string' && r2.whyText.length > 0, '要给人能读的说明')
+  assert.equal(r2.reason, 'too-many-rules', 'au-delà du nombre, le lot entier doit être refusé')
+  assert.ok(typeof r2.whyText === 'string' && r2.whyText.length > 0, 'une explication lisible pour l’humain doit être fournie')
 })
 
-// ── A 组 High：状态恢复与写失败口径（2026-12-04）─────────────────────
+// ── High du groupe A : restauration d’état et cohérence des échecs d’écriture (2026-12-04)─────────────────────
 //
-// H4：状态文件坏了从 .bak 恢复时，doctor 说「原文件留在 .corrupt-* 里」，
-//     而那条路径**从不创建**那个文件（只有「备份也坏」才创建）。
-//     用户想查「为什么坏」时什么都找不到。
-// H5：watch_ack 写盘失败抛 OUTBOX_MODULAR_COMMIT_FAILED，其余 7 个写工具都返回
-//     {ok:false, error}。同一类故障，两种对外形态。
-test('状态从备份恢复时必须留下 .corrupt-*，且 doctor 要说清丢了一条', async () => {
+// H4 : quand le fichier d’état est cassé et restauré depuis .bak, doctor dit « le fichier d’origine reste dans .corrupt-* »,
+//     alors que ce chemin ne crée **jamais** ce fichier (seul « la sauvegarde aussi est cassée » le crée).
+//     quand l’utilisateur veut chercher « pourquoi c’était cassé », il ne trouve rien.
+// H5 : en échec d’écriture, watch_ack lève OUTBOX_MODULAR_COMMIT_FAILED, alors que les 7 autres outils d’écriture renvoient
+//     {ok:false, error}. Même classe de panne, deux formes externes.
+test('la restauration depuis la sauvegarde doit laisser .corrupt-* et doctor doit dire clairement qu’une entrée a été perdue', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { readFileSync, writeFileSync, readdirSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4547,20 +4687,20 @@ test('状态从备份恢复时必须留下 .corrupt-*，且 doctor 要说清丢�
   const tool = (n) => bag.find((t) => t.name === n)
   await tool('watch_start').execute({ repo: 'acme/a', intervalSec: 60 })
   await tool('watch_start').execute({ repo: 'acme/b', intervalSec: 60 })
-  // 制造半截写入（模拟断电）
+  // fabriquer une écriture à moitié (simulation de coupure)
   const full = readFileSync(join(dir, 'watchers.json'), 'utf8')
   writeFileSync(join(dir, 'watchers.json'), full.slice(0, 40))
-  // 触发恢复
+  // déclencher la restauration
   const doctor = String(await tool('watch_doctor').execute({}))
   const files = readdirSync(dir)
   assert.ok(files.some((f) => f.includes('.corrupt-')),
-    '.corrupt-* 必须真的被创建（doctor 说过它在）。实际目录：' + files.join(','))
+    '.corrupt-* doit vraiment être créé (doctor a dit qu’il l’est). Répertoire réel : ' + files.join(','))
   const line = doctor.split('\n').find((l) => l.includes('备份')) || ''
   assert.ok(/最后一次写入.*丢|丢.*最后一次/.test(line),
-    'doctor 要说清「最后一次写入的那条可能丢了」，实际：' + line.slice(0, 90))
+    'doctor doit dire clairement « la dernière écrite a peut-être été perdue » ; réel : ' + line.slice(0, 90))
 })
 
-test('watch_ack 写盘失败必须返回结构化错误，不能抛异常', async () => {
+test('en échec d’écriture, watch_ack doit renvoyer une erreur structurée, pas lever d’exception', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { chmodSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4578,28 +4718,28 @@ test('watch_ack 写盘失败必须返回结构化错误，不能抛异常', asyn
   })
   const tool = (n) => bag.find((t) => t.name === n)
   await tool('watch_start').execute({ repo: 'acme/x', intervalSec: 60 })
-  // 制造写盘失败：把状态文件换成**目录**（EISDIR）。
-  // 不能用 chmod 444 —— CI 以 root 跑，root 无视文件权限，写盘照常成功。
+  // fabriquer un échec d’écriture : remplacer le fichier d’état par un **répertoire** (EISDIR).
+  // chmod 444 ne fonctionne pas — la CI tourne en root ; root ignore les permissions de fichier et l’écriture réussit quand même.
   const { rmSync, mkdirSync } = await import('node:fs')
   rmSync(join(dir, 'watchers.json'), { force: true })
   mkdirSync(join(dir, 'watchers.json'), { recursive: true })
-  // 不抛异常 —— 这是本用例的核心断言
+  // pas d’exception — c’est l’assertion centrale de ce cas
   await assert.doesNotReject(
     () => tool('watch_ack').execute({ repo: 'acme/x', number: 14, format: 'json' }),
-    'watch_ack 不能把写盘异常直接漏给调用方（其余 7 个写工具都返回 {ok:false}）',
+    'watch_ack ne doit pas laisser fuiter l’exception d’écriture à l’appelant (les 7 autres outils d’écriture renvoient tous {ok:false})',
   )
   const j = JSON.parse(String(await tool('watch_ack').execute({ repo: 'acme/x', number: 14, format: 'json' })))
-  assert.equal(j.ok, false, 'ack 失败要报 ok:false')
-  // 状态文件变目录后 readState 读不到守，可能走「找不到守」或「写盘失败」两条路径，
-  // 两条都必须 ok:false —— 核心是「不抛异常 + 不假成功」。
+  assert.equal(j.ok, false, 'un échec d’ack doit rapporter ok:false')
+  // quand le fichier d’état devient un répertoire, readState ne lit plus la veille ; soit « veille introuvable », soit « échec d’écriture » —
+  // les deux chemins doivent donner ok:false — l’essentiel : « pas d’exception + pas de fausse réussite ».
   assert.ok(j.failed ? j.failed.number !== undefined : typeof j.error === 'string',
-    '要说清失败原因（failed.number 或 error），实际：' + JSON.stringify(Object.keys(j)))
+    'la raison de l’échec doit être claire (failed.number ou error) ; réel : ' + JSON.stringify(Object.keys(j)))
 })
 
-// ── A 组 Medium 四条（2026-12-04）──────────────────────────────────
+// ── quatre Medium du groupe A (2026-12-04)──────────────────────────────────
 
-// M6：20 条上限分支直接 return 纯文本，忽略 format:json —— 消费方 JSON.parse 会炸。
-test('watch_start：达到上限且要求 json 时必须返回可解析的对象', async () => {
+// M6 : la branche de limite à 20 renvoyait directement du texte brut, ignorant format:json — le JSON.parse du consommateur explosait.
+test('watch_start : limite atteinte avec json demandé, il faut renvoyer un objet analysable', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const dir = tempDir('cap-json-')
   process.env.DSH_SUPERAGENT_STATE = dir
@@ -4618,13 +4758,13 @@ test('watch_start：达到上限且要求 json 时必须返回可解析的对象
   const raw = String(await start.execute({ repo: 'acme/overflow', format: 'json' }))
   let parsed
   assert.doesNotThrow(() => { parsed = JSON.parse(raw) },
-    'json 模式下上限分支必须可解析，实际：' + raw.slice(0, 60))
-  assert.equal(parsed.ok, false, '要报 ok:false')
-  assert.ok(parsed.error, '要带可读 error')
+    'en mode json, la branche de limite doit être analysable ; réel : ' + raw.slice(0, 60))
+  assert.equal(parsed.ok, false, 'doit rapporter ok:false')
+  assert.ok(parsed.error, 'doit porter une error lisible')
 })
 
-// M7：hub_route 的 recorded:false 无法区分「调用方要求不记」与「写盘失败」。
-test('hub_route：recordSkippedReason 要能区分不记的三种原因', async () => {
+// M7 : le recorded:false de hub_route ne distinguishait pas « l’appelant a demandé de ne pas enregistrer » et « échec d’écriture ».
+test('hub_route : recordSkippedReason doit distinguer les trois raisons de non-enregistrement', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { rmSync, mkdirSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4643,26 +4783,26 @@ test('hub_route：recordSkippedReason 要能区分不记的三种原因', async 
   const route = bag.find((t) => t.name === 'hub_route')
   const call = async (a) => JSON.parse(String(await route.execute({ ...a, format: 'json' })))
 
-  // A：调用方明确不记 —— 正常语义
+  // A : l’appelant demande explicitement de ne pas enregistrer — sémantique normale
   const a = await call({ subject: 'repo:c/1', rules: [], candidates: ['S1'], record: false })
   assert.equal(a.recorded, false)
-  assert.equal(a.recordSkippedReason, 'caller-opted-out', '要求不记要能看出来')
+  assert.equal(a.recordSkippedReason, 'caller-opted-out', 'la demande de ne pas enregistrer doit être visible')
 
-  // B：真写盘失败 —— 事件会丢，是故障
+  // B : vrai échec d’écriture — l’événement est perdu, c’est une panne
   rmSync(join(dir, 'watchers.json'), { force: true })
   mkdirSync(join(dir, 'watchers.json'), { recursive: true })
   const b = await call({ subject: 'repo:c/2', rules: [], candidates: ['S1'] })
   assert.equal(b.recorded, false)
-  assert.equal(b.recordSkippedReason, 'write-failed', '写盘失败必须能看出来（这时事件是真的丢了）')
+  assert.equal(b.recordSkippedReason, 'write-failed', 'l’échec d’écriture doit être visible (là, l’événement est vraiment perdu)')
 
-  // C：正常记录
+  // C : enregistrement normal
   rmSync(join(dir, 'watchers.json'), { force: true, recursive: true })
   const c = await call({ subject: 'repo:c/3', rules: [], candidates: ['S1'] })
-  assert.equal(c.recorded, true, '正常路径要真的记上')
+  assert.equal(c.recorded, true, 'le chemin normal doit vraiment enregistrer')
 })
 
-// M9：恢复一条暂停的守同样会新起定时器，必须计入 20 条上限。
-test('watch_start：恢复暂停的守不能绕过每会话上限', async () => {
+// M9 : restaurer une veille en pause démarre aussi un nouveau minuteur ; cela doit compter dans la limite de 20.
+test('watch_start : restaurer une veille en pause ne doit pas contourner la limite par session', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { readFileSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4687,17 +4827,17 @@ test('watch_start：恢复暂停的守不能绕过每会话上限', async () => 
   for (let i = 0; i < 5; i += 1) await start.execute({ repo: "acme/r" + i })
   for (let i = 0; i < 5; i += 1) await stop.execute({ repo: "acme/r" + i })
   for (let i = 0; i < 20; i += 1) await start.execute({ repo: "acme/s" + i })
-  assert.equal(running(), 20, '前置条件：已经挂满 20 条在跑的')
+  assert.equal(running(), 20, 'prémisse : 20 veilles actives déjà pleines')
   const out = String(await start.execute({ repo: 'acme/r0', intervalSec: 60 }))
-  assert.ok(/最多/.test(out), '恢复也要被上限拦住，实际：' + out.slice(0, 80))
-  assert.equal(running(), 20, '不能变成 21')
+  assert.ok(/最多/.test(out), 'la restauration doit aussi être bloquée par la limite ; réel : ' + out.slice(0, 80))
+  assert.equal(running(), 20, 'ne doit pas devenir 21')
 })
 
-// ── A 组两条 Low（2026-12-04）──────────────────────────────────────
+// ── deux Low du groupe A (2026-12-04)──────────────────────────────────────
 
-// L10：没有 initiator 或宿主没有 agents 服务时，hub_route 把所有会话 id
-// 都当成「有关系」列出来 —— 候选列表变成会话清单泄露通道。
-test('hub_route：拿不到调用方时不能列出任何会话候选', async () => {
+// L10 : sans initiator, ou quand l’hôte n’a pas de service agents, hub_route prenait tous les id de session
+// pour « liés » et les listait — la liste de candidats devenait un canal de fuite du catalogue des sessions.
+test('hub_route : quand l’appelant est inaccessible, aucun candidat de session ne doit être listé', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -4715,17 +4855,17 @@ test('hub_route：拿不到调用方时不能列出任何会话候选', async ()
   mod.apply({
     tools: { register: (t) => bag.push(t) },
     webServer: { register: () => () => {} },
-    get: () => null, effect: (f) => f(), inject: () => {}, on() {},  // 没有 agents 服务
+    get: () => null, effect: (f) => f(), inject: () => {}, on() {},  // pas de service agents
   })
   const j = JSON.parse(String(await bag.find((t) => t.name === 'hub_route')
     .execute({ subject: 'repo:x/1', rules: [], candidates: [], format: 'json' })))
   assert.deepEqual(j.candidates, [],
-    '不知道调用方是谁时，沉默比猜更安全；实际列出了：' + JSON.stringify(j.candidates))
+    'quand on ne sait pas qui appelle, le silence est plus sûr que la conjecture ; listé en réalité : ' + JSON.stringify(j.candidates))
 })
 
-// L11：hub_inbox 的 drop 传非数组时静默忽略，回执照样返回列表 ——
-// 用户分不清「删了」和「没删」。
-test('hub_inbox：drop 传非数组时必须明确报错，不能静默忽略', async () => {
+// L11 : le drop de hub_inbox passait silencieusement quand on passait un non-tableau, et le récépissé listait quand même le tableau —
+// l’utilisateur ne distingue pas « supprimé » et « non supprimé ».
+test('hub_inbox : un drop non-tableau doit clairement lever une erreur, pas être silencieusement ignoré', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const dir = tempDir('drop-shape-')
   process.env.DSH_SUPERAGENT_STATE = dir
@@ -4740,29 +4880,29 @@ test('hub_inbox：drop 传非数组时必须明确报错，不能静默忽略', 
   })
   const inbox = bag.find((t) => t.name === 'hub_inbox')
   const out = JSON.parse(String(await inbox.execute({ drop: 'repo:x/1', confirm: true, format: 'json' })))
-  assert.equal(out.ok, false, '形状不对要报 ok:false')
-  assert.ok(/数组/.test(out.error || ''), '要说清 drop 要数组，实际：' + String(out.error).slice(0, 60))
+  assert.equal(out.ok, false, 'une forme incorrecte doit rapporter ok:false')
+  assert.ok(/数组/.test(out.error || ''), 'il doit être dit que drop attend un tableau ; réel : ' + String(out.error).slice(0, 60))
 })
 
-// ── 自动停用必须真的落盘，且提示语不能说谎（2026-12-05 真机）──────────
+// ── l’arrêt automatique doit vraiment atterrir sur le disque et le message ne doit pas mentir (machine réelle, 2026-12-05)──────────
 //
-// 真机现场：12 条守连续报了 60+ 分钟「会话已不在」，错误文案写着
-// 「已自动停用（enabled=false）」，而盘上 enabled 全是 true、autoStopReason 一个都没有 ——
-// 面板说停了，实际还在按退避周期空转。
+// scene de machine réelle : 12 veilles ont rapporté « session disparue » pendant 60+ minutes ; le texte d’erreur disait
+// « automatiquement désactivé (enabled=false) », alors que sur le disque enabled était partout à true et autoStopReason absent —
+// le panneau disait arrêté ; en réalité, la veille continuait de tourner à vide selon son cycle de backoff.
 //
-// 根因：autoStopMissingSession 把 entry.enabled 改成 false，
-// 但 enabled 不在 mergePollResult 的白名单里，写回时被整个丢掉。
-test('mergePollResult：自动停用（true→false）要能落盘，但恢复（false→true）不行', () => {
-  // ① 自动停用：盘上在跑，轮询结果说停下 —— 必须写回
+// cause racine : autoStopMissingSession passait entry.enabled à false,
+// mais enabled n’était pas dans la liste blanche de mergePollResult ; à la réécriture, il était entièrement jeté.
+test('mergePollResult : l’arrêt automatique (true→false) doit atterrir sur le disque, mais la reprise (false→true) ne doit pas', () => {
+  // ① arrêt automatique : actif sur le disque, le résultat du sondage dit arrêter — la réécriture est obligatoire
   const storedRunning = { id: 'a/b#s1', enabled: true, lastPoll: 'old' }
   const polledStopped = { id: 'a/b#s1', enabled: false, autoStoppedAt: 'now', autoStopReason: 'session-missing', lastPoll: 'new' }
   const stopped = mergePollResult(storedRunning, polledStopped)
-  assert.equal(stopped.enabled, false, '自动停用必须落盘（否则提示「已停用」就是谎话）')
-  assert.equal(stopped.autoStopReason, 'session-missing', '停用原因要留下')
+  assert.equal(stopped.enabled, false, 'l’arrêt automatique doit atterrir sur le disque (sinon le message « désactivé » ment)')
+  assert.equal(stopped.autoStopReason, 'session-missing', 'la raison de l’arrêt doit être laissée')
 
-  // ② 反向：盘上已停用，轮询结果说在跑 —— 绝不能写回（那条既有用例守的就是这个）
+  // ② inverse : désactivé sur le disque, le résultat du sondage dit actif — la réécriture est interdite (c’est ce que garde le cas existant)
   const storedOff = { id: 'a/b#s1', enabled: false }
   const polledOn = { id: 'a/b#s1', enabled: true, lastPoll: 'new' }
   const stillOff = mergePollResult(storedOff, polledOn)
-  assert.equal(stillOff.enabled, false, '恢复只能由人来做，tick 收尾不许把暂停改回运行')
+  assert.equal(stillOff.enabled, false, 'la reprise ne peut venir que d’un humain ; la fin de tick ne doit pas repasser la pause en marche')
 })

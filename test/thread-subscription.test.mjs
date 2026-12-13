@@ -29,7 +29,7 @@ function event(id, fields = {}) {
   return { id, threadKey: THREAD, type: 'comment', actor: 'human', ...fields }
 }
 
-test('订阅房：subscribe 建立完整归属，重复订阅幂等且不修改输入', () => {
+test('Salle d’abonnement : subscribe établit l’affectation complète ; la ré-abonnement est idempotent et ne modifie pas l’entrée', () => {
   const empty = createThreadSubscriptionState({ custom: 'keep' })
   const before = structuredClone(empty)
   const state = subscribe(empty, { threadKey: THREAD, ticketId: TICKET, sessionId: SESSION, at: AT })
@@ -51,7 +51,7 @@ test('订阅房：subscribe 建立完整归属，重复订阅幂等且不修改�
   assert.equal(state.subscriptions[THREAD].createdAt, AT)
 })
 
-test('订阅房：活跃 Thread 不得被另一 Ticket/session 静默抢绑', () => {
+test('Salle d’abonnement : un Thread actif ne doit pas être détourné en silence par un autre Ticket/session', () => {
   const state = subscribed()
   assert.throws(() => subscribe(state, {
     threadKey: THREAD, ticketId: 'ticket:other', sessionId: SESSION,
@@ -63,7 +63,7 @@ test('订阅房：活跃 Thread 不得被另一 Ticket/session 静默抢绑', ()
   assert.equal(state.subscriptions[THREAD].sessionId, SESSION)
 })
 
-test('订阅房：unsubscribe 幂等保留历史归属，未订阅新事件只 eval', () => {
+test('Salle d’abonnement : unsubscribe est idempotent et conserve l’affectation historique ; les nouveaux événements non abonnements ne sont que évalués', () => {
   const state = subscribed()
   const stopped = unsubscribe(state, THREAD)
   assert.notEqual(stopped, state)
@@ -80,7 +80,7 @@ test('订阅房：unsubscribe 幂等保留历史归属，未订阅新事件只 e
   assert.equal(routed.duplicate, false)
 })
 
-test('订阅房：取消后可显式换绑，同 Ticket 重订保留 Ticket 状态', () => {
+test('Salle d’abonnement : après désabonnement, un réabonnement explicite est possible ; le même Ticket conserve son statut', () => {
   let state = subscribed()
   state = syncTicketState(state, THREAD, { status: 'ended', endReason: 'completed' })
   state = unsubscribe(state, THREAD)
@@ -99,7 +99,7 @@ test('订阅房：取消后可显式换绑，同 Ticket 重订保留 Ticket 状�
   assert.equal(otherTicket.subscriptions[THREAD].endReason, null)
 })
 
-test('订阅房：syncTicketState 同步 ended/endReason，同值幂等且非 ended 清原因', () => {
+test('Salle d’abonnement : syncTicketState synchronise ended/endReason ; idempotent à valeur égale et efface la raison hors ended', () => {
   const open = subscribed()
   const waiting = syncTicketState(open, THREAD, { status: 'waiting', endReason: 'stale-reason' })
   assert.equal(waiting.subscriptions[THREAD].ticketStatus, 'waiting')
@@ -111,13 +111,13 @@ test('订阅房：syncTicketState 同步 ended/endReason，同值幂等且非 en
   const resumed = syncTicketState(ended, THREAD, { status: 'assigned' })
   assert.equal(resumed.subscriptions[THREAD].ticketStatus, 'assigned')
   assert.equal(resumed.subscriptions[THREAD].endReason, null)
-  assert.equal(open.subscriptions[THREAD].ticketStatus, 'open', '历史快照不得被后续同步修改')
+  assert.equal(open.subscriptions[THREAD].ticketStatus, 'open', 'L’instantané historique ne doit pas être modifié par les synchronisations suivantes')
   assert.throws(() => syncTicketState(open, 'missing', { status: 'ended' }), /unknown thread/)
   assert.throws(() => syncTicketState(open, THREAD, {}), /status is required/)
   assert.throws(() => syncTicketState(open, THREAD, { status: 'deleted' }), /unsupported ticketStatus/)
 })
 
-test('订阅房：open/assigned/waiting 的后续事件 deliver 给原 Ticket/session', () => {
+test('Salle d’abonnement : les événements suivants en open/assigned/waiting sont livrés au Ticket/session d’origine', () => {
   for (const status of ['open', 'assigned', 'waiting']) {
     const state = syncTicketState(subscribed(), THREAD, { status })
     const routed = routeThreadEvent(state, event(`comment-${status}`))
@@ -129,7 +129,7 @@ test('订阅房：open/assigned/waiting 的后续事件 deliver 给原 Ticket/se
   }
 })
 
-test('订阅房：非结束 Ticket 的显式 resume 标记仍只 deliver，不触发非法生命周期迁移', () => {
+test('Salle d’abonnement : un marquage resume explicite sur un Ticket non terminé reste un simple deliver, sans déclencher de transition de cycle de vie invalide', () => {
   for (const status of ['open', 'assigned', 'waiting']) {
     const state = syncTicketState(subscribed(), THREAD, { status })
     const routed = routeThreadEvent(state, event(`resume-${status}`, { type: 'resume' }))
@@ -141,7 +141,7 @@ test('订阅房：非结束 Ticket 的显式 resume 标记仍只 deliver，不�
   }
 })
 
-test('订阅房：非人或冲突来源的 resume 标记不会误唤醒非结束 Ticket', () => {
+test('Salle d’abonnement : un marquage resume d’origine non humaine ou conflictuelle ne réveille pas à tort un Ticket non terminé', () => {
   const cases = [
     { actor: 'agent' },
     { actor: 'system' },
@@ -159,7 +159,7 @@ test('订阅房：非人或冲突来源的 resume 标记不会误唤醒非结束
   }
 })
 
-test('订阅房：ended 普通人类 comment 在非 human-stop 时 resume', () => {
+test('Salle d’abonnement : un comment humain ordinaire sur ended fait resume hors human-stop', () => {
   const state = syncTicketState(subscribed(), THREAD, { status: 'ended', endReason: 'completed' })
   const routed = routeThreadEvent(state, event('human-after-end'))
   assert.equal(routed.disposition, 'resume')
@@ -168,7 +168,7 @@ test('订阅房：ended 普通人类 comment 在非 human-stop 时 resume', () =
   assert.equal(routed.sessionId, SESSION)
 })
 
-test('订阅房：human-stop 普通事件 ignore，显式人类 resume 才可解锁', () => {
+test('Salle d’abonnement : les événements ordinaires en human-stop sont ignorés ; seul un resume humain explicite déverrouille', () => {
   const state = syncTicketState(subscribed(), THREAD, { status: 'ended', endReason: 'human-stop' })
   const humanComment = routeThreadEvent(state, event('stopped-comment'))
   assert.equal(humanComment.disposition, 'ignore')
@@ -183,27 +183,27 @@ test('订阅房：human-stop 普通事件 ignore，显式人类 resume 才可解
   assert.equal(explicit.reason, 'explicit-human-resume')
 })
 
-test('订阅房：ended 的非人普通事件 eval，不能 deliver 给已结束执行体', () => {
+test('Salle d’abonnement : les événements non humains ordinaires sur ended sont évalués, jamais livrés à une exécution terminée', () => {
   const state = syncTicketState(subscribed(), THREAD, { status: 'ended', endReason: 'completed' })
   for (const [index, actor] of ['agent', 'system', undefined].entries()) {
     const routed = routeThreadEvent(state, event(`ended-agent-${index}`, { actor }))
     assert.equal(routed.disposition, 'eval')
     assert.equal(routed.reason, 'ended-non-human-event')
-    assert.equal(routed.ticketId, TICKET, 'eval 仍携带线程归属，但不代表向 ended 执行体投递')
+    assert.equal(routed.ticketId, TICKET, 'eval conserve l’affectation du fil, mais ne signifie pas une livraison à une exécution terminée')
     assert.equal(routed.sessionId, SESSION)
   }
   const fakeResume = routeThreadEvent(state, event('ended-agent-resume', { type: 'resume', actor: 'agent' }))
   assert.equal(fakeResume.disposition, 'eval')
 })
 
-test('订阅房：未订阅时即使显式人类 resume 也没有可恢复归属，只 eval', () => {
+test('Salle d’abonnement : sans abonnement, même un resume humain explicite n’a aucune affectation récupérable — seulement eval', () => {
   const routed = routeThreadEvent(createThreadSubscriptionState(), event('orphan-resume', { type: 'resume' }))
   assert.equal(routed.disposition, 'eval')
   assert.equal(routed.ticketId, null)
   assert.equal(routed.sessionId, null)
 })
 
-test('订阅房：重复 deliver/resume 事件均 ignore，状态引用不变', () => {
+test('Salle d’abonnement : les événements deliver/resume répétés sont tous ignorés, la référence d’état ne change pas', () => {
   for (const type of ['comment', 'resume']) {
     const initial = type === 'resume'
       ? syncTicketState(subscribed(), THREAD, { status: 'ended', endReason: 'completed' })
@@ -225,7 +225,7 @@ test('订阅房：重复 deliver/resume 事件均 ignore，状态引用不变', 
   }
 })
 
-test('订阅房：旧事件在取消和换绑后重投仍 ignore，不会投递给新主人', () => {
+test('Salle d’abonnement : un ancien événement rejoué après désabonnement et réabonnement est ignoré, jamais livré au nouveau propriétaire', () => {
   const first = routeThreadEvent(subscribed(), event('old-event'))
   let state = unsubscribe(first.state, THREAD)
   state = subscribe(state, {
@@ -242,7 +242,7 @@ test('订阅房：旧事件在取消和换绑后重投仍 ignore，不会投递�
   assert.equal(fresh.sessionId, 'session-new')
 })
 
-test('订阅房：event.id 按 Thread 隔离，数字与字符串 ID 归一去重', () => {
+test('Salle d’abonnement : event.id est isolé par Thread ; les ID numériques et textuels sont normalisés pour le dédoublonnage', () => {
   const otherThread = 'github:o/r#2'
   let state = subscribe(subscribed(), {
     threadKey: otherThread, ticketId: 'ticket:github:o/r#2', sessionId: 'session-b', at: AT,
@@ -260,7 +260,7 @@ test('订阅房：event.id 按 Thread 隔离，数字与字符串 ID 归一去�
   assert.equal(Object.keys(duplicate.state.seenEvents).length, 2)
 })
 
-test('订阅房：JSON 重启恢复后去重仍有效，新事件继续路由', () => {
+test('Salle d’abonnement : après redémarrage JSON, le dédoublonnage reste effectif et les nouveaux événements continuent d’être routés', () => {
   const first = routeThreadEvent(subscribed(), event('persisted-event'))
   const restored = createThreadSubscriptionState(JSON.parse(JSON.stringify(first.state)))
   assert.notEqual(restored, first.state)
@@ -273,7 +273,7 @@ test('订阅房：JSON 重启恢复后去重仍有效，新事件继续路由', 
   assert.equal(fresh.sessionId, SESSION)
 })
 
-test('订阅房：并行路由分支不修改共同快照，单写者串行提交保留两类事件', () => {
+test('Salle d’abonnement : les branches de routage parallèles ne modifient pas l’instantané commun ; l’écriture séquentielle à writer unique conserve les deux types d’événements', () => {
   const base = subscribed()
   const before = structuredClone(base)
   const left = routeThreadEvent(base, event('parallel-a'))
@@ -289,7 +289,7 @@ test('订阅房：并行路由分支不修改共同快照，单写者串行提�
   assert.equal(routeThreadEvent(serial.state, event('parallel-b')).disposition, 'ignore')
 })
 
-test('订阅房：必需字段、非法状态和非法 Ticket 状态显式报错', () => {
+test('Salle d’abonnement : champs requis, statuts invalides et statuts de Ticket invalides lègent explicitement', () => {
   assert.throws(() => subscribe(createThreadSubscriptionState(), {}), /threadKey is required/)
   assert.throws(() => subscribe(createThreadSubscriptionState(), {
     threadKey: THREAD, ticketId: TICKET,

@@ -90,7 +90,7 @@ async function setup({ runner, timeoutMs = 1000, installedVersion, installedVers
     readInstalledVersion: installedVersionReader || (() => installedVersion === undefined ? mod.SERVER_VERSION : installedVersion),
   })
   const route = routes.get('/session-superagent/update')
-  assert.ok(route, '必须注册 /session-superagent/update')
+  assert.ok(route, 'La route /session-superagent/update doit être enregistrée')
   return {
     calls,
     runningVersion: mod.SERVER_VERSION,
@@ -110,7 +110,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-test('GET 保持只读；其它方法 405，均不启动 runner', async () => {
+test('GET reste en lecture seule ; les autres méthodes renvoient 405 et aucun ne démarre le runner', async () => {
   let runs = 0
   const route = await setup({ runner: async () => { runs += 1; return { code: 0 } } })
   const get = await route.call('GET')
@@ -171,18 +171,18 @@ test('#21 : registre, mise à jour et diagnostic ciblent le même paquet', async
   }
 })
 
-test('GET 以 installedVersion 为磁盘基线，SemVer 反例与 running 漂移均准确', async () => {
+test('GET prend installedVersion comme base disque, les contre-exemples SemVer et la dérive de running sont tous exacts', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   const cases = [
-    ['rc latest 不覆盖 release', '0.9.273-rc.1', '0.9.273', false],
-    ['build 不制造更新', '0.9.273+build.5', '0.9.273', false],
-    ['反向 build 仍同 precedence', '0.9.273', '0.9.273+build.5', false],
-    ['旧 prerelease 不更新', '0.9.272-rc.1', '0.9.273', false],
-    ['minor=1000 不越过 major', '0.1000.0', '1.0.0', false],
-    ['major 更新不受固定进制影响', '1.0.0', '0.1000.0', true],
-    ['latest 等于 running 但磁盘较旧仍提示', '0.9.273', '0.9.272-rc.1', true],
-    ['latest 高于 installed 即磁盘升级，即使仍低于 running', '0.9.272', '0.9.270', true],
-    ['大整数不丢失精度', '9007199254740993.0.0', '9007199254740992.0.0', true],
+    ['Un latest rc n’écrase pas une release', '0.9.273-rc.1', '0.9.273', false],
+    ['Un build ne crée pas de mise à jour', '0.9.273+build.5', '0.9.273', false],
+    ['Un build en sens inverse reste de même precedence', '0.9.273', '0.9.273+build.5', false],
+    ['Un vieux prerelease ne déclenche pas de mise à jour', '0.9.272-rc.1', '0.9.273', false],
+    ['minor=1000 ne dépasse pas major', '0.1000.0', '1.0.0', false],
+    ['La mise à jour de major n’est pas affectée par une base fixe', '1.0.0', '0.1000.0', true],
+    ['Latest égal à running mais disque plus vieux : l’info est quand même donnée', '0.9.273', '0.9.272-rc.1', true],
+    ['Latest au-dessus de installed = upgrade disque, même sous running', '0.9.272', '0.9.270', true],
+    ['Les grands entiers ne perdent pas de précision', '9007199254740993.0.0', '9007199254740992.0.0', true],
   ]
   for (const [name, latest, installedVersion, expected] of cases) {
     globalThis.fetch = async () => ({ ok: true, json: async () => ({ version: latest, dist: {} }) })
@@ -196,7 +196,7 @@ test('GET 以 installedVersion 为磁盘基线，SemVer 反例与 running 漂移
   }
 })
 
-test('registry latest 非字符串或非法 SemVer 时 GET 明确报错，POST 不执行', async () => {
+test('Quand le latest du registre n’est pas une chaîne ou est un SemVer invalide, GET fait une erreur claire et POST n’exécute pas', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   for (const latest of [['0.9.274'], '01.0.0']) {
     let runs = 0
@@ -214,7 +214,7 @@ test('registry latest 非字符串或非法 SemVer 时 GET 明确报错，POST �
   }
 })
 
-test('POST 走 guardWrite：跨源请求 403 且不读版本、不启动 runner', async () => {
+test('POST passe par guardWrite : les requêtes inter-sources renvoient 403 et ne lisent pas la version ni ne démarrent le runner', async () => {
   let runs = 0
   const route = await setup({ runner: async () => { runs += 1; return { code: 0 } } })
   const res = await route.call('POST', { version: '0.9.271' }, { origin: 'https://evil.example' })
@@ -223,7 +223,7 @@ test('POST 走 guardWrite：跨源请求 403 且不读版本、不启动 runner'
   assert.equal(runs, 0)
 })
 
-test('非法 semver、额外字段、畸形 JSON 全部 400，命令注入不会到达 runner', async () => {
+test('Semver invalide, champs supplémentaires et JSON malformé renvoient tous 400, l’injection de commande n’atteint jamais le runner', async () => {
   let runs = 0
   const route = await setup({ runner: async () => { runs += 1; return { code: 0 } } })
   const invalid = [
@@ -246,7 +246,7 @@ test('非法 semver、额外字段、畸形 JSON 全部 400，命令注入不会
   assert.equal(runs, 0)
 })
 
-test('找不到 CLI 返回可读 503，不伪装安装成功', async () => {
+test('CLI introuvable : un 503 lisible, sans feindre une installation réussie', async () => {
   const route = await setup({
     runner: async () => {
       const error = new Error('找不到可执行的 DSH CLI：已按 DSH_CLI_PATH → PATH → DSH 安装布局顺序查找')
@@ -264,7 +264,7 @@ test('找不到 CLI 返回可读 503，不伪装安装成功', async () => {
   assert.equal(res.json().needsReload, false)
 })
 
-test('成功：显式版本、运行环境 profile、退出码与三种版本状态均准确', async () => {
+test('Succès : version explicite, profile de l’environnement d’exécution, code de sortie et les trois états de version sont exacts', async () => {
   const requests = []
   const route = await setup({
     installedVersion: '9.9.9',
@@ -281,12 +281,12 @@ test('成功：显式版本、运行环境 profile、退出码与三种版本状
   assert.equal(res.json().code, 0)
   assert.equal(res.json().exitCode, 0)
   assert.equal(res.json().installedVersion, '9.9.9')
-  assert.equal(res.json().runningVersion, route.runningVersion, '运行中代码仍必须报告加载时的版本')
+  assert.equal(res.json().runningVersion, route.runningVersion, 'Le code en cours d’exécution doit toujours rapporter la version chargée au démarrage')
   assert.equal(res.json().needsReload, true)
   assert.ok(res.json().message.includes('运行中代码仍为 ' + route.runningVersion))
 })
 
-test('成功：省略 version 时使用 checkUpdate 的 latest，不使用 @latest 标签', async () => {
+test('Succès : en omettant version, on utilise le latest de checkUpdate, pas le tag @latest', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   let registryCalls = 0
   globalThis.fetch = async (url) => {
@@ -308,7 +308,7 @@ test('成功：省略 version 时使用 checkUpdate 的 latest，不使用 @late
   assert.equal(res.json().version, '0.9.272')
 })
 
-test('POST 成功失效缓存：即使强制额度已消费，紧接着 GET 也重读 installed 与 latest', async () => {
+test('Un POST réussi invalide le cache : même si le quota forcé est consommé, le GET qui suit relit installed et latest', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   let installed = '0.9.273'
   let latest = '0.9.274'
@@ -333,14 +333,14 @@ test('POST 成功失效缓存：即使强制额度已消费，紧接着 GET 也�
   const post = await route.call('POST', { version: '0.9.274' })
   assert.equal(post.statusCode, 200)
   const after = await route.call('GET', undefined, {}, '?refresh=1')
-  assert.equal(registryCalls, 2, '60 秒 force 节流不得让安装前缓存复活')
+  assert.equal(registryCalls, 2, 'La limitation force de 60 s ne doit pas faire revivre le cache d’avant installation')
   assert.equal(after.json().installedVersion, '0.9.274')
   assert.equal(after.json().runningVersion, route.runningVersion)
   assert.equal(after.json().latest, '0.9.274')
   assert.equal(after.json().hasUpdate, false)
 })
 
-test('POST 前在飞的旧 GET 晚到也不能把安装前快照写回缓存', async () => {
+test('Un ancien GET encore en vol avant le POST, même en retard, ne doit pas réécrire le snapshot d’avant installation dans le cache', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   let installed = '0.9.273'
   let registryCalls = 0
@@ -368,16 +368,16 @@ test('POST 前在飞的旧 GET 晚到也不能把安装前快照写回缓存', a
   assert.equal(post.statusCode, 200)
   releaseRegistry()
   const stale = await stalePending
-  assert.equal(stale.json().installedVersion, '0.9.273', '旧请求自己的返回值仍是旧快照')
+  assert.equal(stale.json().installedVersion, '0.9.273', 'La valeur de retour de l’ancienne requête reste son propre snapshot')
 
   const fresh = await route.call('GET')
-  assert.equal(registryCalls, 2, '晚到旧响应不得填充缓存，下一 GET 必须真查')
+  assert.equal(registryCalls, 2, 'Une vieille réponse en retard ne doit pas remplir le cache, le GET suivant doit vraiment interroger')
   assert.equal(fresh.json().installedVersion, '0.9.275')
   assert.equal(fresh.json().latest, '0.9.275')
   assert.equal(fresh.json().hasUpdate, false)
 })
 
-test('无 version POST 拒绝相对 installed 的静默降级，显式 version 仍是用户明确选择', async () => {
+test('Un POST sans version refuse une rétrogradation silencieuse par rapport à installed ; une version explicite reste le choix assumé de l’utilisateur', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ version: '0.9.272', dist: {} }) })
   let runs = 0
@@ -397,11 +397,11 @@ test('无 version POST 拒绝相对 installed 的静默降级，显式 version �
   assert.equal(runs, 1)
 })
 
-test('installed 不可用时无 version POST 以 running 防降级，installed 较新时不被 running 掩盖', async () => {
+test('Quand installed est indisponible, un POST sans version utilise running pour empêcher la rétrogradation ; quand installed est plus récent, il n’est pas masqué par running', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   for (const installedVersion of [null, 'not-semver', '0.1000.0']) {
     let runs = 0
-    // latest 必须低于 running (0.0.1) 才构成「静默降级」场景（版本基线重置后同步调整 stub）
+    // Le latest doit être inférieur à running (0.0.1) pour constituer le scénario de « rétrogradation silencieuse » (ajuster le stub en même temps quand la base de versions est réinitialisée)
     globalThis.fetch = async () => ({ ok: true, json: async () => ({ version: '0.0.0', dist: {} }) })
     const route = await setup({
       installedVersion,
@@ -414,7 +414,7 @@ test('installed 不可用时无 version POST 以 running 防降级，installed �
   }
 })
 
-test('latest 缺失时 503，不执行带 @latest 的更新', async () => {
+test('Latest manquant : 503, et aucune mise à jour avec @latest n’est exécutée', async () => {
   let runs = 0
   const route = await setup({ runner: async () => { runs += 1; return { code: 0 } } })
   const res = await route.call('POST', {})
@@ -423,7 +423,7 @@ test('latest 缺失时 503，不执行带 @latest 的更新', async () => {
   assert.equal(runs, 0)
 })
 
-test('非零退出码返回 500 与真实 exitCode，不声称已安装或已加载', async () => {
+test('Un code de sortie non nul renvoie 500 et le vrai exitCode, sans prétendre que c’est installé ou chargé', async () => {
   const route = await setup({ runner: async () => ({ code: 17, stdout: 'partial', stderr: 'registry denied' }) })
   const res = await route.call('POST', { version: '0.9.271' })
   assert.equal(res.statusCode, 500)
@@ -436,7 +436,7 @@ test('非零退出码返回 500 与真实 exitCode，不声称已安装或已加
   assert.equal(res.json().needsReload, false)
 })
 
-test('非零退出同样失效缓存，后续 GET 读取部分改盘后的 installed 与 latest', async () => {
+test('Une sortie non nul invalide aussi le cache, le GET suivant lit l’installed et le latest après une modification partielle du disque', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   let installed = '0.9.273'
   let latest = '0.9.274'
@@ -462,13 +462,13 @@ test('非零退出同样失效缓存，后续 GET 读取部分改盘后的 insta
   assert.equal(failed.statusCode, 500)
   assert.equal(failed.json().exitCode, 17)
   const after = await route.call('GET', undefined, {}, '?refresh=1')
-  assert.equal(registryCalls, 2, '非零 settle 必须绕过 force 节流并重新查询')
+  assert.equal(registryCalls, 2, 'Un settle non nul doit contourner la limitation force et interroger à nouveau')
   assert.equal(after.json().installedVersion, '0.9.271')
   assert.equal(after.json().latest, '0.9.275')
   assert.equal(after.json().hasUpdate, true)
 })
 
-test('超时返回 504；迟到完成会被接收并释放并发闸', async () => {
+test('Un timeout renvoie 504 ; une finalisation en retard est acceptée et libère le verrou de concurrence', async () => {
   const late = deferred()
   const started = deferred()
   const route = await setup({
@@ -484,13 +484,13 @@ test('超时返回 504；迟到完成会被接收并释放并发闸', async () =
   late.resolve({ code: 0, stdout: 'late', stderr: '' })
   await new Promise((resolve) => setImmediate(resolve))
 
-  // 锁已随迟到结算释放；换一个快速 mock 验证后续请求可正常执行。
+  // Le verrou a été libéré avec la finalisation en retard ; on remplace par un mock rapide pour vérifier que les requêtes suivantes s’exécutent normalement.
   const next = await setup({ runner: async () => ({ code: 0, stdout: '', stderr: '' }) })
   const retry = await next.call('POST', { version: '0.9.271' })
   assert.equal(retry.statusCode, 200)
 })
 
-test('外层 504 不提前清缓存；迟到 settle 才失效并阻止旧 GET 晚写', async () => {
+test('Le 504 externe ne vide pas le cache en avance ; seul le settle en retard l’infirme et empêche une écriture tardive de l’ancien GET', async () => {
   delete process.env.DSH_SUPERAGENT_UPDATE_OFFLINE
   let installed = '0.9.273'
   let latest = '0.9.274'
@@ -522,7 +522,7 @@ test('外层 504 不提前清缓存；迟到 settle 才失效并阻止旧 GET �
   await started.promise
   assert.equal(timedOut.statusCode, 504)
   const whilePending = await route.call('GET')
-  assert.equal(registryCalls, 1, 'runner 仍 pending 时旧缓存必须继续可用，不能提前失效')
+  assert.equal(registryCalls, 1, 'Tant que le runner est encore pending, l’ancien cache doit rester utilisable, pas invalidé en avance')
   assert.equal(whilePending.json().installedVersion, '0.9.273')
 
   pauseRegistry = true
@@ -537,17 +537,17 @@ test('外层 504 不提前清缓存；迟到 settle 才失效并阻止旧 GET �
   await new Promise((resolve) => setImmediate(resolve))
   releaseStale()
   const stale = await stalePending
-  assert.equal(stale.json().installedVersion, '0.9.273', '旧 GET 自己的响应仍保留其快照')
+  assert.equal(stale.json().installedVersion, '0.9.273', 'La réponse de l’ancien GET conserve toujours son propre snapshot')
   assert.equal(stale.json().latest, '0.9.274')
 
   const fresh = await route.call('GET')
-  assert.equal(registryCalls, 3, '迟到 settle 已递增 generation，旧 GET 不得重新填充缓存')
+  assert.equal(registryCalls, 3, 'Le settle en retard a incrémenté la generation, l’ancien GET ne doit pas remplir de nouveau le cache')
   assert.equal(fresh.json().installedVersion, '0.9.272')
   assert.equal(fresh.json().latest, '0.9.275')
   assert.equal(fresh.json().hasUpdate, true)
 })
 
-test('spawn 超时后未 close 时 runner 保持 pending，外层 504 后第二个 POST 始终 409', async () => {
+test('Après un timeout du spawn, tant qu’il n’a pas close le runner reste pending ; après le 504 externe, le second POST renvoie toujours 409', async () => {
   const child = new EventEmitter()
   child.stdout = new EventEmitter()
   child.stderr = new EventEmitter()
@@ -568,7 +568,7 @@ test('spawn 超时后未 close 时 runner 保持 pending，外层 504 后第二�
   assert.equal(kills, 1)
   assert.equal(spawns, 1)
 
-  // 假 child 在 kill 后始终不 close：外层已经超时，也不能放行第二次安装。
+  // Le faux child ne close jamais après le kill : même si l’externe a déjà expiré, on ne doit pas laisser passer une seconde installation.
   for (const version of ['0.9.272', '0.9.273']) {
     const retry = await route.call('POST', { version })
     assert.equal(retry.statusCode, 409)
@@ -576,7 +576,7 @@ test('spawn 超时后未 close 时 runner 保持 pending，外层 504 后第二�
     assert.equal(spawns, 1)
   }
 
-  // 测试收尾才让迟到 close 到达；runner 以 timeout 结算后，锁才可释放。
+  // On laisse arriver le close en retard seulement à la fin du test ; le verrou ne peut être libéré qu’une fois le runner réglé en timeout.
   child.emit('close', null, 'SIGKILL')
   await new Promise((resolve) => setImmediate(resolve))
   const next = await setup({ runner: async () => ({ code: 0, stdout: '', stderr: '' }) })
@@ -584,7 +584,7 @@ test('spawn 超时后未 close 时 runner 保持 pending，外层 504 后第二�
   assert.equal(afterClose.statusCode, 200)
 })
 
-test('runner 自己拒绝 timeout 也会释放锁，不伪装成仍在执行的外层计时器', async () => {
+test('Un runner qui rejette lui-même le timeout libère aussi le verrou, sans feindre un minuteur externe toujours en cours', async () => {
   const route = await setup({
     runner: async () => {
       const error = new Error('runner timeout')
@@ -599,7 +599,7 @@ test('runner 自己拒绝 timeout 也会释放锁，不伪装成仍在执行的�
   assert.equal(retry.statusCode, 200)
 })
 
-test('并发第二个 POST 返回 409，只启动一个 runner', async () => {
+test('Un second POST concurrent renvoie 409 et un seul runner est démarré', async () => {
   const pending = deferred()
   const started = deferred()
   let runs = 0
@@ -622,7 +622,7 @@ test('并发第二个 POST 返回 409，只启动一个 runner', async () => {
   assert.equal(runs, 1)
 })
 
-test('runner 的 stdout/stderr 都有字节上限与截断标记', async () => {
+test('Le stdout/stderr du runner ont tous deux une limite d’octets et un marqueur de troncature', async () => {
   const route = await setup({
     runner: async () => ({
       code: 0,
@@ -638,36 +638,36 @@ test('runner 的 stdout/stderr 都有字节上限与截断标记', async () => {
   assert.equal(res.json().stderrTruncated, true)
 })
 
-test('16KiB 边界前先脱敏再按 UTF-8 截断，不泄露完整或部分动态 token', async () => {
+test('Avant la frontière de 16 Kio, on anonymise d’abord puis on tronque en UTF-8, sans fuir de token dynamique complet ou partiel', async () => {
   const token = 'gh' + 'p_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'
   const prefix = 'x'.repeat(UPDATE_OUTPUT_LIMIT_BYTES - 10)
   const raw = prefix + token + '🙂'.repeat(UPDATE_OUTPUT_LIMIT_BYTES)
   const tokenStart = Buffer.byteLength(prefix)
   assert.ok(tokenStart < UPDATE_OUTPUT_LIMIT_BYTES)
-  assert.ok(tokenStart + Buffer.byteLength(token) > UPDATE_OUTPUT_LIMIT_BYTES, '假 token 必须横跨截断边界')
+  assert.ok(tokenStart + Buffer.byteLength(token) > UPDATE_OUTPUT_LIMIT_BYTES, 'Le faux token doit chevaucher la frontière de troncature')
 
   const route = await setup({ runner: async () => ({ code: 0, stdout: raw, stderr: '' }) })
   const res = await route.call('POST', { version: '0.9.271' })
   assert.equal(res.statusCode, 200)
   const output = res.json().stdout
   for (let length = 4; length <= token.length; length += 1) {
-    assert.equal(output.includes(token.slice(0, length)), false, '不得保留完整或部分秘密前缀')
+    assert.equal(output.includes(token.slice(0, length)), false, 'Ne doit pas conserver de préfixe secret complet ou partiel')
   }
   assert.ok(Buffer.byteLength(output) <= UPDATE_OUTPUT_LIMIT_BYTES)
   assert.equal(output.includes('\uFFFD'), false)
-  assert.equal(Buffer.from(output, 'utf8').toString('utf8'), output, 'UTF-8 截断不能留下半个字符')
+  assert.equal(Buffer.from(output, 'utf8').toString('utf8'), output, 'La troncature UTF-8 ne doit pas laisser un demi-caractère')
   assert.equal(output.endsWith('🙂'), true)
   assert.equal(res.json().stdoutTruncated, true)
 })
 
-test('normalizeFailure 与路由出口分别脱敏动态假 token，不留完整或部分秘密', async () => {
+test('normalizeFailure et la sortie de route anonymisent chacun le faux token dynamique, sans laisser de secret complet ou partiel', async () => {
   const cases = [
-    ['normalizeFailure：runner reject', async (token) => {
+    ['normalizeFailure : reject du runner', async (token) => {
       const error = new Error('spawn failed while echoing ' + token)
       error.code = 'spawn_error'
       throw error
     }],
-    ['路由出口：runner resolve error', async (token) => ({
+    ['Sortie de route : erreur en resolve du runner', async (token) => ({
       code: 'spawn_error', error: 'spawn failed while echoing ' + token, stdout: '', stderr: '',
     })],
   ]
@@ -680,13 +680,13 @@ test('normalizeFailure 与路由出口分别脱敏动态假 token，不留完整
     const message = res.json().error
     assert.match(message, /\*\*\*/, name)
     for (let length = 4; length <= token.length; length += 1) {
-      assert.equal(message.includes(token.slice(0, length)), false, name + '：不得泄露秘密前缀')
-      assert.equal(message.includes(token.slice(-length)), false, name + '：不得泄露秘密后缀')
+      assert.equal(message.includes(token.slice(0, length)), false, name + ' : ne doit pas fuir de préfixe secret')
+      assert.equal(message.includes(token.slice(-length)), false, name + ' : ne doit pas fuir de suffixe secret')
     }
   }
 })
 
-test('profile 不写死 desktop：环境缺失时 503 且 runner 不执行', async () => {
+test('Le profile n’est pas figé sur desktop : quand l’environnement manque, 503 et le runner ne s’exécute pas', async () => {
   delete process.env.DSH_PROFILE
   delete process.env.DSH_PROFILE_NAME
   delete process.env.DSH_ACTIVE_PROFILE
@@ -698,7 +698,7 @@ test('profile 不写死 desktop：环境缺失时 503 且 runner 不执行', asy
   assert.equal(runs, 0)
 })
 
-test('严格 semver 接受正式版、预发布与 build 元数据', () => {
+test('Le semver strict accepte les versions officielles, les prereleases et les métadonnées de build', () => {
   for (const version of ['0.9.270', '1.2.3-rc.1', '1.2.3+build.5', '1.2.3-rc.1+build.5']) {
     assert.equal(isStrictSemver(version), true, version)
   }
@@ -707,7 +707,7 @@ test('严格 semver 接受正式版、预发布与 build 元数据', () => {
   ])
 })
 
-test('CLI 解析顺序：DSH_CLI_PATH → PATH → DSH 安装布局；找不到时报 cli_not_found', () => {
+test('Ordre de résolution de la CLI : DSH_CLI_PATH → PATH → l’installation DSH ; sinon cli_not_found', () => {
   const paths = {
     explicit: '/explicit/dsh',
     path: join('/path-bin', 'dsh'),
@@ -742,7 +742,7 @@ test('CLI 解析顺序：DSH_CLI_PATH → PATH → DSH 安装布局；找不到�
   }), (error) => error.code === 'cli_not_found' && /DSH_CLI_PATH/.test(error.message))
 })
 
-test('DSH_PROFILE_DIR 安装布局从 asar bin 候选转到 desktop-host CLI', () => {
+test('L’installation DSH_PROFILE_DIR passe du candidat asar bin à la CLI desktop-host', () => {
   const root = process.platform === 'win32' ? 'C:\\DSH' : '/dsh'
   const executable = join(root, 'Desktop', 'DeepSeek Harness.exe')
   const binCandidate = join(root, 'Desktop', 'resources', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
@@ -758,7 +758,7 @@ test('DSH_PROFILE_DIR 安装布局从 asar bin 候选转到 desktop-host CLI', (
   assert.equal(command.source, 'DSH installation CLI JS')
 })
 
-test('标准 Windows dsh.cmd 布局转换为独立 Electron CLI，不经 shell', () => {
+test('L’agencement Windows dsh.cmd standard est converti en CLI Electron autonome, sans passer par un shell', () => {
   const root = process.platform === 'win32' ? 'C:\\DSH\\Desktop' : '/dsh/Desktop'
   const resources = join(root, 'resources')
   const cmd = join(resources, 'runtime', 'cli', 'bin', 'dsh.cmd')
@@ -775,7 +775,7 @@ test('标准 Windows dsh.cmd 布局转换为独立 Electron CLI，不经 shell',
   assert.equal(command.env.ELECTRON_RUN_AS_NODE, '1')
 })
 
-test('DSH_CLI_PATH 指向 cli.js 时用当前 runtime 加 argv，不经 shell', () => {
+test('Quand DSH_CLI_PATH pointe vers cli.js, on utilise le runtime courant plus argv, sans passer par un shell', () => {
   const command = resolveDshCommand({
     env: { DSH_CLI_PATH: '/dsh/cli.js', PATH: '' },
     platform: 'linux', execPath: '/runtime/node', resourcesPath: null,
@@ -786,7 +786,7 @@ test('DSH_CLI_PATH 指向 cli.js 时用当前 runtime 加 argv，不经 shell', 
   assert.equal(command.env.ELECTRON_RUN_AS_NODE, '1')
 })
 
-test('显式 desktop-host cli.js 在 Windows 保留宿主入口并加 expose-internals', () => {
+test('Un cli.js desktop-host explicite conserve l’entrée hôte sur Windows et ajoute expose-internals', () => {
   const root = process.platform === 'win32' ? 'C:\\DSH\\Desktop' : '/dsh/Desktop'
   const executable = join(root, 'DeepSeek Harness.exe')
   const hostCli = join(root, 'resources', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
@@ -800,7 +800,7 @@ test('显式 desktop-host cli.js 在 Windows 保留宿主入口并加 expose-int
   assert.equal(command.env.ELECTRON_RUN_AS_NODE, '1')
 })
 
-test('生产 spawn runner 使用固定 argv、shell:false，并截断两路输出', async () => {
+test('Le spawn runner de production utilise un argv figé, shell:false, et tronque les deux flux de sortie', async () => {
   const child = new EventEmitter()
   child.stdout = new EventEmitter()
   child.stderr = new EventEmitter()
@@ -823,7 +823,7 @@ test('生产 spawn runner 使用固定 argv、shell:false，并截断两路输�
   assert.equal(invocation.options.env.DSH_PROFILE, 'spawn-profile')
   assert.equal(invocation.options.env.DSH_PROFILE_DIR, '/dsh-profile')
   assert.equal(invocation.options.env.PATH, '/dsh-bin')
-  assert.equal(invocation.options.env.ELECTRON_RUN_AS_NODE, '1', '命令必需项可覆盖错误的继承值')
+  assert.equal(invocation.options.env.ELECTRON_RUN_AS_NODE, '1', 'Une entrée requise de la commande peut corriger une valeur d’héritage erronée')
   child.stdout.emit('data', Buffer.from('a'.repeat(UPDATE_OUTPUT_LIMIT_BYTES + 100)))
   child.stderr.emit('data', Buffer.from('b'.repeat(UPDATE_OUTPUT_LIMIT_BYTES + 100)))
   child.emit('close', 0)
@@ -835,7 +835,7 @@ test('生产 spawn runner 使用固定 argv、shell:false，并截断两路输�
   assert.equal(result.stderrTruncated, true)
 })
 
-test('生产 outputCollector 也在跨边界截断前脱敏，不留秘密前缀', async () => {
+test('L’outputCollector de production anonymise aussi avant la troncature à cheval sur la frontière, sans laisser de préfixe secret', async () => {
   const child = new EventEmitter()
   child.stdout = new EventEmitter()
   child.stderr = new EventEmitter()
@@ -852,12 +852,12 @@ test('生产 outputCollector 也在跨边界截断前脱敏，不留秘密前缀
   const result = await pending
   assert.equal(result.code, 0)
   for (let length = 4; length <= token.length; length += 1) {
-    assert.equal(result.stdout.includes(token.slice(0, length)), false, '生产 collector 不得泄露部分 token')
+    assert.equal(result.stdout.includes(token.slice(0, length)), false, 'Le collector de production ne doit pas fuir de token partiel')
   }
   assert.ok(Buffer.byteLength(result.stdout) <= UPDATE_OUTPUT_LIMIT_BYTES)
 })
 
-test('生产 spawn runner 超时 kill 后等 close，仍返回 timeout', async () => {
+test('Le spawn runner de production, tué après un timeout, attend le close et renvoie quand même timeout', async () => {
   const child = new EventEmitter()
   child.stdout = new EventEmitter()
   child.stderr = new EventEmitter()
