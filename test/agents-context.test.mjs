@@ -1,10 +1,10 @@
-// Incident attrapé lors d'une revalidation sur machine réelle : le rappel du minutier
-// s'exécute dans un « contexte inactif » ; lire `ctx.agents` directement lève
+// Incident attrapé lors d’une revalidation sur machine réelle : le rappel du minutier
+// s’exécute dans un « contexte inactif » ; lire `ctx.agents` directement lève
 //   cannot get required service "agents" in inactive context
 // Le polling échouait donc toujours, sans backoff (GitHub interrogé chaque seconde).
-// Après correctif, tout passage par agentsService() : ctx.get('agents') d'abord (ne lève pas), repli ensuite.
+// Après correctif, tout passage par agentsService() : ctx.get('agents') d’abord (ne lève pas), repli ensuite.
 //
-// Ce cas utilise un substitut d'hôte qui « lève dès qu'on lit ctx.agents » pour vérifier que le plugin reste fonctionnel.
+// Ce cas utilise un substitut d’hôte qui « lève dès qu’on lit ctx.agents » pour vérifier que le plugin reste fonctionnel.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { tmpdir } from 'node:os'
@@ -25,7 +25,7 @@ const agentsService = { get: (id) => (id === agent.id ? agent : undefined), curr
 const ctx = {
   tools: { register: (tool) => tools.push(tool) },
   webServer: { register: () => () => {} },
-  // Clé : la lecture directe de cette propriété lève (simulation d'un contexte inactif)
+  // Clé : la lecture directe de cette propriété lève (simulation d’un contexte inactif)
   get agents() {
     throw new Error('cannot get required service "agents" in inactive context')
   },
@@ -36,7 +36,7 @@ const ctx = {
 apply(ctx)
 
 test('Quand l’hôte refuse la lecture de ctx.agents dans un contexte inactif, le plugin reste utilisable', async () => {
-  // La lecture directe lève — c'est le comportement réel de l'hôte ; on confirme que le substitut est fiable
+  // La lecture directe lève — c’est le comportement réel de l’hôte ; on confirme que le substitut est fiable
   assert.throws(() => ctx.agents, /inactive context/)
 
   const start = tools.find((t) => t.name === 'watch_start')
