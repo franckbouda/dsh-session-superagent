@@ -179,7 +179,7 @@ const record = (name, detected, detail) => {
     const mutated = original.replace("path: '/session-superagent/trace'", "path: '/session-superagent/zzz'")
     writeFileSync(path, mutated)
     // 只跑路由面那一例（node --test 支持 --test-name-pattern），别让整文件 40 例陪跑
-    const res = run(['--test', '--test-name-pattern=路由面收敛', 'test/routes.test.mjs'])
+    const res = run(['--test', '--test-name-pattern=Convergence de la surface des routes', 'test/routes.test.mjs'])
     record('路由面（注入改路径）', res.code !== 0)
   } finally {
     writeFileSync(path, original)
