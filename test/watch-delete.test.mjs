@@ -25,7 +25,7 @@ const start = tools.find((tool) => tool.name === 'watch_start')
 const stop = tools.find((tool) => tool.name === 'watch_stop')
 const entry = (id) => mod.__test.readState().watchers[id]
 
-test('默认 stop 只暂停并保留条目，文本与 JSON 返回形状不变', async () => {
+test('Le stop par défaut met seulement en pause et conserve l’entrée ; la forme du texte et du JSON ne change pas', async () => {
   assert.equal(stop.parameters.properties.delete.type, 'boolean')
 
   await start.execute({ repo: 'acme/pause' })
@@ -46,7 +46,7 @@ test('默认 stop 只暂停并保留条目，文本与 JSON 返回形状不变',
   assert.equal(mod.__test.readState().deleted?.['acme/pause-json#session-delete'], undefined)
 })
 
-test('delete:true 文本明确 deleted:true，真删条目并写 ISO 墓碑', async () => {
+test('delete:true : le texte indique clairement deleted:true, supprime vraiment l’entrée et écrit une tombstone ISO', async () => {
   const id = 'acme/remove#session-delete'
   await start.execute({ repo: 'acme/remove' })
   const text = String(await stop.execute({ repo: 'acme/remove', delete: true }))
@@ -57,7 +57,7 @@ test('delete:true 文本明确 deleted:true，真删条目并写 ISO 墓碑', as
   assert.equal(new Date(state.deleted[id]).toISOString(), state.deleted[id])
 })
 
-test('delete:true 的 JSON 明确 deleted:true，同仓库随后可重新 watch_start', async () => {
+test('delete:true : le JSON indique clairement deleted:true et le même dépôt peut ensuite relancer watch_start', async () => {
   const id = 'acme/rebirth#session-delete'
   await start.execute({ repo: 'acme/rebirth' })
   const deleted = JSON.parse(await stop.execute({ repo: 'acme/rebirth', delete: true, format: 'json' }))
@@ -67,12 +67,12 @@ test('delete:true 的 JSON 明确 deleted:true，同仓库随后可重新 watch_
 
   const restarted = JSON.parse(await start.execute({ repo: 'acme/rebirth', format: 'json' }))
   assert.equal(restarted.ok, true)
-  assert.equal(restarted.updated, false, '删除后重建应当是新守，而不是更新残留条目')
+  assert.equal(restarted.updated, false, 'Une reconstruction après suppression doit créer une nouvelle veille, pas mettre à jour une entrée résiduelle')
   assert.equal(entry(id).enabled, true)
-  assert.equal(mod.__test.readState().deleted?.[id], undefined, '显式重建要解除该 id 的墓碑')
+  assert.equal(mod.__test.readState().deleted?.[id], undefined, 'La reconstruction explicite doit lever la tombstone de cet id')
 })
 
-test('gitee: 前缀候选删除只影响当前 session，不误删同 repo 的其他 session', async () => {
+test('La suppression d’un candidat au préfixe gitee: ne touche que la session courante et n’efface pas par erreur les autres sessions du même dépôt', async () => {
   const id = 'gitee:acme/shared#session-delete'
   const peerId = 'gitee:acme/shared#session-other'
   await start.execute({ repo: 'gitee:acme/shared' })
