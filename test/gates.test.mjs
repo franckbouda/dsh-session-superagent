@@ -1,17 +1,17 @@
-// 门禁单测（G2）：实现已经搬到独立包 `@mycf711/dsh-gate`，主插件只保留兼容层。
+// Tests unitaires des portes (G2) : l’implémentation a été déplacée vers le paquet indépendant `@mycf711/dsh-gate`, le plugin principal ne conservant qu’une couche de compatibilité.
 //
-// 这个文件守两件事：
-// 1. `lib/gates.js` 的旧导出面**还在**，而且指向包里的同一个函数（不是又抄了一份实现）；
-// 2. 抽取后的行为不回归：默认规则、四层配置、写盘、语义复审、提示词润色、模型列表。
+// ce fichier défend deux choses :
+// 1. l’ancienne surface d’export de `lib/gates.js` **existe toujours** et pointe vers les mêmes fonctions du paquet (pas une réimplémentation copiée) ;
+// 2. le comportement extrait ne régresse pas : règles par défaut, configuration à quatre niveaux, écriture disque, revue sémantique, polissage des prompts, liste des modèles.
 //
-// 所有用例都用临时 home / 临时 repo：不许读到本机真实的 ~/.dsh 门禁配置。
+// tous les cas utilisent un home temporaire / un dépôt temporaire : interdiction de lire la vraie configuration de portes de ~/.dsh de la machine.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './fixtures/tmpdir.mjs'
 
-// 旧调用点走兼容层；真身是独立包（npm workspaces link 的那份）。
+// les anciens points d’appel passent par la couche de compatibilité ; le vrai corps est le paquet indépendant (celui lié par les workspaces npm).
 import * as compat from '../lib/gates.js'
 import * as gate from '@mycf711/dsh-gate'
 
@@ -27,7 +27,7 @@ const {
   createGate,
 } = compat
 
-/** 隔离的真机状态：临时 home + 不继承进程里的 DSH_* 覆盖。 */
+/** état réel isolé : home temporaire + aucune reprise des overrides DSH_* du processus. */
 const isolated = () => ({ home: tempDir('gate-home-'), env: {} })
 const isolatedRepo = () => {
   const repo = tempDir('gate-repo-')
@@ -35,31 +35,31 @@ const isolatedRepo = () => {
   return repo
 }
 
-test('lib/gates.js 只是 re-export：每个旧名字都指向包里的同一个函数', () => {
+test('lib/gates.js n’est qu’un ré-export : chaque ancien nom pointe vers la même fonction du paquet', () => {
   const names = [
     'loadGateConfig', 'lintText', 'semanticReview', 'optimizePrompt', 'listModels',
     'readGateScope', 'writeGateConfig', 'validateConfig', 'normalizeConfig', 'mergeConfig', 'createGate',
   ]
   for (const name of names) {
-    assert.equal(typeof compat[name], 'function', '兼容层缺导出：' + name)
-    assert.equal(compat[name], gate[name], name + ' 不是包里的同一个函数 —— 说明又抄了一份实现')
+    assert.equal(typeof compat[name], 'function', 'la couche de compatibilité omet l’export : ' + name)
+    assert.equal(compat[name], gate[name], name + ' n’est pas la même fonction que celle du paquet — preuve d’une réimplémentation copiée')
   }
-  assert.equal(compat.DEFAULT_GATE_PATH, gate.DEFAULT_GATE_PATH, '默认规则必须读包里的 gates/default.json')
-  assert.equal(compat.PROJECT_GATE_PATH, gate.projectGatePath, '项目层路径函数要逐字兼容')
-  assert.equal(compat.USER_GATE_PATH, gate.userGatePath, '用户层路径函数要逐字兼容')
+  assert.equal(compat.DEFAULT_GATE_PATH, gate.DEFAULT_GATE_PATH, 'les règles par défaut doivent lire gates/default.json du paquet')
+  assert.equal(compat.PROJECT_GATE_PATH, gate.projectGatePath, 'la fonction de chemin du niveau projet doit être compatible mot pour mot')
+  assert.equal(compat.USER_GATE_PATH, gate.userGatePath, 'la fonction de chemin du niveau utilisateur doit être compatible mot pour mot')
 })
 
-test('lib/gates.js 里没有门禁规则实现（只有 import/export）', () => {
+test('lib/gates.js ne contient aucune implémentation de règles de portes (seulement import/export)', () => {
   const src = readFileSync(new URL('../lib/gates.js', import.meta.url), 'utf8')
-  assert.ok(!/from 'node:fs'/.test(src), '兼容层不该自己读文件')
-  assert.ok(!/readFileSync\(/.test(src), '兼容层不该自己读配置')
-  assert.ok(!/new RegExp\(/.test(src), '兼容层不该自己编译规则')
+  assert.ok(!/from 'node:fs'/.test(src), 'la couche de compatibilité ne doit pas lire de fichiers elle-même')
+  assert.ok(!/readFileSync\(/.test(src), 'la couche de compatibilité ne doit pas lire elle-même la configuration')
+  assert.ok(!/new RegExp\(/.test(src), 'la couche de compatibilité ne doit pas compiler elle-même les règles')
 })
 
-test('默认门禁能抓到凭证、本机路径、无关引用', () => {
+test('les portes par défaut attrapent credentials, chemins locaux et références étrangères', () => {
   const { config, sources } = loadGateConfig({ repo: isolatedRepo(), ...isolated() })
-  assert.ok(config.rules.length >= 8, '默认规则至少 8 条，实际 ' + config.rules.length)
-  assert.deepEqual(sources.map((item) => item.name), ['default'], '干净仓库只该读到默认层')
+  assert.ok(config.rules.length >= 8, 'il faut au moins 8 règles par défaut, en réel ' + config.rules.length)
+  assert.deepEqual(sources.map((item) => item.name), ['default'], 'un dépôt propre ne devrait lire que le niveau par défaut')
   const bad = lintText(String.raw`见 D:\主工作区\x，token=ghp_` + 'a'.repeat(30) + '，另见 #13', config, { trigger: 'issue.reply', current: 15 })
   assert.equal(bad.ok, false)
   assert.ok(bad.hits.some((hit) => hit.id === 'secret'))
@@ -67,12 +67,12 @@ test('默认门禁能抓到凭证、本机路径、无关引用', () => {
   assert.ok(bad.hits.some((hit) => hit.id === 'foreign-ref'))
 })
 
-test('干净回复通过，且只引用当前编号', () => {
+test('une réponse propre passe et ne cite que le numéro courant', () => {
   const { config } = loadGateConfig({ repo: isolatedRepo(), ...isolated() })
   assert.equal(lintText('本 issue #15 已修复，0.10.2 可验证。', config, { trigger: 'issue.reply', current: 15 }).ok, true)
 })
 
-test('项目门禁同 id 覆盖、不同 id 追加', () => {
+test('les portes projet : même id remplace, id différent ajoute', () => {
   const repo = isolatedRepo()
   try {
     writeFileSync(join(repo, '.superagent', 'gates.json'), JSON.stringify({
@@ -87,12 +87,12 @@ test('项目门禁同 id 覆盖、不同 id 追加', () => {
     assert.ok(config.rules.some((rule) => rule.id === 'custom'))
     assert.equal(lintText('这里有禁止词', config, { trigger: 'issue.reply', current: 15 }).ok, false)
     const emptyHit = lintText('   ', config, { trigger: 'issue.reply' }).hits.find((hit) => hit.id === 'empty')
-    assert.equal(emptyHit.message, '项目层覆盖了默认文案', '同 id 必须覆盖，不是追加第二条')
+    assert.equal(emptyHit.message, '项目层覆盖了默认文案', 'même id doit remplacer, pas ajouter une deuxième règle')
     assert.equal(config.rules.filter((rule) => rule.id === 'empty').length, 1)
   } finally { rmSync(repo, { recursive: true, force: true }) }
 })
 
-test('写项目门禁会备份并原子替换', () => {
+test('écrire une porte projet sauvegarde et remplace atomiquement', () => {
   const repo = isolatedRepo()
   try {
     writeFileSync(join(repo, '.superagent', 'gates.json'), '{"version":1,"rules":[]}', 'utf8')
@@ -106,19 +106,19 @@ test('写项目门禁会备份并原子替换', () => {
   } finally { rmSync(repo, { recursive: true, force: true }) }
 })
 
-test('validateConfig 拦住非法规则与重复 id', () => {
+test('validateConfig bloque les règles invalides et les ids dupliqués', () => {
   assert.equal(validateConfig({ version: 1, rules: [{ id: 'Bad Id', type: 'contains', value: 'x' }] }).ok, false)
   assert.equal(validateConfig({ version: 1, rules: [{ id: 'dup', type: 'nonEmpty' }, { id: 'dup', type: 'nonEmpty' }] }).ok, false)
   assert.equal(validateConfig({ version: 1, rules: [{ id: 'ok', type: 'nonEmpty' }] }).ok, true)
 })
 
-test('语义复审只允许 merge/release；issue.reply 跳过', async () => {
+test('la revue sémantique n’est autorisée que sur merge/release ; issue.reply est sautée', async () => {
   const config = { version: 1, rules: [], semantic: { enabled: true, baseURL: 'http://x', model: 'm', prompt: 'p' } }
   const skipped = await semanticReview('草稿', config, { trigger: 'issue.reply' })
   assert.equal(skipped.skipped, true)
 })
 
-test('语义复审解析模型 JSON 并保留原因', async () => {
+test('la revue sémantique analyse le JSON du modèle et conserve la raison', async () => {
   const config = { version: 1, rules: [], semantic: { enabled: true, baseURL: 'http://x', model: 'm', prompt: 'p', mode: 'warn' } }
   const fetchImpl = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '{"pass":false,"issues":[{"rule":"scope","reason":"答非所问"}]}' } }] }) })
   const result = await semanticReview('草稿', config, { trigger: 'merge', fetchImpl })
@@ -126,18 +126,18 @@ test('语义复审解析模型 JSON 并保留原因', async () => {
   assert.equal(result.hits[0].message, '答非所问')
 })
 
-test('优化提示词调用模型并返回文本', async () => {
+test('l’optimisation de prompt appelle le modèle et renvoie le texte', async () => {
   const fetchImpl = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '优化后的提示词' } }] }) })
   assert.equal(await optimizePrompt('旧', { baseURL: 'http://x', model: 'm', fetchImpl }), '优化后的提示词')
 })
 
-test('模型列表映射成 id / label', async () => {
+test('la liste des modèles est mappée en id / label', async () => {
   const fetchImpl = async () => ({ ok: true, json: async () => ({ data: [{ id: 'm1', display_name: '模型一' }, { id: 'm2' }] }) })
   const models = await listModels({ baseURL: 'http://x/v1', fetchImpl })
   assert.deepEqual(models, [{ id: 'm1', label: '模型一' }, { id: 'm2', label: 'm2' }])
 })
 
-test('createGate 回退实现可直接用：不注入 ctx.get(\'gate\') 时就是它', async () => {
+test('l’implémentation de repli de createGate est utilisable directement : c’est elle quand ctx.get(\'gate\') n’est pas injecté', async () => {
   const gateProvider = createGate({ repo: isolatedRepo(), ...isolated() })
   assert.equal(gateProvider.id, 'dsh-gate')
   assert.equal(typeof gateProvider.check, 'function')
@@ -158,6 +158,6 @@ test('#118 : createGate().check() conserve le refus modèle sans issue en mode b
   assert.ok(result.hits.some((h) => h.id === 'semantic-refusal'), 'un diagnostic générique doit accompagner le refus')
 })
 
-test('兼容层读到的默认规则文件真实存在', () => {
-  assert.ok(existsSync(compat.DEFAULT_GATE_PATH), '包内 gates/default.json 必须随包发布：' + compat.DEFAULT_GATE_PATH)
+test('le fichier de règles par défaut lu par la couche de compatibilité existe vraiment', () => {
+  assert.ok(existsSync(compat.DEFAULT_GATE_PATH), 'gates/default.json du paquet doit être publié avec lui : ' + compat.DEFAULT_GATE_PATH)
 })
