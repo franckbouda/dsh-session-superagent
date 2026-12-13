@@ -39,7 +39,7 @@ async function add(state, commit, message, at = T0) {
   return result.state
 }
 
-test('Outbox：内容 ID 确定且 channel 键序无关，重复入队保留首条且不 commit', async () => {
+test('Outbox : ID de contenu déterministe et insensible à l’ordre des clés channel ; la ré-entrée en file conserve la première et ne commit pas', async () => {
   const left = { ticketId: 'ticket:a', channel: { number: 1, repo: 'o/r' }, body: 'same' }
   const right = { ticketId: 'ticket:a', channel: { repo: 'o/r', number: 1 }, body: 'same' }
   assert.equal(outboxMessageId(left), outboxMessageId(right))
@@ -50,7 +50,7 @@ test('Outbox：内容 ID 确定且 channel 键序无关，重复入队保留首�
   const original = draft('stable')
   const snapshot = structuredClone(original)
   const first = await enqueue({ state: persistence.current, message: original, commit: persistence.commit, at: T0 })
-  assert.deepEqual(original, snapshot, '不得修改调用方消息')
+  assert.deepEqual(original, snapshot, 'Le message de l’appelant ne doit pas être modifié')
   assert.deepEqual(first.message, {
     id: 'stable', ticketId: 'ticket:a', channel: { repo: 'o/r', number: 1 }, body: 'body:stable',
     status: 'pending', attempts: 0, nextAt: T0, createdAt: T0, updatedAt: T0,
@@ -69,7 +69,7 @@ test('Outbox：内容 ID 确定且 channel 键序无关，重复入队保留首�
   assert.equal(persistence.calls.length, 1)
 })
 
-test('Outbox：同 Ticket 严格 FIFO，sending 队首不阻塞其他 Ticket', async () => {
+test('Outbox : FIFO strict par Ticket ; la tête sending ne bloque pas les autres Tickets', async () => {
   const persistence = store()
   let state = persistence.current
   state = await add(state, persistence.commit, draft('a1', 'ticket:a'))
@@ -80,14 +80,14 @@ test('Outbox：同 Ticket 严格 FIFO，sending 队首不阻塞其他 Ticket', a
   assert.equal(a1.message.id, 'a1')
   assert.equal(a1.message.attempts, 1)
   const b1 = await claim({ state: a1.state, commit: persistence.commit, at: T0 })
-  assert.equal(b1.message.id, 'b1', 'a1 sending 应挡住 a2，而不是 b1')
+  assert.equal(b1.message.id, 'b1', 'a1 sending doit bloquer a2, pas b1')
   const b1Sent = await settle({ state: b1.state, id: 'b1', result: 'sent', attempts: 1, commit: persistence.commit, at: later(1) })
   const a1Sent = await settle({ state: b1Sent.state, id: 'a1', result: 'sent', attempts: 1, commit: persistence.commit, at: later(2) })
   const a2 = await claim({ state: a1Sent.state, commit: persistence.commit, at: later(3) })
   assert.equal(a2.message.id, 'a2')
 })
 
-test('Outbox：失败指数退避并封顶，未到期队首挡住同 Ticket 后续', async () => {
+test('Outbox : backoff exponentiel avec plafond sur échec ; la tête non échue bloque la suite du même Ticket', async () => {
   const persistence = store()
   let state = persistence.current
   state = await add(state, persistence.commit, draft('a1', 'ticket:a'))
@@ -123,7 +123,7 @@ test('Outbox：失败指数退避并封顶，未到期队首挡住同 Ticket 后
   assert.equal(persistence.calls.length, commits)
 })
 
-test('Outbox：gone 是不可逆终态，可撤销未发消息并释放同 Ticket 队首', async () => {
+test('Outbox : gone est un état terminal irréversible ; il permet d’annuler les messages non envoyés et de libérer la tête du même Ticket', async () => {
   const persistence = store()
   let state = persistence.current
   state = await add(state, persistence.commit, draft('g1'))
@@ -143,7 +143,7 @@ test('Outbox：gone 是不可逆终态，可撤销未发消息并释放同 Ticke
   assert.equal((await claim({ state: sent.state, commit: persistence.commit, at: later(2) })).status, 'empty')
 })
 
-test('Outbox：所有变更走 CAS，冲突抛专用错误且旧状态不被改写', async () => {
+test('Outbox : toute modification passe par CAS ; le conflit lève une erreur dédiée et l’ancien état n’est pas réécrit', async () => {
   const persistence = store()
   const stale = persistence.current
   const first = await enqueue({ state: stale, message: draft('one'), commit: persistence.commit, at: T0 })
@@ -164,7 +164,7 @@ test('Outbox：所有变更走 CAS，冲突抛专用错误且旧状态不被改�
   )
 })
 
-test('Outbox：JSON 重启恢复 sending，平台按稳定 ID 查重时只外发一次', async () => {
+test('Outbox : le redémarrage JSON récupère sending ; la plateforme dédoublonne par ID stable et n’envoie qu’une fois', async () => {
   const firstProcess = store()
   let state = await add(firstProcess.current, firstProcess.commit, draft('remote-id'))
   state = await add(state, firstProcess.commit, draft('after-remote'))
@@ -175,7 +175,7 @@ test('Outbox：JSON 重启恢复 sending，平台按稳定 ID 查重时只外发
   let externalWrites = 0
   const send = async (message) => {
     if (remote.has(message.id)) return { ok: true, reused: true }
-    remote.add(message.id) // 模拟远端已成功，但本地尚未 settle 就崩溃。
+    remote.add(message.id) // Simuler une réussite côté distant, mais un crash local avant settle.
     externalWrites += 1
     return { ok: true, reused: false }
   }
@@ -187,7 +187,7 @@ test('Outbox：JSON 重启恢复 sending，平台按稳定 ID 查重时只外发
   assert.equal(restored.status, 'recovered')
   assert.deepEqual(restored.recoveredIds, ['remote-id'])
   assert.equal(restored.state.outbox[0].status, 'pending')
-  assert.equal(restored.state.outbox[0].attempts, 1, '恢复不得伪增一次外发尝试')
+  assert.equal(restored.state.outbox[0].attempts, 1, 'La récupération ne doit pas incrémenter à tort une tentative d’envoi')
   assert.equal(restored.state.outbox[1].status, 'pending')
 
   const retried = await claim({ state: restored.state, commit: secondProcess.commit, at: later(11) })
@@ -201,7 +201,7 @@ test('Outbox：JSON 重启恢复 sending，平台按稳定 ID 查重时只外发
   assert.equal(externalWrites, 1)
 })
 
-test('Outbox：恢复保留 failed 退避，sent/gone 不变；无 sending 时不 commit', async () => {
+test('Outbox : la récupération préserve le backoff failed, sent/gone inchangés ; pas de commit sans sending', async () => {
   const persistence = store()
   let state = await add(persistence.current, persistence.commit, draft('failed'))
   state = await add(state, persistence.commit, draft('gone'))
@@ -216,7 +216,7 @@ test('Outbox：恢复保留 failed 退避，sent/gone 不变；无 sending 时�
   assert.equal(restored.state.outbox[1].status, 'gone')
 })
 
-test('Outbox：迟到 settle/retry 由 attempts 栅栏拒绝，不覆盖新尝试', async () => {
+test('Outbox : les settle/retry tardifs sont refusés par la barrière attempts, sans écraser la nouvelle tentative', async () => {
   const persistence = store()
   const state = await add(persistence.current, persistence.commit, draft('fence'))
   const first = await claim({ state, commit: persistence.commit, at: T0, leaseMs: 1 })
@@ -233,7 +233,7 @@ test('Outbox：迟到 settle/retry 由 attempts 栅栏拒绝，不覆盖新尝�
   assert.equal(sent.message.status, 'sent')
 })
 
-test('Outbox：失败原因随 failed 持久化，settle 后清除', async () => {
+test('Outbox : la raison d’échec est persistée avec failed, effacée après settle', async () => {
   const persistence = store()
   const state = await add(persistence.current, persistence.commit, draft('error-detail'))
   const claimed = await claim({ state, commit: persistence.commit, at: T0 })
@@ -246,7 +246,7 @@ test('Outbox：失败原因随 failed 持久化，settle 后清除', async () =>
   assert.equal(sent.message.lastError, null)
 })
 
-test('Outbox：未知投影计数为 null，显式空集合为 0，记录深冻结且不复用引用', async () => {
+test('Outbox : comptage de projection inconnu = null, collection explicitement vide = 0 ; enregistrements gelés en profondeur sans réutiliser les références', async () => {
   const unknown = projectOutbox()
   assert.equal(unknown.records, null)
   assert.equal(unknown.total, null)
@@ -270,7 +270,7 @@ test('Outbox：未知投影计数为 null，显式空集合为 0，记录深冻�
   assert.equal(state.outbox[0].channel.repo, 'o/r')
 })
 
-test('Outbox：损坏恢复状态与非法迁移显式失败', async () => {
+test('Outbox : état de récupération corrompu et transitions invalides échouent explicitement', async () => {
   const persistence = store()
   const state = await add(persistence.current, persistence.commit, draft('one'))
   assert.throws(() => createOutboxState({ outbox: [state.outbox[0], state.outbox[0]] }), /duplicate outbox id/)
