@@ -5,7 +5,7 @@ import { deskForm, deskQueue, loadClient, watcher } from './fixtures/panel-harne
 const EDIT_ID = 'a/b#session-a/b'
 const SESSION_ID = 'session-a/b'
 
-// panel-harness 展开函数组件后只给平铺数组；这里保留父子关系，才能验收真实 DOM。
+// panel-harness ne fournit qu’un tableau aplati après dépliage des composants de fonction ; ici on préserve les relations parent/enfant pour pouvoir valider le DOM réel.
 function materialize(node) {
   if (node === null || node === undefined || node === false) return null
   if (typeof node === 'string' || typeof node === 'number') return { type: '#text', text: String(node), props: {}, children: [] }
@@ -35,7 +35,7 @@ function all(node, predicate, out = []) {
 
 function one(node, predicate, message) {
   const matches = all(node, predicate)
-  assert.equal(matches.length, 1, message + '；实际 ' + matches.length)
+  assert.equal(matches.length, 1, message + ' ; obtenu ' + matches.length)
   return matches[0]
 }
 
@@ -51,7 +51,7 @@ function hasClass(node, name) {
 
 function deskOf(client) {
   const desk = client.registrations.find((item) => item.opts.name === 'sidebar.right.pane.tab' && item.opts.key === 'dsh-session-superagent/session')
-  assert.ok(desk, '找不到主面板 registration')
+  assert.ok(desk, 'registration du panneau principal introuvable')
   return desk
 }
 
@@ -80,7 +80,7 @@ function makeWatcher({ isolated = false } = {}) {
 function makeForm({ isolated = false } = {}) {
   return {
     ...deskForm,
-    // PR 响应监控的四项：watcherValuesFrom 会返回它们，夹具缺了 deepEqual 就会假红。
+    // Les quatre éléments de surveillance de la réponse PR : watcherValuesFrom les retourne ; s’ils manquent au fixture, deepEqual rougit à tort.
     watchKind: 'issue', audit: false, adversarialAudit: false, auditMode: 'subagent',
     repo: '', intervalSec: '60', goal: '', labels: '', ignoreLabels: '',
     assignee: '', allowAuthors: '', onlyAssigned: false, onlyNewComments: false, activeHours: '',
@@ -108,15 +108,15 @@ function scenario(kind, options = {}) {
   let queue = deskQueue(snap, null, {}, kind === 'add' ? 'trigger' : 'overview')
   if (kind === 'add') queue[3] = makeForm(options)
   if (kind === 'edit') {
-    // 不手写编辑快照：真实点击仓库标题，回放生产 setEditing/setDraft 的结果。
+    // pas de snapshot d’édition écrit à la main : on clique réellement le titre du dépôt et on rejoue le résultat de setEditing/setDraft en production.
     const closed = rendered(client, desk, queue)
     const trigger = one(closed, (node) => node.type === 'button' && hasClass(node, 'dt-open') && text(node) === 'a/b',
-      '找不到行内编辑触发按钮')
+      'bouton de déclenchement de l’édition en ligne introuvable')
     client.resetStateCalls()
     trigger.props.onClick()
     const opened = client.stateCalls()
-    assert.ok(opened.some((call) => call.next === EDIT_ID), '点击仓库标题必须打开对应行内编辑器')
-    assert.ok(opened.some((call) => call.next && call.next.intervalSec === '30'), '打开编辑器必须写入生产快照 draft')
+    assert.ok(opened.some((call) => call.next === EDIT_ID), 'cliquer le titre du dépôt doit ouvrir l’éditeur en ligne correspondant')
+    assert.ok(opened.some((call) => call.next && call.next.intervalSec === '30'), 'l’ouverture de l’éditeur doit écrire le draft du snapshot de production')
     queue = applyCalls(queue, opened)
   }
   return {
@@ -129,28 +129,28 @@ function scenario(kind, options = {}) {
 }
 
 function labelOf(fieldNode) {
-  return one(fieldNode, (node) => node.type === 'label', 'Field 内必须有唯一 label')
+  return one(fieldNode, (node) => node.type === 'label', 'un label unique est requis dans le Field')
 }
 
 function fieldNode(tree, label) {
   return one(tree, (node) => node.type === 'div' && hasClass(node, 'dt-field')
     && all(node, (child) => child.type === 'label' && text(child) === label).length === 1,
-  '找不到唯一的 div.dt-field「' + label + '」')
+  'div.dt-field unique « ' + label + ' » introuvable')
 }
 
 function fieldInput(tree, label) {
   const field = fieldNode(tree, label)
   const labelNode = labelOf(field)
   const id = labelNode.props.htmlFor
-  assert.ok(typeof id === 'string' && id.length > 0, '「' + label + '」label 缺 htmlFor')
+  assert.ok(typeof id === 'string' && id.length > 0, 'le label « ' + label + ' » n’a pas de htmlFor')
   return one(field, (node) => node.type === 'input' && node.props.id === id,
-    '「' + label + '」label.htmlFor 必须对应一个后代 input.id')
+    'le label.htmlFor « ' + label + ' » doit correspondre à un input.id descendant')
 }
 
 function formRoot(tree) {
   return one(tree, (node) => hasClass(node, 'dt-form')
     && all(node, (child) => child.type === 'label' && text(child) === '间隔（秒）').length === 1,
-  '找不到包含 watcher 字段的唯一 dt-form')
+  'dt-form unique contenant les champs watcher introuvable')
 }
 
 function saveBars(tree) {
@@ -165,13 +165,13 @@ function applyCalls(queue, calls) {
 
 function clickAdvanced(tree) {
   const disclosure = one(formRoot(tree), (node) => node.type === 'div' && hasClass(node, 'dt-disclosure'),
-    'watcher 表单必须有唯一高级项 Disclosure')
-  const row = one(disclosure, (node) => hasClass(node, 'dt-disclosure-row'), '缺 Disclosure 触发行')
-  assert.equal(row.props['aria-expanded'], false, '高级项默认必须收起')
+    'le formulaire watcher doit avoir un Disclosure d’éléments avancés unique')
+  const row = one(disclosure, (node) => hasClass(node, 'dt-disclosure-row'), 'ligne de déclenchement du Disclosure manquante')
+  assert.equal(row.props['aria-expanded'], false, 'les éléments avancés doivent être repliés par défaut')
   assert.notEqual(disclosure.props['data-open'], 'true')
   assert.equal(all(disclosure, (node) => hasClass(node, 'dt-disclosure-body')).length, 0,
-    '收起时不能提前挂载 dt-disclosure-body')
-  assert.equal(typeof row.props.onClick, 'function', '高级项触发行必须可点击')
+    'replié, dt-disclosure-body ne doit pas être monté en avance')
+  assert.equal(typeof row.props.onClick, 'function', 'la ligne de déclenchement des éléments avancés doit être cliquable')
   return row
 }
 
@@ -180,19 +180,21 @@ function expandAdvanced(current) {
   current.client.resetStateCalls()
   row.props.onClick()
   const calls = current.client.stateCalls()
-  assert.ok(calls.length > 0, '点击高级项必须真的调用状态 setter')
+  assert.ok(calls.length > 0, 'cliquer les éléments avancés doit réellement appeler le setter d’état')
   const queue = applyCalls(current.queue, calls)
   const tree = current.render(queue)
   const disclosure = one(formRoot(tree), (node) => node.type === 'div' && hasClass(node, 'dt-disclosure'),
-    '展开后仍要有唯一高级项 Disclosure')
-  assert.equal(one(disclosure, (node) => hasClass(node, 'dt-disclosure-row'), '缺触发行').props['aria-expanded'], true)
+    'ouvert, il doit rester un Disclosure d’éléments avancés unique')
+  assert.equal(one(disclosure, (node) => hasClass(node, 'dt-disclosure-row'), 'ligne de déclenchement manquante').props['aria-expanded'], true)
   const body = one(disclosure, (node) => hasClass(node, 'dt-disclosure-body'),
-    '展开后必须有 dt-disclosure-body')
+    'ouvert, dt-disclosure-body est requis')
   return { tree, body, queue }
 }
 
-// 动态值与唯一 id 只规范内容，事件处理函数保留“是否存在”标记；label/hint/note/control 顺序仍逐层严格比较。
-// 新增/编辑各在一个 VM realm，style 等嵌套对象原型不同；先归一成宿主普通对象，避免把 realm 差异误判为 DOM 漂移。
+// Les valeurs dynamiques et les id uniques normalisent seulement le contenu ; les gestionnaires d’événements gardent un marqueur « présent ou absent » ;
+// l’ordre label/hint/note/control reste comparé strictement à chaque niveau.
+// Création/édition vivent chacune dans un realm VM ; les prototypes des objets imbriqués (style etc.) diffèrent ; on normalise d’abord
+// vers des objets ordinaires de l’hôte, pour ne pas confondre la différence de realm avec une dérive DOM.
 function plain(value) {
   if (Array.isArray(value)) return value.map(plain)
   if (value && typeof value === 'object') {
@@ -225,20 +227,20 @@ function assertAssociatedField(tree, label) {
   const labelNode = labelOf(field)
   fieldInput(tree, label)
   assert.equal(all(labelNode, (node) => ['button', 'input', 'select', 'textarea'].includes(node.type)).length, 0,
-    'label「' + label + '」内不得嵌套交互控件')
+    'aucun contrôle interactif ne doit être imbriqué dans le label « ' + label + ' »')
 }
 
 for (const kind of ['add', 'edit']) {
-  const title = kind === 'add' ? '新增' : '行内编辑'
-  test('L84c ' + title + '：高级项默认收起，真实点击后挂载 dt-disclosure-body', () => {
+  const title = kind === 'add' ? 'création' : 'édition en ligne'
+  test('L84c ' + title + ' : éléments avancés repliés par défaut, dt-disclosure-body monté après un vrai clic', () => {
     const current = scenario(kind)
     const opened = expandAdvanced({ ...current, tree: current.render() })
     assert.ok(all(opened.body, (node) => node.type === 'label' && text(node) === '单次最多唤醒条数').length === 1,
-      '高级项展开后必须包含限额字段')
+      'les éléments avancés ouverts doivent contenir les champs de limite')
   })
 }
 
-test('L84c 新增与行内编辑：全部同名字段 DOM 一致，Field label/htmlFor 关联真实 input.id', () => {
+test('L84c création et édition en ligne : DOM identique pour tous les champs homonymes, le label/htmlFor du Field est associé à un input.id réel', () => {
   const addCurrent = scenario('add', { isolated: true })
   const editCurrent = scenario('edit', { isolated: true })
   const add = expandAdvanced({ ...addCurrent, tree: addCurrent.render() }).tree
@@ -253,29 +255,29 @@ test('L84c 新增与行内编辑：全部同名字段 DOM 一致，Field label/h
     assertAssociatedField(add, label)
     assertAssociatedField(edit, label)
     assert.deepEqual(domShape(fieldNode(add, label)), domShape(fieldNode(edit, label)),
-      '新增/编辑同名字段结构漂移：' + label)
+      'dérive de structure des champs homonymes création/édition : ' + label)
   }
   for (const label of ['只看已指派', '只看新评论', '仅观察', '隔离执行']) {
     const switchOf = (tree) => one(formRoot(tree), (node) => hasClass(node, 'dt-switch-row')
       && all(node, (child) => child.type === 'button' && child.props.role === 'switch'
-        && child.props['aria-label'] === label).length === 1, '找不到唯一开关字段「' + label + '」')
-    assert.deepEqual(domShape(switchOf(add)), domShape(switchOf(edit)), '新增/编辑开关字段结构漂移：' + label)
+        && child.props['aria-label'] === label).length === 1, 'champ switch unique « ' + label + ' » introuvable')
+    assert.deepEqual(domShape(switchOf(add)), domShape(switchOf(edit)), 'dérive de structure des champs switch création/édition : ' + label)
   }
   const priorityOf = (tree) => one(formRoot(tree), (node) => node.type === 'div' && hasClass(node, 'dt-actions')
     && (node.children || []).some((child) => hasClass(child, 'dt-field-head'))
     && (node.children || []).some((child) => hasClass(child, 'dt-actions'))
     && all(node, (child) => child.type === 'button' && child.props.role === 'switch'
-      && child.props['aria-label'] === '重开优先').length === 1, '缺优先级字段')
-  assert.deepEqual(domShape(priorityOf(add)), domShape(priorityOf(edit)), '新增/编辑优先级字段结构必须一致')
+      && child.props['aria-label'] === '重开优先').length === 1, 'champ de priorité manquant')
+  assert.deepEqual(domShape(priorityOf(add)), domShape(priorityOf(edit)), 'la structure des champs de priorité création/édition doit être identique')
   for (const tree of [add, edit]) {
     const ids = all(formRoot(tree), (node) => node.type === 'input' && node.props.id).map((node) => node.props.id)
-    assert.equal(new Set(ids).size, ids.length, '同一 watcher 表单内 input.id 必须唯一')
+    assert.equal(new Set(ids).size, ids.length, 'input.id doit être unique dans le même formulaire watcher')
   }
 })
 
 for (const kind of ['add', 'edit']) {
-  const title = kind === 'add' ? '新增' : '行内编辑'
-  test('L84c ' + title + '：数字字段 type/min/max 与服务端范围一致，optional 空值不变成 0', () => {
+  const title = kind === 'add' ? 'création' : 'édition en ligne'
+  test('L84c ' + title + ' : type/min/max des champs numériques alignés sur les bornes serveur, une valeur optionnelle vide ne devient pas 0', () => {
     const current = scenario(kind, { isolated: true })
     const opened = expandAdvanced({ ...current, tree: current.render() })
     const form = formRoot(opened.tree)
@@ -289,12 +291,12 @@ for (const kind of ['add', 'edit']) {
     }
     for (const [label, [min, max, optional]] of Object.entries(expected)) {
       const input = fieldInput(form, label)
-      assert.equal(input.props.type, 'number', label + ' 缺 type=number')
-      assert.equal(Number(input.props.min), min, label + ' min 错误')
-      assert.equal(Number(input.props.max), max, label + ' max 错误')
-      assert.ok(input.props.min !== undefined && input.props.min !== null, label + ' 必须显式给 min')
-      assert.ok(input.props.max !== undefined && input.props.max !== null, label + ' 必须显式给 max')
-      if (optional) assert.equal(input.props.value, '', label + ' 空 optional 不得偷换成 0')
+      assert.equal(input.props.type, 'number', label + ' : type=number manquant')
+      assert.equal(Number(input.props.min), min, label + ' : min erroné')
+      assert.equal(Number(input.props.max), max, label + ' : max erroné')
+      assert.ok(input.props.min !== undefined && input.props.min !== null, label + ' : min doit être fourni explicitement')
+      assert.ok(input.props.max !== undefined && input.props.max !== null, label + ' : max doit être fourni explicitement')
+      if (optional) assert.equal(input.props.value, '', label + ' : un optional vide ne doit pas être remplacé en secret par 0')
     }
   })
 }
@@ -302,11 +304,11 @@ for (const kind of ['add', 'edit']) {
 async function checkDirtyDiscard(kind) {
   const current = scenario(kind)
   const stateIndex = kind === 'add' ? 3 : 9
-  // 编辑的 WatcherForm opening 来自 watcherValuesFrom（含 repo），放弃后 draft 也应恢复这整份快照。
+  // l’opening du WatcherForm en édition vient de watcherValuesFrom (avec repo) ; après abandon, le draft doit aussi restaurer tout ce snapshot.
   const opening = kind === 'edit' ? { ...current.queue[stateIndex], repo: 'a/b' } : { ...current.queue[stateIndex] }
-  if (kind === 'add') delete opening.createSessionId // 右栏新增绑定当前 session，不含全局页的目标会话字段
+  if (kind === 'add') delete opening.createSessionId // la création du volet droit est liée à la session courante, sans le champ de session cible de la page globale
   const clean = current.render()
-  assert.equal(saveBars(clean).length, 0, '干净 watcher 表单不能显示 SaveBar')
+  assert.equal(saveBars(clean).length, 0, 'un formulaire watcher propre ne doit pas afficher la SaveBar')
   const beforeGoal = fieldInput(clean, '目标/规则').props.value
   const beforeLabels = fieldInput(clean, '只处理这些标签').props.value
   const changedGoal = kind === 'add' ? '新增草稿目标' : '编辑后的目标'
@@ -315,7 +317,7 @@ async function checkDirtyDiscard(kind) {
   fieldInput(clean, '目标/规则').props.onChange({ target: { value: changedGoal } })
   const goalChanges = current.client.stateCalls()
   const goalCall = goalChanges.find((call) => call.index === stateIndex)
-  assert.ok(goalCall && goalCall.next && goalCall.next.goal === changedGoal, '目标输入必须更新正确的 form/draft 槽位')
+  assert.ok(goalCall && goalCall.next && goalCall.next.goal === changedGoal, 'la saisie de l’objectif doit mettre à jour le bon slot form/draft')
   const goalQueue = applyCalls(current.queue, goalChanges)
   const goalTree = current.render(goalQueue)
   assert.equal(fieldInput(goalTree, '目标/规则').props.value, changedGoal)
@@ -324,36 +326,36 @@ async function checkDirtyDiscard(kind) {
   fieldInput(goalTree, '只处理这些标签').props.onChange({ target: { value: 'bug,urgent' } })
   const labelChanges = current.client.stateCalls()
   const labelCall = labelChanges.find((call) => call.index === stateIndex)
-  assert.ok(labelCall && labelCall.next && labelCall.next.labels === 'bug,urgent', '标签输入必须更新正确的 form/draft 槽位')
+  assert.ok(labelCall && labelCall.next && labelCall.next.labels === 'bug,urgent', 'la saisie des labels doit mettre à jour le bon slot form/draft')
   const dirtyQueue = applyCalls(goalQueue, labelChanges)
   const dirty = current.render(dirtyQueue)
-  assert.equal(fieldInput(dirty, '目标/规则').props.value, changedGoal, '第二次输入不能丢掉第一项目标修改')
+  assert.equal(fieldInput(dirty, '目标/规则').props.value, changedGoal, 'la deuxième saisie ne doit pas perdre la première modification d’objectif')
   assert.equal(fieldInput(dirty, '只处理这些标签').props.value, 'bug,urgent')
-  const bar = one(dirty, (node) => hasClass(node, 'dt-savebar'), '修改后必须出现 SaveBar')
-  const discard = one(bar, (node) => node.type === 'button' && text(node).includes('放弃'), 'SaveBar 缺放弃按钮')
+  const bar = one(dirty, (node) => hasClass(node, 'dt-savebar'), 'après modification, la SaveBar doit apparaître')
+  const discard = one(bar, (node) => node.type === 'button' && text(node).includes('放弃'), 'la SaveBar n’a pas de bouton abandonner')
 
   current.client.resetStateCalls()
   discard.props.onClick()
   const discarded = current.client.stateCalls()
   const discardCall = discarded.find((call) => call.index === stateIndex)
-  assert.ok(discardCall && discardCall.next, '放弃必须恢复正确的 form/draft 槽位')
+  assert.ok(discardCall && discardCall.next, 'abandonner doit restaurer le bon slot form/draft')
   const restoredQueue = applyCalls(dirtyQueue, discarded)
-  assert.deepEqual(plain(restoredQueue[stateIndex]), plain(opening), '放弃必须恢复完整打开快照，而不是只清一个字段')
+  assert.deepEqual(plain(restoredQueue[stateIndex]), plain(opening), 'abandonner doit restaurer tout le snapshot d’ouverture, pas seulement vider un champ')
   const restored = current.render(restoredQueue)
   assert.equal(fieldInput(restored, '目标/规则').props.value, beforeGoal)
   assert.equal(fieldInput(restored, '只处理这些标签').props.value, beforeLabels)
-  assert.equal(saveBars(restored).length, 0, '恢复快照后 SaveBar 必须消失')
+  assert.equal(saveBars(restored).length, 0, 'après restauration du snapshot, la SaveBar doit disparaître')
 }
 
-test('L84c 新增：输入真实触发 SaveBar，放弃恢复快照', async () => {
+test('L84c création : la saisie déclenche réellement la SaveBar, abandonner restaure le snapshot', async () => {
   await checkDirtyDiscard('add')
 })
 
-test('L84c 行内编辑：输入真实触发 SaveBar，放弃恢复快照', async () => {
+test('L84c édition en ligne : la saisie déclenche réellement la SaveBar, abandonner restaure le snapshot', async () => {
   await checkDirtyDiscard('edit')
 })
 
-test('L84c 行内编辑：真实输入并点击保存（同 render），/watch 只提交 touched 字段', async () => {
+test('L84c édition en ligne : vraie saisie et clic sur sauvegarder (même render), /watch ne soumet que les champs touched', async () => {
   const requests = []
   const current = scenario('edit', {
     fetch: async (url, init = {}) => {
@@ -361,7 +363,7 @@ test('L84c 行内编辑：真实输入并点击保存（同 render），/watch �
       return response({ ok: true })
     },
   })
-  // 先从干净快照真实输入，再按 T38 的 stateCalls 方式重渲染出 dirty SaveBar。
+  // d’abord une vraie saisie depuis le snapshot propre, puis un re-rendu de la dirty SaveBar via les stateCalls à la T38.
   const clean = current.render()
   assert.equal(saveBars(clean).length, 0)
   fieldInput(clean, '间隔（秒）').props.onChange({ target: { value: '90' } })
@@ -369,17 +371,18 @@ test('L84c 行内编辑：真实输入并点击保存（同 render），/watch �
   assert.ok(firstChanges.some((call) => call.next && call.next.intervalSec === '90'))
   current.queue = applyCalls(current.queue, firstChanges)
   const tree = current.render(current.queue)
-  assert.equal(saveBars(tree).length, 1, '第一次真实输入后必须先出现 SaveBar')
+  assert.equal(saveBars(tree).length, 1, 'après la première vraie saisie, la SaveBar doit d’abord apparaître')
   assert.equal(fieldInput(tree, '间隔（秒）').props.value, '90')
 
-  // harness 的 useRef 跨 render 会重置（T38 已确认），不能宣称第一次 touched 被持久化。
-  // 在同一张 dirty 表单上再次真实输入，并原地回放 state；这样执行的是真实 touchedRef → saveEdit → fetch，
-  // 覆盖过滤逻辑本身，同时把「跨 render ref 持久化」明确留作未覆盖项。
+  // le useRef du harness se réinitialise entre les renders (confirmé par T38) ; on ne peut pas prétendre que le premier touched est persisté.
+  // On saisit de nouveau réellement sur le même formulaire dirty et on rejoue l’état sur place ; ce qui s’exécute est alors le vrai
+  // touchedRef → saveEdit → fetch, ce qui couvre la logique de filtrage elle-même, tout en laissant explicitement
+  // « la persistance de la ref à travers les renders » comme point non couvert.
   const input = fieldInput(tree, '间隔（秒）')
   current.client.resetStateCalls()
   input.props.onChange({ target: { value: '120' } })
   const changes = current.client.stateCalls()
-  assert.ok(changes.some((call) => call.next && call.next.intervalSec === '120'), '数字输入必须更新 draft.intervalSec')
+  assert.ok(changes.some((call) => call.next && call.next.intervalSec === '120'), 'la saisie numérique doit mettre à jour draft.intervalSec')
   const draft = current.queue[9]
   for (const call of changes) {
     const state = current.queue[call.index]
@@ -388,16 +391,16 @@ test('L84c 行内编辑：真实输入并点击保存（同 render），/watch �
       Object.assign(state, call.next)
     }
   }
-  assert.equal(draft.intervalSec, '120', '同一 render 内必须回放输入后的真实 draft')
-  assert.equal(draft.goal, '原始目标', '未触碰字段必须保持原快照')
+  assert.equal(draft.intervalSec, '120', 'dans le même render, le vrai draft après saisie doit être rejoué')
+  assert.equal(draft.goal, '原始目标', 'les champs non touchés doivent conserver le snapshot d’origine')
 
-  const bar = one(tree, (node) => hasClass(node, 'dt-savebar'), '保存前必须有 SaveBar')
-  const save = one(bar, (node) => node.type === 'button' && text(node) === '保存', 'SaveBar 缺保存按钮')
+  const bar = one(tree, (node) => hasClass(node, 'dt-savebar'), 'avant la sauvegarde, la SaveBar est requise')
+  const save = one(bar, (node) => node.type === 'button' && text(node) === '保存', 'la SaveBar n’a pas de bouton sauvegarder')
   await save.props.onClick()
   const writes = requests.filter((request) => request.url.endsWith('/watch') && request.init.method === 'POST')
-  assert.equal(writes.length, 1, '点击保存必须只发一次 /watch')
+  assert.equal(writes.length, 1, 'cliquer sur sauvegarder ne doit émettre qu’un seul /watch')
   assert.deepEqual(JSON.parse(writes[0].init.body), {
-    // watchKind 也算定位键：它决定服务端 id 前缀（`pr:`），编辑态控件不渲染所以必须无条件带。
+    // watchKind compte aussi parmi les clés de localisation : il décide du préfixe de l’id côté serveur (`pr:`) ; le contrôle en édition n’est pas rendu, donc il doit être transmis inconditionnellement.
     repo: 'a/b', sessionId: SESSION_ID, watchKind: 'issue', intervalSec: 120,
-  }, '除定位 watcher 所需 repo/sessionId/watchKind 外，只能发实际 touched 的 intervalSec')
+  }, 'à l’exception de repo/sessionId/watchKind nécessaires pour localiser le watcher, seul l’intervalle touched réellement doit être soumis')
 })
