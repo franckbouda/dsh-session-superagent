@@ -44,7 +44,7 @@ function executorStub(overrides = {}) {
   return { executor, calls }
 }
 
-test('Assignment：首次规划创建确定 ID 的 DTO，并只经 ticket-state 绑定 Ticket', () => {
+test('Assignment : la première planification crée un DTO à ID déterministe et lie le Ticket uniquement via ticket-state', () => {
   const source = createTicket({ threadKey: THREAD, at: AT })
   const before = structuredClone(source)
   const out = planAssignment({ ticket: source, sessionId: SESSION, workdir: WORKDIR, at: AT })
@@ -62,10 +62,10 @@ test('Assignment：首次规划创建确定 ID 的 DTO，并只经 ticket-state 
   assert.equal(out.ticket.ownerSessionId, SESSION)
   assert.equal(out.ticket.workdir, WORKDIR)
   assert.equal(out.ticket.assignmentId, out.assignment.id)
-  assert.deepEqual(source, before, '输入 Ticket 不得被修改')
+  assert.deepEqual(source, before, 'Le Ticket d’entrée ne doit pas être modifié')
 })
 
-test('Assignment：POSIX、Windows 与 UNC 绝对路径可用，相对路径和空值明确拒绝', () => {
+test('Assignment : les chemins absolus POSIX, Windows et UNC sont acceptés ; les chemins relatifs et les valeurs vides sont refusés explicitement', () => {
   for (const path of ['/work/a', 'C:\\work\\a', 'D:/work/a', '\\\\server\\share\\work']) {
     assert.equal(assertAbsoluteWorkdir(path), path)
   }
@@ -75,7 +75,7 @@ test('Assignment：POSIX、Windows 与 UNC 绝对路径可用，相对路径和�
   assert.throws(() => createAssignment({ ticketId: TICKET_ID, sessionId: SESSION, workdir: 'relative' }), /absolute path/)
 })
 
-test('Assignment：复用活跃派工保持对象、attempts 与 Ticket，不产生第二条历史', () => {
+test('Assignment : la réutilisation d’une affectation active conserve l’objet, attempts et le Ticket, sans produire un second historique', () => {
   const first = planned()
   const out = planAssignment({
     ticket: first.ticket,
@@ -91,7 +91,7 @@ test('Assignment：复用活跃派工保持对象、attempts 与 Ticket，不产
   assert.equal(out.ticket.history.length, first.ticket.history.length)
 })
 
-test('Assignment：活跃派工不得暗中换 session/workdir，也不能绑定别的 Ticket', () => {
+test('Assignment : une affectation active ne doit pas changer session/workdir en douce, ni se lier à un autre Ticket', () => {
   const first = planned()
   assert.throws(() => planAssignment({
     ticket: first.ticket, assignment: first.assignment, sessionId: 'other-session', workdir: WORKDIR,
@@ -107,7 +107,7 @@ test('Assignment：活跃派工不得暗中换 session/workdir，也不能绑定
   }), /must match ticket.id/)
 })
 
-test('Assignment：等待中的复用不激活；显式 retry 才增加 attempts 并恢复 assigned', () => {
+test('Assignment : la réutilisation en attente n’active pas ; seul un retry explicite incrémente attempts et rétablit assigned', () => {
   const first = planned()
   const waitingTicket = waitTicket(first.ticket, { at: LATER, detail: 'idle' })
   const waitingAssignment = transitionAssignment(first.assignment, 'waiting')
@@ -128,7 +128,7 @@ test('Assignment：等待中的复用不激活；显式 retry 才增加 attempts
   assert.equal(waitingAssignment.attempts, 1)
 })
 
-test('Assignment：ended 不可原地 retry；人工 resume 后生成下一 sequence 且 attempts 重置', () => {
+test('Assignment : ended ne peut pas être retryé sur place ; après un resume humain, la séquence suivante est générée et attempts réinitialisé', () => {
   const first = planned()
   const endedAssignment = transitionAssignment(first.assignment, 'ended')
   assert.throws(() => retryAssignment(endedAssignment), /cannot be retried/)
@@ -149,7 +149,7 @@ test('Assignment：ended 不可原地 retry；人工 resume 后生成下一 sequ
   assert.equal(endedAssignment.status, 'ended')
 })
 
-test('Executor 端口：start/prompt/status/stop 任一缺失都明确失败，四种操作均无静默回退', async () => {
+test('Port Executor : l’absence de start/prompt/status/stop échoue explicitement ; aucune des quatre opérations ne régresse en silence', async () => {
   const current = planned()
   const methods = ['start', 'prompt', 'status', 'stop']
   const operations = (executor) => ({
@@ -165,13 +165,13 @@ test('Executor 端口：start/prompt/status/stop 任一缺失都明确失败，�
     assert.throws(() => assertExecutorPort(executor), new RegExp(`missing required method: ${missing}`))
     const byName = operations(executor)
     for (const [name, invoke] of Object.entries(byName)) {
-      await assert.rejects(invoke, new RegExp(`missing required method: ${missing}`), `${name} 应检查 ${missing}`)
+      await assert.rejects(invoke, new RegExp(`missing required method: ${missing}`), `${name} doit vérifier ${missing}`)
     }
   }
   await assert.rejects(operations(null).start, /executor port is required/)
 })
 
-test('Executor start：只调用注入端口并传 Ticket/Assignment，成功后保持同一派工', async () => {
+test('Executor start : n’appelle que le port injecté et transmet Ticket/Assignment ; la même affectation est conservée après succès', async () => {
   const current = planned()
   const { executor, calls } = executorStub()
   const out = await startAssignment({ executor, ticket: current.ticket, assignment: current.assignment })
@@ -183,7 +183,7 @@ test('Executor start：只调用注入端口并传 Ticket/Assignment，成功后
   assert.equal(calls[0].context.assignment, current.assignment)
 })
 
-test('Executor prompt：传递非空 prompt；ended 或空调用不会触达端口', async () => {
+test('Executor prompt : transmet un prompt non vide ; ended ou un appel vide ne touchent pas le port', async () => {
   const current = planned()
   const { executor, calls } = executorStub()
   const out = await promptAssignment({
@@ -200,7 +200,7 @@ test('Executor prompt：传递非空 prompt；ended 或空调用不会触达端�
   assert.equal(calls.length, 1)
 })
 
-test('Executor status：校验回执并不变更新状态，相同状态复用对象，ended 不可被重开', async () => {
+test('Executor status : valide l’accusé sans modifier le statut ; un statut identique réutilise l’objet, ended ne peut pas être rouvert', async () => {
   const current = planned()
   const { executor, calls } = executorStub()
   const waiting = await statusAssignment({ executor, ticket: current.ticket, assignment: current.assignment })
@@ -220,7 +220,7 @@ test('Executor status：校验回执并不变更新状态，相同状态复用�
   }), /cannot transition back/)
 })
 
-test('Executor status：未知状态与 ok:false 都是失败，不猜测执行状态', async () => {
+test('Executor status : statut inconnu et ok:false sont tous deux des échecs ; on ne devine pas l’état d’exécution', async () => {
   const current = planned()
   for (const receipt of [null, {}, { status: 'running' }, 'unknown', { ok: false, status: 'waiting', error: 'offline' }]) {
     let calls = 0
@@ -231,7 +231,7 @@ test('Executor status：未知状态与 ok:false 都是失败，不猜测执行�
   }
 })
 
-test('Executor stop：成功后进入 ended，重复 stop 幂等且不再次调用端口', async () => {
+test('Executor stop : après succès, passage à ended ; un stop répété est idempotent et ne rappelle pas le port', async () => {
   const current = planned()
   const { executor, calls } = executorStub()
   const stopped = await stopAssignment({
@@ -248,7 +248,7 @@ test('Executor stop：成功后进入 ended，重复 stop 幂等且不再次调�
   assert.equal(calls.length, 1)
 })
 
-test('Executor：抛错或 ok:false 不伪造成功状态，Ticket 与 Assignment 输入保持不变', async () => {
+test('Executor : une levée d’erreur ou ok:false ne fabrique pas un statut de succès ; les entrées Ticket et Assignment restent inchangées', async () => {
   const current = planned()
   const beforeTicket = structuredClone(current.ticket)
   const beforeAssignment = structuredClone(current.assignment)
@@ -272,7 +272,7 @@ test('Executor：抛错或 ok:false 不伪造成功状态，Ticket 与 Assignmen
   }
 })
 
-test('Executor：端口调用前复核 workdir、Ticket 归属与 attempts，坏 DTO 不会外发', async () => {
+test('Executor : revérifie workdir, propriété du Ticket et attempts avant l’appel du port ; un DTO défectueux n’est pas envoyé', async () => {
   const current = planned()
   const { executor, calls } = executorStub()
   for (const assignment of [
