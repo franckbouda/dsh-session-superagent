@@ -54,9 +54,22 @@ const frenchEntryPoints = new Set([
   'SECURITY.md', 'SETUP.md', 'UPDATING.md',
 ])
 
+// Issue #197 : arbitrage explicite des sources exclues de la couverture parité français.
+//   CHANGELOG.md : 16 000 lignes d'historique chinois amont ; les utilisateurs francophones
+//     suivent les publications via les releases GitHub (rédigées en français) et les entrées
+//     nouvelles sont rédigées en français dès leur création ; traduire tout l'historique a
+//     été écarté comme coûteux et à faible valeur.
+//   HANDOFF.md : document interne de passation de session hérité de l'amont (431 blocs CJK
+//     pour 147 lignes) ; traduction non planifiée — l'usage francophone est couvert par
+//     README.fr.md et docs/.
+//   Les deux restent suivis en tant que fichiers ; si une cible .fr.md venait à être créée
+//     pour l'un d'eux, basculer la source dans frenchEntryPoints plutôt que d'orpheliner
+//     la cible (contrôle « renommage »). Retirer une ligne rétablit le WARN.
+const excludedFromParity = new Set(['CHANGELOG.md', 'HANDOFF.md'])
+
 // docs/ est la documentation canonique en français. La parité vise les paires encore publiées.
 function isSource(path) {
-  return !path.startsWith('docs/') && !path.endsWith('.fr.md') && !frenchEntryPoints.has(path)
+  return !path.startsWith('docs/') && !path.endsWith('.fr.md') && !frenchEntryPoints.has(path) && !excludedFromParity.has(path)
 }
 
 function listSources(root) {
