@@ -1,13 +1,13 @@
-// scripts/audit-contrast.mjs 的纯函数单测。
+// Tests unitaires des fonctions pures de scripts/audit-contrast.mjs.
 //
-// 为什么单独测：对比度体检最怕「公式写错但看着像对」——0.9.187 那次一次性核对踩过的坑
-// （color-mix() 解析不出来 → 背景算成纯白 → 比值虚高 0.7）就是公式没错、解析错了。
-// 所以这里把三件事钉死：
-//   ① WCAG 2.1 的公式本身（黑白 = 21、同色 = 1）；
-//   ② 颜色解析（含 getComputedStyle 对 color-mix() 返回的 `color(srgb … / α)` 这种形状）；
-//   ③ 阈值判定（正文 4.5 / 大字 3 / 非文字 3 / 禁用豁免）；
-//   ④ 豁免规则（装饰性分隔线 / 选中态文字换档）—— 每一条都配一个「不该豁免」的反向用例。
-// 全是纯函数，不需要浏览器、不需要网络，CI 里能直接跑。
+// pourquoi les tester à part : le contrôle de contraste le plus redouté est « la formule est fausse mais a l’air juste » — le piège rencontré lors de la vérification ponctuelle de 0.9.187
+// (color-mix() non analysable → fond calculé comme blanc pur → ratio gonflé de 0,7) : la formule était juste, c’est l’analyse qui était fausse.
+// on fige donc ici trois choses :
+//   ① la formule WCAG 2.1 elle-même (noir/blanc = 21, même couleur = 1) ;
+//   ② l’analyse des couleurs (y compris la forme `color(srgb … / α)` que getComputedStyle renvoie pour color-mix()) ;
+//   ③ le jugement des seuils (texte 4.5 / grand texte 3 / non-texte 3 / exemption désactivé) ;
+//   ④ les règles d’exemption (séparateur décoratif / variation du texte en état sélectionné) — chacune est accompagnée d’un cas inverse « ne devrait pas être exempté ».
+// ce sont toutes des fonctions pures, sans navigateur ni réseau, exécutables directement en CI.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -32,17 +32,17 @@ import {
 const BLACK = { r: 0, g: 0, b: 0, a: 1 }
 const WHITE = { r: 255, g: 255, b: 255, a: 1 }
 const near = (actual, expected, tolerance = 0.01) =>
-  assert.ok(Math.abs(actual - expected) <= tolerance, '期望 ' + expected + ' ± ' + tolerance + '，实际 ' + actual)
+  assert.ok(Math.abs(actual - expected) <= tolerance, 'attendu ' + expected + ' ± ' + tolerance + ', réel ' + actual)
 
-// ── ① WCAG 2.1 公式 ────────────────────────────────────────────────
+// ── ① formule WCAG 2.1 ────────────────────────────────────────────────
 
-test('黑白对比度 = 21（WCAG 2.1 的锚点）', () => {
+test('contraste noir/blanc = 21 (l’ancre WCAG 2.1)', () => {
   near(contrastRatio(WHITE, BLACK), 21, 1e-9)
-  // 顺序无关：L1 永远是比较亮的那一方
+  // indépendant de l’ordre : L1 est toujours le côté le plus clair
   near(contrastRatio(BLACK, WHITE), 21, 1e-9)
 })
 
-test('同色对比度 = 1（白对白、黑对黑、任意色对自身）', () => {
+test('contraste d’une couleur à elle-même = 1 (blanc sur blanc, noir sur noir, n’importe quelle couleur sur elle-même)', () => {
   near(contrastRatio(WHITE, WHITE), 1, 1e-9)
   near(contrastRatio(BLACK, BLACK), 1, 1e-9)
   const gray = { r: 129, g: 139, b: 152, a: 1 }
@@ -52,24 +52,24 @@ test('同色对比度 = 1（白对白、黑对黑、任意色对自身）', () =
 test('相对亮度：白 = 1、黑 = 0、中线灰约 0.214', () => {
   near(relativeLuminance(WHITE), 1, 1e-9)
   near(relativeLuminance(BLACK), 0, 1e-9)
-  // #808080 的 sRGB 0.5 线性化后是 0.2158，L = 0.2158（三通道同值）
+  // le sRGB 0.5 de #808080 linéarisé donne 0.2158, L = 0.2158 (les trois canaux ont la même valeur)
   near(relativeLuminance({ r: 128, g: 128, b: 128, a: 1 }), 0.2158, 0.001)
 })
 
-test('sRGB 线性化在 0.04045 处换挡（小值走 /12.92 而不是幂函数）', () => {
+test('la linéarisation sRGB change de régime à 0.04045 (les petites valeurs passent par /12.92, pas par la fonction puissance)', () => {
   near(srgbChannelToLinear(0.04045), 0.04045 / 12.92, 1e-12)
   near(srgbChannelToLinear(1), 1, 1e-12)
   near(srgbChannelToLinear(0), 0, 1e-12)
 })
 
-test('公式对真实色对给出的值与 WCAG 工具一致（#767676 on #fff ≈ 4.54）', () => {
-  // 这是 WCAG 圈里常用的「刚好过 4.5」的灰：说明公式不是自造的
+test('la formule donne sur de vraies paires de couleurs des valeurs concordantes avec les outils WCAG (#767676 sur #fff ≈ 4.54)', () => {
+  // c’est le gris « juste au-dessus de 4.5 » couramment utilisé dans le cercle WCAG : la formule n’est donc pas inventée
   near(contrastRatio({ r: 0x76, g: 0x76, b: 0x76, a: 1 }, WHITE), 4.54, 0.01)
 })
 
-// ── ② 颜色解析 ─────────────────────────────────────────────────────
+// ── ② analyse des couleurs ─────────────────────────────────────────────────────
 
-test('hex：3/4/6/8 位都能解，alpha 按 /255 归一', () => {
+test('hex : 3/4/6/8 chiffres se lisent tous, alpha normalisé par /255', () => {
   assert.deepEqual(parseColorString('#f00'), { r: 255, g: 0, b: 0, a: 1 })
   assert.deepEqual(parseColorString('#0f08'), { r: 0, g: 255, b: 0, a: 136 / 255 })
   assert.deepEqual(parseColorString('#818b98'), { r: 129, g: 139, b: 152, a: 1 })
@@ -78,79 +78,79 @@ test('hex：3/4/6/8 位都能解，alpha 按 /255 归一', () => {
   assert.equal(parseColorString('#12345'), null)
 })
 
-test('rgb()/rgba()：旧逗号语法与新空格/斜杠语法都给同一个结果', () => {
+test('rgb()/rgba() : l’ancienne syntaxe à virgules et la nouvelle syntaxe à espaces/slaches donnent le même résultat', () => {
   const expected = { r: 154, g: 103, b: 0, a: 1 }
   assert.deepEqual(parseColorString('rgb(154, 103, 0)'), expected)
   assert.deepEqual(parseColorString('rgba(154, 103, 0, 1)'), expected)
   assert.deepEqual(parseColorString('rgb(154 103 0)'), expected)
   assert.deepEqual(parseColorString('rgb(154 103 0 / 1)'), expected)
-  // 百分比通道 + 百分比 alpha
+  // canaux en pourcentage + alpha en pourcentage
   assert.deepEqual(parseColorString('rgba(100%, 0%, 0%, 50%)'), { r: 255, g: 0, b: 0, a: 0.5 })
   near(parseColorString('rgba(0, 0, 0, 0.35)').a, 0.35, 1e-9)
 })
 
-test('color(srgb …) 能解 —— 这正是 getComputedStyle 对 color-mix() 返回的形状（坑①）', () => {
-  // 上一轮用 /^rgba?\(/ 正则解析，碰到这种串直接失败 → 被当成透明 → 胶囊底算成纯白 → 比值虚高。
+test('color(srgb …) se lit — c’est exactement la forme que getComputedStyle renvoie pour color-mix() (piège ①)', () => {
+  // le tour précédent analysait avec la regex /^rgba?\(/ et échouaitnet sur ce genre de chaîne → traité comme transparent → fond de pastille calculé comme blanc pur → ratio gonflé.
   assert.deepEqual(parseColorString('color(srgb 0.603922 0.403922 0 / 0.12)'), { r: 154, g: 103, b: 0, a: 0.12 })
   assert.deepEqual(parseColorString('color(srgb 0 0 0)'), BLACK)
   assert.deepEqual(parseColorString('color(srgb 1 1 1 / 50%)'), { r: 255, g: 255, b: 255, a: 0.5 })
 })
 
-test('关键字与透明：transparent 是「全透明黑」而不是「没颜色」', () => {
+test('mots-clés et transparence : transparent est un « noir entièrement transparent », pas « pas de couleur »', () => {
   assert.deepEqual(parseColorString('transparent'), { r: 0, g: 0, b: 0, a: 0 })
   assert.deepEqual(parseColorString('WHITE'), WHITE)
   assert.deepEqual(parseColorString('green'), { r: 0, g: 128, b: 0, a: 1 })
   assert.equal(parseColorString('currentcolor'), null)
 })
 
-test('解析不了就返回 null —— 不许猜', () => {
+test('quand elle ne peut pas analyser, retourne null — ne pas deviner', () => {
   for (const input of ['', '   ', 'oklab(0.5 0.1 0.1 / 0.2)', 'not-a-color', null, undefined, 42]) {
-    assert.equal(parseColorString(input), null, '不该解析：' + String(input))
+    assert.equal(parseColorString(input), null, 'ne devrait pas analyser : ' + String(input))
   }
 })
 
-// ── 合成（source-over）─────────────────────────────────────────────
+// ── composition (source-over) ─────────────────────────────────────────────
 
-test('alphaOver：半透明黑盖白 ≈ 中点灰，全透明不改底色', () => {
+test('alphaOver : noir semi-transparent sur blanc ≈ gris médian, entièrement transparent ne change pas le fond', () => {
   const half = alphaOver(WHITE, { r: 0, g: 0, b: 0, a: 0.5 })
   assert.deepEqual(half, { r: 128, g: 128, b: 128, a: 1 })
   assert.deepEqual(alphaOver(WHITE, { r: 255, g: 0, b: 0, a: 0 }), WHITE)
   assert.deepEqual(alphaOver(BLACK, WHITE), WHITE)
 })
 
-test('坑①的端到端复现：琥珀 12% 底色合成出来必须是 #f3ede0，比值 ≈ 4.17（不是 4.87）', () => {
-  // 上一轮的正则解析把这一层当透明，于是背景算成 #ffffff，得出 4.87 的假结论。
+test('reproduction de bout en bout du piège ① : le fond ambre à 12 % composé doit donner #f3ede0, ratio ≈ 4.17 (pas 4.87)', () => {
+  // l’analyse par regex du tour précédent traitait cette couche comme transparente, le fond était donc calculé comme #ffffff, d’où la fausse conclusion 4.87.
   const amber = parseColorString('#9a6700')
   const layer = parseColorString('color(srgb 0.603922 0.403922 0 / 0.12)')
   const tagBackground = alphaOver(WHITE, layer)
   assert.equal(toHex(tagBackground), '#f3ede0')
   near(contrastRatio(amber, tagBackground), 4.17, 0.01)
-  // 对照：如果错误地当透明，就会算出 4.87 —— 差 0.7，足够把「不达标」判成「通过」
+  // comparaison : traité à tort comme transparent, on obtiendrait 4.87 — 0.7 d’écart, de quoi faire passer un « non conforme » en « conforme »
   near(contrastRatio(amber, WHITE), 4.87, 0.01)
 })
 
-// ── ③ 阈值判定 ─────────────────────────────────────────────────────
+// ── ③ jugement des seuils ─────────────────────────────────────────────────────
 
-test('大字：≥24px 常规，或 ≥18.66px 且字重 ≥700', () => {
+test('grand texte : ≥24px en normal, ou ≥18.66px avec graisse ≥700', () => {
   assert.equal(isLargeText(28, 700), true)
   assert.equal(isLargeText(24, 400), true)
   assert.equal(isLargeText(18.66, 700), true)
   assert.equal(isLargeText(18.66, 400), false)
-  assert.equal(isLargeText(18, 700), false) // 18px 差 0.66，不算大字
+  assert.equal(isLargeText(18, 700), false) // 18px manque 0.66, ne compte pas comme grand texte
   assert.equal(isLargeText(14, 500), false)
   assert.equal(isLargeText(0, 700), false)
 })
 
-test('requiredRatio：正文 4.5 / 大字 3 / 边框与控件面 3', () => {
+test('requiredRatio : texte 4.5 / grand texte 3 / bordure et surface de contrôle 3', () => {
   assert.equal(requiredRatio({ kind: 'text', fontSize: 14, fontWeight: 400 }), DEFAULT_THRESHOLDS.text)
   assert.equal(requiredRatio({ kind: 'text', fontSize: 28, fontWeight: 700 }), DEFAULT_THRESHOLDS.largeText)
   assert.equal(requiredRatio({ kind: 'border' }), DEFAULT_THRESHOLDS.nonText)
   assert.equal(requiredRatio({ kind: 'surface' }), DEFAULT_THRESHOLDS.nonText)
-  // 阈值可覆盖
+  // les seuils sont remplaçables
   assert.equal(requiredRatio({ kind: 'text', fontSize: 14 }, { text: 7, largeText: 4.5, nonText: 3 }), 7)
 })
 
-test('judge：刚好 4.5 算过，4.49 算不过；大字按 3 判', () => {
+test('judge : exactement 4.5 passe, 4.49 ne passe pas ; le grand texte est jugé sur 3', () => {
   assert.deepEqual(judge({ kind: 'text', fontSize: 14, fontWeight: 400, ratio: 4.5 }), { need: 4.5, status: 'pass' })
   assert.deepEqual(judge({ kind: 'text', fontSize: 14, fontWeight: 400, ratio: 4.49 }), { need: 4.5, status: 'fail' })
   assert.deepEqual(judge({ kind: 'text', fontSize: 28, fontWeight: 700, ratio: 3 }), { need: 3, status: 'pass' })
@@ -160,29 +160,29 @@ test('judge：刚好 4.5 算过，4.49 算不过；大字按 3 判', () => {
   assert.deepEqual(judge({ kind: 'surface', ratio: 1.06 }), { need: 3, status: 'fail' })
 })
 
-test('judge：禁用控件豁免（但仍然会被量、被列出来）', () => {
+test('judge : exemption des contrôles désactivés (mais ils sont quand même mesurés et listés)', () => {
   const disabled = { kind: 'text', fontSize: 12, fontWeight: 400, ratio: 1.81, exempt: '禁用控件（WCAG 1.4.3 豁免）' }
   assert.deepEqual(judge(disabled), { need: 4.5, status: 'exempt' })
 })
 
-test('judge：拿不到比值（NaN）一律算不过，不许静默通过', () => {
+test('judge : ratio injoignable (NaN) compte toujours comme échec, pas de passage silencieux', () => {
   assert.equal(judge({ kind: 'text', fontSize: 14, fontWeight: 400, ratio: NaN }).status, 'fail')
   assert.equal(judge({ kind: 'text', fontSize: 14, fontWeight: 400 }).status, 'fail')
 })
 
-test('toHex：补零、取整、钳位', () => {
+test('toHex : complétion par zéros, arrondi, bornage', () => {
   assert.equal(toHex({ r: 0, g: 0, b: 0 }), '#000000')
   assert.equal(toHex({ r: 255, g: 255, b: 255 }), '#ffffff')
   assert.equal(toHex({ r: 1, g: 15, b: 16 }), '#010f10')
   assert.equal(toHex({ r: -5, g: 300, b: 128.4 }), '#00ff80')
 })
 
-// ── ④ 豁免规则 ─────────────────────────────────────────────────────
+// ── ④ règles d’exemption ─────────────────────────────────────────────────────
 //
-// 这一节的写法是刻意的：每条豁免都配一个「长得几乎一样、但不该豁免」的用例。
-// 豁免规则最危险的失败形态不是「没生效」，而是「生效得太宽」—— 那会让真问题静默消失。
+// la rédaction de cette section est délibérée : chaque exemption est accompagnée d’un cas « presque identique mais qui ne devrait pas être exempté ».
+// la forme de défaillance la plus dangereuse des règles d’exemption n’est pas « ne pas s’appliquer », mais « s’appliquer trop largement » — cela ferait disparaître en silence les vrais problèmes.
 
-/** 造一个最小的 surface 样本（= 选中态的填充），字段与浏览器量出来的形状一致。 */
+/** crée un échantillon surface minimal (= le remplissage de l’état sélectionné), avec les mêmes champs que la forme mesurée par le navigateur. */
 const surfaceSample = (ratio, textShift, extra = {}) => Object.assign({
   kind: 'surface',
   selector: 'button.dt-settings-link[type="button"][aria-current="page"]',
@@ -198,55 +198,55 @@ const surfaceSample = (ratio, textShift, extra = {}) => Object.assign({
   textShift,
 }, extra)
 
-test('豁免③：选中态靠同元素文字换档（14.84 vs 6.11 = 2.43×）时，1.06 的填充差不计', () => {
-  // 浅色实测：填充 #f6f8fa 对白底 1.06；同一元素文字 #1f2328 14.84；未选中 #59636e 6.11。
+test('exemption ③ : en état sélectionné, quand le texte du même élément varie fortement (14.84 vs 6.11 = 2.43×), l’écart de remplissage de 1.06 n’est pas compté', () => {
+  // mesure en clair : remplissage #f6f8fa sur fond blanc 1.06 ; texte du même élément #1f2328 14.84 ; non sélectionné #59636e 6.11.
   const light = selectionExemption(surfaceSample(1.06, { selected: 14.84, resting: 6.11 }))
-  assert.ok(light.includes('14.84') && light.includes('6.11'), '理由要带上两个实测值：' + light)
-  assert.ok(light.includes('2.43'), '理由要带上换档倍数：' + light)
-  // 深色实测：填充 1.09，文字 14.64 vs 8.98 = 1.63×，同样成立。
+  assert.ok(light.includes('14.84') && light.includes('6.11'), 'le motif doit porter les deux valeurs mesurées : ' + light)
+  assert.ok(light.includes('2.43'), 'le motif doit porter le facteur de variation du ratio : ' + light)
+  // mesure en sombre : remplissage 1.09, texte 14.64 vs 8.98 = 1.63×, idem.
   const dark = selectionExemption(surfaceSample(1.09, { selected: 14.64, resting: 8.98 }))
-  assert.ok(dark.includes('1.63'), '深色那组也要成立：' + dark)
+  assert.ok(dark.includes('1.63'), 'le groupe sombre doit aussi passer : ' + dark)
 })
 
-test('豁免③反向：文字几乎没换档（<1.5×）就不豁免 —— 读者看不出选中', () => {
-  // 7.00 vs 6.11 = 1.15×：填充差 1.06 依旧没有任何别的线索，必须继续报红。
+test('exemption ③ inverse : si le texte ne varie quasi pas (<1.5×), pas d’exemption — le lecteur ne voit pas la sélection', () => {
+  // 7.00 vs 6.11 = 1.15× : l’écart de remplissage 1.06 n’a toujours aucun autre indice, doit continuer à signaler en rouge.
   assert.equal(selectionExemption(surfaceSample(1.06, { selected: 7.0, resting: 6.11 })), '')
-  // 9.00 vs 6.11 = 1.47×：差一点点，仍然不放过（阈值是硬的，不是「差不多就行」）。
+  // 9.00 vs 6.11 = 1.47× : manque un tout petit peu, toujours pas laissé passer (le seuil est dur, pas « c’est presque bon »).
   assert.equal(selectionExemption(surfaceSample(1.06, { selected: 9.0, resting: 6.11 })), '')
-  // 9.20 vs 6.11 = 1.51×：过线。这条证明上一行不是「永远返回空」的假测试。
+  // 9.20 vs 6.11 = 1.51× : franchit le seuil. Ce cas prouve que la ligne précédente n’est pas un faux test « qui retourne toujours vide ».
   assert.notEqual(selectionExemption(surfaceSample(1.06, { selected: 9.2, resting: 6.11 })), '')
-  // 阈值本身要能在常量上读到，别藏进 if 里
+  // le seuil lui-même doit être lisible dans les constantes, pas caché dans un if
   assert.equal(EXEMPT_RULES.selectionColorShift, 1.5)
   assert.equal(EXEMPT_RULES.selectionTextRatio, 4.5)
 })
 
-test('豁免③反向：文字自己不到 4.5 就不豁免 —— 该判「文字不够读」而不是「靠文字区分」', () => {
-  // 换档很大（4.20 vs 1.20 = 3.5×），但选中态文字只有 4.20 < 4.5：文字才是问题，不能放行。
+test('exemption ③ inverse : si le texte lui-même n’atteint pas 4.5, pas d’exemption — doit juger « texte pas assez lisible » plutôt que « distingué par le texte »', () => {
+  // la variation est grande (4.20 vs 1.20 = 3.5×), mais le texte en état sélectionné ne fait que 4.20 < 4.5 : c’est le texte le problème, on ne peut pas laisser passer.
   assert.equal(selectionExemption(surfaceSample(1.06, { selected: 4.2, resting: 1.2 })), '')
-  // 恰好 4.50 算过（与 judge 的边界口径一致）
+  // exactement 4.50 passe (même critère de frontière que judge)
   assert.notEqual(selectionExemption(surfaceSample(1.06, { selected: 4.5, resting: 2.0 })), '')
 })
 
-test('豁免③反向：没有对照或对照为 0 一律不豁免 —— 「没量到」不等于「达标」', () => {
+test('exemption ③ inverse : sans comparaison ou comparaison à 0, jamais d’exemption — « pas mesuré » ne vaut pas « conforme »', () => {
   assert.equal(selectionExemption(surfaceSample(1.06, null)), '')
   assert.equal(selectionExemption(surfaceSample(1.06, { selected: 14.84 })), '')
   assert.equal(selectionExemption(surfaceSample(1.06, { selected: 14.84, resting: 0 })), '')
   assert.equal(selectionExemption(surfaceSample(1.06, { selected: NaN, resting: 6.11 })), '')
-  // 规则只对 surface 生效：同一条文字（kind=text）不适用
+  // la règle ne vaut que pour surface : le même texte (kind=text) n’y est pas soumis
   const text = { kind: 'text', fontSize: 13, fontWeight: 400, ratio: 4.2, textShift: { selected: 14.84, resting: 6.11 } }
   assert.equal(selectionExemption(text), '')
 })
 
-test('豁免②：装饰性分隔线豁免、永不进退出码；控件边框与文字照旧报红', () => {
+test('exemption ② : séparateur décoratif exempté, jamais dans le code de sortie ; bordures de contrôle et texte signalés en rouge comme avant', () => {
   const decorative = { kind: 'border', control: false, ratio: 1.36 }
   assert.notEqual(decorativeBorderExemption(decorative), '')
-  // 「包着表单控件的壳」（control: true，例如 span.dt-input）不走这条豁免 —— 那正是真问题。
+  // la « coque autour d’un contrôle de formulaire » (control: true, par ex. span.dt-input) ne prend pas cette exemption — c’est précisément le vrai problème.
   assert.equal(decorativeBorderExemption({ kind: 'border', control: true, ratio: 1.36 }), '')
-  // 文字与控件面也不吃这条豁免。
+  // le texte et la surface de contrôle ne bénéficient pas non plus de cette exemption.
   assert.equal(decorativeBorderExemption({ kind: 'text', control: false, ratio: 3.45 }), '')
   assert.equal(decorativeBorderExemption({ kind: 'surface', control: true, ratio: 1.06 }), '')
-  // 退出码判据（单点定义，判定与退出码共用）。第二行是防御性的：即使判定被改坏成 fail，
-  // 装饰线也不许把退出码变成 1。
+  // critère du code de sortie (définition en un point, partagée entre le jugement et le code de sortie). La deuxième ligne est défensive : même si le jugement était cassé en fail,
+  // la ligne décorative ne doit pas non plus faire passer le code de sortie à 1.
   assert.equal(blockingViolation({ kind: 'border', control: false, status: 'fail', ratio: 1.36 }), false)
   assert.equal(blockingViolation({ kind: 'border', control: true, status: 'fail', ratio: 1.36 }), true)
   assert.equal(blockingViolation({ kind: 'text', control: false, status: 'fail', ratio: 3.45 }), true)
@@ -254,31 +254,31 @@ test('豁免②：装饰性分隔线豁免、永不进退出码；控件边框�
   assert.equal(blockingViolation({ kind: 'border', control: false, status: 'pass', ratio: 3.6 }), false)
 })
 
-test('端到端：豁免之后真问题一条都不漏，禁用豁免仍然生效', () => {
+test('de bout en bout : après exemptions, aucun vrai problème ne manque, l’exemption désactivée reste active', () => {
   const samples = [
-    // 选中态：填充 1.06 靠文字换档豁免
+    // état sélectionné : remplissage 1.06 exempté grâce à la variation du texte
     surfaceSample(1.06, { selected: 14.84, resting: 6.11 }),
-    // 同款未选中的文字 6.11：通过
+    // le même non sélectionné, texte 6.11 : passe
     {
       kind: 'text', selector: 'button.dt-settings-link[type="button"]', fontSize: 13, fontWeight: 400,
       control: true, exempt: '', exemptKind: '', fg: '#59636e', bg: '#ffffff', ratio: 6.11, page: '设置（来源）',
     },
-    // 真问题：控件边框 1.36（必须留下）
+    // vrai problème : bordure de contrôle 1.36 (doit rester)
     {
       kind: 'border', selector: 'button.dt-btn.dt-btn-ghost', fontSize: 14, fontWeight: 400,
       control: true, exempt: '', exemptKind: '', fg: '#ffffff', bg: '#d8dee4', ratio: 1.36, page: '总览',
     },
-    // 装饰线 1.36（豁免，但仍然在表里）
+    // ligne décorative 1.36 (exemptée, mais toujours dans le tableau)
     {
       kind: 'border', selector: 'div.dt-tabs[role="tablist"]', fontSize: 14, fontWeight: 400,
       control: false, exempt: '', exemptKind: '', fg: '#ffffff', bg: '#d8dee4', ratio: 1.36, page: '总览',
     },
-    // 真问题：caption 灰字 3.45（必须留下）
+    // vrai problème : texte gris caption 3.45 (doit rester)
     {
       kind: 'text', selector: 'span.dt-count', fontSize: 14, fontWeight: 400,
       control: false, exempt: '', exemptKind: '', fg: '#818b98', bg: '#ffffff', ratio: 3.45, page: '总览',
     },
-    // 禁用控件：原有豁免必须仍然生效，且理由不被新规则改写
+    // contrôle désactivé : l’exemption d’origine doit toujours s’appliquer, et son motif ne doit pas être réécrit par les nouvelles règles
     {
       kind: 'text', selector: 'button.dt-btn[disabled]', fontSize: 12, fontWeight: 400,
       control: true, exempt: '禁用控件（WCAG 1.4.3 豁免）', exemptKind: 'disabled',
@@ -297,38 +297,38 @@ test('端到端：豁免之后真问题一条都不漏，禁用豁免仍然生�
   assert.equal(row('button.dt-btn[disabled]').exempt, '禁用控件（WCAG 1.4.3 豁免）')
   assert.equal(row('span.dt-count').status, 'fail')
   assert.equal(row('button.dt-btn.dt-btn-ghost').status, 'fail')
-  // 豁免不是「删掉」：六组一个不少地留在表里
+  // exempter n’est pas « supprimer » : les six groupes restent dans le tableau, un par un
   assert.equal(rows.length, 6)
-  // 进退出码的只有两个真问题
+  // seuls les deux vrais problèmes entrent dans le code de sortie
   assert.deepEqual(
     rows.filter(blockingViolation).map((item) => item.selector).sort(),
     ['button.dt-btn.dt-btn-ghost', 'span.dt-count']
   )
 })
 
-test('豁免③：--text 调严时跟着变严（4.5~7 之间的选中文字不再算「够读」）', () => {
+test('exemption ③ : quand --text est durci, elle suit (le texte sélectionné entre 4.5 et 7 ne compte plus comme « assez lisible »)', () => {
   const strict = { text: 7, largeText: 4.5, nonText: 3 }
-  // 默认口径下 6.11 够读
+  // au critère par défaut, 6.11 est assez lisible
   assert.notEqual(selectionExemption(surfaceSample(1.06, { selected: 6.11, resting: 2.0 })), '')
-  // 调成 7 之后就不够读了 —— 说明预算里没有偷偷写死 4.5
+  // une fois réglé à 7, ce n’est plus assez lisible — preuve que le budget ne cache pas un 4.5 codé en dur
   assert.equal(selectionExemption(surfaceSample(1.06, { selected: 6.11, resting: 2.0 }), strict), '')
   assert.equal(requiredRatio({ kind: 'text', fontSize: 13, fontWeight: 400 }, strict), 7)
 })
 
-// ── 上一轮报告里的数字：拿它的结论当回归锚点 ───────────────────────
+// ── les chiffres du rapport du tour précédent : ses conclusions comme ancre de régression ───────────────────────
 
-test('回归锚点：旧报告的总表数字能被这套公式复现（口径没跑偏）', () => {
+test('ancre de régression : les chiffres du tableau global de l’ancien rapport sont reproduits par cette formule (le critère n’a pas dérivé)', () => {
   const pairs = [
-    // [前景, 背景, 旧报告里的比值, 说明]
+    // [premier plan, arrière-plan, ratio de l’ancien rapport, note]
     ['#818b98', '#ffffff', 3.45, 'label-caption on bg-base'],
     ['#818b98', '#f6f8fa', 3.24, 'label-caption on bg-layer-2'],
     ['#818b98', '#f3f4f6', 3.14, 'label-caption on interactive-bg-hover'],
-    ['#6e7781', '#ffffff', 4.55, 'label-tertiary on bg-base（擦边通过）'],
+    ['#6e7781', '#ffffff', 4.55, 'label-tertiary sur bg-base (passage à la limite)'],
     ['#59636e', '#ffffff', 6.11, 'label-secondary on bg-base'],
     ['#c6cdd5', '#ffffff', 1.60, 'border-l4 on bg-base'],
     ['#d8dee4', '#ffffff', 1.36, 'border-l3 on bg-base'],
-    ['#cf222e', '#fae8ea', 4.54, 'danger 胶囊'],
-    ['#1a7f37', '#e8f2eb', 4.43, 'success 胶囊（同色底把文字吃掉）'],
+    ['#cf222e', '#fae8ea', 4.54, 'pastille danger'],
+    ['#1a7f37', '#e8f2eb', 4.43, 'pastille success (le fond de même couleur mange le texte)'],
   ]
   for (const [fg, bg, expected, label] of pairs) {
     near(contrastRatio(parseColorString(fg), parseColorString(bg)), expected, 0.011, label)
