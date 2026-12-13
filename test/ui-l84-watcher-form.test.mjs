@@ -24,7 +24,7 @@ function makeWatcher() {
 
 function makeDraft() {
   return {
-    // PR 响应监控的四项：与 watcherValuesFrom 返回的键保持一致，否则「放弃恢复快照」会假红。
+    // Les quatre éléments de surveillance de la réponse PR : à aligner sur les clés retournées par watcherValuesFrom, sinon « abandonner et restaurer le snapshot » rougit à tort.
     watchKind: 'issue', audit: false, adversarialAudit: false, auditMode: 'subagent',
     intervalSec: '30', labels: 'bug', ignoreLabels: 'old', assignee: '', activeHours: '',
     goal: '原始目标', ackLabel: '主理鱼:已处理', onlyAssigned: false, onlyNewComments: false, allowAuthors: 'alice',
@@ -85,7 +85,7 @@ function all(node, predicate, out = []) {
 
 function one(node, predicate, message) {
   const found = all(node, predicate)
-  assert.equal(found.length, 1, message + '；实际 ' + found.length)
+  assert.equal(found.length, 1, message + ' ; obtenu ' + found.length)
   return found[0]
 }
 
@@ -99,24 +99,24 @@ function hasClass(node, name) {
 }
 
 function formRoot(tree) {
-  return one(tree, (node) => hasClass(node, 'dt-form') && all(node, (child) => child.type === 'label' && text(child) === '间隔（秒）').length === 1, '缺 watcher form')
+  return one(tree, (node) => hasClass(node, 'dt-form') && all(node, (child) => child.type === 'label' && text(child) === '间隔（秒）').length === 1, 'watcher form manquant')
 }
 
 function field(tree, label) {
   return one(formRoot(tree), (node) => node.type === 'div' && hasClass(node, 'dt-field')
-    && all(node, (child) => child.type === 'label' && text(child) === label).length === 1, '缺字段 ' + label)
+    && all(node, (child) => child.type === 'label' && text(child) === label).length === 1, 'champ manquant ' + label)
 }
 
 function fieldInput(tree, label) {
   const container = field(tree, label)
-  const labelNode = one(container, (node) => node.type === 'label', '字段缺 label ' + label)
+  const labelNode = one(container, (node) => node.type === 'label', 'le champ n’a pas de label ' + label)
   const id = labelNode.props.htmlFor
-  assert.ok(id, '字段缺 htmlFor ' + label)
-  return one(container, (node) => node.type === 'input' && node.props.id === id, 'label 未关联 input ' + label)
+  assert.ok(id, 'le champ n’a pas de htmlFor ' + label)
+  return one(container, (node) => node.type === 'input' && node.props.id === id, 'label non associé à un input ' + label)
 }
 
 function saveBar(tree) {
-  return one(formRoot(tree), (node) => hasClass(node, 'dt-savebar'), '缺 SaveBar')
+  return one(formRoot(tree), (node) => hasClass(node, 'dt-savebar'), 'SaveBar manquante')
 }
 
 function applyCalls(queue, calls) {
@@ -143,40 +143,40 @@ function shape(node) {
 }
 
 function openAdvanced(current) {
-  const disclosure = one(formRoot(current.tree), (node) => hasClass(node, 'dt-disclosure'), '缺高级 Disclosure')
-  const row = one(disclosure, (node) => hasClass(node, 'dt-disclosure-row'), '缺 Disclosure 行')
+  const disclosure = one(formRoot(current.tree), (node) => hasClass(node, 'dt-disclosure'), 'Disclosure avancé manquant')
+  const row = one(disclosure, (node) => hasClass(node, 'dt-disclosure-row'), 'ligne de Disclosure manquante')
   assert.equal(row.props['aria-expanded'], false)
   assert.equal(all(disclosure, (node) => hasClass(node, 'dt-disclosure-body')).length, 0)
   current.client.resetStateCalls()
   row.props.onClick()
   const queue = applyCalls(current.queue, current.client.stateCalls())
   const tree = current.render(queue)
-  const body = one(formRoot(tree), (node) => hasClass(node, 'dt-disclosure-body'), '展开缺 body')
+  const body = one(formRoot(tree), (node) => hasClass(node, 'dt-disclosure-body'), 'body manquant à l’ouverture')
   return { tree, body, queue }
 }
 
 for (const kind of ['add', 'edit']) {
-  test('L84c ' + kind + '：共用 Field DOM、唯一 id，Disclosure 默认收起并可展开', () => {
+  test('L84c ' + kind + ' : Field DOM partagé, id unique, Disclosure replié par défaut et extensible', () => {
     const current = scenario(kind)
     const tree = current.render()
     for (const label of ['间隔（秒）', '只处理这些标签', '只理这些人提的', '目标/规则']) {
       const container = field(tree, label)
-      const labelNode = one(container, (node) => node.type === 'label', 'label 不唯一')
+      const labelNode = one(container, (node) => node.type === 'label', 'label non unique')
       assertAssociated(labelNode)
       fieldInput(tree, label)
     }
     const ids = all(formRoot(tree), (node) => node.type === 'input' && node.props.id).map((node) => node.props.id)
-    assert.equal(new Set(ids).size, ids.length, 'input id 必须唯一')
+    assert.equal(new Set(ids).size, ids.length, 'input id doit être unique')
     const opened = openAdvanced({ ...current, tree })
     assert.ok(all(opened.body, (node) => node.type === 'label' && text(node) === '单次最多唤醒条数').length === 1)
   })
 }
 
 function assertAssociated(labelNode) {
-  assert.equal(all(labelNode, (node) => ['button', 'input', 'select', 'textarea'].includes(node.type)).length, 0, 'label 内不得有交互控件')
+  assert.equal(all(labelNode, (node) => ['button', 'input', 'select', 'textarea'].includes(node.type)).length, 0, 'aucun contrôle interactif ne doit être imbriqué dans le label')
 }
 
-test('L84c 新建/编辑同名字段的 label/hint/note/control 顺序一致', () => {
+test('L84c l’ordre label/hint/note/control des champs homonymes en création/édition est identique', () => {
   const add = scenario('add').render()
   const edit = scenario('edit').render()
   for (const label of ['间隔（秒）', '只处理这些标签', '只理这些人提的', '目标/规则']) {
@@ -185,7 +185,7 @@ test('L84c 新建/编辑同名字段的 label/hint/note/control 顺序一致', (
 })
 
 for (const kind of ['add', 'edit']) {
-  test('L84c ' + kind + '：数字 min/max 与 optional 空值不被改成 0', () => {
+  test('L84c ' + kind + ' : min/max numériques et valeurs vides optionnelles non remplacées par 0', () => {
     const current = scenario(kind)
     const opened = openAdvanced({ ...current, tree: current.render() })
     const expected = {
@@ -208,7 +208,7 @@ for (const kind of ['add', 'edit']) {
 }
 
 for (const kind of ['add', 'edit']) {
-  test('L84c ' + kind + '：dirty 后出现 SaveBar，放弃恢复打开时快照', () => {
+  test('L84c ' + kind + ' : la SaveBar apparaît après dirty, abandonner restaure le snapshot à l’ouverture', () => {
     const current = scenario(kind)
     if (kind === 'add') current.queue[3] = { ...current.queue[3], isolated: false }
     const clean = current.render()
@@ -218,14 +218,14 @@ for (const kind of ['add', 'edit']) {
     const dirtyQueue = applyCalls(current.queue, current.client.stateCalls())
     const dirty = current.render(dirtyQueue)
     assert.ok(saveBar(dirty))
-    one(saveBar(dirty), (node) => node.type === 'button' && text(node) === '放弃', '缺放弃').props.onClick()
+    one(saveBar(dirty), (node) => node.type === 'button' && text(node) === '放弃', 'bouton abandonner manquant').props.onClick()
     const restored = current.render(applyCalls(dirtyQueue, current.client.stateCalls()))
     assert.equal(fieldInput(restored, '目标/规则').props.value, kind === 'add' ? '' : '原始目标')
     assert.equal(all(formRoot(restored), (node) => hasClass(node, 'dt-savebar')).length, 0)
   })
 }
 
-test('L84c 保存中 fieldset 禁用，忙时不重复提交', async () => {
+test('L84c fieldset désactivé pendant la sauvegarde, pas de double soumission quand occupé', async () => {
   let release
   const requests = []
   const current = scenario('edit', async (url, init = {}) => {
@@ -237,19 +237,19 @@ test('L84c 保存中 fieldset 禁用，忙时不重复提交', async () => {
   dirtyQueue[9] = { ...makeDraft(), intervalSec: '90' }
   const tree = current.render(dirtyQueue)
   current.client.resetStateCalls()
-  const save = one(saveBar(tree), (node) => node.type === 'button' && text(node) === '保存', '缺保存')
+  const save = one(saveBar(tree), (node) => node.type === 'button' && text(node) === '保存', 'bouton sauvegarder manquant')
   const pending = save.props.onClick()
-  assert.equal(await save.props.onClick(), false, 'busy 时第二次点击必须被同步锁挡住')
+  assert.equal(await save.props.onClick(), false, 'le second clic pendant busy doit être bloqué par le verrou synchrone')
   const busyQueue = applyCalls(dirtyQueue, current.client.stateCalls())
   const busyTree = current.render(busyQueue)
-  assert.equal(one(formRoot(busyTree), (node) => node.type === 'fieldset', '缺 fieldset').props.disabled, true)
+  assert.equal(one(formRoot(busyTree), (node) => node.type === 'fieldset', 'fieldset manquant').props.disabled, true)
   assert.ok(all(formRoot(busyTree), (node) => node.type === 'input').every((node) => node.props.disabled === true))
   assert.equal(requests.filter((request) => request.url.endsWith('/watch')).length, 1)
   release()
   await pending
 })
 
-test('L84c 保存失败保留输入与原始错误，不关闭编辑器', async () => {
+test('L84c un échec de sauvegarde conserve la saisie et l’erreur d’origine, sans fermer l’éditeur', async () => {
   const current = scenario('edit', async (url) => {
     if (String(url).endsWith('/watch')) return response({ error: '服务端拒绝了这次保存' }, false, 500)
     return response(current.snap.body)
@@ -258,15 +258,15 @@ test('L84c 保存失败保留输入与原始错误，不关闭编辑器', async 
   dirtyQueue[9] = { ...makeDraft(), intervalSec: '90', goal: '未触碰目标' }
   const tree = current.render(dirtyQueue)
   current.client.resetStateCalls()
-  const result = await one(saveBar(tree), (node) => node.type === 'button' && text(node) === '保存', '缺保存').props.onClick()
+  const result = await one(saveBar(tree), (node) => node.type === 'button' && text(node) === '保存', 'bouton sauvegarder manquant').props.onClick()
   assert.equal(result, false)
   const failed = current.render(applyCalls(dirtyQueue, current.client.stateCalls()))
   assert.equal(fieldInput(failed, '间隔（秒）').props.value, '90')
-  assert.ok(!current.client.stateCalls().some((call) => call.index === 8 && call.next === null), '失败不能关闭编辑器')
+  assert.ok(!current.client.stateCalls().some((call) => call.index === 8 && call.next === null), 'un échec ne doit pas fermer l’éditeur')
   assert.ok(all(saveBar(failed), (node) => node.props.role === 'alert' && text(node).includes('服务端拒绝了这次保存')).length === 1)
 })
 
-test('L84c 编辑只提交 touched 字段，保留定位键而不伪造 revision/merge3', async () => {
+test('L84c l’édition ne soumet que les champs touched, conserve les clés de localisation sans falsifier revision/merge3', async () => {
   const requests = []
   const current = scenario('edit', async (url, init = {}) => {
     requests.push({ url: String(url), init })
@@ -277,20 +277,20 @@ test('L84c 编辑只提交 touched 字段，保留定位键而不伪造 revision
   const tree = current.render(queue)
   current.client.resetStateCalls()
   fieldInput(tree, '间隔（秒）').props.onChange({ target: { value: '120' } })
-  // harness 的 useRef 每次 render 重建；在同一 render 回放 draft，模拟真实受控输入后的保存。
+  // le useRef du harness est reconstruit à chaque render ; on rejoue le draft dans le même render, pour simuler la sauvegarde après une vraie saisie contrôlée.
   for (const call of current.client.stateCalls()) {
     if (call.index === 9 && call.next && typeof call.next === 'object') Object.assign(queue[9], call.next)
   }
-  await one(saveBar(tree), (node) => node.type === 'button' && text(node) === '保存', '缺保存').props.onClick()
+  await one(saveBar(tree), (node) => node.type === 'button' && text(node) === '保存', 'bouton sauvegarder manquant').props.onClick()
   const writes = requests.filter((request) => request.url.endsWith('/watch') && request.init.method === 'POST')
   assert.equal(writes.length, 1)
-  // watchKind 是定位键的一部分（决定服务端 id 的 `pr:` 前缀），编辑态控件不渲染所以必须无条件带。
+  // watchKind fait partie des clés de localisation (il décide du préfixe `pr:` de l’id côté serveur) ; le contrôle en édition n’est pas rendu, donc il doit être transmis inconditionnellement.
   assert.deepEqual(JSON.parse(writes[0].init.body), { repo: 'a/b', sessionId: SESSION_ID, watchKind: 'issue', intervalSec: 120 })
   assert.ok(!SOURCE.includes('h(InlineEditor'))
   assert.ok(!SOURCE.includes('merge3('))
 })
 
-test('L84c 新增成功只重置既定仓库字段，保留限额与隔离策略', async () => {
+test('L84c une création réussie ne réinitialise que les champs déterminés du dépôt, conserve les limites et la stratégie d’isolation', async () => {
   const calls = []
   const current = scenario('add', async (url, init = {}) => {
     calls.push({ url: String(url), init })
@@ -300,14 +300,14 @@ test('L84c 新增成功只重置既定仓库字段，保留限额与隔离策略
   queue[3] = { ...makeForm(), repo: 'acme/demo', goal: 'goal', labels: 'bug', allowAuthors: '@alice', onlyNewComments: true, isolated: true, batchLimit: '3', maxWakesPerHour: '4', sessionMaxWakes: '8', isolateKeepDays: '2', maxIsolated: '4' }
   const tree = current.render(queue)
   current.client.resetStateCalls()
-  await one(formRoot(tree), (node) => node.type === 'button' && text(node) === '添加到当前会话', '缺添加').props.onClick()
+  await one(formRoot(tree), (node) => node.type === 'button' && text(node) === '添加到当前会话', 'bouton ajouter manquant').props.onClick()
   const reset = current.client.stateCalls().find((call) => call.index === 3 && call.next && call.next.repo === '')
-  assert.ok(reset, '新增成功必须重置既定字段')
+  assert.ok(reset, 'une création réussie doit réinitialiser les champs déterminés')
   assert.equal(reset.next.goal, '')
   assert.equal(reset.next.labels, '')
   assert.equal(reset.next.allowAuthors, '')
   assert.equal(reset.next.onlyAssigned, false)
-  assert.equal(reset.next.onlyNewComments, false, '新仓库不能意外继承只看新评论')
+  assert.equal(reset.next.onlyNewComments, false, 'un nouveau dépôt ne doit pas hériter par accident de « nouveaux commentaires uniquement »')
   assert.equal(reset.next.batchLimit, '3')
   assert.equal(reset.next.maxWakesPerHour, '4')
   assert.equal(reset.next.sessionMaxWakes, '8')
@@ -321,6 +321,6 @@ test('L84c 新增成功只重置既定仓库字段，保留限额与隔离策略
   assert.equal(body.sessionMaxWakes, 8)
   assert.equal(body.isolateKeepDays, 2)
   assert.equal(body.maxIsolated, 4)
-  assert.equal(body.activeHours, undefined, '未触碰的 activeHours 不应提交')
-  assert.equal(body.observe, undefined, '未触碰的 observe 不应提交')
+  assert.equal(body.activeHours, undefined, 'un activeHours non touché ne doit pas être soumis')
+  assert.equal(body.observe, undefined, 'un observe non touché ne doit pas être soumis')
 })

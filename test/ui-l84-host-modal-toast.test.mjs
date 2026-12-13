@@ -7,7 +7,7 @@ import { deskQueue, walk, watcher } from './fixtures/panel-harness.mjs'
 
 const SOURCE = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const PRIMITIVES_MODULE = '@deepseek-ai/dsh-client-ui-primitives'
-// 用字符串边界保留宿主元素；共享 walk 会展开函数组件，空函数假原语会被展开成 null。
+// On préserve les éléments hôte par frontière de chaîne ; le walk partagé déplie les composants de fonction, et les fausses primitives à fonction vide seraient dépliées en null.
 const HOST = Object.freeze({
   Modal: 'dsh-host-modal',
   Toast: 'dsh-host-toast',
@@ -19,8 +19,8 @@ function response(body, ok = true, status = 200) {
 }
 
 /**
- * 与 panel-harness 一样执行真实 UMD factory，但允许注入 factory require 的宿主原语。
- * setter 按调用时的最新槽位求值，专门覆盖“旧 Toast onDone 不清新 Toast”。
+ * Exécute la vraie factory UMD comme panel-harness, mais permet d’injecter les primitives hôte requises par la factory.
+ * Le setter est évalué sur le dernier slot au moment de l’appel, pour couvrir précisément « l’ancien onDone de Toast n’efface pas le nouveau Toast ».
  */
 function loadClient(options = {}) {
   let mod = null
@@ -60,7 +60,7 @@ function loadClient(options = {}) {
   }
   vm.createContext(sandbox)
   vm.runInContext(SOURCE, sandbox)
-  assert.ok(mod, 'client.js 必须调用 __ModuleLoader__.load')
+  assert.ok(mod, 'client.js doit appeler __ModuleLoader__.load')
 
   const React = {
     Fragment: Symbol('Fragment'),
@@ -130,7 +130,7 @@ function loadClient(options = {}) {
       enumerable: false,
       value: () => {
         assert.equal(hooks.queue.length, hooks.index,
-          registration.opts.id + ' 的 useState 队列必须按位置完整对齐')
+          registration.opts.id + ' : la file useState doit être entièrement alignée par position')
       },
     })
     return tree
@@ -181,16 +181,16 @@ function nodeText(node) {
 }
 
 function one(items, message) {
-  assert.equal(items.length, 1, message + '；实际 ' + items.length)
+  assert.equal(items.length, 1, message + ' ; obtenu ' + items.length)
   return items[0]
 }
 
 function button(nodes, label) {
-  return one(nodes.filter((node) => node.type === 'button' && nodeText(node) === label), '找不到唯一按钮「' + label + '」')
+  return one(nodes.filter((node) => node.type === 'button' && nodeText(node) === label), 'bouton unique « ' + label + ' » introuvable')
 }
 
 function hostModal(nodes) {
-  return one(nodes.filter((node) => node.type === HOST.Modal), '主面板必须有唯一 DSH Modal')
+  return one(nodes.filter((node) => node.type === HOST.Modal), 'une DSH Modal unique est requise dans le panneau principal')
 }
 
 function localModals(nodes) {
@@ -208,12 +208,12 @@ function writesOf(calls) {
 
 const anchor = { x: 720, y: 860 }
 
-test('可选探测：require 缺失或 exports 不全不阻断加载，主面板保留本地 Modal', () => {
+test('sondage optionnel : un require absent ou des exports incomplets ne bloquent pas le chargement, le panneau principal conserve sa Modal locale', () => {
   for (const primitives of [undefined, {}]) {
     const client = loadClient({ primitives })
-    assert.ok(deskOf(client), '必须注册 main#session-superagent')
-    assert.ok(orbitOf(client), '必须保留 composer dock')
-    assert.equal(client.registrations.some((item) => item.opts.name === 'conversation.view'), false, '旧中栏必须缺席')
+    assert.ok(deskOf(client), 'main#session-superagent doit être enregistré')
+    assert.ok(orbitOf(client), 'le composer dock doit être conservé')
+    assert.equal(client.registrations.some((item) => item.opts.name === 'conversation.view'), false, 'l’ancienne colonne centrale doit être absente')
     const base = mainQueue(stateWith())
     const nodes = walk(client.render(deskOf(client), [...base, true, false]))
     assert.equal(localModals(nodes).length, 1)
@@ -221,7 +221,7 @@ test('可选探测：require 缺失或 exports 不全不阻断加载，主面板
   }
 })
 
-test('主面板 ConfirmButton：DSH Modal props 完整，打开/取消/onClose 均不发写请求', () => {
+test('ConfirmButton du panneau principal : props DSH Modal complètes, ouvrir/annuler/onClose n’émettent aucune requête d’écriture', () => {
   const calls = []
   const client = loadClient({
     primitives: HOST,
@@ -230,7 +230,7 @@ test('主面板 ConfirmButton：DSH Modal props 完整，打开/取消/onClose �
   const base = mainQueue(stateWith())
   const openHook = base.length
   const closed = walk(client.render(deskOf(client), [...base, false, false]))
-  const trigger = one(closed.filter((node) => node.type === 'button' && node.props['aria-label'] === '删除'), '缺删除触发器')
+  const trigger = one(closed.filter((node) => node.type === 'button' && node.props['aria-label'] === '删除'), 'déclencheur de suppression manquant')
   trigger.props.onClick()
   assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === true))
   assert.equal(writesOf(calls).length, 0)
@@ -253,7 +253,7 @@ test('主面板 ConfirmButton：DSH Modal props 完整，打开/取消/onClose �
   assert.equal(writesOf(calls).length, 0)
 })
 
-test('主面板术语表也走 DSH Modal，不混用本地 dt-modal shell', () => {
+test('le glossaire du panneau principal passe aussi par la DSH Modal, sans mélanger le shell dt-modal local', () => {
   const client = loadClient({ primitives: HOST })
   const base = mainQueue(stateWith())
   base[11] = true
@@ -264,7 +264,7 @@ test('主面板术语表也走 DSH Modal，不混用本地 dt-modal shell', () =
   assert.equal(localModals(nodes).length, 0)
 })
 
-test('主面板确认：busyRef 防重入，成功才关闭，busy props 不回归', async () => {
+test('confirmation du panneau principal : busyRef empêche la réentrance, fermeture seulement en cas de succès, pas de régression des props busy', async () => {
   const calls = []
   let release
   const client = loadClient({
@@ -285,7 +285,7 @@ test('主面板确认：busyRef 防重入，成功才关闭，busy props 不回�
 
   client.resetStateCalls()
   const first = confirm.props.onClick()
-  assert.equal(await confirm.props.onClick(), false, '第二次连点必须被同步 busyRef 挡住')
+  assert.equal(await confirm.props.onClick(), false, 'le second clic consécutif doit être bloqué par le busyRef synchrone')
   assert.equal(writesOf(calls).length, 1)
   release()
   assert.equal(await first, true)
@@ -300,7 +300,7 @@ test('主面板确认：busyRef 防重入，成功才关闭，busy props 不回�
   assert.ok(hasClass(busy, 'dt-btn-busy'))
 })
 
-test('主面板确认失败保持打开，重要错误仍同时写 Section notice 与 error Toast', async () => {
+test('un échec de confirmation du panneau principal laisse la fenêtre ouverte, les erreurs importantes écrivent à la fois la Section notice et la Toast error', async () => {
   const client = loadClient({
     primitives: HOST,
     fetch: async (url, init) => init?.method === 'POST'
@@ -321,11 +321,11 @@ test('主面板确认失败保持打开，重要错误仍同时写 Section notic
   visibleBase[2] = { ok: false, text: '冲突' }
   const visible = walk(client.render(deskOf(client), visibleBase))
   const sectionError = one(visible.filter((node) => node.type === 'div'
-    && hasClass(node, 'dt-banner') && hasClass(node, 'dt-danger') && nodeText(node).includes('冲突')), '缺 Section 错误')
+    && hasClass(node, 'dt-banner') && hasClass(node, 'dt-danger') && nodeText(node).includes('冲突')), 'erreur de Section manquante')
   assert.ok(sectionError)
 })
 
-test('卫星环删除确认即使 DSH 可用也保留本地 Modal，确认仍只发一次 delete', async () => {
+test('la confirmation de suppression de l’anneau satellite conserve la Modal locale même si DSH est disponible, la confirmation n’émet toujours qu’un seul delete', async () => {
   const calls = []
   const client = loadClient({
     primitives: HOST,
@@ -334,7 +334,7 @@ test('卫星环删除确认即使 DSH 可用也保留本地 Modal，确认仍只
   const list = stateWith().body.watchers
   const nodes = walk(client.render(orbitOf(client), [list, null, true, anchor, '主理鱼', true, false]))
   assert.equal(nodes.filter((node) => node.type === HOST.Modal).length, 0)
-  const modal = one(localModals(nodes), 'orbit 必须保留本地 Modal')
+  const modal = one(localModals(nodes), 'orbit doit conserver la Modal locale')
   assert.equal(modal.props.role, 'dialog')
   assert.ok(nodes.some((node) => node.props?.className === 'dt-modal-mask'))
   assert.equal(await button(nodes, '确认删除').props.onClick(), true)
@@ -342,13 +342,13 @@ test('卫星环删除确认即使 DSH 可用也保留本地 Modal，确认仍只
   assert.deepEqual(JSON.parse(writesOf(calls)[0][1].body), { action: 'delete', id: 'a/b#s1' })
 })
 
-test('DSH Toast：key/holdMs/tone 正确，error 显式官方 warning icon，success 保留内建勾', () => {
+test('DSH Toast : key/holdMs/tone corrects, error avec explicitement l’icône warning officielle, success avec la coche intégrée conservée', () => {
   const client = loadClient({ primitives: HOST })
   const successItem = { id: 'ok-1', text: '已保存', tone: 'success' }
   const successNodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: successItem })))
-  const success = one(successNodes.filter((node) => node.type === HOST.Toast), '缺 success Toast')
+  const success = one(successNodes.filter((node) => node.type === HOST.Toast), 'Toast success manquante')
   assert.equal(success.key, 'ok-1')
-  assert.equal(success.props.key, undefined, '真 React key 不应留在 props')
+  assert.equal(success.props.key, undefined, 'la key du vrai React ne doit pas rester dans les props')
   assert.equal(success.props.text, '已保存')
   assert.equal(success.props.tone, 'success')
   assert.equal(success.props.holdMs, 3000)
@@ -357,13 +357,13 @@ test('DSH Toast：key/holdMs/tone 正确，error 显式官方 warning icon，suc
 
   const errorItem = { id: 'err-2', text: '保存失败', tone: 'error' }
   const errorNodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: errorItem })))
-  const error = one(errorNodes.filter((node) => node.type === HOST.Toast), '缺 error Toast')
+  const error = one(errorNodes.filter((node) => node.type === HOST.Toast), 'Toast error manquante')
   assert.equal(error.key, 'err-2')
   assert.equal(error.props.holdMs, 3000)
   assert.equal(error.props.icon.type, HOST.IconWarningOutlineMedium)
 })
 
-test('notify(text,tone) 调用面不变：连续通知只替换单个 item，DSH 路径没有自有 timer', async () => {
+test('la surface d’appel notify(text,tone) est inchangée : des notifications consécutives ne remplacent qu’un seul item, le chemin DSH n’a pas de timer propre', async () => {
   const clipboard = []
   const client = loadClient({
     primitives: HOST,
@@ -382,29 +382,29 @@ test('notify(text,tone) 调用面不变：连续通知只替换单个 item，DSH
     { id: 1, text: '升级命令已复制', tone: 'info' },
     { id: 2, text: '升级命令已复制', tone: 'info' },
   ])
-  assert.equal(client.timers.length, 0, 'DSH onDone 路径不得创建第二套 Toast timer')
+  assert.equal(client.timers.length, 0, 'le chemin onDone DSH ne doit pas créer de second jeu de timer Toast')
 
   const latest = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: notices[1].next })))
-  assert.equal(one(latest.filter((node) => node.type === HOST.Toast), '只显示最新通知').key, 2)
+  assert.equal(one(latest.filter((node) => node.type === HOST.Toast), 'seule la dernière notification doit être affichée').key, 2)
 })
 
-test('Toast onDone(id) id guard：旧完成回调保留新通知，当前完成回调才清空', () => {
+test('id guard du Toast onDone(id) : un ancien callback de fin conserve la nouvelle notification, seul le callback courant vide', () => {
   const client = loadClient({ primitives: HOST })
   const oldItem = { id: 'old', text: '旧通知', tone: 'info' }
   const oldNodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: oldItem })))
-  const oldDone = one(oldNodes.filter((node) => node.type === HOST.Toast), '缺旧 Toast').props.onDone
+  const oldDone = one(oldNodes.filter((node) => node.type === HOST.Toast), 'ancienne Toast manquante').props.onDone
 
   const newItem = { id: 'new', text: '新通知', tone: 'info' }
   const newNodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: newItem })))
-  const newDone = one(newNodes.filter((node) => node.type === HOST.Toast), '缺新 Toast').props.onDone
+  const newDone = one(newNodes.filter((node) => node.type === HOST.Toast), 'nouvelle Toast manquante').props.onDone
   client.resetStateCalls()
   oldDone('宿主不会传参数，也不应影响 id guard')
-  assert.strictEqual(client.stateCalls()[0].next, newItem, '旧 onDone 不得清掉新 item')
+  assert.strictEqual(client.stateCalls()[0].next, newItem, 'l’ancien onDone ne doit pas effacer le nouvel item')
   newDone()
   assert.equal(client.stateCalls()[1].next, null)
 })
 
-test('fallback Toast：保留 role=status/polite 与自有 4000ms timer，新通知取消旧 timer', async () => {
+test('Toast fallback : conserve role=status/polite et son timer propre de 4000 ms, une nouvelle notification annule l’ancien timer', async () => {
   const client = loadClient({ writeText: async () => {} })
   const update = { current: '0.9.266', latest: '0.9.267', hasUpdate: true, command: 'demo' }
   const base = mainQueue(stateWith(), { tab: 'settings', update })
@@ -415,13 +415,13 @@ test('fallback Toast：保留 role=status/polite 与自有 4000ms timer，新通
   assert.equal(client.timers.length, 1)
   assert.equal(client.timers[0].ms, 4000)
   await copy.props.onClick()
-  assert.equal(client.timers.length, 1, '第二条通知必须取消第一条 timer')
+  assert.equal(client.timers.length, 1, 'la deuxième notification doit annuler le timer de la première')
   client.timers[0].fn()
   assert.equal(client.stateCalls().filter((call) => call.index === 7).at(-1).next, null)
 
   const item = { id: 'local', text: '失败', tone: 'error' }
   const fallback = walk(client.render(deskOf(client), mainQueue(stateWith(), { item })))
-  const toast = one(fallback.filter((node) => hasClass(node, 'dt-toast')), 'fallback 缺本地 Toast')
+  const toast = one(fallback.filter((node) => hasClass(node, 'dt-toast')), 'Toast locale manquante en fallback')
   assert.equal(toast.props.role, 'status')
   assert.equal(toast.props['aria-live'], 'polite')
   assert.ok(hasClass(toast, 'dt-danger'))

@@ -4,19 +4,19 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
-test('DSH StatusOrbit 使用 OrbitPopover + createPortal，不沿用极大 z-index', () => {
-  assert.ok(source.includes('hostOrbit.OrbitPopover'), 'DSH 路径必须使用 OrbitPopover')
-  assert.ok(source.includes("require('react-dom')"), 'portal 必须来自宿主 react-dom')
+test('DSH StatusOrbit utilise OrbitPopover + createPortal, sans conserver de z-index arbitrairement élevé', () => {
+  assert.ok(source.includes('hostOrbit.OrbitPopover'), 'le chemin DSH doit utiliser OrbitPopover')
+  assert.ok(source.includes("require('react-dom')"), 'le portal doit provenir du react-dom de l’hôte')
   const panelStart = source.indexOf('const panel = hostOrbit')
   const fallbackStart = source.indexOf(": h('div', {", panelStart)
   const dshPanel = source.slice(panelStart, fallbackStart)
-  assert.ok(!dshPanel.includes('2147483000'), 'DSH 路径不能保留任意极大 z-index')
-  assert.ok(dshPanel.includes('className: \'dt-card sa-dock-panel\''), '保留现有 surface 样式')
+  assert.ok(!dshPanel.includes('2147483000'), 'le chemin DSH ne doit pas conserver de z-index arbitrairement élevé')
+  assert.ok(dshPanel.includes('className: \'dt-card sa-dock-panel\''), 'conserver le style surface existant')
 })
 
-test('orbit 删除确认由独立 ConfirmDialog 持有，并显式回焦圆环', () => {
-  assert.ok(source.includes('function ConfirmDialog'), '确认层必须与触发按钮分离')
-  assert.ok(source.includes('onCloseOrbit: () => setOpen(false)'), '请求确认时必须先关闭 orbit')
-  assert.ok(source.includes('orbitConfirm.onConfirmClose()'), '确认关闭必须调用圆环回焦策略')
-  assert.ok(source.includes("modalContext: 'orbit'"), 'orbit 继续使用 superagent 同源确认 Modal')
+test('la confirmation de suppression de orbit est portée par un ConfirmDialog indépendant, avec retour explicite du focus sur l’anneau', () => {
+  assert.ok(source.includes('function ConfirmDialog'), 'la couche de confirmation doit être séparée du bouton de déclenchement')
+  assert.ok(source.includes('onCloseOrbit: () => setOpen(false)'), 'l’orbit doit se fermer avant la demande de confirmation')
+  assert.ok(source.includes('orbitConfirm.onConfirmClose()'), 'la fermeture de la confirmation doit invoquer la stratégie de retour du focus sur l’anneau')
+  assert.ok(source.includes("modalContext: 'orbit'"), 'orbit continue d’utiliser la Modal de confirmation d’origine superagent')
 })

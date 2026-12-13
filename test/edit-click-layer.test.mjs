@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
-test('行内编辑表单必须在 .dt-open::after 透明点击层之上', () => {
+test('le formulaire d’édition en ligne doit se trouver au-dessus de la couche de clic transparente .dt-open::after', () => {
   assert.ok(source.includes('.dt-ticket-body .dt-form { position: relative; z-index: 1; }'),
-    '缺少表单 z-index 保护时，input 点击会命中标题按钮并收起')
-  // Chromium 实测：修复前 elementFromPoint=input 位置命中 button.dt-open；修复后命中 input。
+    'sans la protection z-index du formulaire, un clic sur input touche le bouton de titre et replie')
+  // Mesure Chromium : avant correction, elementFromPoint à la position de input touchait button.dt-open ; après correction, il touche input.
 })
 
-test('WatcherForm 使用官方 DraftEditor 的 form.dt-card 外壳', () => {
-  assert.ok(source.includes("className: 'dt-form dt-card'"), '表单外壳不能退回裸 dt-form')
+test('WatcherForm utilise l’enveloppe form.dt-card du DraftEditor officiel', () => {
+  assert.ok(source.includes("className: 'dt-form dt-card'"), 'l’enveloppe du formulaire ne doit pas retomber sur un dt-form nu')
 })

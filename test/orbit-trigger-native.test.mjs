@@ -50,7 +50,7 @@ function loadOrbit({ host = false } = {}) {
   }
   vm.createContext(sandbox)
   vm.runInContext(SOURCE, sandbox)
-  assert.ok(mod, 'client.js 必须注册 UMD 模块')
+  assert.ok(mod, 'client.js doit enregistrer le module UMD')
 
   const hooks = []
   let cursor = 0
@@ -58,7 +58,7 @@ function loadOrbit({ host = false } = {}) {
     const index = cursor
     cursor += 1
     if (!hooks[index]) hooks[index] = { kind, ...create() }
-    assert.equal(hooks[index].kind, kind, `hook #${index} 类型必须稳定`)
+    assert.equal(hooks[index].kind, kind, `le type du hook #${index} doit rester stable`)
     return { index, value: hooks[index] }
   }
 
@@ -128,7 +128,7 @@ function loadOrbit({ host = false } = {}) {
   }).apply(ctx)
 
   const orbit = registrations.find((item) => item.opts.id === 'session-superagent-orbit')
-  assert.ok(orbit, '缺 StatusOrbit 注册')
+  assert.ok(orbit, 'enregistrement StatusOrbit manquant')
   return {
     orbit,
     render() {
@@ -147,7 +147,7 @@ function loadOrbit({ host = false } = {}) {
 }
 
 function one(items, message) {
-  assert.equal(items.length, 1, `${message}；实际 ${items.length}`)
+  assert.equal(items.length, 1, `${message} ; obtenu ${items.length}`)
   return items[0]
 }
 
@@ -165,7 +165,7 @@ function triggerOf(tree) {
     visit(node.props?.children)
   }
   visit(tree)
-  return one(matches, '缺唯一 StatusOrbit 触发按钮')
+  return one(matches, 'bouton de déclenchement StatusOrbit unique manquant')
 }
 
 function classes(node) {
@@ -173,13 +173,13 @@ function classes(node) {
 }
 
 function markOf(trigger) {
-  return one(trigger.props.children.filter((child) => child?.type?.name === 'OrbitMark'), '触发按钮必须直接保留 OrbitMark')
+  return one(trigger.props.children.filter((child) => child?.type?.name === 'OrbitMark'), 'le bouton de déclenchement doit conserver OrbitMark directement')
 }
 
 function declarations(css, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const match = css.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'))
-  assert.ok(match, '缺 CSS 规则：' + selector)
+  assert.ok(match, 'règle CSS manquante : ' + selector)
   return Object.fromEntries(match[1].split(';').map((part) => part.trim()).filter(Boolean).map((part) => {
     const colon = part.indexOf(':')
     return [part.slice(0, colon).trim(), part.slice(colon + 1).trim()]
@@ -189,21 +189,21 @@ function declarations(css, selector) {
 for (const host of [false, true]) {
   const path = host ? 'DSH' : 'fallback'
 
-  test(`${path}：无 inline style，保留最左槽位、官方/derived class、aria/title 与 OrbitMark`, () => {
+  test(`${path} : pas de style inline, conserve le slot le plus à gauche, les classes officielles/dérivées, aria/title et OrbitMark`, () => {
     const client = loadOrbit({ host })
     assert.equal(client.orbit.opts.slot || client.orbit.opts.name, 'conversation.composer.dock')
-    assert.equal(client.orbit.opts.order, -10, '必须仍在 activity/usage 左侧')
+    assert.equal(client.orbit.opts.order, -10, 'doit rester à gauche de activity/usage')
     client.setState(0, [row()])
     const trigger = triggerOf(client.render())
     assert.equal(trigger.type, 'button')
     assert.equal(trigger.props.type, 'button')
-    assert.equal(Object.hasOwn(trigger.props, 'style'), false, '触发按钮不得再有 style prop')
+    assert.equal(Object.hasOwn(trigger.props, 'style'), false, 'le bouton de déclenchement ne doit plus avoir de prop style')
     assert.deepEqual(classes(trigger), ['dt-btn', 'dt-btn-ghost', 'sa-orbit-trigger'])
     assert.equal(trigger.props['aria-label'], '会话级 superagent：1 运行中（共 1 条）')
     assert.equal(trigger.props['aria-expanded'], 'false')
     assert.equal(trigger.props.title, 'a/b · 集成会话 · abcdefgh · 主理中')
     assert.equal(typeof trigger.props.onClick, 'function')
-    assert.ok(trigger.ref, '锚点 ref 必须保留')
+    assert.ok(trigger.ref, 'la ref d’ancrage doit être conservée')
     const mark = markOf(trigger)
     assert.strictEqual(mark.props.watchers, client.state(0))
     const svg = mark.type(mark.props)
@@ -212,7 +212,7 @@ for (const host of [false, true]) {
     assert.equal(svg.props['aria-hidden'], 'true')
   })
 
-  test(`${path}：onClick 真实切换 open，aria-expanded 与 class/token 状态同步`, () => {
+  test(`${path} : onClick bascule réellement open, aria-expanded synchronisé avec l’état class/token`, () => {
     const client = loadOrbit({ host })
     client.setState(0, [row()])
     const closed = triggerOf(client.render())
@@ -232,11 +232,11 @@ for (const host of [false, true]) {
     assert.equal(triggerOf(client.render()).props['aria-expanded'], 'false')
   })
 
-  test(`${path}：初始读取弱化走 is-loading class，加载后清除且不禁止点击`, () => {
+  test(`${path} : l’atténuation de la lecture initiale passe par la classe is-loading, effacée après chargement sans interdire le clic`, () => {
     const client = loadOrbit({ host })
     const loading = triggerOf(client.render())
     assert.ok(classes(loading).includes('is-loading'))
-    assert.equal(loading.props.disabled, undefined, '保持原有初始读取也可打开的行为')
+    assert.equal(loading.props.disabled, undefined, 'conserve le comportement d’ouverture possible dès la lecture initiale')
     assert.equal(loading.props['aria-label'], '还没有主理鱼')
     assert.equal(loading.props.title, '还没有主理鱼 —— 在「主理鱼」页加一条')
     assert.equal(Object.hasOwn(loading.props, 'style'), false)
@@ -251,9 +251,9 @@ for (const host of [false, true]) {
   })
 }
 
-test('触发器 CSS 保留原几何，背景只用官方 token，加载透明度对齐官方 disabled', () => {
+test('le CSS du trigger conserve la géométrie d’origine, le fond n’utilise que des tokens officiels, l’opacité de chargement alignée sur le disabled officiel', () => {
   const portedMatch = SOURCE.match(/const PORTED_CSS = "([\s\S]*?)";/)
-  assert.ok(portedMatch, '缺 PORTED_CSS')
+  assert.ok(portedMatch, 'PORTED_CSS manquant')
   const ported = JSON.parse('"' + portedMatch[1] + '"')
   const dock = SOURCE.match(/const DOCK_CSS = `([\s\S]*?)`/)[1]
   const base = declarations(dock, ".dt-btn.sa-orbit-trigger")
@@ -278,11 +278,11 @@ test('触发器 CSS 保留原几何，背景只用官方 token，加载透明度
   const active = declarations(dock, ".dt-btn.sa-orbit-trigger:active, .dt-btn.sa-orbit-trigger[aria-expanded='true']")
   assert.equal(active.background, 'var(--dsw-alias-interactive-bg-active)')
   assert.equal(declarations(dock, '.dt-btn.sa-orbit-trigger.is-loading').opacity, '0.4')
-  assert.equal(declarations(ported, '.dt-btn:disabled').opacity, '0.4', '加载弱化必须有官方 disabled 档位依据')
+  assert.equal(declarations(ported, '.dt-btn:disabled').opacity, '0.4', 'l’atténuation de chargement doit s’appuyer sur le niveau disabled officiel')
   assert.match(declarations(ported, '.dt-btn:focus-visible').outline, /var\(--dsw-alias-brand-primary\)/)
   for (const token of ['--dsw-alias-interactive-bg-hover', '--dsw-alias-interactive-bg-active', '--dsw-alias-brand-primary']) {
-    assert.ok(ported.includes(token), '官方 CSS 未登记 token：' + token)
+    assert.ok(ported.includes(token), 'token non enregistré dans le CSS officiel : ' + token)
   }
   const triggerCss = dock.slice(0, dock.indexOf('/* 弹层：'))
-  assert.doesNotMatch(triggerCss, /rgba?\(|#[0-9a-fA-F]{3,8}\b/, '触发器不得写死 rgba/hex 背景或颜色')
+  assert.doesNotMatch(triggerCss, /rgba?\(|#[0-9a-fA-F]{3,8}\b/, 'le trigger ne doit pas coden dur un fond ou une couleur rgba/hex')
 })
