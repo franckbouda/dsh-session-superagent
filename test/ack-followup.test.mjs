@@ -1,13 +1,14 @@
-// issue 守「ack 之后继续跟踪」用例（2026-12-01）。
+// Cas « continuer le suivi après l’ack » de l’issue (2026-12-01).
 //
-// 用户报的第 3 个洞：打了「主理鱼:已处理」标签之后，对方**又留言 / 重开 / 推新分支**，
-// 旧实现第一行就 `continue`（`hasAckLabel` 一律跳过），这条 issue 再也不会被唤醒。
+// 3e trou signalé par l’utilisateur : après la pose de l’étiquette « 主理鱼:已处理 », l’autre partie
+// **commente à nouveau / rouvre / pousse une nouvelle branche** ; l’ancienne implementation faisait
+// `continue` dès la première ligne (`hasAckLabel` sautait systématiquement) et l’issue n’était plus jamais réveillée.
 //
-// 新语义（与 docs/设计-水位v2与房间划分.md 公理 1 一致）：
-// - 标签仍然记账（filteredLog / filterCounts 里能看到「已 ack」，可解释性不丢）；
-// - **本机没有水位**时只建立基线，不重报历史（原 `continue` 想保住的「换机器不重报」）；
-// - **本机已有水位**时继续走水位判定：处置时的指纹（handled.cursor）才是「处理过」，
-//   之后内容再变（新评论、重开、改标题）指纹就不同，仍要唤醒。
+// Nouvelle sémantique (cohérente avec l’axiome 1 de docs/设计-水位v2与房间划分.md) :
+// - l’étiquette reste journalisée (on voit « 已 ack » dans filteredLog / filterCounts, l’explicabilité n’est pas perdue) ;
+// - **sans watermark local**, seule une base est établie, pas de re-signalement de l’historique (le « pas de re-signalement au changement de machine » que visait l’ancien `continue`) ;
+// - **avec watermark local**, la décision watermark continue : l’empreinte au traitement (handled.cursor) est ce qui compte comme « traité » ;
+//   si le contenu change ensuite (nouveau commentaire, réouverture, titre modifié), l’empreinte diffère et il faut réveiller.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -52,7 +53,7 @@ function makeCtx() {
   }
 }
 
-/** pollWithItems 会回读盘上的条目（暂停/删除判定），每条守都要先落盘。 */
+/** pollWithItems relit les éléments sur disque (détermination pause/suppression) ; chaque watcher doit d’abord être persisté. */
 function makeEntry(id, over = {}) {
   const entry = {
     id,
@@ -87,7 +88,7 @@ function captureWake(sent) {
   }
 }
 
-/** 一条「处置过」的 obs 行：delivered 与 handled 都对齐到处置时的 cursor。 */
+/** Une ligne obs « traitée » : delivered et handled sont alignés sur le curseur au moment du traitement. */
 function handledRow(cursor, round = 2) {
   return {
     cursor,
@@ -98,7 +99,7 @@ function handledRow(cursor, round = 2) {
   }
 }
 
-test('已 ack 且本机没有水位：只建立基线，不重报历史（换机器场景）', async () => {
+test('Déjà ack et pas de watermark local : seule une base est établie, pas de re-signalement de l’historique (changement de machine)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -108,12 +109,12 @@ test('已 ack 且本机没有水位：只建立基线，不重报历史（换机
   await __test.pollWithItems(ctx, entry, 60000, parsed([item]), null, { wake: captureWake(sent) })
   await wait(30)
 
-  assert.equal(sent.length, 0, '新守看到历史上已 ack 的条目，不该叫醒一次')
-  assert.ok(entry.obs['issue:9'], '但要建立基线，否则下一轮又当首次处理')
-  assert.equal(entry.filterCounts['已 ack'], 1, '「已 ack」仍要出现在过滤原因里（可解释性）')
+  assert.equal(sent.length, 0, 'Un nouveau watcher voyant un élément déjà ack dans l’historique ne doit pas réveiller')
+  assert.ok(entry.obs['issue:9'], 'Mais il doit établir la base, sinon le prochain tour le retraiterait comme une première occurrence')
+  assert.equal(entry.filterCounts['已 ack'], 1, 'La raison « 已 ack » doit quand même apparaître dans le filtrage (explicabilité)')
 })
 
-test('已 ack 且水位未变：不唤醒（同一版本不重复叫）', async () => {
+test('Déjà ack et watermark inchangé : pas de réveil (pas deux fois le même appel pour la même version)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -124,15 +125,15 @@ test('已 ack 且水位未变：不唤醒（同一版本不重复叫）', async 
   await __test.pollWithItems(ctx, entry, 60000, parsed([item]), null, { wake: captureWake(sent) })
   await wait(30)
 
-  assert.equal(sent.length, 0, 'ack 之后什么都没变，不许再叫')
+  assert.equal(sent.length, 0, 'Rien n’a changé après l’ack : ne plus rappeler')
   assert.equal(entry.filterCounts['已 ack'], 1)
 })
 
-test('已 ack 但对方又评论：唤醒（这就是原来丢掉的场景）', async () => {
+test('Déjà ack mais nouveau commentaire de l’autre partie : réveil (c’est le scénario qui était perdu)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
-  // 处置时的指纹是 comments=2；对方又留言，评论计数变成 3
+  // L’empreinte au traitement était comments=2 ; l’autre partie a commenté à nouveau, le compteur passe à 3
   const before = issue(12, { labels: ACKED, comments: 2 })
   const after = issue(12, { labels: ACKED, comments: 3 })
   const entry = makeEntry('o/ack3#s1', {
@@ -142,11 +143,11 @@ test('已 ack 但对方又评论：唤醒（这就是原来丢掉的场景）', 
   await __test.pollWithItems(ctx, entry, 60000, parsed([after]), null, { wake: captureWake(sent) })
   await wait(30)
 
-  assert.equal(sent.length, 1, '打了「已处理」标签之后的新评论必须能再叫醒')
+  assert.equal(sent.length, 1, 'Un nouveau commentaire après la pose de l’étiquette « 已处理 » doit pouvoir réveiller')
   assert.match(sent[0], /#12/, sent[0])
 })
 
-test('已 ack 但被重新打开：唤醒（之前判「不做」可能已经过时）', async () => {
+test('Déjà ack mais rouvert : réveil (le « faire » d’avant peut être périmé)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -159,14 +160,14 @@ test('已 ack 但被重新打开：唤醒（之前判「不做」可能已经过
   await __test.pollWithItems(ctx, entry, 60000, parsed([after]), null, { wake: captureWake(sent) })
   await wait(30)
 
-  assert.equal(sent.length, 1, '重开是真实的新动态')
+  assert.equal(sent.length, 1, 'La réouverture est une vraie nouvelle activité')
 })
 
-test('ack 标签本身不进指纹：打标签 / 摘标签都不会被当成新动态', async () => {
+test('L’étiquette ack elle-même n’entre pas dans l’empreinte : la poser / la retirer n’est pas traité comme une nouvelle activité', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
-  // 处置时的指纹是「不带 ack 标签」；之后我们自己把标签打上（watch_ack 的写操作）
+  // L’empreinte au traitement était « sans étiquette ack » ; ensuite on pose nous-mêmes l’étiquette (écriture de watch_ack)
   const before = issue(14, { labels: [] })
   const after = issue(14, { labels: ACKED })
   const entry = makeEntry('o/ack5#s1', {
@@ -176,14 +177,14 @@ test('ack 标签本身不进指纹：打标签 / 摘标签都不会被当成新�
   await __test.pollWithItems(ctx, entry, 60000, parsed([after]), null, { wake: captureWake(sent) })
   await wait(30)
 
-  // 这是设计水位 v2 的硬约束（docs/设计-水位v2 §一）：「ack 自己的写操作不会再次变成
-  // 新动态」。labelNames 把 ackLabel 从指纹里排除，正是为了守住它 —— 否则每次
-  // watch_ack 之后下一轮都会自唤醒一次。
-  assert.equal(sent.length, 0, 'ack 标签的增减不许被当成新动态')
-  assert.equal(entry.filterCounts['已 ack'], 1, '标签在时要记账')
+  // C’est une contrainte dure du design watermark v2 (docs/设计-水位v2 § un) : « les écritures
+  // de l’ack ne redeviennent pas une nouvelle activité ». labelNames exclut ackLabel de l’empreinte
+  // précisément pour le tenir — sinon chaque watch_ack suivrait d’un auto-réveil au tour suivant.
+  assert.equal(sent.length, 0, 'L’ajout ou le retrait de l’étiquette ack ne doit pas être traité comme une nouvelle activité')
+  assert.equal(entry.filterCounts['已 ack'], 1, 'Quand l’étiquette est là, il faut le journaliser')
 })
 
-test('反向用例：未 ack 的条目行为不变（水位未变不叫、评论变了要叫）', async () => {
+test('Cas inverse : le comportement des éléments non ack reste inchangé (watermark inchangé → pas d’appel ; commentaire modifié → appel)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -193,9 +194,9 @@ test('反向用例：未 ack 的条目行为不变（水位未变不叫、评论
 
   await __test.pollWithItems(ctx, entry, 60000, parsed([item]), null, { wake: captureWake(sent) })
   await wait(30)
-  assert.equal(sent.length, 0, '没变化就不叫（与改动前一致）')
+  assert.equal(sent.length, 0, 'Pas de changement → pas d’appel (comme avant la modification)')
 
   await __test.pollWithItems(ctx, entry, 60000, parsed([issue(15, { comments: 2 })]), null, { wake: captureWake(sent) })
   await wait(30)
-  assert.equal(sent.length, 1, '有变化仍要叫（不能因为改 ack 逻辑把这条弄坏）')
+  assert.equal(sent.length, 1, 'Avec changement, il faut toujours rappeler (on ne doit pas casser ce cas en modifiant la logique ack)')
 })

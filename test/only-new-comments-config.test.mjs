@@ -49,7 +49,7 @@ async function call(method, path, body) {
   return res
 }
 
-test('watch_start 声明、保存、部分更新与 watch_status 自查 onlyNewComments', async () => {
+test('watch_start : déclaration, sauvegarde, mise à jour partielle et auto-vérification de onlyNewComments dans watch_status', async () => {
   const start = tools.find((tool) => tool.name === 'watch_start')
   assert.equal(start.parameters.properties.onlyNewComments.type, 'boolean')
   assert.match(start.parameters.properties.priority.description, /只调整.*排序|只.*排序/)
@@ -65,7 +65,7 @@ test('watch_start 声明、保存、部分更新与 watch_status 自查 onlyNewC
   assert.match(String(await status.execute({})), /只看新评论/)
 })
 
-test('HTTP filters 与 /state 投影完整保留 onlyNewComments', async () => {
+test('Les filtres HTTP et la projection /state conservent intégralement onlyNewComments', async () => {
   const created = await call('POST', '/session-superagent/watch', {
     repo: 'acme/http-comments', sessionId: 'session-config', filters: { onlyNewComments: true },
   })
@@ -84,8 +84,8 @@ test('HTTP filters 与 /state 投影完整保留 onlyNewComments', async () => {
   })
   state = (await call('GET', '/session-superagent/state?sessionId=session-config')).json()
   watcher = state.watchers.find((item) => item.id === id)
-  assert.equal(watcher.filters.onlyNewComments, undefined, '默认 false 在 /state 省略，客户端按 false 读取')
+  assert.equal(watcher.filters.onlyNewComments, undefined, 'Le false par défaut est omis dans /state ; le client le lit comme false')
   assert.equal(mod.__test.readState().watchers['acme/http-comments#session-config'].filters.onlyNewComments, false,
-    '显式关闭仍写入状态文件，watch_status 继续回传布尔')
+    'Une désactivation explicite est quand même écrite dans le fichier d’état ; watch_status continue de renvoyer le booléen')
   assert.deepEqual(watcher.filters.labels, ['bug'])
 })

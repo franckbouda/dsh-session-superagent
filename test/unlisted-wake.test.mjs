@@ -1,16 +1,16 @@
-// 2026-11-20 真机回归：batchLimit 截断 + ack 推全局水位，会把「另有 N 条」永久吞掉。
+// Régression en vrai du 2026-11-20 : la troncature batchLimit + un ack qui pousse le watermark global avalent pour toujours les « 另有 N 条 » (N autres entrées).
 //
-// 现场（iJetLi/dsh-providers-hub）：一轮 5 条变化，这条守 batchLimit=2 ⇒ 正文只列
-// #134 / #133，#131 只出现在「（另有 3 条：#132 #131 #130）」那一行。会话处理完 #133
-// 后 watch_ack 把全局 cursor 推到当下（17:30），而 #131 的 updated_at 是 13:09、
-// 又不在 seen / pending 里 ⇒ 之后每一轮 partitionItems 都拿 cursor 当基线，
-// PR #131 再也没被唤醒、也没打标签。
+// Scene (iJetLi/dsh-providers-hub) : un cycle avec 5 changements, cette veille a batchLimit=2 ⇒ le corps ne liste que
+// #134 / #133, et #131 n’apparaît que dans la ligne « （另有 3 条：#132 #131 #130） ». Une fois #133 traité,
+// watch_ack pousse le cursor global à l’instant (17:30), alors que le updated_at de #131 est 13:09 et
+// qu’il n’est ni dans seen ni dans pending ⇒ chaque tour suivant, partitionItems prend le cursor comme baseline,
+// la PR #131 n’a plus jamais été réveillée ni étiquetée.
 //
-// 两条腿都必须有：
-//   1. 唤醒成功时 pending 记**全部 fresh**（含只出现在「另有」里的条目）——
-//      它们是「处理完这批再看」的承诺，不能只靠「本轮水位不前移」这一根保险；
-//   2. watch_ack 只在 pending 清空后才推全局 cursor —— 队列里还有活时，
-//      水位就是全仓库共享的 floor，推过去等于把没列的条目一起判成旧闻。
+// Les deux verrous sont nécessaires :
+//   1. quand le réveil réussit, pending enregistre **tous les fresh** (y compris les entrées qui n’apparaissent que dans « 另有 ») —
+//      ce sont les promesses de « traiter ce lot puis revenir » ; on ne peut pas reposer sur un seul verrou, « le watermark ne bouge pas ce cycle » ;
+//   2. watch_ack ne pousse le cursor global qu’après le vidage de pending — quand il reste du travail dans la file,
+//      le watermark est le floor partagé par tout le dépôt : le pousser revient à juger comme anciennes les entrées non listées.
 import assert from 'node:assert/strict'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import test from 'node:test'
@@ -47,7 +47,7 @@ function makeCtx(tools) {
   }
 }
 
-/** pollWithItems 会回读盘上的条目（暂停/删除判定），所以每条守都要先落盘。 */
+/** pollWithItems relit les entrées sur le disque (jugement pause/suppression) : chaque veille doit donc d’abord être écrite sur le disque. */
 function persist(entry) {
   const state = __test.readState()
   state.watchers = state.watchers || {}
@@ -91,7 +91,7 @@ const ITEMS = () => [
   issue(130, '2026-11-20T09:06:59.000Z'),
 ]
 
-test('v2 批次里没列出的条目不靠 pending，也能在 ack 后继续交付', async () => {
+test('Dans un lot v2, les entrées non listées continuent d’être livrées après l’ack sans dépendre de pending', async () => {
   const sent = []
   const tools = []
   const ctx = makeCtx(tools)
@@ -101,14 +101,14 @@ test('v2 批次里没列出的条目不靠 pending，也能在 ack 后继续交�
   await __test.pollWithItems(ctx, entry, 60000, parsed(ITEMS()), null, { wake: captureWake(sent) })
   await wait(60)
 
-  assert.equal(sent.length, 1, '应真的发出去一次')
-  assert.match(sent[0], /另有 3 条：#132 #131 #130/, '现场形态：#131 只在「另有」一行里')
-  assert.deepEqual(Object.keys(entry.obs || {}).sort(), ['issue:133', 'issue:134'], '只有正文条目提交 delivered')
-  assert.equal(entry.obs['issue:131'], undefined, '未列出的 #131 不得提前交付')
+  assert.equal(sent.length, 1, 'doit vraiment avoir été envoyé une fois')
+  assert.match(sent[0], /另有 3 条：#132 #131 #130/, 'forme de la scene réelle : #131 n’est que dans la ligne « 另有 »')
+  assert.deepEqual(Object.keys(entry.obs || {}).sort(), ['issue:133', 'issue:134'], 'seules les entrées du corps soumettent delivered')
+  assert.equal(entry.obs['issue:131'], undefined, '#131 non listé ne doit pas être livré en avance')
 
-  // 会话处理正文里的 #133：打标签 + ack。
+  // la session traite #133 du corps : étiquette + ack.
   const ack = tools.find((tool) => tool.name === 'watch_ack')
-  assert.ok(ack, 'watch_ack 必须注册')
+  assert.ok(ack, 'watch_ack doit être enregistré')
   const acked = JSON.parse(await ack.execute({ repo: 'o/r', numbers: 133, format: 'json' }))
   assert.equal(acked.ok, true, JSON.stringify(acked))
 
@@ -116,18 +116,18 @@ test('v2 批次里没列出的条目不靠 pending，也能在 ack 后继续交�
   assert.equal(
     afterAck.cursor,
     '2026-11-19T22:00:00.000Z',
-    '队列里还有 4 条没处理，cursor 不许推到 ack 时刻（否则 #131 的 13:09 永远落在水位之下）',
+    'il reste 4 entrées non traitées dans la file : le cursor ne doit pas être poussé à l’instant de l’ack (sinon le 13:09 de #131 resterait pour toujours sous le watermark)',
   )
 
-  // 下一轮：GitHub 上什么都没再更新，被截断的 #131 必须回到正文。
+  // cycle suivant : plus rien de nouveau sur GitHub, #131 tronqué doit revenir dans le corps.
   await __test.pollWithItems(ctx, afterAck, 60000, parsed(ITEMS()), null, { wake: captureWake(sent) })
   await wait(60)
 
-  assert.equal(sent.length, 2, '第二轮必须再唤醒一次')
-  assert.match(sent[1], /#131 \[open\]/, '上一轮只出现在「另有」里的 #131 必须重新进入正文行，否则就是永久静默')
+  assert.equal(sent.length, 2, 'le deuxième cycle doit réveiller une fois de plus')
+  assert.match(sent[1], /#131 \[open\]/, '#131 qui ne figurait au cycle précédent que dans « 另有 » doit réapparaître dans une ligne du corps, sinon c’est le silence permanent')
 })
 
-test('原生 v2：obs 只提交正文条目，下一轮未列条目继续交付', async () => {
+test('v2 natif : obs ne soumet que les entrées du corps, les entrées non listées continuent d’être livrées au cycle suivant', async () => {
   const sent = []
   const tools = []
   const ctx = makeCtx(tools)
@@ -138,16 +138,16 @@ test('原生 v2：obs 只提交正文条目，下一轮未列条目继续交付'
   await wait(60)
   assert.equal(entry.watermarkVersion, 2)
   assert.equal(entry.obs['issue:134'].delivered.cursor.startsWith('h:'), true)
-  assert.equal(entry.obs['issue:131'], undefined, '未列条目不得提前写 delivered')
+  assert.equal(entry.obs['issue:131'], undefined, 'une entrée non listée ne doit pas écrire delivered en avance')
 
   await __test.pollWithItems(ctx, entry, 60000, parsed(ITEMS()), null, { wake: captureWake(sent) })
   await wait(60)
   assert.equal(sent.length, 2)
   assert.match(sent[1], /#131 \[open\]/)
-  assert.ok(entry.obs['issue:131'].delivered, '第二轮后 #131 才提交 delivered')
+  assert.ok(entry.obs['issue:131'].delivered, 'ce n’est qu’après le deuxième cycle que #131 soumet delivered')
 })
 
-test('ack 不碰全局水位：队列为空也不推（防止把同页没列出的条目一起判成旧闻）', async () => {
+test('l’ack ne touche pas au watermark global : il ne le pousse pas même si la file est vide (évite de juger comme anciennes les entrées non listées de la même page)', async () => {
   const tools = []
   const ctx = makeCtx(tools)
   apply(ctx)
@@ -161,16 +161,16 @@ test('ack 不碰全局水位：队列为空也不推（防止把同页没列出�
   assert.equal(
     live.cursor,
     '2026-11-19T22:00:00.000Z',
-    'ack 是单条动作，seen 才是它该写的水位；全局 cursor 由轮询在「整批都列出去」时推进',
+    'ack est une action unitaire ; le watermark qu’il doit écrire, c’est seen ; le cursor global est poussé par le polling quand « tout le lot est listé »',
   )
-  assert.equal(live.seen['9'], out.at, 'seen[9] 必须前进到本次 ack 时间（防自唤醒靠它）')
+  assert.equal(live.seen['9'], out.at, 'seen[9] doit avancer jusqu’à l’instant de cet ack (c’est lui qui empêche l’auto-réveil)')
 })
 
-test('唤醒被每小时上限挡住（pending 为空）时，ack 也不许把整页吞掉', async () => {
+test('quand le réveil est bloqué par la limite horaire (pending vide), l’ack non plus ne doit pas avaler toute la page', async () => {
   const tools = []
   const ctx = makeCtx(tools)
   apply(ctx)
-  // 上一轮被 cap-watcher 挡下：fresh 一条都没消费，pending 因此是空的。
+  // cycle précédent bloqué par cap-watcher : aucun fresh consommé, pending est donc vide.
   makeEntry('o/capped#s1', 'o/capped', { pending: {}, maxWakesPerHour: 1, wakeTimes: [Date.now()] })
 
   const ack = tools.find((tool) => tool.name === 'watch_ack')
@@ -178,10 +178,10 @@ test('唤醒被每小时上限挡住（pending 为空）时，ack 也不许把�
   assert.equal(out.ok, true, JSON.stringify(out))
 
   const live = __test.readState().watchers['o/capped#s1']
-  assert.equal(live.cursor, '2026-11-19T22:00:00.000Z', '没有待处理条目 ≠ 这一页已经消费完')
+  assert.equal(live.cursor, '2026-11-19T22:00:00.000Z', 'aucune entrée en attente ≠ cette page a déjà été consommée')
 })
 
-test('冷却期吸收掉的更新只写 seen，不许推进全局 cursor（否则同页更旧的条目被跳过）', async () => {
+test('les updates absorbées par la période de cooldown n’écrivent que seen et ne doivent pas pousser le cursor global (sinon les entrées plus anciennes de la même page sont sautées)', async () => {
   const sent = []
   const tools = []
   const ctx = makeCtx(tools)
@@ -191,14 +191,14 @@ test('冷却期吸收掉的更新只写 seen，不许推进全局 cursor（否�
     batchLimit: 1,
   })
 
-  // 轮 1：A 和 X 都是新的，但 batchLimit=1 只列 A —— listed<fresh，cursor 不动。
+  // tour 1 : A et X sont tous deux nouveaux, mais batchLimit=1 ne liste que A — listed<fresh, le cursor ne bouge pas.
   const r1 = [issue(1, '2026-11-20T12:00:00.000Z'), issue(3, '2026-11-20T11:50:00.000Z')]
   await __test.pollWithItems(ctx, entry, 60000, parsed(r1), null, { wake: captureWake(sent) })
   await wait(60)
-  assert.equal(sent.length, 1, '轮 1 只叫醒 A')
-  assert.equal(entry.cursor, '2026-11-20T11:00:00.000Z', 'listed<fresh 时 cursor 必须不动')
+  assert.equal(sent.length, 1, 'le tour 1 ne réveille que A')
+  assert.equal(entry.cursor, '2026-11-20T11:00:00.000Z', 'quand listed<fresh, le cursor ne doit pas bouger')
 
-  // 轮 2：A 在 180 秒冷却窗口内又更新 → absorbed；Y 抢走唯一名额，X 留在溢出。
+  // tour 2 : A se met à jour à nouveau dans la fenêtre de cooldown de 180 s → absorbed ; Y prend la place unique, X reste en overflow.
   const r2 = [
     issue(1, '2026-11-20T12:05:00.000Z'),
     issue(2, '2026-11-20T12:02:00.000Z'),
@@ -206,16 +206,16 @@ test('冷却期吸收掉的更新只写 seen，不许推进全局 cursor（否�
   ]
   await __test.pollWithItems(ctx, entry, 60000, parsed(r2), null, { wake: captureWake(sent) })
   await wait(60)
-  assert.equal(sent.length, 2, '轮 2 叫醒 Y')
+  assert.equal(sent.length, 2, 'le tour 2 réveille Y')
   assert.equal(
     entry.cursor,
     '2026-11-20T11:00:00.000Z',
-    '被吸收的是 A 自己的更新：只许写 seen[A]，不许把 cursor 抬到 12:05 —— 那会把更旧的 X 判成旧闻',
+    'ce qui est absorbé, c’est la mise à jour de A lui-même : seul seen[A] a le droit d’être écrit ; le cursor ne doit pas être levé jusqu’à 12:05 — cela jugerait X, plus ancien, comme ancienne',
   )
 
-  // 轮 3：A/Y 都被 seen 挡住，X 必须重新成为 fresh（修复前会被 absorbed 的 cursor 吞掉）。
+  // tour 3 : A/Y sont tous deux bloqués par seen, X doit redevenir fresh (avant le correctif, il était avalé par le cursor d’un absorbed).
   await __test.pollWithItems(ctx, entry, 60000, parsed(r2), null, { wake: captureWake(sent) })
   await wait(60)
-  assert.equal(sent.length, 3, '轮 3 必须叫醒 X')
-  assert.match(sent[2], /#3 \[open\]/, '同页更旧的 X 不能被 absorbed 推进的 cursor 吞掉')
+  assert.equal(sent.length, 3, 'le tour 3 doit réveiller X')
+  assert.match(sent[2], /#3 \[open\]/, 'X, plus ancien sur la même page, ne doit pas être avalé par le cursor poussé par un absorbed')
 })

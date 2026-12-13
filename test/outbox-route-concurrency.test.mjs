@@ -56,7 +56,7 @@ async function flush() {
   return { status: res.statusCode, body: JSON.parse(res.body || '{}') }
 }
 
-test('并发 POST /outbox 共享单飞，recover 不得重复外发同一消息', async () => {
+test('POST /outbox concurrents partagent le single-flight ; recover ne doit pas renvoyer deux fois le même message', async () => {
   const first = flush()
   const second = flush()
   await new Promise((resolve) => setTimeout(resolve, 50))

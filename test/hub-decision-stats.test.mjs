@@ -1,11 +1,13 @@
-// 「试跑视图」：hub_inbox 回执里的 decisionStats。
+// « Vue d’essai » : decisionStats dans l’accusé de réception de hub_inbox.
 //
-// 取经 HiSeax/dsh-windows-superagent 的 `accept: observe` 一档 ——
-// 先让用户看「本来会怎么做」，再让他打开自动（见 docs/kb/observe-before-auto.md）。
+// Inspiré du niveau `accept: observe` de HiSeax/dsh-windows-superagent —
+// montrer d’abord à l’utilisateur « ce qui aurait été fait », puis le laisser activer le mode
+// automatique (voir docs/kb/observe-before-auto.md).
 //
-// 这个功能的两条硬约束，正是它「零代价」的全部理由：
-//   ① 不占收件箱名额（收件箱上限 50 条，占名额就等于把统计变成故障）
-//   ② 不写盘（每条事件多一次写 = 每条都付 12ms）
+// Les deux contraintes fortes de cette fonctionnalité sont toute la raison de son « coût nul » :
+//   ① n’occupe pas de place dans la boîte de réception (plafond de 50 entrées ; prendre une place
+//      reviendrait à transformer la statistique en panne)
+//   ② n’écrit pas sur le disque (une écriture de plus par événement = 12 ms payés pour chacun)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { tempDir } from './fixtures/tmpdir.mjs'
@@ -31,9 +33,9 @@ const boot = async (tag) => {
   }
 }
 
-test('hub_inbox.decisionStats：统计全部判定，且不占收件箱名额', async () => {
+test('hub_inbox.decisionStats : compte toutes les décisions et n’occupe pas de place dans la boîte de réception', async () => {
   const { route, inbox } = await boot('stats')
-  // 3 条派给 S1，2 条派给 S2，1 条未命中
+  // 3 envoyés vers S1, 2 vers S2, 1 sans correspondance
   for (let i = 0; i < 3; i += 1) {
     await route.execute({ subject: 'repo:a/' + i, rules: [{ kind: 'explicit', sessionId: 'S1' }], candidates: ['S1'], record: false })
   }
@@ -44,16 +46,16 @@ test('hub_inbox.decisionStats：统计全部判定，且不占收件箱名额', 
 
   const j = JSON.parse(String(await inbox.execute({ format: 'json' })))
 
-  // ① 计数要看**全部流量**，不只是收件箱里那些
-  assert.equal(j.decisionStats.routedTotal, 5, '派出去的也要计数')
-  assert.equal(j.decisionStats.unrouted, 1, '未命中的要单独计')
+  // ① Le comptage porte sur **tout le trafic**, pas seulement sur ce qui figure dans la boîte de réception
+  assert.equal(j.decisionStats.routedTotal, 5, 'Les éléments routés doivent aussi être comptés')
+  assert.equal(j.decisionStats.unrouted, 1, 'Les sans correspondance se comptent séparément')
   assert.deepEqual(j.decisionStats.routed,
     [{ sessionId: 'S1', count: 3 }, { sessionId: 'S2', count: 2 }],
-    '按次数降序')
+    'Tri par nombre décroissant')
 
-  // ② 不占名额 —— 这是「零代价」的核心：全部用 record:false，收件箱必须还是空的
-  assert.equal(j.count, 0, '试跑统计不能把事件塞进收件箱（上限 50 条会被统计挤爆）')
+  // ② N’occupe pas de place — c’est le cœur du « coût nul » : tout passe par record:false, la boîte de réception doit rester vide
+  assert.equal(j.count, 0, 'Les statistiques d’essai ne doivent pas gonfler la boîte de réception (le plafond de 50 entrées serait saturé par les stats)')
 
-  // ③ 重启会清零，所以必须带窗口起点，否则用户会把「本次启动以来」当成历史总量
-  assert.ok(j.decisionStats.since, '必须带 since，说明统计窗口从哪开始')
+  // ③ Un redémarrage remet les compteurs à zéro : il faut donc emporter le début de la fenêtre, sinon l’utilisateur prendra « depuis ce démarrage » pour le total historique
+  assert.ok(j.decisionStats.since, 'Doit inclure since, qui indique le début de la fenêtre statistique')
 })

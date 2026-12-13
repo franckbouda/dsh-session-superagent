@@ -1,5 +1,5 @@
-// T40 W9/W10/W11 独立验收：只走真实工具 / HTTP 入口，不改生产实现。
-// 所有状态都落在临时目录；Gitee 请求全部由本地假 fetch 应答。
+// Recette indépendante T40 W9/W10/W11 : uniquement les vraies entrées outil / HTTP, sans modifier l’implémentation de production.
+// Tout l’état repose dans un répertoire temporaire ; les requêtes Gitee sont toutes servies par un faux fetch local.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -14,7 +14,7 @@ const restoreEnv = (snapshot) => {
   }
 }
 
-// import 之前先指向临时目录，杜绝任何装载期写入真实 ~/.dsh 的可能。
+// Pointer vers le répertoire temporaire avant l’import, pour exclure toute écriture vers le vrai ~/.dsh pendant le chargement.
 const processEnv = snapshotEnv()
 const processFetch = globalThis.fetch
 process.env.DSH_SUPERAGENT_STATE = tempDir('zhuli-entry-parity-import-')
@@ -44,7 +44,7 @@ const start = tools.find((tool) => tool.name === 'watch_start')
 const stop = tools.find((tool) => tool.name === 'watch_stop')
 const trace = tools.find((tool) => tool.name === 'watch_trace')
 const traceRoute = routes.get('/session-superagent/trace')
-assert.ok(start && stop && trace && traceRoute, '验收所需的工具与 trace 路由都已注册')
+assert.ok(start && stop && trace && traceRoute, 'Les outils et la route trace nécessaires à la recette sont tous enregistrés')
 
 test.after(() => {
   globalThis.fetch = processFetch
@@ -70,7 +70,7 @@ function makeRes() {
   }
 }
 
-test('W9：Gitee 新建真跑体检，JSON warnings 与 entry.repoAccess 同时落地', async () => {
+test('W9 : Gitee — nouvelle veille avec vraie pré-vérification, les warnings JSON et entry.repoAccess atterrissent ensemble', async () => {
   const restore = useTempState('zhuli-entry-parity-gitee-', '0')
   const originalFetch = globalThis.fetch
   const requested = []
@@ -78,8 +78,8 @@ test('W9：Gitee 新建真跑体检，JSON warnings 与 entry.repoAccess 同时�
     const url = String(input)
     requested.push(url)
     const pathname = new URL(url).pathname
-    // mapGiteeRepoAccess 明确把 has_issues:false 映射为 hasIssues:false；
-    // repoStructureNote 因此产生“关闭了 Issues”警告。permissions 使用 Gitee 的真实嵌套形状。
+    // mapGiteeRepoAccess mappe explicitement has_issues:false en hasIssues:false ;
+    // repoStructureNote produit pour autant l’avertissement « 关闭了 Issues ». permissions utilise la vraie forme imbriquée de Gitee.
     const data = pathname === '/api/v5/repos/acme/demo'
       ? {
           full_name: 'acme/demo',
@@ -99,33 +99,33 @@ test('W9：Gitee 新建真跑体检，JSON warnings 与 entry.repoAccess 同时�
     try {
       raw = await start.execute({ repo: 'gitee:acme/demo', format: 'json' })
     } finally {
-      // NO_POLL=0 会安装真实 timer；无论断言是否成功都先停掉它。
+      // NO_POLL=0 installe un timer réel ; l’arrêter toujours, que les assertions réussissent ou non.
       await stop.execute({ repo: 'gitee:acme/demo', format: 'json' })
     }
 
     const result = JSON.parse(raw)
     assert.equal(result.ok, true)
     assert.equal(result.repo, 'acme/demo')
-    assert.ok(Array.isArray(result.warnings) && result.warnings.length > 0, 'JSON 顶层要有体检 warnings')
+    assert.ok(Array.isArray(result.warnings) && result.warnings.length > 0, 'Le JSON de premier niveau doit porter les warnings de la pré-vérification')
     assert.ok(result.warnings.some((warning) => warning.includes('acme/demo 关闭了 Issues')), JSON.stringify(result.warnings))
-    assert.deepEqual(result.repos[0].warnings, result.warnings, '每个仓库的 warnings 与汇总口径一致')
-    assert.ok(requested.includes('https://gitee.com/api/v5/repos/acme/demo'), 'precheck 必须真的请求仓库端点')
+    assert.deepEqual(result.repos[0].warnings, result.warnings, 'Les warnings de chaque dépôt concordent avec le récapitulatif')
+    assert.ok(requested.includes('https://gitee.com/api/v5/repos/acme/demo'), 'La pré-vérification doit réellement requêter l’endpoint du dépôt')
 
     const id = 'gitee:acme/demo#' + sessionId
     const entry = mod.__test.readState().watchers[id]
-    assert.ok(entry, '新建 watcher 已落盘')
-    assert.ok(entry.repoAccess && typeof entry.repoAccess === 'object', '体检结果写入 entry.repoAccess')
+    assert.ok(entry, 'Le nouveau watcher est bien persisté')
+    assert.ok(entry.repoAccess && typeof entry.repoAccess === 'object', 'Le résultat de la pré-vérification est écrit dans entry.repoAccess')
     assert.equal(entry.repoAccess.repo, 'acme/demo')
     assert.equal(entry.repoAccess.hasIssues, false)
     assert.equal(entry.repoAccess.push, false)
-    assert.ok(entry.repoAccess.checkedAt, '体检时间也必须保留')
+    assert.ok(entry.repoAccess.checkedAt, 'L’horodatage de la pré-vérification doit aussi être conservé')
   } finally {
     globalThis.fetch = originalFetch
     restore()
   }
 })
 
-test('W10：isolated=true 且未给 workdir 时，工具入口兜底 process.cwd()', async () => {
+test('W10 : isolated=true sans workdir fourni, l’entrée outil retombe sur process.cwd()', async () => {
   const restore = useTempState('zhuli-entry-parity-isolated-', '1')
   try {
     let raw
@@ -138,7 +138,7 @@ test('W10：isolated=true 且未给 workdir 时，工具入口兜底 process.cwd
 
     const id = 'acme/iso#' + sessionId
     const entry = mod.__test.readState().watchers[id]
-    assert.ok(entry, '隔离 watcher 已落盘')
+    assert.ok(entry, 'Le watcher isolé est bien persisté')
     assert.equal(entry.isolated, true)
     assert.equal(entry.workdir, process.cwd())
   } finally {
@@ -146,7 +146,7 @@ test('W10：isolated=true 且未给 workdir 时，工具入口兜底 process.cwd
   }
 })
 
-test('W11：工具与 HTTP 的正常、异常/吸收及无痕迹文本逐字一致', async () => {
+test('W11 : les textes normaux, anormaux/absorbés et sans trace sont identiques mot pour mot entre l’outil et HTTP', async () => {
   const restore = useTempState('zhuli-entry-parity-trace-', '1')
   const repo = 'acme/trace'
   const id = repo + '#' + sessionId
@@ -189,7 +189,7 @@ test('W11：工具与 HTTP 的正常、异常/吸收及无痕迹文本逐字一�
       assert.equal(res.statusCode, 200)
       const body = res.json()
       assert.equal(body.ok, true)
-      assert.equal(body.text, toolText, 'HTTP body.text 必须与工具文本逐字一致（#' + number + '）')
+      assert.equal(body.text, toolText, 'Le body.text HTTP doit être identique mot pour mot au texte de l’outil (#' + number + ')')
       return toolText
     }
 
@@ -202,7 +202,7 @@ test('W11：工具与 HTTP 的正常、异常/吸收及无痕迹文本逐字一�
 
     const normal = await parity(43)
     assert.match(normal, /最近一次唤醒：2026-11-05T08:07:00\.000Z（成功）/)
-    assert.doesNotMatch(normal, /水位 seen：/, 'quiet=true 的正常分支也必须走同一个 formatter')
+    assert.doesNotMatch(normal, /水位 seen：/, 'La branche normale quiet=true doit aussi passer par le même formatter')
 
     const noTrace = await parity(999)
     assert.equal(noTrace, '#999 在 acme/trace 里都没有痕迹 —— 可能还没被轮询到，或者编号写错了。')

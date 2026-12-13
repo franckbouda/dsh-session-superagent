@@ -13,7 +13,7 @@ function renderPanel(client, locale, tab = 'overview', watchers = []) {
 
 const textNodes = (nodes) => nodes.filter((node) => node.type === '#text').map((node) => node.text)
 
-test('Panel uses the server locale for its tabs, accessible names and form fields, including regional French', () => {
+test('Le panneau utilise la locale du serveur pour ses onglets, ses noms accessibles et ses champs de formulaire, y compris le français régional', () => {
   const client = loadClient()
   for (const locale of ['fr', 'fr-FR', 'fr_CA']) {
     const overview = renderPanel(client, locale)
@@ -40,7 +40,7 @@ test('Panel uses the server locale for its tabs, accessible names and form field
   }
 })
 
-test('Chinese content owned by users keeps its original value in the French panel', () => {
+test('Un contenu chinois possédé par l’utilisateur garde sa valeur d’origine dans le panneau français', () => {
   const client = loadClient()
   const item = watcher('equipe/projet', { title: '总览', note: customGoal, ackLabel: '设置' })
   const rendered = textNodes(renderPanel(client, 'fr', 'overview', [item]))
@@ -51,7 +51,7 @@ test('Chinese content owned by users keeps its original value in the French pane
   assert.ok(rendered.includes('1 suivi (actif : 1)'))
 })
 
-test('French gate cards translate bundled rule metadata and preserve every explicit user override', async () => {
+test('Les cartes de gate françaises traduisent les métadonnées des règles embarquées et préservent toute surcharge explicite de l’utilisateur', async () => {
   const { readFile } = await import('node:fs/promises')
   const defaults = JSON.parse(await readFile(new URL('../packages/dsh-gate/gates/default.json', import.meta.url), 'utf8'))
   const rule = defaults.rules.find((entry) => entry.id === 'secret')
@@ -88,7 +88,7 @@ test('French gate cards translate bundled rule metadata and preserve every expli
   assert.ok(seen.every((text) => !text.includes('模型返回不是合法 JSON，已放行')))
 })
 
-test('Host modal exposes its close action to assistive technology in each selected language', async () => {
+test('La modale hôte expose son action de fermeture à la technologie d’assistance dans chaque langue sélectionnée', async () => {
   const { createHostUi } = await import('../ui-host-primitives.js')
   const React = {
     createElement: (type, props) => ({ type, props }),
@@ -102,7 +102,7 @@ test('Host modal exposes its close action to assistive technology in each select
   assert.equal(french.Modal({ open: true }).props.closeLabel, 'Fermer')
 })
 
-test('The form shows the configured marker for the provider without translating the marker itself', () => {
+test('Le formulaire affiche le marqueur configuré pour le forge sans traduire le marqueur lui-même', () => {
   const client = loadClient()
   const main = client.registrations.find((entry) => entry.opts.name === 'main')
   const labels = { github: 'suivi:traité', gitlab: 'groupe::terminé', gitee: '标记' }
@@ -180,7 +180,7 @@ test('issue 159 : le formulaire Identifiants reste accessible avant la première
     'le formulaire Identifiants doit exposer ses champs de saisie')
 })
 
-test('Editing one repository leaves its same-name counterpart on the other forge closed', () => {
+test('Éditer un dépôt laisse sa version homonyme sur l’autre forge fermée', () => {
   const client = loadClient()
   const main = client.registrations.find((entry) => entry.opts.name === 'main')
   const repo = 'equipe/projet'

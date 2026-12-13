@@ -90,6 +90,6 @@ export const CASES = [
       writeFileSync(path, original.replace('const dormant = byState.dormant', 'const dormant = 0'))
       return () => writeFileSync(path, original)
     },
-    check: ['--test', '--test-name-pattern=顶部四个计数必须加得上总数', 'test/client.test.mjs'],
+    check: ['--test', '--test-name-pattern=Les quatre compteurs du haut', 'test/client.test.mjs'],
   },
 ]

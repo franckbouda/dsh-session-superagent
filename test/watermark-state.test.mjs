@@ -13,7 +13,7 @@ import {
 
 const AT = '2026-11-21T12:00:00.000Z'
 
-test('状态房：首次 observe 只建立该条基线，不产生交付或处置', () => {
+test('Salle d’état : le premier observe établit seulement la baseline de cette entrée, sans livraison ni traitement', () => {
   const empty = createWatermarkState()
   const next = observe(observe(empty, 'issue:1', 'h:one', { round: 1 }), 'issue:2', 20, { round: 2 })
   assert.equal(next.watermarkVersion, WATERMARK_V2)
@@ -24,18 +24,18 @@ test('状态房：首次 observe 只建立该条基线，不产生交付或处�
   assert.deepEqual(next.obs['issue:2'], {
     cursor: 20, delivered: null, handled: null, retries: 0, round: 2,
   })
-  assert.deepEqual(empty, { watermarkVersion: WATERMARK_V2, round: 0, obs: {} }, '不得原地修改输入')
+  assert.deepEqual(empty, { watermarkVersion: WATERMARK_V2, round: 0, obs: {} }, 'ne doit pas modifier l’entrée sur place')
 })
 
-test('状态房：普通 observe 不推进已有条目的基线，未列条目不会因此被吞', () => {
+test('Salle d’état : un observe ordinaire ne fait pas avancer la baseline d’une entrée existante ; les entrées non listées ne sont pas avalées pour autant', () => {
   const initial = observe(createWatermarkState(), 'issue:131', 'old', { round: 1 })
   const seenAgain = observe(initial, 'issue:131', 'new', { round: 2 })
-  assert.equal(seenAgain, initial, '未交付前重复看到新 cursor 不得吞掉它')
+  assert.equal(seenAgain, initial, 'voir à nouveau un nouveau cursor avant livraison ne doit pas l’avaler')
   assert.equal(seenAgain.obs['issue:131'].cursor, 'old')
   assert.equal(seenAgain.round, 1)
 })
 
-test('状态房：deliver 只写目标行，保留其他条目与各自重试计数', () => {
+test('Salle d’état : deliver n’écrit que la ligne cible, préserve les autres entrées et leurs comptes de retry respectifs', () => {
   let state = observe(createWatermarkState(), 'issue:7', 'a', { round: 1 })
   state = observe(state, 'issue:8', 'b', { round: 2 })
   const before8 = state.obs['issue:8']
@@ -47,7 +47,7 @@ test('状态房：deliver 只写目标行，保留其他条目与各自重试计
   assert.throws(() => deliver(state, 'issue:7', 'a', { round: 3 }), /round/)
 })
 
-test('状态房：同一 cursor 的重提累加次数，新内容重新计数', () => {
+test('Salle d’état : les repassements du même cursor additionnent les essais ; un nouveau contenu recommence le compte', () => {
   let state = observe(createWatermarkState(), 'issue:7', 'a', { round: 1 })
   state = deliver(state, 'issue:7', 'a', { round: 2, at: AT })
   state = deliver(state, 'issue:7', 'a', { round: 3, at: AT })
@@ -57,7 +57,7 @@ test('状态房：同一 cursor 的重提累加次数，新内容重新计数', 
   assert.equal(state.obs['issue:7'].cursor, 'b')
 })
 
-test('状态房：handle 对齐该条处置后的 cursor，自清自 ack，不动其他行', () => {
+test('Salle d’état : handle aligne le cursor après le traitement de cette entrée, s’auto-nettoie et auto-ack, sans toucher aux autres lignes', () => {
   let state = observe(createWatermarkState(), 'issue:7', 'before', { round: 1 })
   state = observe(state, 'issue:8', 'untouched', { round: 2 })
   state = deliver(state, 'issue:7', 'before', { round: 3, at: AT })
@@ -69,7 +69,7 @@ test('状态房：handle 对齐该条处置后的 cursor，自清自 ack，不�
   assert.deepEqual(state.obs['issue:8'], other)
 })
 
-test('状态房：行级合并让旧轮询快照输给新 ack，pending 不会复活', () => {
+test('Salle d’état : la fusion par ligne fait perdre l’ancien snapshot de sondage au profit du nouvel ack ; pending ne ressuscite pas', () => {
   let oldPoll = observe(createWatermarkState(), 'issue:7', 'old', { round: 1 })
   oldPoll = deliver(oldPoll, 'issue:7', 'old', { round: 2, at: AT })
   const acked = handle(oldPoll, 'issue:7', 'acked', { round: 3, at: AT })
@@ -79,7 +79,7 @@ test('状态房：行级合并让旧轮询快照输给新 ack，pending 不会�
   assert.equal(merged.round, 3)
 })
 
-test('状态房：ack #7 的合并不影响未 ack 的 #8', () => {
+test('Salle d’état : la fusion de l’ack #7 ne touche pas #8 non acké', () => {
   let stored = observe(createWatermarkState(), 'issue:7', 'a', { round: 1 })
   stored = observe(stored, 'issue:8', 'b', { round: 2 })
   stored = handle(stored, 'issue:7', 'ack-a', { round: 3, at: AT })
@@ -92,7 +92,7 @@ test('状态房：ack #7 的合并不影响未 ack 的 #8', () => {
   assert.equal(merged.round, 4)
 })
 
-test('状态房：同轮冲突仍保留 handle，且 delivered/handled 各自单调', () => {
+test('Salle d’état : en conflit de même round, handle est conservé et delivered/handled restent chacun monotones', () => {
   const base = observe(createWatermarkState(), 'issue:7', 'a', { round: 1 })
   const delivered = deliver(base, 'issue:7', 'a', { round: 2, at: AT })
   const handled = handle(base, 'issue:7', 'ack', { round: 2, at: AT })
@@ -102,7 +102,7 @@ test('状态房：同轮冲突仍保留 handle，且 delivered/handled 各自单
   assert.equal(merged.obs['issue:7'].cursor, 'ack')
 })
 
-test('状态房：同 round 两个 deliver 合并后行 cursor 与 delivered 一致', () => {
+test('Salle d’état : deux deliver de même round fusionnés — le cursor de la ligne reste cohérent avec delivered', () => {
   const base = observe(createWatermarkState(), 'issue:7', 'base', { round: 1 })
   const left = deliver(base, 'issue:7', 'left', { round: 2, at: '2026-11-21T00:20:00Z' })
   const right = deliver(base, 'issue:7', 'right', { round: 2, at: '2026-11-21T00:10:00Z' })
@@ -110,7 +110,7 @@ test('状态房：同 round 两个 deliver 合并后行 cursor 与 delivered 一
   assert.equal(merged.obs['issue:7'].cursor, merged.obs['issue:7'].delivered.cursor)
 })
 
-test('状态房：同轮 deliver 与 legacy observe 合并后不得同时 undelivered', async () => {
+test('Salle d’état : deliver et observe legacy de même round fusionnés — la ligne ne doit pas rester undelivered', async () => {
   const { migrateV1Watermark } = await import('../lib/rooms/watermark-state.js')
   const legacy = migrateV1Watermark({ kind: 'issue', seen: { 7: 'old' }, pending: { 7: { tries: 0 } } })
   const deliveredState = deliver(legacy, 'issue:7', 'h:a', { round: 2 })
@@ -120,7 +120,7 @@ test('状态房：同轮 deliver 与 legacy observe 合并后不得同时 undeli
   assert.equal(merged.obs['issue:7'].undelivered, undefined)
 })
 
-test('状态房：v1 seen/pending/acked 迁移保留含义，幂等且不改输入', () => {
+test('Salle d’état : la migration v1 seen/pending/acked préserve le sens, est idempotente et ne modifie pas l’entrée', () => {
   const legacy = {
     repo: 'o/r', kind: 'issue',
     seen: { 7: '2026-11-20T01:00:00Z', 8: '2026-11-20T02:00:00Z' },
@@ -139,7 +139,7 @@ test('状态房：v1 seen/pending/acked 迁移保留含义，幂等且不改输�
   assert.throws(() => migrateV1Watermark({ watermarkVersion: WATERMARK_V2 + 1 }), /newer/)
 })
 
-test('状态房：legacy 第一次 v2 observe 对齐当前 cursor，但不丢旧 pending', () => {
+test('Salle d’état : le premier observe v2 d’une ligne legacy aligne le cursor courant, sans perdre l’ancien pending', () => {
   const migrated = migrateV1Watermark({
     kind: 'issue', seen: { 7: 'old' }, pending: { 7: { at: AT, tries: 1 } },
   })
@@ -151,7 +151,7 @@ test('状态房：legacy 第一次 v2 observe 对齐当前 cursor，但不丢旧
   assert.equal(aligned.obs['issue:7'].retries, 1)
 })
 
-test('状态房：随机事件序列满足行轮次与合并不变式', () => {
+test('Salle d’état : les séquences d’événements aléatoires respectent les invariants de round par ligne et de fusion', () => {
   let state = createWatermarkState()
   let seed = 42
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0x100000000 }
@@ -179,51 +179,51 @@ test('状态房：随机事件序列满足行轮次与合并不变式', () => {
   }
 })
 
-test('状态房：已 ack 的 cursor 不再记录重复投递（自唤醒的写入端防线）', () => {
+test('Salle d’état : un cursor déjà acké n’enregistre plus les livraisons en double (défense côté écriture contre l’auto-réveil)', () => {
   let state = observe(createWatermarkState(), 'issue:7', 'C', { round: 1 })
   state = deliver(state, 'issue:7', 'C', { round: 2, at: AT })
   state = handle(state, 'issue:7', 'C', { round: 3, at: AT })
   const before = JSON.stringify(state.obs['issue:7'])
   const after = deliver(state, 'issue:7', 'C', { round: 4, at: AT })
-  assert.equal(JSON.stringify(after.obs['issue:7']), before, '★ 同 cursor 的重复投递必须被丢弃，不得把 delivered.round 顶高')
+  assert.equal(JSON.stringify(after.obs['issue:7']), before, '★ la livraison en double du même cursor doit être jetée ; delivered.round ne doit pas être poussé')
 })
 
-test('状态房：ack 时把指向同一 cursor 的 delivered 收敛掉', () => {
+test('Salle d’état : à l’ack, fait converger delivered qui pointe le même cursor', () => {
   let state = observe(createWatermarkState(), 'issue:7', 'C', { round: 1 })
   state = deliver(state, 'issue:7', 'C', { round: 2, at: AT })
   state = handle(state, 'issue:7', 'C', { round: 3, at: AT })
-  assert.equal(state.obs['issue:7'].delivered, undefined, '★ 已处置的同版本不得再留「已投递未处置」')
+  assert.equal(state.obs['issue:7'].delivered, undefined, '★ une même version déjà traitée ne doit plus laisser « livré non traité »')
 })
 
-test('状态房：legacy 行 handled + undelivered 必须收敛，不能永久 fresh（对抗审计打穿的硬伤）', () => {
-  // ⚠️ 这条用例补的是「既有测试的选择性盲区」：下面那条「同轮 deliver 与 legacy observe
-  // 合并后不得同时 undelivered」的 fixture **没有 handled**，正好绕开了 deliver() 的早退分支。
+test('Salle d’état : une ligne legacy handled + undelivered doit converger, sans rester fresh pour toujours (la blessure profonde qui a percé l’audit adversarial)', () => {
+  // ⚠️ Ce cas comble « l’angle mort sélectif des tests existants » : la fixture du cas « deliver et observe legacy de même round
+  // fusionnés — la ligne ne doit pas rester undelivered » ci-dessous **n’a pas de handled**, ce qui contourne précisément la branche de sortie anticipée de deliver().
   //
-  // 打穿的形状：v1→v2 迁移产出的 legacy 行（historically ack 过）同时带着 undelivered。
-  // 而 undelivered 是决策端的「必唤醒」标记（decideWatermark 在 handled 判定**之前**
-  // 就把它归进 fresh）。旧早退写法 `if (handled.cursor === position) return state` 会：
-  //   决策端永远 fresh → 写入端永远早退 → delivered 永不写、retries 恒 0、undelivered 永不清
-  //   ⇒ 每轮都唤醒、连 maxRetries 都拦不住 —— 与用户报的「自己叫醒自己」同一个症状。
+  // La forme qui a percé : une ligne legacy produite par la migration v1→v2 (déjà ackée historiquement) qui porte en même temps undelivered.
+  // Or undelivered est la marque « réveil obligatoire » du côté décision (decideWatermark la classe dans fresh
+  // **avant** le jugement handled). L’ancienne sortie anticipée `if (handled.cursor === position) return state` faisait :
+  //   côté décision fresh pour toujours → côté écriture en sortie anticipée pour toujours → delivered jamais écrit, retries constamment à 0, undelivered jamais effacé
+  //   ⇒ réveil à chaque cycle, même maxRetries n’arrête pas — le même symptôme que « s’appeler soi-même » signalé par l’utilisateur.
   let state = observe(createWatermarkState(), 'issue:7', 'C', { round: 1 })
   state = handle(state, 'issue:7', 'C', { round: 2, at: AT })
-  // 模拟迁移遗留：handled 与 undelivered 同时存在（lib/index.js 的 legacy 分支 + migrateV1Watermark）
+  // simuler un reliquat de migration : handled et undelivered présents en même temps (branche legacy de lib/index.js + migrateV1Watermark)
   state = { ...state, obs: { ...state.obs, 'issue:7': { ...state.obs['issue:7'], undelivered: true } } }
 
-  // 投递一次：即使 handled 同 cursor，也必须把那个一次性标记清掉
+  // livrer une fois : même si handled a le même cursor, cette marque jetable doit être effacée
   const after = deliver(state, 'issue:7', 'C', { round: 3, at: AT })
-  assert.equal(after.obs['issue:7'].undelivered, undefined, '★ 投递后 undelivered 必须消失，否则决策端永远 fresh')
-  // delivered 可能是 null（行初始形状）或 undefined（被 handle 删掉），只要不是「新投递对象」即可
-  assert.equal(after.obs['issue:7'].delivered ?? null, null, '★ 仍不得记录重复投递（不顶高 delivered）')
-  assert.equal(JSON.stringify(after.obs['issue:7'].handled), JSON.stringify(state.obs['issue:7'].handled), '★ handled 不得被改动')
+  assert.equal(after.obs['issue:7'].undelivered, undefined, '★ après la livraison, undelivered doit disparaître, sinon le côté décision reste fresh pour toujours')
+  // delivered peut être null (forme initiale de la ligne) ou undefined (supprimé par handle) ; l’essentiel n’est pas un « objet de nouvelle livraison »
+  assert.equal(after.obs['issue:7'].delivered ?? null, null, '★ ne pas enregistrer davantage de livraison en double (ne pas pousser delivered)')
+  assert.equal(JSON.stringify(after.obs['issue:7'].handled), JSON.stringify(state.obs['issue:7'].handled), '★ handled ne doit pas être modifié')
 
-  // 再投一次：这次没有 undelivered 了，必须走「原样返回」的快路径（连对象都不换）
+  // livrer une fois de plus : cette fois il n’y a plus d’undelivered ; doit emprunter le chemin rapide « retour tel quel » (sans même changer d’objet)
   const again = deliver(after, 'issue:7', 'C', { round: 4, at: AT })
-  assert.equal(again, after, '★ 已收敛的行再次投递应当原样返回（不再无谓写状态）')
+  assert.equal(again, after, '★ une ligne déjà convergente repassée doit être retournée telle quelle (plus d’écriture d’état inutile)')
 })
 
-test('状态房：迁移直接产出的 handled + undelivered 组合也能收敛（不依赖时间戳运气）', () => {
-  // 审计给的更硬变体：v1 状态 pending + lastAcked 会让 migrateV1Watermark 自己就产出
-  // 「handled + undelivered」—— 不需要「seen 早于 updated_at」那种时间戳条件。
+test('Salle d’état : la combinaison handled + undelivered produite directement par la migration converge aussi (sans dépendre de la chance des horodatages)', () => {
+  // Variante plus dure fournie par l’audit : un état v1 avec pending + lastAcked fait que migrateV1Watermark produit lui-même
+  // « handled + undelivered » — sans condition d’horodatage du type « seen antérieur à updated_at ».
   const migrated = migrateV1Watermark({
     v: 1,
     seen: { 5: 'old-cursor' },
@@ -231,9 +231,9 @@ test('状态房：迁移直接产出的 handled + undelivered 组合也能收敛
     lastAcked: { numbers: ['5'] },
   })
   const row = migrated.obs['issue:5']
-  assert.ok(row, '迁移后应当有 issue:5 这一行')
-  assert.ok(row.handled, '迁移应保留「已 ack」含义')
-  assert.equal(row.undelivered, true, '迁移应保留「待投递」含义（正是打穿的前置条件）')
+  assert.ok(row, 'la ligne issue:5 doit exister après migration')
+  assert.ok(row.handled, 'la migration doit préserver le sens « déjà acké »')
+  assert.equal(row.undelivered, true, 'la migration doit préserver le sens « en attente de livraison » (c’est précisément la condition préalable qui a permis de percer)')
   const after = deliver(migrated, 'issue:5', row.cursor, { round: 9, at: AT })
-  assert.equal(after.obs['issue:5'].undelivered, undefined, '★ 投递后必须收敛，否则该行永久 fresh')
+  assert.equal(after.obs['issue:5'].undelivered, undefined, '★ après la livraison, il doit converger, sinon la ligne reste fresh pour toujours')
 })

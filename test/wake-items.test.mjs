@@ -1,8 +1,10 @@
-// 弹层要显示「最近唤醒的是哪一条」（仓库 → 编号 + 标题 + 类型 + 时间）。
+// Le popover doit afficher « quel élément a été réveillé en dernier » (dépôt → numéro + titre + type + heure).
 //
-// 数据来自 entry.lastWakeItem：唤醒**真的发出去之后**才记，失败保留上一批 ——
-// 不能把「没发出去」说成「处理过」。本用例走真实发送路径（pollWithItems）。
-// 只记一条（listed[0]，batchFresh 已按优先级降序）；条数交给 lastWakeCount。
+// Les données viennent de entry.lastWakeItem : le réveil n’est enregistré qu’**après un
+// envoi réellement effectué** ; en cas d’échec, le lot précédent est conservé — on ne doit
+// pas présenter du « non envoyé » comme du « traité ». Ce cas passe par le chemin d’envoi
+// réel (pollWithItems). Un seul élément est enregistré (listed[0], batchFresh étant déjà
+// trié par priorité décroissante) ; le nombre est laissé à lastWakeCount.
 import assert from 'node:assert/strict'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import test from 'node:test'
@@ -41,7 +43,7 @@ const makeEntry = (id = 'o/r#s1', extra = {}) => ({
   ...extra,
 })
 
-/** pollWithItems 会回读盘上条目（暂停/删除判断），所以测试条目必须先落盘。 */
+/** pollWithItems relit les entrées sur disque (détection pause/suppression) : les entrées de test doivent donc d’abord être persistées. */
 function persist(entry) {
   const state = __test.readState()
   state.watchers = state.watchers || {}
@@ -64,12 +66,12 @@ const issue = (n, extra = {}) => ({
   ...extra,
 })
 
-test('唤醒发出后记下优先级最高的那一条（不是整批，更不是末尾一条）', async () => {
-  // 客户问的是「现在轮到哪一条」。batchFresh 按优先级降序，头部才是正在处理的。
+test('Après l’envoi du réveil, enregistrer l’élément de priorité la plus élevée (pas tout le lot, et encore moins le dernier)', async () => {
+  // Ce que le client demande, c’est « quel élément est en cours maintenant ». batchFresh est trié par priorité décroissante : la tête est celle en cours de traitement.
   const sent = []
   const ctx = makeCtx({ status: 'idle', followup: (msg) => sent.push(msg) })
   apply(ctx)
-  // batchLimit=10，一次涌进 12 条：reopened 的那条优先级最高（priorityScore +100）
+  // batchLimit=10, 12 éléments d’un coup : celui « reopened » a la priorité la plus élevée (priorityScore +100)
   const items = [
     issue(100, { title: '登录页 500', state_reason: 'reopened' }),
     ...Array.from({ length: 11 }, (_, i) => issue(101 + i, { title: '标题 ' + (101 + i) })),
@@ -78,32 +80,32 @@ test('唤醒发出后记下优先级最高的那一条（不是整批，更不�
   await __test.pollWithItems(ctx, entry, 60000, parsed(items))
   await wait(80)
 
-  assert.equal(sent.length, 1, '应真的发出去一次（否则记什么都是假的）')
-  assert.equal(entry.lastWakeCount, 12, '本轮新增 12 条：弹层「等 N 条」读的是这个，不是数组长度')
+  assert.equal(sent.length, 1, 'Doit réellement être envoyé une fois (sinon tout enregistrement est faux)')
+  assert.equal(entry.lastWakeCount, 12, '12 nouveaux éléments ce tour : le popover lit cette valeur pour « N éléments au total », pas la longueur du tableau')
   assert.deepEqual(entry.lastWakeItem, { number: '100', title: '登录页 500', kind: 'issue' },
-    '只记优先级最高的一条（取末尾会把 #110 报成「正在处理」）')
-  assert.equal(entry.lastWakeItems, undefined, '不再落整批数组：20 条守会把 /state 顶过 50KB 门禁')
+    'Seul l’élément de priorité la plus élevée est enregistré (prendre la queue ferait passer #110 pour « en cours de traitement »)')
+  assert.equal(entry.lastWakeItems, undefined, 'Le tableau complet du lot n’est plus persisté : 20 veilleuses feraient dépasser à /state la barrière des 50 Ko')
 })
 
-test('标题按码点截断，不会切出半个 emoji', async () => {
+test('Le titre est tronqué par point de code, sans couper un emoji en deux', async () => {
   const ctx = makeCtx({ status: 'idle', followup: () => {} })
   apply(ctx)
   const longEntry = persist(makeEntry('o/long#s1'))
   await __test.pollWithItems(ctx, longEntry, 60000, parsed([issue(7, { title: 'x'.repeat(500) })]))
   await wait(80)
-  assert.equal(longEntry.lastWakeItem.title.length, 60, '标题截到 60 字')
+  assert.equal(longEntry.lastWakeItem.title.length, 60, 'Le titre est tronqué à 60 caractères')
 
-  // 59 个 ASCII + 1 个 emoji（2 个 UTF-16 单元）：按 UTF-16 截 60 会剩下孤立高位代理，
-  // 渲染出来是 �（客户看到的是乱码，不是标题）
+  // 59 ASCII + 1 emoji (2 unités UTF-16) : tronquer à 60 en UTF-16 laisserait un surrogate
+  // haut isolé, rendu comme � (le client voit du texte corrompu, pas un titre)
   const emojiEntry = persist(makeEntry('o/emoji#s1'))
   await __test.pollWithItems(ctx, emojiEntry, 60000, parsed([issue(8, { title: 'x'.repeat(59) + '😀' })]))
   await wait(80)
   const title = emojiEntry.lastWakeItem.title
-  assert.equal(Array.from(title).length, 60, '按码点截到 60：' + title.length)
-  assert.ok(title.endsWith('😀'), 'emoji 不能被切成半个') 
+  assert.equal(Array.from(title).length, 60, 'Tronqué à 60 par point de code : ' + title.length)
+  assert.ok(title.endsWith('😀'), 'L’emoji ne doit pas être coupé en deux') 
 })
 
-test('发送真失败时保留上一批（不能把没发出去的说成处理过）', async () => {
+test('En cas d’échec réel de l’envoi, conserver le lot précédent (ne pas présenter du non-envoi comme du traité)', async () => {
   const okCtx = makeCtx({ status: 'idle', followup: () => {} })
   apply(okCtx)
   const entry = persist(makeEntry('o/fail#s1'))
@@ -112,9 +114,10 @@ test('发送真失败时保留上一批（不能把没发出去的说成处理�
   const firstBatch = entry.lastWakeItem
   assert.deepEqual(firstBatch, { number: '20', title: '上一批', kind: 'issue' })
 
-  // 第二次真的发失败：followup 抛错（status 仍 idle —— 若写成 running，decideWake 会提前
-  // return，wakeMerged 的失败回调根本不执行，这条用例就成了假阳性）
-  const failCtx = makeCtx({ status: 'idle', followup: () => { throw new Error('gh: HTTP 502（网关）') } })
+  // Deuxième envoi réellement en échec : followup lève une erreur (status reste idle — s’il
+  // était écrit running, decideWake ferait un return anticipé, le callback d’échec de
+  // wakeMerged ne s’exécuterait pas du tout et ce cas deviendrait un faux positif)
+  const failCtx = makeCtx({ status: 'idle', followup: () => { throw new Error('gh: HTTP 502 (passerelle)') } })
   apply(failCtx)
   await __test.pollWithItems(failCtx, entry, 60000, parsed([
     issue(21, { title: '新的那批 1', updated_at: new Date(Date.now() + 60000).toISOString() }),
@@ -123,16 +126,18 @@ test('发送真失败时保留上一批（不能把没发出去的说成处理�
   ]))
   await wait(80)
 
-  assert.deepEqual(entry.lastWakeItem, firstBatch, '失败那一轮不能覆盖上一批')
-  assert.equal(String(entry.lastWake).indexOf('failed'), 0, '失败要如实记：' + entry.lastWake)
-  // 两轮条数必须不同（1 vs 3）：上一版用例让成功/失败各 1 条，count 被失败批次
-  // 覆盖也看不出来 —— 那正是外部 review 指出的「手工保持一致掩盖真实先后两轮」。
-  assert.equal(entry.lastWakeCount, 1, '条数跟着 lastWakeItem 一起保留上一批（失败批次不覆盖）')
+  assert.deepEqual(entry.lastWakeItem, firstBatch, 'Le tour en échec ne doit pas écraser le lot précédent')
+  assert.equal(String(entry.lastWake).indexOf('failed'), 0, 'L’échec doit être consigné fidèlement : ' + entry.lastWake)
+  // Les deux tours doivent avoir des nombres différents (1 contre 3) : la version précédente du
+  // cas mettait 1 élément pour le succès et 1 pour l’échec ; on ne voyait pas le count être
+  // écrasé par le lot en échec — c’est exactement ce que la revue externe a pointé : « une
+  // cohérence maintenue à la main masquait les deux tours réels, dans l’ordre ».
+  assert.equal(entry.lastWakeCount, 1, 'Le nombre conserve le lot précédent avec lastWakeItem (le lot en échec n’écrase pas)')
 })
 
-test('没唤醒过时是 null（老状态文件 / 新条目），客户端据此不渲染', async () => {
+test('Null tant qu’aucun réveil n’a eu lieu (ancien fichier d’état / nouvelle entrée) ; le client ne rend rien d’après cette valeur', async () => {
   const entry = persist(makeEntry('o/never#s1'))
   const state = __test.readState()
-  assert.equal(state.watchers['o/never#s1'].lastWakeItem, undefined, '新条目不该凭空有值')
+  assert.equal(state.watchers['o/never#s1'].lastWakeItem, undefined, 'Une nouvelle entrée ne doit pas avoir une valeur qui sort de nulle part')
   assert.equal(entry.lastWakeItem, undefined)
 })

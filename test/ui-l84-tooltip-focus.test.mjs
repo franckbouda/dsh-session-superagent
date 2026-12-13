@@ -7,21 +7,21 @@ const start = source.indexOf('const HostTooltip =')
 const end = source.indexOf('const createToastState', start)
 const tooltip = source.slice(start, end)
 
-test('主面板 Tooltip scroll-close 与适配层一样保留 trigger 焦点', () => {
-  assert.ok(start > 0 && end > start, '找不到 HostTooltip')
+test('la Tooltip du panneau principal préserve le focus du trigger comme la couche d’adaptation', () => {
+  assert.ok(start > 0 && end > start, 'HostTooltip introuvable')
   for (const expected of [
     'triggerNodeRef', 'restoreFocusRef', 'document.activeElement',
     'triggerNode.contains(activeElement)', 'focus({ preventScroll: true })',
     'triggerRef: triggerNodeRef',
   ]) {
-    assert.ok(tooltip.includes(expected), '主面板缺少焦点保留逻辑：' + expected)
+    assert.ok(tooltip.includes(expected), 'le panneau principal n’a pas la logique de préservation du focus : ' + expected)
   }
-  assert.ok(tooltip.includes('[remountKey]'), '焦点恢复 effect 必须跟随 remountKey')
+  assert.ok(tooltip.includes('[remountKey]'), 'l’effect de restauration du focus doit suivre remountKey')
 })
 
-test('TooltipTrigger 合并 DSH ref 与适配 ref，不吞掉任一引用', () => {
+test('TooltipTrigger fusionne la ref DSH et la ref d’adaptation sans avaler l’une ni l’autre', () => {
   assert.ok(source.includes('const setTriggerRefs = (node) =>'))
   assert.ok(source.includes('if (triggerRef) triggerRef.current = node'))
-  assert.ok(source.includes("typeof ref === 'function'"), '必须兼容 callback ref')
-  assert.ok(source.includes("typeof ref === 'object'"), '必须兼容对象 ref')
+  assert.ok(source.includes("typeof ref === 'function'"), 'doit être compatible avec la callback ref')
+  assert.ok(source.includes("typeof ref === 'object'"), 'doit être compatible avec la ref objet')
 })

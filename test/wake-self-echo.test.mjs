@@ -1,12 +1,17 @@
-// 「自我回显」守卫（2026-12-01 用户现场：ack 之后我们还是被自己的评论叫醒）。
+// Garde « auto-écho » (2026-12-01, cas terrain utilisateur : après l’acquittement, on
+// était quand même réveillé par nos propres commentaires).
 //
-// 现场：处理完一个 issue 的动作是「回评 + 打标签」。若这两步的**顺序**是
-// 先 watch_ack、后 github 回评，那么评论数会变（2 → 3）⇒ `issueCursor()` 的
-// comments 计数变 ⇒ 指纹变 ⇒ handled.cursor ≠ 当前 cursor ⇒ 决策房判 fresh
-// ⇒ 立刻叫醒自己；醒来再评论一次 ⇒ 无限循环。
+// Cas terrain : le traitement d’une issue se termine par « réponse en commentaire +
+// étiquette ». Si l’**ordre** de ces deux étapes est watch_ack d’abord, réponse GitHub
+// ensuite, le nombre de commentaires change (2 → 3) ⇒ le compteur comments d’`issueCursor()`
+// change ⇒ l’empreinte change ⇒ handled.cursor ≠ curseur courant ⇒ la salle de décision
+// tranche fresh ⇒ elle nous réveille aussitôt ; réveillé, on commente encore ⇒ boucle
+// infinie.
 //
-// 判据：「最后一条评论的作者是本人」⇒ 当前版本就是我们处理完的版本，判 handled。
-// 反向：最后一条是对方 ⇒ 正常唤醒；查不到评论 ⇒ 保持唤醒（宁可多叫一次，不静默）。
+// Critère : « l’auteur du dernier commentaire est nous-mêmes » ⇒ la version courante est
+// celle qu’on a traitée, verdict handled. Inverse : le dernier est de l’autre ⇒ réveil
+// normal ; commentaires introuvables ⇒ réveil conservé (mieux vaut un réveil de trop que
+// le silence).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -83,7 +88,7 @@ function captureWake(sent) {
   }
 }
 
-/** 一条「已处置」的 obs 行：delivered 与 handled 都对齐到 ack 那一刻的 cursor。 */
+/** Une ligne obs « traitée » : delivered et handled sont tous deux alignés sur le curseur du moment de l’acquittement. */
 function handledRow(cursor, round = 2) {
   return {
     cursor,
@@ -94,7 +99,7 @@ function handledRow(cursor, round = 2) {
   }
 }
 
-/** 注入一个假的「拉最后评论」：只给第一条打 lastComment。 */
+/** Injecte un faux « récupère le dernier commentaire » : ne pose lastComment que sur le premier élément. */
 function fakeLastComment(info) {
   const calls = []
   const fn = async (repo, items) => {
@@ -105,13 +110,13 @@ function fakeLastComment(info) {
   return fn
 }
 
-test('已 ack 后我们自己又回评：不唤醒（这就是「被自己的评论叫醒」）', async () => {
+test('Après l’acquittement, nous répondons nous-mêmes en commentaire : pas de réveil (c’est exactement « être réveillé par ses propres commentaires »)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
-  // ack 那一刻：comments=2
+  // Au moment de l’acquittement : comments=2
   const before = issue(9, { comments: 2 })
-  // 现在：我们又回了一评 → comments=3，最后一条作者是本人
+  // Maintenant : nous avons répondu à notre tour → comments=3, l’auteur du dernier commentaire est nous-mêmes
   const after = issue(9, { comments: 3, updated_at: '2026-12-01T01:00:00Z' })
   const entry = makeEntry('o/echo1#s1', {
     obs: { 'issue:9': handledRow(issueCursor(before, { ackLabel: DEFAULT_ACK_LABEL })) },
@@ -123,9 +128,9 @@ test('已 ack 后我们自己又回评：不唤醒（这就是「被自己的评
   })
   await wait(30)
 
-  assert.equal(sent.length, 0, '自己的回评不许把自己叫醒：' + (sent[0] || ''))
-  assert.equal(lastComment.calls.length, 1, '应该查一次最后一条评论')
-  assert.equal(entry.filterCounts['已 ack'], 1, '仍然要记账')
+  assert.equal(sent.length, 0, 'Notre propre réponse en commentaire ne doit pas nous réveiller : ' + (sent[0] || ''))
+  assert.equal(lastComment.calls.length, 1, 'Le dernier commentaire doit être sondé une fois')
+  assert.equal(entry.filterCounts['已 ack'], 1, 'La comptabilisation doit quand même avoir lieu')
 })
 
 const oldSelf = { self: true, at: '2026-11-30T23:00:00Z' }
@@ -161,7 +166,7 @@ for (const [index, [name, previous, changes, lastComment]] of metadataChanges.en
   })
 }
 
-test('反向：对方回评时照常唤醒（不能被守卫吞掉）', async () => {
+test('Inverse : quand l’autre répond en commentaire, réveil normal (la garde ne doit pas l’avaler)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -176,10 +181,10 @@ test('反向：对方回评时照常唤醒（不能被守卫吞掉）', async ()
   })
   await wait(30)
 
-  assert.equal(sent.length, 1, '对方回评必须唤醒（ack 不是话题终结）')
+  assert.equal(sent.length, 1, 'La réponse de l’autre doit réveiller (l’acquittement ne met pas fin à la discussion)')
 })
 
-test('反向：查不到最后评论时保持唤醒（宁可多叫一次，不静默）', async () => {
+test('Inverse : si le dernier commentaire est introuvable, le réveil est conservé (mieux vaut un réveil de trop que le silence)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -188,7 +193,7 @@ test('反向：查不到最后评论时保持唤醒（宁可多叫一次，不�
   const entry = makeEntry('o/echo3#s1', {
     obs: { 'issue:9': handledRow(issueCursor(before, { ackLabel: DEFAULT_ACK_LABEL })) },
   })
-  // info=null → 不写 lastComment（探针失败 / 无权限的形状）
+  // info=null → pas d’écriture de lastComment (forme d’une sonde en échec / sans permission)
   const probe = fakeLastComment(null)
 
   await __test.pollWithItems(ctx, entry, 60000, parsed([after]), null, {
@@ -196,22 +201,29 @@ test('反向：查不到最后评论时保持唤醒（宁可多叫一次，不�
   })
   await wait(30)
 
-  assert.equal(sent.length, 1, '探测失败不能变成静默丢消息')
+  assert.equal(sent.length, 1, 'Un échec de sonde ne doit pas devenir une perte de message silencieuse')
 })
 
-test('未 ack（只有 delivered）时自己的回评也不唤醒', async () => {
+test('Sans acquittement (delivered seulement), notre propre réponse en commentaire ne réveille pas non plus', async () => {
   /**
-   * ⚠ **本条是 2026-12-06 语义翻转，不是放宽断言。**
+   * ⚠ **Ce cas est un renversement sémantique du 2026-12-06, pas un relâchement
+   * d’assertion.**
    *
-   * 2.0.8 时这里断言的是「必须唤醒 1 次」，理由是「守卫只看 handled：没有 ack 就说明没表态
-   * 处理完」。真机否掉了这个前提：最常见的顺序是**先回评、后 ack**（甚至忘 ack），
-   * 于是 `handled` 为 null 的行完全绕过守卫，形成「我留言 → 唤醒 → 我又留言 → 再唤醒」
-   * 的死循环（真机三个样本见文件末尾注释）。
+   * En 2.0.8, on assertait ici « doit réveiller 1 fois », au motif que « la garde ne
+   * regarde que handled : pas d’acquittement = pas de marquage comme traité ». Le terrain
+   * a démenti cette prémisse : l’ordre le plus courant est **répondre d’abord, ne
+   * s’occuper de l’acquittement que plus tard** (l’acquittement est même parfois oublié),
+   * si bien que les lignes dont `handled` est null contournaient totalement la garde,
+   * formant la boucle mortelle « je commente → réveil → je recommente → nouveau réveil »
+   * (trois échantillons terrain en commentaire de fin de fichier).
    *
-   * 判据改了：**这一版的变化是我们自己写的 ⇒ 不是新动态**，与 ack 与否无关。
-   * 本条原本还想保住的「我们自己更新 issue 正文不能被静默」由另一条覆盖：
-   * 最后一条评论**是对方**时一律照常唤醒（见下方「对方评论区最新 → 照常唤醒」）。
-   * 断言条数从 1 条变成 3 条，强度是提高的。
+   * Le critère a changé : **si le changement de cette version est écrit par nous-mêmes ⇒
+   * ce n’est pas une nouvelle activité**, indépendamment de l’acquittement. Ce que ce cas
+   * voulait encore protéger — « notre propre mise à jour du corps d’une issue ne doit pas
+   * être silencieuse » — est couvert par un autre cas : quand le dernier commentaire est
+   * **de l’autre**, réveil normal systématique (voir plus bas « dernier commentaire de
+   * l’autre → réveil normal »). Le nombre d’assertions passe de 1 à 3 : la rigueur est
+   * accrue.
    */
   const sent = []
   const ctx = makeCtx()
@@ -236,31 +248,37 @@ test('未 ack（只有 delivered）时自己的回评也不唤醒', async () => 
   })
   await wait(30)
 
-  assert.equal(sent.length, 0, '没有 handled 也要走守卫：自己的回评不是新动态')
-  assert.equal(entry.obs['issue:9'].delivered.cursor, deliveredCursor, 'delivered 不许被改写')
-  assert.equal(entry.obs['issue:9'].handled, null, '不许伪装成 handled')
+  assert.equal(sent.length, 0, 'Même sans handled, la garde s’applique : notre propre réponse n’est pas une nouvelle activité')
+  assert.equal(entry.obs['issue:9'].delivered.cursor, deliveredCursor, 'delivered ne doit pas être réécrit')
+  assert.equal(entry.obs['issue:9'].handled, null, 'Ne doit pas se faire passer pour handled')
 })
 // ─────────────────────────────────────────────────────────────────────────────
-// 2026-12-06 真机缺陷：守卫只覆盖「已 ack」的行，**只投递未 ack** 的行完全绕过。
+// Défaut terrain du 2026-12-06 : la garde ne couvrait que les lignes « déjà acquittées »,
+// les lignes « délivrées sans acquittement » la contournaient totalement.
 //
-// 真机状态（~/.dsh/state/session-superagent/watchers.json）：
+// État terrain (~/.dsh/state/session-superagent/watchers.json) :
 //   magpie-monkeycode issue:10  delivered=r6  handled=null  retries=1
 //   magpie-croli     issue:4    delivered=r10 handled=null  retries=1
 //   magpie-croli     issue:9    delivered=r3  handled=null  retries=1
-// 这三行的最后一条评论作者全是本人（MYCF711），即「我们先被叫醒、回评、但还没 ack」——
-// 正是最常见的处理顺序。守卫在这里 `continue` 掉，于是 comments 计数一变就又判 fresh，
-// 形成「我留言 → 唤醒 → 我又留言 → 再唤醒」的循环（用户 2026-12-06 报的现场）。
+// Sur ces trois lignes, l’auteur du dernier commentaire est nous-mêmes (MYCF711) : « on a
+// d’abord été réveillés, on a répondu, mais on n’a pas encore acquitté » — l’ordre de
+// traitement le plus courant. La garde faisait ici `continue`, si bien qu’au moindre
+// changement du compteur comments, la ligne repassait fresh, formant la boucle « je
+// commente → réveil → je recommente → nouveau réveil » (cas signalé par l’utilisateur le
+// 2026-12-06).
 //
-// 判据不变（内容的最新变化是我们自己写的 ⇒ 不构成新动态），只是把作用域从
-// 「已处置的行」扩到「已经告诉过会话的行」：有 handled 用 handled 位置对齐，
-// 只有 delivered 则本轮判 unchanged（决策房见 `selfEcho` 输入）。
-// 不变式 I4 仍然优先：`undelivered`（v1 迁移遗留、从未交付）一律照常唤醒。
+// Le critère ne change pas (le dernier changement de contenu est écrit par nous-mêmes ⇒
+// ce n’est pas une nouvelle activité) ; seule la portée s’étend des « lignes traitées »
+// aux « lignes déjà annoncées à la session » : avec handled, alignement sur la position
+// handled ; avec delivered seulement, verdict unchanged pour ce tour (la salle de décision
+// voit l’entrée `selfEcho`). L’invariant I4 reste prioritaire : `undelivered` (vestige
+// de la migration v1, jamais délivré) est toujours réveillé normalement.
 
-test('真机形态：只 delivered 未 ack 时自己的回评也不唤醒（monkeycode#10 复现）', async () => {
+test('Forme terrain : delivered seul, sans acquittement, notre propre réponse ne réveille pas non plus (reproduction de monkeycode#10)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
-  // 投递那一刻：comments=1（对方那条），我们还没 ack
+  // Au moment de la délivrance : comments=1 (celui de l’autre), nous n’avons pas encore acquitté
   const atDelivery = issue(10, { labels: [], comments: 1 })
   const deliveredCursor = issueCursor(atDelivery, { ackLabel: DEFAULT_ACK_LABEL })
   const entry = makeEntry('o/echo5#s-deliv', {
@@ -275,7 +293,7 @@ test('真机形态：只 delivered 未 ack 时自己的回评也不唤醒（monk
       },
     },
   })
-  // 现在：我们自己回评了 → comments=2，最后一条作者是本人
+  // Maintenant : nous avons répondu nous-mêmes → comments=2, l’auteur du dernier commentaire est nous-mêmes
   const now = issue(10, { labels: [], comments: 2 })
 
   await __test.pollWithItems(ctx, entry, 60000, parsed([now]), null, {
@@ -283,15 +301,15 @@ test('真机形态：只 delivered 未 ack 时自己的回评也不唤醒（monk
   })
   await wait(30)
 
-  assert.equal(sent.length, 0, '只投递未 ack 时自己的回评不许叫醒自己：' + (sent[0] || ''))
-  // 不写状态：delivered / handled 原样保留（守卫只覆盖本轮内存里的 cursor）
-  assert.equal(entry.obs['issue:10'].delivered.cursor, deliveredCursor, 'delivered 不许被改写')
-  assert.equal(entry.obs['issue:10'].handled, null, '不许伪装成 handled')
-  // 可解释：跳过原因里能看到「自评」
-  assert.equal(entry.filterCounts['自评'], 1, '跳过原因要记账，用户才查得到「为什么没叫醒」')
+  assert.equal(sent.length, 0, 'Delivered seul sans acquittement, notre propre réponse ne doit pas nous réveiller : ' + (sent[0] || ''))
+  // Pas d’écriture d’état : delivered / handled sont conservés tels quels (la garde ne couvre que le curseur en mémoire pour ce tour)
+  assert.equal(entry.obs['issue:10'].delivered.cursor, deliveredCursor, 'delivered ne doit pas être réécrit')
+  assert.equal(entry.obs['issue:10'].handled, null, 'Ne doit pas se faire passer pour handled')
+  // Explicable : la raison d’exclusion « 自评 » (auto-évaluation) doit être visible
+  assert.equal(entry.filterCounts['自评'], 1, 'La raison d’exclusion doit être comptabilisée pour que l’utilisateur puisse comprendre « pourquoi pas de réveil »')
 })
 
-test('真机形态反向：只 delivered 未 ack 时对方评论区最新 → 照常唤醒', async () => {
+test('Forme terrain, inverse : delivered seul sans acquittement et dernier commentaire de l’autre → réveil normal', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -316,10 +334,10 @@ test('真机形态反向：只 delivered 未 ack 时对方评论区最新 → �
   })
   await wait(30)
 
-  assert.equal(sent.length, 1, '对方回评必须唤醒（守卫不许吞消息）')
+  assert.equal(sent.length, 1, 'La réponse de l’autre doit réveiller (la garde ne doit pas avaler le message)')
 })
 
-test('真机形态反向：只 delivered 未 ack 且探测失败 → 保持唤醒（宁可多叫一次）', async () => {
+test('Forme terrain, inverse : delivered seul sans acquittement et sonde en échec → réveil conservé (mieux vaut un réveil de trop)', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -344,40 +362,41 @@ test('真机形态反向：只 delivered 未 ack 且探测失败 → 保持唤�
   })
   await wait(30)
 
-  assert.equal(sent.length, 1, '探测失败不能变成静默丢消息')
+  assert.equal(sent.length, 1, 'Un échec de sonde ne doit pas devenir une perte de message silencieuse')
 })
 
-test('多轮序列：别人评论 → 我回复（不唤醒）→ 别人再评论（要唤醒）', async () => {
-  // 这是本次修复真正要保住的语义：只静默「自己是最后发言人」的那一轮，
-  // 绝不吞掉对方后续的评论。
+test('Séquence sur plusieurs tours : l’autre commente → je réponds (pas de réveil) → l’autre recommente (réveil requis)', async () => {
+  // C’est la sémantique que ce correctif doit vraiment préserver : ne silencie que le
+  // tour où « nous sommes le dernier intervenu », sans jamais avaler les commentaires
+  // suivants de l’autre.
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
   const entry = makeEntry('o/echo8#s-deliv4', { sessionId: 's-echo8', obs: {} })
 
-  // 第 1 轮：对方评论（comments=1）→ 报首次同步唤醒
+  // Tour 1 : commentaire de l’autre (comments=1) → réveil de première synchronisation annoncé
   await __test.pollWithItems(ctx, entry, 60000, parsed([issue(10, { labels: [], comments: 1 })]), null, {
     wake: captureWake(sent), fetchLastComments: fakeLastComment({ self: false }),
   })
   await wait(40)
-  assert.equal(sent.length, 1, '对方评论要唤醒')
+  assert.equal(sent.length, 1, 'Le commentaire de l’autre doit réveiller')
 
-  // 第 2 轮：我们回评（comments=1 → 2），最后一条是本人 → 不许唤醒
+  // Tour 2 : notre réponse (comments=1 → 2), le dernier est de nous → pas de réveil autorisé
   await __test.pollWithItems(ctx, entry, 60000, parsed([issue(10, { labels: [], comments: 2 })]), null, {
     wake: captureWake(sent), fetchLastComments: fakeLastComment({ self: true }),
   })
   await wait(40)
-  assert.equal(sent.length, 1, '我们自己回评那一轮不许再叫醒：' + (sent[1] || ''))
+  assert.equal(sent.length, 1, 'Le tour où nous répondons nous-mêmes ne doit plus réveiller : ' + (sent[1] || ''))
 
-  // 第 3 轮：对方又评论（comments=2 → 3）→ 必须唤醒
+  // Tour 3 : l’autre recommente (comments=2 → 3) → réveil obligatoire
   await __test.pollWithItems(ctx, entry, 60000, parsed([issue(10, { labels: [], comments: 3 })]), null, {
     wake: captureWake(sent), fetchLastComments: fakeLastComment({ self: false }),
   })
   await wait(40)
-  assert.equal(sent.length, 2, '对方再评论必须唤醒（不许被自评守卫吞掉）')
+  assert.equal(sent.length, 2, 'Le re-commentaire de l’autre doit réveiller (la garde d’auto-évaluation ne doit pas l’avaler)')
 })
 
-test('不变式 I4：undelivered（v1 迁移遗留、从未交付）时自己的回评仍要唤醒', async () => {
+test('Invariant I4 : undelivered (vestige de la migration v1, jamais délivré), notre propre réponse doit quand même réveiller', async () => {
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -390,7 +409,7 @@ test('不变式 I4：undelivered（v1 迁移遗留、从未交付）时自己的
         cursor,
         delivered: { cursor, round: 1, at: '2026-12-05T21:54:57.806Z' },
         handled: null,
-        retries: 1,
+        retries: 0,
         round: 1,
         undelivered: true,
       },
@@ -402,13 +421,15 @@ test('不变式 I4：undelivered（v1 迁移遗留、从未交付）时自己的
   })
   await wait(30)
 
-  assert.equal(sent.length, 1, 'undelivered 是「必唤醒」标记，自评守卫不得覆盖它')
+  assert.equal(sent.length, 1, 'undelivered est un marqueur « réveil obligatoire » ; la garde d’auto-évaluation ne doit pas le remplacer')
 })
 
-test('批量探测按 10 条分组：请求数是 ceil(N/10)，不是 N（守卫作用域扩大后的上限）', async () => {
-  // buildCommentBatchQuery 的别名上限是 10。超了会「声明 10 个变量却传 N 个参数」
-  // ⇒ GraphQL 报错并退化成逐条 REST（N 次请求）。扩到「已投递未 ack」后
-  // 一个守的 obs 行可能全部进来（真机实测 14 行），所以必须分组。
+test('Sondage par lots groupé par 10 : le nombre de requêtes est ceil(N/10), pas N (plafond après l’élargissement de la portée de la garde)', async () => {
+  // Le plafond d’alias de buildCommentBatchQuery est de 10. Au-delà : « 10 variables
+  // déclarées mais N paramètres passés » ⇒ erreur GraphQL et repli sur le REST élément par
+  // élément (N requêtes). Après l’extension à « délivré sans acquittement », toutes les
+  // lignes obs d’une veille peuvent arriver (14 lignes mesurées sur le terrain) : le
+  // groupement est donc obligatoire.
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -436,6 +457,6 @@ test('批量探测按 10 条分组：请求数是 ceil(N/10)，不是 N（守卫
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent), fetchLastComments: probe })
   await wait(30)
 
-  assert.deepEqual(batches, [10, 10, 3], '23 条要分成 10 / 10 / 3 三组，且每组都不超过别名上限')
-  assert.equal(sent.length, 0, '全部是自评 ⇒ 一条都不许唤醒')
+  assert.deepEqual(batches, [10, 10, 3], '23 éléments doivent être répartis en 10 / 10 / 3, sans dépasser le plafond d’alias dans chaque groupe')
+  assert.equal(sent.length, 0, 'Ce sont tous des commentaires de soi ⇒ pas le moindre réveil')
 })

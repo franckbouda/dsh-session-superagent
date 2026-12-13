@@ -1,8 +1,8 @@
-// 宿主重载常常是「重新 import 一份模块」（模块级变量全新），但进程只有一个。
-// 所以路由 disposer 必须挂在 globalThis 上，否则新实例摘不掉旧实例的路由 ——
-// 真机现场（2026-11-02 20:0x）：面板建的 watcher 第一轮就报
+// le rechargement à chaud de l’hôte consiste souvent à « réimporter une copie du module » (variables de niveau module neuves), mais le processus est unique.
+// le disposer des routes doit donc être accroché à globalThis, sinon la nouvelle instance ne peut pas retirer les routes de l’ancienne —
+//   scene réelle (2026-11-02 20:0x) : le watcher créé par le panneau signalait dès le premier cycle
 //   cannot get required service "agents" in inactive context
-// 就是旧实例的 ctx 已 dispose 却还在处理 HTTP 请求。
+// c’est l’ancien ctx, déjà disposed, qui traitait encore des requêtes HTTP.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { tmpdir } from 'node:os'
@@ -30,32 +30,32 @@ function makeCtx(registered) {
   }
 }
 
-test('重新 import 出来的第二个实例，会摘掉第一个实例注册的路由', async () => {
+test('la deuxième instance réimportée retire les routes enregistrées par la première instance', async () => {
   const firstRegistered = []
   const secondRegistered = []
 
   const first = await import('../lib/index.js?instance=1')
   first.apply(makeCtx(firstRegistered))
-  assert.equal(firstRegistered.length, 16, '第一个实例注册 16 条')
+  assert.equal(firstRegistered.length, 16, 'la première instance enregistre 16 routes')
 
-  // 关键：query 不同 -> 模块重新求值 -> 模块级变量全新，但 globalThis 是同一个
+  // clé : la query diffère -> le module est réévalué -> les variables de niveau module sont neuves, mais globalThis est le même
   const second = await import('../lib/index.js?instance=2')
   second.apply(makeCtx(secondRegistered))
 
   const disposed = firstRegistered.filter((x) => String(x).startsWith('disposed:'))
-  assert.equal(disposed.length, 16, '第二个实例必须先把第一个实例的 16 条摘掉')
+  assert.equal(disposed.length, 16, 'la deuxième instance doit d’abord retirer les 16 routes de la première instance')
   assert.equal(secondRegistered.filter((x) => !String(x).startsWith('disposed:')).length, 16)
 
   rmSync(STATE_DIR, { recursive: true, force: true })
 })
 
-test('上下文已释放时，POST /watch 直接拒绝（不要造一条注定跑不起来的守）', async () => {
+test('contexte déjà libéré : POST /watch refuse immédiatement (ne pas créer une veille condamnée à ne jamais tourner)', async () => {
   const routes = new Map()
   const stale = await import('../lib/index.js?instance=stale')
   stale.apply({
     tools: { register() {} },
     webServer: { register(route) { routes.set(route.path, route); return () => {} } },
-    // 关键：读 agents 就抛，get('agents') 也取不到 —— 模拟「ctx 已 dispose」
+    // clé : lire agents lève, get('agents') ne renvoie rien non plus — simule « ctx déjà disposed »
     get agents() { throw new Error('cannot get required service "agents" in inactive context') },
     get: () => undefined,
     on() {},
@@ -81,7 +81,7 @@ test('上下文已释放时，POST /watch 直接拒绝（不要造一条注定�
     route.handler(req, res)
   })
 
-  assert.equal(result.status, 503, '应该拒绝，而不是静默创建')
-  assert.match(result.text, /重载 DSH/, '要告诉用户怎么办')
+  assert.equal(result.status, 503, 'doit refuser, pas créer en silence')
+  assert.match(result.text, /重载 DSH/, 'doit dire à l’utilisateur quoi faire')
   rmSync(STATE_DIR, { recursive: true, force: true })
 })

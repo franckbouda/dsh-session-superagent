@@ -1,4 +1,5 @@
-// Windows 用 icacls 收紧 ACL；POSIX 用 chmod 0600。Windows 分支也模拟 POSIX，覆盖真实实现。
+// Windows resserre les ACL avec icacls ; POSIX utilise chmod 0600. La branche Windows simule aussi
+// POSIX, pour couvrir l’implémentation réelle.
 import { execFileSync } from 'node:child_process'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { rmSync, statSync, writeFileSync } from 'node:fs'
@@ -20,18 +21,19 @@ function withPlatform(platform, fn) {
 
 function currentWindowsSid() {
   const systemRoot = process.env.SystemRoot || process.env.windir
-  assert.ok(systemRoot, 'Windows 必须提供 SystemRoot')
-  // 不用 Git Bash 的 /usr/bin/whoami；SID 是 ASCII，不受本机代码页影响。
+  assert.ok(systemRoot, 'Windows doit fournir SystemRoot')
+  // N’utilise pas le /usr/bin/whoami de Git Bash ; le SID est en ASCII, donc insensible à la page de code locale.
   const whoami = join(systemRoot, 'System32', 'whoami.exe')
   const out = execFileSync(whoami, ['/user', '/fo', 'csv', '/nh'], { encoding: 'buffer', timeout: 15000 }).toString('latin1')
   const sid = out.match(/\bS-\d+(?:-\d+)+\b/i)?.[0]
-  assert.ok(sid, 'whoami 必须返回当前用户 SID：' + out)
+  assert.ok(sid, 'whoami doit renvoyer le SID de l’utilisateur courant :' + out)
   return sid
 }
 
 function aclEvidence(file) {
   const icacls = execFileSync('icacls', [file], { encoding: 'buffer', timeout: 15000 }).toString('latin1')
-  // icacls 回读用于真实命令证据；结构化 ACE 不依赖英文组名、SDDL 别名或显示语言。
+  // La relecture icacls sert de preuve par commande réelle ; les ACE structurées ne dépendent ni
+  // des noms de groupes anglais, ni des alias SDDL, ni de la langue d’affichage.
   const aces = JSON.parse(execFileSync('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-Command',
     'ConvertTo-Json -Compress -InputObject @((Get-Acl -LiteralPath $env:DSH_SUPERAGENT_ACL_TEST_FILE).Access | ForEach-Object { [pscustomobject]@{ Sid = ($_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])).Value; AccessControlType = $_.AccessControlType.ToString(); FileSystemRights = $_.FileSystemRights.ToString() } })',
@@ -45,9 +47,9 @@ function aclEvidence(file) {
 function assertOnlyCurrentUser(file) {
   const userSid = currentWindowsSid()
   const { icacls, aces } = aclEvidence(file)
-  assert.ok(aces.some((ace) => ace.AccessControlType === 'Allow' && ace.FileSystemRights === 'FullControl' && ace.Sid === userSid), '当前用户必须有显式 FullControl：' + icacls + '\n' + JSON.stringify(aces))
+  assert.ok(aces.some((ace) => ace.AccessControlType === 'Allow' && ace.FileSystemRights === 'FullControl' && ace.Sid === userSid), 'L’utilisateur courant doit avoir un FullControl explicite :' + icacls + '\n' + JSON.stringify(aces))
   for (const sid of ORDINARY_GROUP_SIDS) {
-    assert.ok(!aces.some((ace) => ace.Sid === sid), `不应残留 ${sid} 的 grant/deny：${icacls}\n${JSON.stringify(aces)}`)
+    assert.ok(!aces.some((ace) => ace.Sid === sid), `Ne doit rester aucun grant/deny pour ${sid} : ${icacls}\n${JSON.stringify(aces)}`)
   }
 }
 
@@ -63,12 +65,12 @@ function seedOrdinaryGroupAces(file) {
 
   const { icacls, aces } = aclEvidence(file)
   for (const sid of ORDINARY_GROUP_SIDS) {
-    assert.ok(aces.some((ace) => ace.AccessControlType === 'Allow' && ace.Sid === sid), `反向用例必须预置 ${sid} grant：${icacls}`)
-    assert.ok(aces.some((ace) => ace.AccessControlType === 'Deny' && ace.Sid === sid), `反向用例必须预置 ${sid} deny：${icacls}`)
+    assert.ok(aces.some((ace) => ace.AccessControlType === 'Allow' && ace.Sid === sid), `Le cas inverse doit préposer un grant pour ${sid} : ${icacls}`)
+    assert.ok(aces.some((ace) => ace.AccessControlType === 'Deny' && ace.Sid === sid), `Le cas inverse doit préposer un deny pour ${sid} : ${icacls}`)
   }
 }
 
-test('凭证文件权限收紧到「只有当前用户」', async () => {
+test('Permissions du fichier d’identifiants resserrées sur « l’utilisateur courant seulement »', async () => {
   const { __test } = await import('../lib/index.js')
   const dir = tempDir('zhuli-acl-')
   const file = join(dir, 'secrets.json')
@@ -76,24 +78,24 @@ test('凭证文件权限收紧到「只有当前用户」', async () => {
     writeFileSync(file, '{"token":"x"}')
     const mode = __test.hardenSecretsFile(file)
     if (process.platform === 'win32') {
-      assert.equal(mode, 'win32-acl', 'Windows 应当走 icacls 路径')
+      assert.equal(mode, 'win32-acl', 'Windows devrait suivre le chemin icacls')
       assertOnlyCurrentUser(file)
 
       const simulated = withPlatform('linux', () => __test.hardenSecretsFile(file))
-      assert.equal(simulated, 'posix-0600', '模拟 POSIX 应当走 chmod 0600 路径')
-      assert.equal(process.platform, 'win32', '必须恢复 process.platform 描述符')
+      assert.equal(simulated, 'posix-0600', 'La simulation POSIX devrait suivre le chemin chmod 0600')
+      assert.equal(process.platform, 'win32', 'Doit restaurer le descripteur process.platform')
     } else {
-      assert.equal(mode, 'posix-0600', 'POSIX 应当走 chmod 0600 路径')
-      assert.equal(statSync(file).mode & 0o777, 0o600, '应当只有 owner 可读写')
+      assert.equal(mode, 'posix-0600', 'POSIX devrait suivre le chemin chmod 0600')
+      assert.equal(statSync(file).mode & 0o777, 0o600, 'Seul le propriétaire devrait pouvoir lire et écrire')
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('预置普通用户组 grant/deny 后也全部移除', async (t) => {
+test('Après avoir préposé des grant/deny de groupes ordinaires, tout est aussi retiré', async (t) => {
   if (process.platform !== 'win32') {
-    t.skip('Windows ACL 专用')
+    t.skip('Réservé aux ACL Windows')
     return
   }
   const { __test } = await import('../lib/index.js')

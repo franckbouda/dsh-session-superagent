@@ -1,17 +1,17 @@
-// `test/` 下的每个 `.mjs` 都会被 `node --test` 当成用例跑一遍（Node 的测试发现默认识别
-// `test/**/*.{js,mjs,cjs}`）。所以只要某个 helper / fixture 在**顶层**有副作用，它就会在
-// 每次全量测试时被「无参数」执行一次。
+// chaque `.mjs` sous `test/` est exécuté comme cas par `node --test` (la découverte de tests de Node reconnaît par défaut
+// `test/**/*.{js,mjs,cjs}`). Dès qu’un helper / fixture a un effet de bord au **niveau supérieur**, il est donc
+// exécuté « sans paramètres » une fois par suite de tests complète.
 //
-// 这条守门来自一次真实事故（2026-12-03，本机）：
-//   `test/fixtures/inbox-worker.mjs` 以为自己是「被 execFile 拉着跑的 worker」，
-//   直接读 `process.argv[2..4]`。裸跑时 tag = 'undefined'、count = 10，
-//   于是它把 `pundefined-0`…`pundefined-9` 十条**幽灵未路由事件**写进了
-//   `~/.dsh/state/session-superagent/watchers.json`（真机状态文件），
-//   `seenCount` 一路涨到 45 —— 用户面板上凭空多出 10 条「没人管的事件」。
-//   而全量测试照常 1640/1640 全绿，没有任何东西报警。
+// ce garde-fou vient d’un incident réel (2026-12-03, machine locale) :
+//   `test/fixtures/inbox-worker.mjs` se croyant « worker lancé par execFile »,
+//   lisait directement `process.argv[2..4]`. Exécuté nu : tag = 'undefined', count = 10,
+//   il écrivait donc dix **événements fantômes non routés** `pundefined-0`…`pundefined-9` dans
+//   `~/.dsh/state/session-superagent/watchers.json` (fichier d’état réel),
+//   `seenCount` montait jusqu’à 45 — le panneau de l’utilisateur affichait d’un coup 10 « événements dont personne ne s’occupe ».
+//   et la suite complète passait encore à 1640/1640 comme d’habitude, sans aucune alerte.
 //
-// 判据不是「读代码看有没有副作用」（看不出来），而是**真的在没有参数的情况下跑一遍**，
-// 看它有没有往状态目录里写东西。
+// le critère n’est pas « lire le code pour voir s’il y a des effets de bord » (on ne le voit pas), mais **le lancer vraiment sans paramètres**,
+// pour voir s’il écrit quelque chose dans le répertoire d’état.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -23,14 +23,14 @@ import { tempDir } from './fixtures/tmpdir.mjs'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
 
-/** test/ 下（含 fixtures/）所有非 *.test.mjs 的脚本 —— 它们才会被当成用例裸跑。 */
+/** tous les scripts de test/ (fixtures/ compris) autres que *.test.mjs — ce sont eux qui sont exécutés nus comme cas. */
 function helperScripts(dir = HERE, out = []) {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name)
     if (name === 'node_modules') continue
     if (name.endsWith('.test.mjs')) continue
     if (name.endsWith('.mjs')) { out.push(full); continue }
-    // fixtures/ 之类的一层目录
+    // un niveau de répertoire comme fixtures/
     if (!name.includes('.')) helperScripts(full, out)
   }
   return out
@@ -38,14 +38,14 @@ function helperScripts(dir = HERE, out = []) {
 
 const SCRIPTS = helperScripts()
 
-test('test/ 下的 helper 脚本裸跑不能往状态目录写东西', () => {
-  assert.ok(SCRIPTS.length >= 5, '扫到的 helper 脚本太少（找目录的逻辑变了？）：' + SCRIPTS.length)
+test('les scripts helper de test/, exécutés nus, ne doivent rien écrire dans le répertoire d’état', () => {
+  assert.ok(SCRIPTS.length >= 5, 'trop peu de scripts helper trouvés (la logique de parcours des répertoires a-t-elle changé ?) : ' + SCRIPTS.length)
   const dirty = []
   for (const script of SCRIPTS) {
     const dir = tempDir('zhuli-naked-')
     const res = spawnSync(process.execPath, [script], {
       cwd: ROOT,
-      // 状态目录必须显式指向临时目录：这样「写进去」是可观测的，而不是落到真实状态
+      // le répertoire d’état doit pointer explicitement vers un répertoire temporaire : l’« écriture » est ainsi observable, au lieu de tomber dans l’état réel
       env: { ...process.env, DSH_SUPERAGENT_STATE: dir, DSH_SUPERAGENT_OFFLINE: '1', DSH_SUPERAGENT_NO_POLL: '1' },
       encoding: 'utf8',
       timeout: 60000,
@@ -59,24 +59,24 @@ test('test/ 下的 helper 脚本裸跑不能往状态目录写东西', () => {
         try {
           const state = JSON.parse(readFileSync(stateFile, 'utf8'))
           subjects = (state.unrouted || []).map((row) => row.subject)
-        } catch { /* 不是合法 JSON 也一样算脏 */ }
+        } catch { /* un JSON invalide compte aussi comme sale */ }
       }
-      dirty.push(relative(ROOT, script) + ' → 写了 ' + files.join(',')
-        + (subjects.length > 0 ? '（幽灵事件：' + subjects.slice(0, 3).join(',') + '…）' : ''))
+      dirty.push(relative(ROOT, script) + ' → a écrit ' + files.join(',')
+        + (subjects.length > 0 ? ' (événements fantômes : ' + subjects.slice(0, 3).join(',') + '…)' : ''))
     }
-    // 退出码也要正常：裸跑崩溃同样会在全量测试里变成一条红
-    assert.equal(res.status, 0, relative(ROOT, script) + ' 裸跑退出码 ' + res.status
-      + '：' + String(res.stderr || '').slice(0, 300))
+    // le code de sortie doit aussi être normal : un crash à l’exécution nue devient lui aussi un rouge dans la suite complète
+    assert.equal(res.status, 0, relative(ROOT, script) + ' code de sortie à l’exécution nue ' + res.status
+      + ' : ' + String(res.stderr || '').slice(0, 300))
   }
   assert.deepEqual(dirty, [],
-    '这些 helper 在被 node --test 裸跑时会污染状态：要么加参数守卫（没有 argv 就 exit 0），'
-    + '要么把它们移出 test/ 目录：' + dirty.join(' ｜ '))
+    'ces helper polluent l’état quand node --test les exécute nus : soit ajouter un garde de paramètres (sortie en 0 sans argv), '
+    + ' soit les sortir du répertoire test/ : ' + dirty.join(' | '))
 })
 
-test('收件箱并发 worker 的守卫本身要在（防止有人把参数守卫删掉）', () => {
-  // 上一条是黑盒（跑一遍看有没有写盘）；这一条是白盒，保证**原因**还在文件里，
-  // 免得有人只把写盘那段注释掉、守卫反而丢了，下次换个方向复发。
+test('le garde du worker d’inbox concurrent doit lui-même rester en place (pour éviter que quelqu’un ne supprime le garde de paramètres)', () => {
+  // le cas précédent est en boîte noire (le lancer pour voir s’il écrit sur le disque) ; celui-ci est en boîte blanche, pour garantir que la **cause** reste dans le fichier,
+  // au cas où quelqu’un ne commenterait que la partie écriture disque en perdant le garde, plutôt que de voir le défaut réapparaître sous un autre angle la prochaine fois.
   const worker = readFileSync(join(HERE, 'fixtures', 'inbox-worker.mjs'), 'utf8')
-  assert.match(worker, /process\.argv\[2\] === undefined/, '缺参数必须直接退出（否则裸跑会用 undefined 当 tag）')
-  assert.match(worker, /assertTempStateDir/, '还要有「状态目录必须是临时目录」的守卫')
+  assert.match(worker, /process\.argv\[2\] === undefined/, 'sans paramètres, doit sortir immédiatement (sinon l’exécution nue prend undefined comme tag)')
+  assert.match(worker, /assertTempStateDir/, 'il faut aussi le garde « le répertoire d’état doit être temporaire »')
 })

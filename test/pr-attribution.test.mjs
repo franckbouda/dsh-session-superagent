@@ -71,7 +71,7 @@ async function checkIssue39(message, { issue, comments = [] } = {}) {
   return { result, api }
 }
 
-test('维护者 #49 共享 #41 外部作者的提交：FAIL / exit 1', async () => {
+test('La #49 du mainteneur contient un commit d’un auteur externe de la #41 : FAIL / exit 1', async () => {
   const result = await checkAttribution({
     repo: REPO,
     pr: 49,
@@ -87,7 +87,7 @@ test('维护者 #49 共享 #41 外部作者的提交：FAIL / exit 1', async () 
   assert.match(formatResult(result), /应回 PR #41/)
 })
 
-test('客户 #41 自己就是共享提交的外部作者：PASS', async () => {
+test('La #41 du client est elle-même l’auteur externe du commit partagé : PASS', async () => {
   const result = await checkAttribution({
     repo: REPO,
     pr: 41,
@@ -101,7 +101,7 @@ test('客户 #41 自己就是共享提交的外部作者：PASS', async () => {
   assert.ok(result.passed.some((item) => item.type === 'own-commit'))
 })
 
-test('无 against 的 #49 枚举开放 #41 commits，共享外部提交仍 FAIL', async () => {
+test('La #49 sans against énumère les commits ouverts de la #41 ; le commit externe partagé reste FAIL', async () => {
   const shared = commit('shared-sha', 'external-author')
   const api = fakeApi({
     [`${ROOT}/pulls/49`]: pull(49, 'maintainer'),
@@ -119,7 +119,7 @@ test('无 against 的 #49 枚举开放 #41 commits，共享外部提交仍 FAIL'
   assert.equal(api.calls.some((path) => path.includes('/commits/shared-sha/pulls')), false)
 })
 
-test('无 against 的 #41 全部 own commits，不调用开放 PR 列表且 PASS', async () => {
+test('La #41 sans against n’a que des commits own : la liste des PR ouvertes n’est pas appelée, résultat PASS', async () => {
   const api = fakeApi({
     [`${ROOT}/pulls/41`]: pull(41, 'external-author'),
     [`${ROOT}/pulls/41/commits`]: [commit('own-sha', 'external-author')],
@@ -132,7 +132,7 @@ test('无 against 的 #41 全部 own commits，不调用开放 PR 列表且 PASS
   assert.equal(api.calls.some((path) => path.startsWith(`${ROOT}/pulls?`)), false)
 })
 
-test('共享 merge commit（parents.length > 1）整条跳过', async () => {
+test('Le merge commit partagé (parents.length > 1) est sauté en entier', async () => {
   const merge = commit('merge-sha', 'external-author', 'merge #41', 2)
   const api = fakeApi({
     [`${ROOT}/pulls/49`]: pull(49, 'maintainer'),
@@ -148,7 +148,7 @@ test('共享 merge commit（parents.length > 1）整条跳过', async () => {
   assert.equal(api.calls.some((path) => path.includes('/issues/')), false)
 })
 
-test('#39 外部贡献者有 js 代码但提交缺 Co-authored-by：FAIL', async () => {
+test('#39 : le contributeur externe a du code js mais le commit n’a pas de Co-authored-by : FAIL', async () => {
   const { result } = await checkIssue39('fix #39')
 
   assert.equal(result.status, 'FAIL')
@@ -162,7 +162,7 @@ test('#39 外部贡献者有 js 代码但提交缺 Co-authored-by：FAIL', async
   assert.equal(output.includes('const answer'), false)
 })
 
-test('#39 补 ID+login@users.noreply.github.com 的 Co-authored-by：PASS', async () => {
+test('#39 : Co-authored-by ajouté avec ID+login@users.noreply.github.com : PASS', async () => {
   const { result } = await checkIssue39(
     'fix #39\n\nCo-authored-by: Octo Cat <123+octocat@users.noreply.github.com>',
   )
@@ -172,7 +172,7 @@ test('#39 补 ID+login@users.noreply.github.com 的 Co-authored-by：PASS', asyn
   assert.ok(result.passed.some((item) => item.type === 'co-author' && item.login === 'octocat'))
 })
 
-test('#39 Attribution-Skip: @octocat #39 精确跳过该贡献者：PASS', async () => {
+test('#39 : Attribution-Skip: @octocat #39 saute précisément ce contributeur : PASS', async () => {
   const { result } = await checkIssue39('fix #39\n\nAttribution-Skip: @octocat #39')
 
   assert.equal(result.status, 'PASS')
@@ -185,7 +185,7 @@ test('#39 Attribution-Skip: @octocat #39 精确跳过该贡献者：PASS', async
   })
 })
 
-test('普通 reporter 的无源码定位复现 js 块不算贡献：PASS', async () => {
+test('Un bloc js de reproduction d’un reporter ordinaire, sans localisation dans la source, ne compte pas comme contribution : PASS', async () => {
   const body = '普通复现如下，当前会抛错：\n```js\nconst current = broken()\n```'
   const { result } = await checkIssue39('fix #39', {
     issue: {
@@ -201,7 +201,7 @@ test('普通 reporter 的无源码定位复现 js 块不算贡献：PASS', async
   assert.deepEqual(result.failures, [])
 })
 
-test('明确建议语境后的 js 改法块必须署名：FAIL', async () => {
+test('Un bloc de correction js dans un contexte de suggestion explicite doit être signé : FAIL', async () => {
   const body = '建议改成：\n```js\nconst fixed = repair()\n```'
   const { result } = await checkIssue39('fix #39', {
     issue: {
@@ -217,7 +217,7 @@ test('明确建议语境后的 js 改法块必须署名：FAIL', async () => {
   assert.deepEqual(result.failures.map((failure) => failure.login), ['reporter'])
 })
 
-test('源码定位行紧跟的复现 js 块不算贡献，不要求署名', async () => {
+test('Un bloc js de reproduction qui suit une ligne de localisation dans la source ne compte pas comme contribution, signature non requise', async () => {
   const body = '`lib/index.js:1494`（`pollOnce` 内）：\n\n```js\nconst current = broken()\n```\n'
     + '`lib/index.js:1286`：\n\n```javascript\nconst alsoCurrent = true\n```'
   const { result } = await checkIssue39('fix #39', {
@@ -234,7 +234,7 @@ test('源码定位行紧跟的复现 js 块不算贡献，不要求署名', asyn
   assert.deepEqual(result.failures, [])
 })
 
-test('同 body 除源码定位复现块外另有改法块，仍需署名', async () => {
+test('Même body avec, en plus du bloc de reproduction localisé, un bloc de correction : la signature reste requise', async () => {
   const body = 'lib/index.js:1494\n```js\nconst current = broken()\n```\n'
     + '建议改成：\n```ts\nconst fixed: string = repair()\n```'
   const { result } = await checkIssue39('fix #39', {
@@ -251,7 +251,7 @@ test('同 body 除源码定位复现块外另有改法块，仍需署名', async
   assert.deepEqual(result.failures.map((failure) => failure.login), ['ZhuDiGit'])
 })
 
-test('diff 围栏即使有源码定位行也仍是贡献候选', async () => {
+test('Une clôture diff reste un candidat à contribution même avec une ligne de localisation dans la source', async () => {
   const body = '`lib/index.mjs:20`\n```diff\n-old\n+new\n```'
   const { result } = await checkIssue39('fix #39', {
     issue: {
@@ -267,7 +267,7 @@ test('diff 围栏即使有源码定位行也仍是贡献候选', async () => {
   assert.deepEqual(result.failures.map((failure) => failure.login), ['fixriver'])
 })
 
-test('无 PR 上下文：SKIP / exit 0，且不调用 API', async () => {
+test('Sans contexte PR : SKIP / exit 0 et l’API n’est pas appelée', async () => {
   let called = false
   const api = async () => {
     called = true
@@ -287,7 +287,7 @@ test('无 PR 上下文：SKIP / exit 0，且不调用 API', async () => {
   assert.equal(called, false)
 })
 
-test('OWNER 正文代码与外部纯文本评论不要求署名', async () => {
+test('Le code du body OWNER et les commentaires texte pur externes ne requièrent pas de signature', async () => {
   const { result } = await checkIssue39('fix #39', {
     issue: {
       number: 39,
@@ -306,7 +306,7 @@ test('OWNER 正文代码与外部纯文本评论不要求署名', async () => {
   assert.deepEqual(result.failures, [])
 })
 
-test('外部评论里的 typescript 围栏别名 ts 也会触发检查', async () => {
+test('Dans un commentaire externe, la clôture typescript sous son alias ts déclenche aussi la vérification', async () => {
   const { result } = await checkIssue39('fix #39', {
     issue: {
       number: 39,
@@ -325,7 +325,7 @@ test('外部评论里的 typescript 围栏别名 ts 也会触发检查', async (
   assert.equal(result.failures[0].login, 'commenter')
 })
 
-test('#N 指向 PR 而非 issue 时跳过，不读取评论', async () => {
+test('#N pointant vers une PR plutôt qu’une issue : sauté, sans lecture des commentaires', async () => {
   const { result, api } = await checkIssue39('fix #39', {
     issue: { number: 39, pull_request: { url: 'https://api.github.test/pulls/39' } },
   })
@@ -335,7 +335,7 @@ test('#N 指向 PR 而非 issue 时跳过，不读取评论', async () => {
   assert.equal(api.calls.some((path) => path.includes('/issues/39/comments')), false)
 })
 
-test('CLI 注入 fake API：共享提交返回 1，日志不泄露 token 或 issue 正文', async () => {
+test('CLI avec fausse API injectée : le commit partagé renvoie 1, les journaux ne fuient ni le token ni le body de l’issue', async () => {
   const logs = []
   const errors = []
   const exitCode = await runCli(
@@ -354,7 +354,7 @@ test('CLI 注入 fake API：共享提交返回 1，日志不泄露 token 或 iss
   assert.equal(logs.join('\n').includes('super-secret-token'), false)
 })
 
-test('CLI API 错误返回非 0，并脱敏 token', async () => {
+test('Le CLI renvoie un code non nul en cas d’erreur d’API et masque le token', async () => {
   const logs = []
   const errors = []
   const api = async () => {
@@ -377,7 +377,7 @@ test('CLI API 错误返回非 0，并脱敏 token', async () => {
   assert.match(errors.join('\n'), /\*\*\*/)
 })
 
-test('CLI 默认 gh api 传输：mock execFile，token 只走环境且不进 argv', async () => {
+test('Transport gh api par défaut du CLI : execFile mocké, le token ne passe que par l’environnement et jamais dans l’argv', async () => {
   const routes = sharedCommitRoutes()
   const calls = []
   const execFileImpl = (file, args, options, callback) => {
@@ -416,7 +416,7 @@ test('CLI 默认 gh api 传输：mock execFile，token 只走环境且不进 arg
   }
 })
 
-test('gh api 传输失败解析 HTTP 状态并脱敏 stderr', async () => {
+test('Un échec du transport gh api analyse le statut HTTP et masque le stderr', async () => {
   const execFileImpl = (file, args, options, callback) => {
     callback(
       new Error('command failed'),
@@ -440,7 +440,7 @@ test('gh api 传输失败解析 HTTP 状态并脱敏 stderr', async () => {
   assert.equal(errors.join('\n').includes('super-secret-token'), false)
 })
 
-test('显式注入 fetchImpl 时保持原 fetch 传输且不调用 gh', async () => {
+test('Avec fetchImpl injecté explicitement, le transport fetch d’origine est conservé et gh n’est pas appelé', async () => {
   const routes = sharedCommitRoutes()
   const calls = []
   const fetchImpl = async (url, options) => {
@@ -465,7 +465,7 @@ test('显式注入 fetchImpl 时保持原 fetch 传输且不调用 gh', async ()
   assert.equal(calls[0].options.headers.Authorization, 'Bearer super-secret-token')
 })
 
-test('纯函数解析 #N、代码围栏、skip 与 noreply co-author', () => {
+test('Les fonctions pures analysent #N, les clôtures de code, skip et les co-auteurs noreply', () => {
   assert.deepEqual(referencedNumbers('fix (#39), #39 and #41; C#12'), [39, 41])
   assert.equal(hasCodeBlock('solution:\n```javascript\nconst x = 1\n```'), true)
   assert.equal(hasCodeBlock('```python\nprint(1)\n```'), false)
@@ -477,9 +477,9 @@ test('纯函数解析 #N、代码围栏、skip 与 noreply co-author', () => {
   ).has('octocat'))
 })
 
-test('提交信息提到本仓库不存在的 #N：跳过而不是让门禁 ERROR', async () => {
-  // 真实场景：commit body 里的现场记录写了「#95 / #96 / #97 被重复唤醒」，
-  // 而那些编号属于别的仓库 —— 本仓库查 issue 会 404。
+test('Un message de commit qui mentionne un #N inexistant dans ce dépôt : sauté plutôt que de mettre le contrôle en ERROR', async () => {
+  // Scénario réel : le relevé de terrain dans le body du commit écrivait « #95 / #96 / #97 réveillés en double »,
+  // et ces numéros appartiennent à un autre dépôt — interroger les issues ici donne 404.
   const api = fakeApi({
     [`${ROOT}/pulls/51`]: pull(51, 'maintainer'),
     [`${ROOT}/pulls/51/commits`]: [commit('fix-95-sha', 'maintainer', 'fix: 现场记录 #95 / #96 / #97 被重复唤醒')],
@@ -492,16 +492,16 @@ test('提交信息提到本仓库不存在的 #N：跳过而不是让门禁 ERRO
 
   const result = await checkAttribution({ repo: REPO, pr: 51, against: 41, api })
 
-  assert.equal(result.status, 'PASS', '不存在的 issue 不该产出 FAIL')
+  assert.equal(result.status, 'PASS', 'une issue inexistante ne doit pas produire FAIL')
   assert.deepEqual(result.failures, [])
   assert.deepEqual(
     result.skipped.filter((item) => item.type === 'missing-issue').map((item) => item.ref).sort((a, b) => a - b),
     [95, 96, 97],
-    '三个引用都要记成 missing-issue，而不是只跳过第一个',
+    'les trois références doivent être enregistrées comme missing-issue, pas seulement sauter la première',
   )
 })
 
-test('issue 查询遇到非 404 的故障仍然上抛（不能把限流/5xx 当成「不存在」）', async () => {
+test('Une requête d’issue qui rencontre une panne autre qu’un 404 la remonte quand même (ne pas prendre une limitation de débit ou un 5xx pour « inexistant »)', async () => {
   const api = fakeApi({
     [`${ROOT}/pulls/52`]: pull(52, 'maintainer'),
     [`${ROOT}/pulls/52/commits`]: [commit('fix-500-sha', 'maintainer', 'fix: 参考 #500 的改法')],
