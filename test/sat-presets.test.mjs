@@ -6,9 +6,9 @@
 // dire clairement qu’ils ne le sont pas ; jamais inventer) ».
 //
 // Ici, on ne teste que le cas « tout est illisible » — le cas « config.name manquant » est déjà
-// couvert par « sat_presets：缺显示名时必须显式标注 » dans test/watch.test.mjs (titre pas encore
-// traduit), qui défend une décision délibérée : **ne pas passer l’id pour un nom affiché**, seulement
-// ajouter la mention hasName=false.
+// couvert par « sat_presets : un nom d’affichage manquant doit être explicitement signalé, pas
+// seulement laissé vide » dans test/watch.test.mjs, qui défend une décision délibérée : **ne pas
+// passer l’id pour un nom affiché**, seulement ajouter la mention hasName=false.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { tempDir } from './fixtures/tmpdir.mjs'

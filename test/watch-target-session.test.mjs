@@ -1,13 +1,13 @@
-// Hub 分派 · 阶段 0：目标会话解析与零配置等价性（2026-12-02）
+// Délégation du Hub · phase 0 : résolution de la session cible et équivalence sans configuration (2026-12-02)
 //
-// 两个必须被测试锁死的契约：
+// Deux contrats que les tests doivent verrouiller :
 //
-// 1. **零配置等价**：不传 `targetSessionId` 时，守的 sessionId 必须是调用方自己，
-//    `routed` 为 false。这是「轻量用户零改动」这条硬约束的机器可验形式 ——
-//    任何让老路径多出一层判断或改变 id 的改动，都必须在这里红。
+// 1. **Équivalence sans configuration** : sans `targetSessionId`, le sessionId de la veille doit être celui de l’appelant,
+//    et `routed` vaut false. C’est la forme vérifiable par machine de la contrainte dure « utilisateur léger, zéro changement » —
+//    tout changement ajoutant un niveau de jugement à l’ancien chemin ou modifiant l’id doit devenir rouge ici.
 //
-// 2. **目标必须活的**：传了 `targetSessionId` 但它不在宿主里时拒绝，且**不推进任何状态**。
-//    否则会造出一条死守，这正是 issue #80 的症状（唤醒时报「会话已不在」）。
+// 2. **La cible doit être vivante** : si `targetSessionId` est passé mais n’est pas dans l’hôte, refuser et **ne faire avancer aucun état**.
+//    sinon on crée une veille morte — c’est exactement le symptôme de l’issue #80 (« la session n’est plus là » au réveil).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -22,7 +22,7 @@ process.env.DSH_SUPERAGENT_OFFLINE = '1'
 
 const { __test } = await import('../lib/index.js?target-session=' + Date.now())
 
-/** 造一个只提供 currentInitiator / get 的 agents 服务。 */
+/** Construit un service agents ne fournissant que currentInitiator / get. */
 function makeCtx({ self = 'session-self', live = ['session-self'] } = {}) {
   const alive = new Set(live)
   return {
@@ -33,67 +33,67 @@ function makeCtx({ self = 'session-self', live = ['session-self'] } = {}) {
   }
 }
 
-test('不传 targetSessionId：target 就是调用方自己，routed=false', () => {
+test('Sans targetSessionId : la cible est l’appelant lui-même, routed=false', () => {
   const r = __test.resolveSessionTarget(makeCtx(), {})
   assert.equal(r.error, undefined)
   assert.equal(r.target, 'session-self')
   assert.equal(r.owner, 'session-self')
-  assert.equal(r.routed, false, '零配置路径绝不能被标记成"已分派"')
+  assert.equal(r.routed, false, 'le chemin sans configuration ne doit jamais être marqué « délégué »')
 })
 
-test('传自己的 id：等价于不传（不能因为显式写了就变成 routed）', () => {
+test('Avec son propre id : équivalent à ne rien passer (l’écrire explicitement ne doit pas le rendre routed)', () => {
   const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-self' })
   assert.equal(r.routed, false)
   assert.equal(r.target, 'session-self')
 })
 
-test('传另一个活会话：target 指向它，owner 仍是调用方', () => {
+test('Avec une autre session vivante : la cible la désigne, le owner reste l’appelant', () => {
   const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: 'session-other' })
   assert.equal(r.error, undefined)
   assert.equal(r.target, 'session-other')
-  assert.equal(r.owner, 'session-self', '建守人必须留下，否则建完就停不掉')
+  assert.equal(r.owner, 'session-self', 'le créateur de la veille doit rester, sinon elle sera impossible à arrêter après création')
   assert.equal(r.routed, true)
 })
 
-test('目标不在宿主里：拒绝，不返回可用的 target', () => {
+test('La cible n’est pas dans l’hôte : refus, aucune cible exploitable en retour', () => {
   const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-gone' })
-  assert.ok(r.error, '必须报错')
+  assert.ok(r.error, 'une erreur doit être renvoyée')
   assert.match(r.error, /不在宿主里|#80/)
-  assert.equal(r.target, undefined, '不许退回调用方自己——那会把活派错人')
+  assert.equal(r.target, undefined, 'ne pas retomber sur l’appelant lui-même — cela enverrait la tâche à la mauvaise personne')
 })
 
-test('worker- 子会话被拒绝（与 executor/assignment 抢同一个会话）', () => {
+test('Les sous-sessions worker- sont refusées (elles entrent en concurrence avec executor/assignment sur la même session)', () => {
   const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'worker-abc'] }), { targetSessionId: 'worker-abc' })
   assert.ok(r.error)
   assert.match(r.error, /worker-/)
 })
 
-test('worker- 前缀大小写都不放过（拒绝判据不该依赖拼写大小写）', () => {
+test('Le préfixe worker- est refusé quelle que soit la casse (le critère de refus ne doit pas dépendre de la casse)', () => {
   for (const id of ['worker-abc', 'WORKER-abc', 'Worker-abc']) {
     const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', id] }), { targetSessionId: id })
-    assert.ok(r.error, id + ' 必须被拒绝')
+    assert.ok(r.error, id + ' doit être refusé')
     assert.match(r.error, /worker-/i)
   }
 })
 
-test('超长 targetSessionId 被拒绝（防状态文件被灌大）', () => {
+test('Un targetSessionId trop long est refusé (éviter de gonfler le fichier d’état)', () => {
   const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'x'.repeat(201) })
   assert.ok(r.error)
   assert.match(r.error, /太长|200/)
 })
 
-test('没有活跃会话时拒绝（工具只能从会话回合调用）', () => {
+test('Refus quand aucune session active (l’outil ne peut être appelé que depuis un tour de session)', () => {
   const r = __test.resolveSessionTarget(makeCtx({ self: null }), {})
   assert.ok(r.error)
 })
 
-test('前后空白被裁掉：模型常把 id 包在空白里', () => {
+test('Les espaces autour sont coupés : le modèle entoure souvent l’id d’espaces', () => {
   const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: '  session-other  ' })
   assert.equal(r.target, 'session-other')
 })
-// ── 状态文件等价性：这条是「轻量用户零改动」的硬证据 ─────────────────────
-// 真实建一条守（走工具执行路径），断言零配置时 watcher 条目**不含** ownerSessionId。
-// 若哪天有人把它改成无条件写入，这条会红 —— 那正是我们承诺"逐字段不变"被破坏的时刻。
+// ── Équivalence du fichier d’état : voici la preuve dure du « zéro changement pour l’utilisateur léger » ─────────────────────
+// Créer une vraie veille (par le chemin d’exécution de l’outil) et affirmer que, sans configuration, l’entrée watcher **ne contient pas** ownerSessionId.
+// Si un jour quelqu’un le rend inconditionnel, ce test deviendra rouge — ce sera exactement l’instant où notre promesse « inchangé champ par champ » sera rompue.
 
 const tools = []
 const stateDir = tempDir('zhuli-target-state-')
@@ -104,24 +104,24 @@ const toolCtx = {
   get: () => null, on() {}, effect: (fn) => fn(), inject: () => {},
 }
 
-test('零配置建守：watcher 条目不写入 ownerSessionId（状态文件与 2.0.8 等价）', async () => {
+test('Veille créée sans configuration : l’entrée watcher n’écrit pas ownerSessionId (fichier d’état équivalent à 2.0.8)', async () => {
   process.env.DSH_SUPERAGENT_STATE = stateDir
   const mod = await import('../lib/index.js?target-state=' + Date.now())
   mod.apply(toolCtx)
   const start = tools.find((tool) => tool.name === 'watch_start')
-  assert.ok(start, 'watch_start 必须已注册')
+  assert.ok(start, 'watch_start doit être enregistré')
   await start.execute({ repo: 'acme/plain', format: 'json' })
   const state = JSON.parse(readFileSync(join(stateDir, 'watchers.json'), 'utf8'))
   const entry = Object.values(state.watchers || {})[0]
-  assert.ok(entry, '必须建出一条守')
+  assert.ok(entry, 'une veille doit avoir été créée')
   assert.equal(entry.ownerSessionId, undefined,
-    '零配置路径不得写入 ownerSessionId —— 这是"轻量用户状态文件逐字段不变"的机器可验形式')
+    'le chemin sans configuration ne doit pas écrire ownerSessionId — c’est la forme vérifiable par machine du « fichier d’état inchangé champ par champ pour l’utilisateur léger »')
   assert.equal(entry.sessionId, 'session-self')
 })
 
-// ── 归属与越权（审计 R1 的反向用例 7 / 8）─────────────────────────────
-// 这批用例是审计打穿后补的：第一版只有 canManage 的"正向"没有"反向"，
-// 实测确认过两个真实缺陷（第三个会话能改别人的守；stop 会停错）。
+// ── Propriété et dépassement de droits (cas inverses 7 / 8 de l’audit R1)─────────────────────────────
+// Ces cas ont été ajoutés après que l’audit a percé : la première version n’avait que le « positif » de canManage, pas le « négatif »,
+// deux défauts réels confirmés en pratique (une troisième session pouvait modifier la veille d’un autre ; stop arrêtait la mauvaise).
 
 async function bootTools(sessionId, watchers) {
   const dir = tempDir('zhuli-owner-' + sessionId + '-')
@@ -153,19 +153,19 @@ const entryOf = (id, repo, sessionId, extra = {}) => ({
   priority: {}, executionMode: 'inline', ...extra,
 })
 
-test('用例8：第三者（既非接收方也非建守人）不许改别人的守', async () => {
+test('cas 8 : un tiers (ni destinataire ni créateur de la veille) ne doit pas modifier la veille d’un autre', async () => {
   const t = await bootTools('session-B', {
     'acme/x#target-x': entryOf('acme/x#target-x', 'acme/x', 'target-x', { ownerSessionId: 'hub-a' }),
   })
   const start = t.find('watch_start')
   const out = String(await start.execute({ repo: 'acme/x', targetSessionId: 'target-x', intervalSec: 600, format: 'json' }))
-  assert.match(out, /无权修改/, '必须拒绝并说明归属')
+  assert.match(out, /无权修改/, 'doit refuser et expliquer la propriété')
   const w = JSON.parse(t.readFileSync(t.join(t.dir, 'watchers.json'), 'utf8')).watchers['acme/x#target-x']
-  assert.equal(w.intervalSec, 60, 'intervalSec 不得被改掉 —— 这是实测确认过的越权')
+  assert.equal(w.intervalSec, 60, 'intervalSec ne doit pas être modifié — c’est un dépassement de droits confirmé en pratique')
   assert.equal(w.ownerSessionId, 'hub-a')
 })
 
-test('用例7：建守人（owner）能改自己派出去的守', async () => {
+test('cas 7 : le créateur de la veille (owner) peut modifier la veille qu’il a déléguée', async () => {
   const t = await bootTools('hub-a', {
     'acme/x#target-x': entryOf('acme/x#target-x', 'acme/x', 'target-x', { ownerSessionId: 'hub-a' }),
   })
@@ -173,10 +173,10 @@ test('用例7：建守人（owner）能改自己派出去的守', async () => {
   const out = String(await start.execute({ repo: 'acme/x', targetSessionId: 'target-x', intervalSec: 600, format: 'json' }))
   assert.doesNotMatch(out, /无权修改/)
   const w = JSON.parse(t.readFileSync(t.join(t.dir, 'watchers.json'), 'utf8')).watchers['acme/x#target-x']
-  assert.equal(w.intervalSec, 600, 'owner 必须能改')
+  assert.equal(w.intervalSec, 600, 'le owner doit pouvoir modifier')
 })
 
-test('用例7/8：stop 必须停自己那条，不能停派给别人的那条', async () => {
+test('cas 7/8 : stop doit arrêter la sienne, pas celle déléguée à un autre', async () => {
   const t = await bootTools('hub-a', {
     'acme/dup#hub-a': entryOf('acme/dup#hub-a', 'acme/dup', 'hub-a'),
     'acme/dup#target-y': entryOf('acme/dup#target-y', 'acme/dup', 'target-y', { ownerSessionId: 'hub-a' }),
@@ -184,39 +184,39 @@ test('用例7/8：stop 必须停自己那条，不能停派给别人的那条', 
   const stop = t.find('watch_stop')
   await stop.execute({ repo: 'acme/dup', format: 'json' })
   const w = JSON.parse(t.readFileSync(t.join(t.dir, 'watchers.json'), 'utf8')).watchers
-  assert.equal(w['acme/dup#hub-a'].enabled, false, '自己的守必须被停掉（id 直查优先）')
-  assert.equal(w['acme/dup#target-y'].enabled, true, '派给别人的那条不得被误停')
+  assert.equal(w['acme/dup#hub-a'].enabled, false, 'sa propre veille doit être arrêtée (la recherche directe par id prime)')
+  assert.equal(w['acme/dup#target-y'].enabled, true, 'celle déléguée à un autre ne doit pas être arrêtée par erreur')
 })
 
-test('用例8 补充：第三者 stop 也停不掉别人的守', async () => {
+test('complément du cas 8 : un tiers ne peut pas non plus arrêter la veille d’un autre par stop', async () => {
   const t = await bootTools('session-B', {
     'acme/secret#victim': entryOf('acme/secret#victim', 'acme/secret', 'victim'),
   })
   const stop = t.find('watch_stop')
   const out = String(await stop.execute({ repo: 'acme/secret', format: 'json' }))
-  assert.match(out, /no watcher|error/i, '必须找不到/拒绝')
+  assert.match(out, /no watcher|error/i, 'doit être introuvable / refusé')
   const w = JSON.parse(t.readFileSync(t.join(t.dir, 'watchers.json'), 'utf8')).watchers
-  assert.equal(w['acme/secret#victim'].enabled, true, '别人的守必须还在跑')
+  assert.equal(w['acme/secret#victim'].enabled, true, 'la veille d’un autre doit toujours tourner')
 })
 
-// ── 可见性与面板写保护（审计 MEDIUM-1 的收尾）───────────────────────────
-// 这三条锁住「分派后的守，接收方与建守人都能用；第三者既看不见也管不了」。
+// ── Visibilité et protection en écriture du panneau (finalisation de l’audit MEDIUM-1)───────────────────────────
+// Ces trois cas verrouillent « la veille déléguée : le destinataire et le créateur peuvent l’utiliser ; un tiers ne la voit pas et ne peut pas la gérer ».
 
-test('canManageWatcher：接收方与建守人都算，第三者不算', () => {
+test('canManageWatcher : le destinataire et le créateur de la veille comptent, pas un tiers', () => {
   const w = { sessionId: 'target-x', ownerSessionId: 'hub-a' }
-  assert.equal(__test.canManageWatcher(w, 'target-x'), true, '接收方要能管')
-  assert.equal(__test.canManageWatcher(w, 'hub-a'), true, '建守人要能管')
-  assert.equal(__test.canManageWatcher(w, 'session-B'), false, '第三者不许管')
-  // 老状态（无 ownerSessionId）：只有接收方能管，行为与旧版一致
+  assert.equal(__test.canManageWatcher(w, 'target-x'), true, 'le destinataire doit pouvoir gérer')
+  assert.equal(__test.canManageWatcher(w, 'hub-a'), true, 'le créateur de la veille doit pouvoir gérer')
+  assert.equal(__test.canManageWatcher(w, 'session-B'), false, 'un tiers ne doit pas pouvoir gérer')
+  // Ancien état (sans ownerSessionId) : seul le destinataire peut gérer, comportement identique à l’ancienne version
   const old = { sessionId: 's1' }
   assert.equal(__test.canManageWatcher(old, 's1'), true)
   assert.equal(__test.canManageWatcher(old, 's2'), false)
-  // 空值不应意外放行
+  // les valeurs vides ne doivent pas passer inopinément
   assert.equal(__test.canManageWatcher(null, 's1'), false)
   assert.equal(__test.canManageWatcher(w, ''), false)
 })
 
-test('watch_status 的可见性：建守人能看到自己派出去的守，第三者看不到', async () => {
+test('visibilité de watch_status : le créateur voit la veille qu’il a déléguée, un tiers non', async () => {
   const mkState = (dir, extra) => {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'watchers.json'), JSON.stringify({ watchers: extra }), 'utf8')
@@ -241,17 +241,17 @@ test('watch_status 的可见性：建守人能看到自己派出去的守，第�
       effect: (fn) => fn(), inject: () => {}, on() {},
     })
     const status = JSON.parse(await bag.find((t) => t.name === 'watch_status').execute({ format: 'json' }))
-    // statusView 的输出条目里没有 id（只给 repo/状态等），按 repo 匹配
+    // les entrées de la sortie de statusView n’ont pas d’id (seulement repo/état etc.) : correspondance par repo
     const seen = (status.watchers || []).some((w) => w.repo === 'acme/x')
-    assert.equal(seen, shouldSee, who + ' 的可见性不对（期望 ' + shouldSee + '）')
+    assert.equal(seen, shouldSee, who + ' : visibilité incorrecte (attendu ' + shouldSee + ')')
   }
 })
 
-// ── 回执闭环（objective 的「等待回执」）──────────────────────────────
-// 方案判定「回执不用新造代码」—— 这条测试就是那个判定的可执行证据。
-// 核心：分派建的守，sessionId 是接收方，所以接收方 ack 时
-// `currentInitiator() === w.sessionId` 天然相等，不需要在 #54 的跨会话保护上开口子。
-test('回执闭环：接收方能 ack 自己收到的守，第三者不能', async () => {
+// ── Boucle d’accusé de réception (« attente d’accusé » de l’objective)──────────────────────────────
+// La décision « l’accusé de réception ne demande aucun nouveau code » — ce test est la preuve exécutable de cette décision.
+// Cœur : pour une veille créée par délégation, sessionId est celui du destinataire ; quand il acke,
+// `currentInitiator() === w.sessionId` est naturellement égal : pas besoin d’ouvrir une brèche dans la protection inter-sessions de #54.
+test('boucle d’accusé de réception : le destinataire peut acker la veille qu’il a reçue, un tiers non', async () => {
   const mkState = (dir) => {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'watchers.json'), JSON.stringify({ watchers: {
@@ -275,19 +275,19 @@ test('回执闭环：接收方能 ack 自己收到的守，第三者不能', asy
     return bag
   }
 
-  // 接收方：必须成功
+  // Destinataire : doit réussir
   const dirA = tempDir('zhuli-rx-a-')
   mkState(dirA)
   process.env.DSH_SUPERAGENT_STATE = dirA
   const bagA = await boot('target-x', dirA)
   const okOut = String(await bagA.find((t) => t.name === 'watch_ack').execute({ repo: 'acme/rx', number: 1, format: 'json' }))
-  assert.ok(/"ok":\s*true/.test(okOut), '接收方必须能 ack 自己收到的守（回执闭环的前提）：' + okOut.slice(0, 200))
+  assert.ok(/"ok":\s*true/.test(okOut), 'le destinataire doit pouvoir acker la veille qu’il a reçue (prémisse de la boucle d’accusé) : ' + okOut.slice(0, 200))
 
-  // 第三者：必须被拒
+  // Tiers : doit être refusé
   const dirB = tempDir('zhuli-rx-b-')
   mkState(dirB)
   process.env.DSH_SUPERAGENT_STATE = dirB
   const bagB = await boot('stranger', dirB)
   const badOut = String(await bagB.find((t) => t.name === 'watch_ack').execute({ repo: 'acme/rx', number: 1, format: 'json' }))
-  assert.ok(/error|无权|没有|no /i.test(badOut), '第三者不该能 ack 别人的守：' + badOut.slice(0, 200))
+  assert.ok(/error|无权|没有|no /i.test(badOut), 'un tiers ne doit pas pouvoir acker la veille d’un autre : ' + badOut.slice(0, 200))
 })
