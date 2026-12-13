@@ -22,7 +22,7 @@ function fixture() {
   return { calls, ctx }
 }
 
-test('executor-host 创建独立 worker session 并复用标准 preset', async () => {
+test('executor-host : crée une session worker indépendante et réutilise le preset standard', async () => {
   const { ctx, calls } = fixture()
   const executor = createDshExecutor(ctx)
   const ticket = { id: 'ticket:github:o/r#1' }
@@ -40,7 +40,7 @@ test('executor-host 创建独立 worker session 并复用标准 preset', async (
   assert.equal(calls.at(-1)[0], 'cancel')
 })
 
-test('executor-host 缺能力和相对 workdir 显式失败，不回退当前 session', async () => {
+test('executor-host : capacités manquantes et workdir relatif échouent explicitement, sans retour à la session courante', async () => {
   await assert.rejects(createDshExecutor({}).start({ ticket: { id: 't' }, assignment: { workdir: '/tmp/t' } }), /sessionController/)
   await assert.rejects(
     createDshExecutor({ sessionController: {}, workspaceRegistry: {} }).start({ ticket: { id: 't' }, assignment: { workdir: 'relative/t' } }),
@@ -50,7 +50,7 @@ test('executor-host 缺能力和相对 workdir 显式失败，不回退当前 se
 })
 
 
-test('executor with a Cordis-like ctx: sessionController found via ctx.get (issue #15)', async () => {
+test('executor avec un ctx de type Cordis : sessionController trouvé via ctx.get (issue #15)', async () => {
   const services = { sessionController: { resolveAgent: async (id) => ({ agent: { id } }) } }
   const ctx = new Proxy({}, {
     get(_t, prop) {

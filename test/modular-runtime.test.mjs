@@ -24,7 +24,7 @@ function executorPort(calls = []) {
   }
 }
 
-test('运行时：inline 创建 Ticket/Assignment/订阅，默认不触达 Executor 且幂等', () => {
+test('Runtime : inline crée Ticket/Assignment/abonnement, ne sollicite pas l’Executor par défaut et est idempotent', () => {
   const first = ensureTicket({}, { ...base, sessionId: 'session-a', eventId: 'wake-1' })
   assert.equal(first.mode, 'inline')
   assert.equal(first.ticket.status, 'assigned')
@@ -38,7 +38,7 @@ test('运行时：inline 创建 Ticket/Assignment/订阅，默认不触达 Execu
   assert.equal(second.assignment, first.assignment)
 })
 
-test('运行时：显式 worker 才创建独立 session，并传递 Outbox messageId', async () => {
+test('Runtime : une session indépendante n’est créée qu’avec worker explicite, avec transmission du messageId Outbox', async () => {
   const calls = []
   const ensured = ensureTicket({}, { ...base, sessionId: 'session-a', mode: 'worker' })
   assert.equal(ensured.assignment.sessionId, `worker-${ensured.ticket.id}`)
@@ -52,7 +52,7 @@ test('运行时：显式 worker 才创建独立 session，并传递 Outbox messa
   await assert.rejects(startRuntimeAssignment(inline.state, { ticketId: inline.ticket.id, executor: executorPort() }), /worker assignment/)
 })
 
-test('运行时：已订阅后续 deliver 给原 worker，重复事件不重复执行', async () => {
+test('Runtime : les événements suivants sont livrés au worker d’origine ; un événement répété n’est pas réexécuté', async () => {
   const calls = []
   const ensured = ensureTicket({}, { ...base, mode: 'worker', sessionId: 'session-a' })
   const event = { threadKey: runtimeThreadKey(base), id: 'comment-1', type: 'comment', actor: 'human', body: 'continue', at: AT }
@@ -65,7 +65,7 @@ test('运行时：已订阅后续 deliver 给原 worker，重复事件不重复�
   assert.equal(calls.filter((call) => call[0] === 'prompt').length, 1)
 })
 
-test('运行时：ended 的人类评论 resume 并生成下一 sequence；非人事件只 eval', async () => {
+test('Runtime : un commentaire humain sur ended fait resume et génère la séquence suivante ; les événements non humains sont seulement évalués', async () => {
   const ensured = ensureTicket({}, { ...base, sessionId: 'session-a' })
   const completed = await completeRuntimeTicket(ensured.state, ensured.ticket.id, { at: AT, eventId: 'done-1' })
   assert.equal(completed.ticket.status, 'ended')
@@ -83,7 +83,7 @@ test('运行时：ended 的人类评论 resume 并生成下一 sequence；非人
   assert.equal(automated.ticket.status, 'ended')
 })
 
-test('运行时：worker complete 停止真实端口并同步 ended/human-stop', async () => {
+test('Runtime : worker complete arrête le port réel et synchronise ended/human-stop', async () => {
   const calls = []
   const ensured = ensureTicket({}, { ...base, sessionId: 'session-a', mode: 'worker' })
   const completed = await completeRuntimeTicket(ensured.state, ensured.ticket.id, {
@@ -96,7 +96,7 @@ test('运行时：worker complete 停止真实端口并同步 ended/human-stop',
   assert.equal(completed.state.subscriptions.subscriptions['github:o/r#1'].endReason, 'human-stop')
 })
 
-test('运行时：投影区分空与未知，提示词和两层准入可直接使用', async () => {
+test('Runtime : la projection distingue vide et inconnu ; le prompt et l’admission à deux niveaux sont directement utilisables', async () => {
   const view = projectRuntime(createModularRuntimeState({}), { health: [] })
   assert.equal(view.records.total, 0)
   assert.equal(view.records.outbox.total, null)
@@ -112,7 +112,7 @@ test('运行时：投影区分空与未知，提示词和两层准入可直接�
   assert.equal(assessments, 0)
 })
 
-test('draft #92: runtime projects one draft without exposing the collection', () => {
+test('draft #92 : le runtime projette un seul draft sans exposer la collection', () => {
   const legacy = { base: { ticketId: 'legacy', body: '' }, value: { ticketId: 'legacy', body: 'old' }, revision: 7, phase: 'editing', dirty: true }
   const latest = { base: { ticketId: 'new', body: '' }, value: { ticketId: 'new', body: '' }, revision: 1, phase: 'clean', dirty: false }
   assert.deepEqual(projectRuntime({ draft: legacy }).draft, legacy)
@@ -121,7 +121,7 @@ test('draft #92: runtime projects one draft without exposing the collection', ()
   assert.equal(Object.hasOwn(projected, 'drafts'), false)
 })
 
-test('运行时：inline/worker 切换结束旧派工并创建下一世代', async () => {
+test('Runtime : le basculement inline/worker met fin à l’ancienne affectation et crée la génération suivante', async () => {
   const inline = ensureTicket({}, { ...base, sessionId: 'session-a', eventId: 'initial' })
   const calls = []
   const executor = executorPort(calls)

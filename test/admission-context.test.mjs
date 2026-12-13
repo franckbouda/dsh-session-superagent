@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { __test } from '../lib/index.js'
 
-test('Admission：Cordis 未 inject 可选服务时不抛错，按原默认放行', async () => {
+test('Admission : Cordis n’a pas injecté les services optionnels — aucune erreur, on passe selon le défaut d’origine', async () => {
   const ctx = new Proxy({ get: () => undefined }, {
     get(target, key, receiver) {
       if (key === 'admissionGate' || key === 'admissionAssessment') {
@@ -15,7 +15,7 @@ test('Admission：Cordis 未 inject 可选服务时不抛错，按原默认放�
   assert.deepEqual(await __test.filterAdmissionBatch(ctx, items), items)
 })
 
-test('Admission：宿主 ctx.get 提供的 gate/assessment 仍被使用', async () => {
+test('Admission : le gate/assessment fourni par ctx.get de l’hôte reste utilisé', async () => {
   let assessments = 0
   const services = {
     admissionGate: (candidate) => candidate.number === 1,
