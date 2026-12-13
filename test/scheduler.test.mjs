@@ -38,7 +38,7 @@ function setup(overrides = {}) {
   return { scheduler, timers, calls, setGate: (value) => { gate = value } }
 }
 
-test('调度房：start 幂等，interval 与 boot 各只有一份', () => {
+test('Salle de planification : start est idempotent, une seule instance d’intervalle et de boot', () => {
   const { scheduler, timers } = setup()
   scheduler.start(); scheduler.start()
   assert.equal(timers.intervals.size, 1)
@@ -47,7 +47,7 @@ test('调度房：start 幂等，interval 与 boot 各只有一份', () => {
   assert.equal(scheduler.status().bootTimerPending, true)
 })
 
-test('调度房：退避期自动 tick 跳过，人工立即清退避并真执行', async () => {
+test('Salle de planification : pendant le backoff, le tick automatique est sauté ; le manuel immédiat vide le backoff et exécute vraiment', async () => {
   const { scheduler, calls } = setup()
   scheduler.recordFailure()
   assert.equal(scheduler.run().status, 'backoff')
@@ -59,7 +59,7 @@ test('调度房：退避期自动 tick 跳过，人工立即清退避并真执�
   assert.equal(scheduler.status().consecutiveFailures, 0)
 })
 
-test('调度房：inFlight 期间第二个立即请求不叠轮询', async () => {
+test('Salle de planification : une deuxième demande immédiate pendant inFlight n’empile pas le polling', async () => {
   let release
   const { scheduler, calls, setGate } = setup()
   setGate(new Promise((resolve) => { release = () => resolve({ ok: true }) }))
@@ -70,11 +70,11 @@ test('调度房：inFlight 期间第二个立即请求不叠轮询', async () =>
   assert.equal(calls.length, 1)
 })
 
-test('调度房：恢复只补跑一轮，撤销 boot 且 interval 仍在', async () => {
+test('Salle de planification : la reprise rattrape un seul tour, annule le boot et garde l’intervalle', async () => {
   const { scheduler, timers, calls } = setup()
   scheduler.start()
   scheduler.pause()
-  // pause 清掉旧 boot；再模拟一个 startWatcher 刚排上的 boot。
+  // pause vide l’ancien boot ; on simule ensuite un boot fraîchement armé par startWatcher.
   scheduler.start()
   const out = scheduler.resume()
   await scheduler.whenIdle()
@@ -82,10 +82,10 @@ test('调度房：恢复只补跑一轮，撤销 boot 且 interval 仍在', asyn
   assert.equal(calls.length, 1)
   assert.equal(scheduler.status().bootTimerPending, false)
   assert.equal(scheduler.status().timerPending, true)
-  assert.equal(timers.fireBoot(), false, '不应还有可 fire 的 boot')
+  assert.equal(timers.fireBoot(), false, 'Il ne doit rester aucun boot fireable')
 })
 
-test('调度房：NO_POLL 挡住人工/自动轮询，也不顺手清退避', async () => {
+test('Salle de planification : NO_POLL bloque le polling manuel/automatique sans vider le backoff au passage', async () => {
   const { scheduler, timers, calls } = setup({ noPoll: () => true })
   scheduler.recordFailure()
   const before = scheduler.status().nextAt
@@ -98,7 +98,7 @@ test('调度房：NO_POLL 挡住人工/自动轮询，也不顺手清退避', as
   assert.equal(scheduler.status().nextAt, before)
 })
 
-test('调度房：超时 30 秒重试不累加失败；普通失败才指数退避', () => {
+test('Salle de planification : le retry après timeout de 30 s n’incrémente pas les échecs ; seul un échec ordinaire déclenche le backoff exponentiel', () => {
   const { scheduler } = setup()
   scheduler.recordFailure({ timeout: true })
   assert.equal(scheduler.status().consecutiveFailures, 0)
@@ -112,7 +112,7 @@ test('调度房：超时 30 秒重试不累加失败；普通失败才指数退�
   assert.equal(scheduler.status().nextAt, 1060000)
 })
 
-test('调度房：成功结果清退避与失败计数', async () => {
+test('Salle de planification : un résultat réussi vide le backoff et le compteur d’échecs', async () => {
   const { scheduler } = setup()
   scheduler.recordFailure()
   scheduler.pollNow()
@@ -122,7 +122,7 @@ test('调度房：成功结果清退避与失败计数', async () => {
   assert.equal(scheduler.status().deferReason, null)
 })
 
-test('调度房：pause 后不再启动新轮询，stop 清掉两类定时器', async () => {
+test('Salle de planification : pause n’arme plus de nouveau polling ; stop vide les deux types de minuteries', async () => {
   const { scheduler, timers, calls } = setup()
   scheduler.start(); scheduler.pause()
   assert.equal(scheduler.run().status, 'paused')
@@ -134,7 +134,7 @@ test('调度房：pause 后不再启动新轮询，stop 清掉两类定时器', 
   assert.equal(scheduler.status().bootTimerPending, false)
 })
 
-test('调度房：boot fire 只执行一次并清除 pending', async () => {
+test('Salle de planification : le boot fire n’est exécuté qu’une fois et le pending est effacé', async () => {
   const { scheduler, timers, calls } = setup()
   scheduler.start()
   assert.equal(timers.fireBoot(), true)
@@ -182,7 +182,7 @@ test('#49 : bootDelayMs=0 — resume déclenche un seul poll, sémantique manuel
 test('#49 : bootDelayMs>0 — resume déclenche un seul poll manuel, boot annulé', async () => {
   const { scheduler, timers, polls } = setupManualProbe({ bootDelayMs: 25 })
   scheduler.start()
-  scheduler.pause() // pause清掉 boot ; resume doit refaire un poll manuel seul
+  scheduler.pause() // pause vide le boot ; resume doit refaire un seul poll manuel
   const out = scheduler.resume()
   await scheduler.whenIdle()
   assert.equal(out.status, 'started')

@@ -26,11 +26,11 @@ function writer(stateDir, moduleUrl, owner, count) {
     let stderr = ''
     child.stderr.on('data', (chunk) => { stderr += chunk })
     child.once('error', reject)
-    child.once('exit', (code) => code === 0 ? resolve() : reject(new Error('writer exit ' + code + ': ' + stderr)))
+    child.once('exit', (code) => code === 0 ? resolve() : reject(new Error('sortie du writer ' + code + ' : ' + stderr)))
   })
 }
 
-test('状态写锁：两个独立进程并发写，50 条 watcher 全保留且无锁残留', async () => {
+test('Verrou d’écriture d’état : deux processus indépendants écrivent en parallèle, les 50 watchers sont tous conservés et aucun verrou ne subsiste', async () => {
   const stateDir = tempDir('zhuli-write-lock-')
   writeFileSync(join(stateDir, 'watchers.json'), JSON.stringify({ watchers: {} }))
   const moduleUrl = pathToFileURL(join(process.cwd(), 'lib/index.js')).href

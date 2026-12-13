@@ -39,7 +39,7 @@ async function withServer(server, run) {
   return run()
 }
 
-test('部分挂载失败使用真实 routes+failed 总数，不写死 /6', async () => {
+test('un montage partiel en échec utilise le vrai total routes+failed, sans /6 codé en dur', async () => {
   await withServer({ routes: 4, failed: ['duplicate /state'] }, async () => {
     const text = String(await doctor.execute({}))
     assert.match(text, /4\/5 成功/)
@@ -47,7 +47,7 @@ test('部分挂载失败使用真实 routes+failed 总数，不写死 /6', async
   })
 })
 
-test('无失败时也报告记录中的真实路由数', async () => {
+test('sans échec, rapporte aussi le nombre réel de routes enregistré', async () => {
   await withServer({ routes: 7, failed: [] }, async () => {
     const text = String(await doctor.execute({}))
     assert.match(text, /面板接口挂载：7 条，无失败/)
@@ -55,7 +55,7 @@ test('无失败时也报告记录中的真实路由数', async () => {
   })
 })
 
-test('旧版本没有 routes 数据时降级为未知，不编造数量', async () => {
+test('quand les anciennes versions n’ont pas de données routes, dégrade en inconnu sans inventer de nombre', async () => {
   await withServer({ failed: ['legacy duplicate'] }, async () => {
     const text = String(await doctor.execute({}))
     assert.match(text, /面板接口部分失败（成功\/总数未知）/)
@@ -69,7 +69,7 @@ test('旧版本没有 routes 数据时降级为未知，不编造数量', async 
   })
 })
 
-test('/state watcher 投影带 ackLabel，缺失时按 provider 给默认标签', async () => {
+test('/state : la projection watcher porte ackLabel, avec un label par défaut selon le provider en cas d’absence', async () => {
   const state = mod.__test.readState()
   state.watchers = {
     'acme/custom#session-doctor-routes': {

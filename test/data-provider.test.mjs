@@ -24,7 +24,7 @@ function minimalProvider() {
   })
 }
 
-test('数据源房：必需针脚缺一不可，不能用空方法冒充', () => {
+test('Fournisseur de données : les connecteurs obligatoires sont tous requis ; une méthode vide ne peut pas les remplacer', () => {
   assert.throws(() => defineProvider({ name: 'bad', cursorOf: () => 'x', compareCursor: () => true }), /list/)
   assert.throws(() => defineProvider({
     name: 'bad', capabilities: ['issues', 'comments'], list: async () => {},
@@ -32,7 +32,7 @@ test('数据源房：必需针脚缺一不可，不能用空方法冒充', () =>
   }), /listComments/)
 })
 
-test('数据源房：最小只读 provider 只需四个必需针脚', async () => {
+test('Fournisseur de données : le provider minimal en lecture seule n’exige que ses quatre connecteurs obligatoires', async () => {
   const provider = minimalProvider()
   assert.deepEqual(provider.capabilities(), ['issues'])
   assert.equal(provider.listComments, undefined)
@@ -40,7 +40,7 @@ test('数据源房：最小只读 provider 只需四个必需针脚', async () =
   assert.deepEqual((await provider.list({ repo: 'o/r' })).items, [sample])
 })
 
-test('数据源房：请求未声明能力必须显式报错，不静默降级', () => {
+test('Fournisseur de données : demander une capacité non déclarée doit lever une erreur explicite, jamais se dégrader en silence', () => {
   const provider = minimalProvider()
   assert.throws(() => requireCapability(provider, 'comments'), (error) => {
     assert.ok(error instanceof CapabilityError)
@@ -49,7 +49,7 @@ test('数据源房：请求未声明能力必须显式报错，不静默降级',
   })
 })
 
-test('数据源房：语义 cursor 稳定、排除 ack 标签、真实内容变化会改变', () => {
+test('Fournisseur de données : le cursor sémantique est stable, exclut l’étiquette d’acquittement et change quand le contenu change vraiment', () => {
   const base = {
     ...sample, body: 'body', user: { login: 'a' }, assignees: [{ login: 'z' }],
     labels: [{ name: 'bug' }, { name: '主理鱼:已处理' }], comments: 1,
@@ -61,27 +61,28 @@ test('数据源房：语义 cursor 稳定、排除 ack 标签、真实内容变�
   assert.notEqual(issueCursor(base), issueCursor({ ...base, body: 'edited' }))
 })
 
-test('数据源房：cursor 不覆盖「评论正文被编辑」与「计数碰撞」——把已知盲区钉成事实（PR #85）', () => {
-  // 这条不是「期望的行为」，而是**已知边界的事实锁定**：CHANGELOG 2.0.6 的「准确表述」段说
-  // 「cursor 不覆盖评论正文编辑」，如果哪天有人把评论正文纳入 issueCursor，这条会红 ——
-  // 那时应当同步更新 CHANGELOG，而不是让文档悄悄失真。
+test('Fournisseur de données : le cursor ne couvre ni « l’édition du corps d’un commentaire » ni « la collision de comptage » — un angle mort connu fixé comme fait (PR #85)', () => {
+  // Ceci n’est pas un « comportement attendu », mais un verrouillage factuel d’une limite connue : la section
+  // « formulation précise » du CHANGELOG 2.0.6 indique que « le cursor ne couvre pas l’édition du corps des commentaires » ;
+  // si quelqu’un un jour inclus les corps de commentaires dans issueCursor, ce test passera au rouge — il faudra alors
+  // mettre le CHANGELOG à jour en même temps, plutôt que laisser la documentation se fausser en silence.
   const base = { ...sample, body: 'body', user: { login: 'a' }, comments: 3 }
-  // ① 评论正文被编辑（计数不变）⇒ cursor 逐字节相同（所以「同 cursor = 已处置」不等于「内容没变」）
+  // ① Le corps d’un commentaire est édité (comptage inchangé) ⇒ cursor identique octet par octet (donc « même cursor = traité » ne veut pas dire « contenu inchangé »)
   assert.equal(issueCursor(base), issueCursor({ ...base, comments: 3, commentBodies: ['完全不同的正文'] }),
-    '评论正文不在语义里：计数不变时 cursor 必须相同（已知边界，见 CHANGELOG 2.0.6）')
-  // ② 计数碰撞：删 1 条再来 1 条新评论，计数回到 3 ⇒ 与 ack 时指纹相同 ⇒ 新评论会被判「已处置」
+    'Le corps des commentaires n’est pas dans la sémantique : à comptage inchangé, le cursor doit être identique (limite connue, voir CHANGELOG 2.0.6)')
+  // ② Collision de comptage : supprimer 1 commentaire puis en ajouter 1 nouveau, le comptage revient à 3 ⇒ même empreinte qu’au moment de l’acquittement ⇒ le nouveau commentaire sera jugé « traité »
   const acked = { ...base, comments: 3 }
   const afterDelete = { ...base, comments: 2 }
   const afterNewComment = { ...base, comments: 3 }
-  assert.notEqual(issueCursor(acked), issueCursor(afterDelete), '计数变化会改指纹（删评论能被发现）')
+  assert.notEqual(issueCursor(acked), issueCursor(afterDelete), 'Un changement de comptage modifie l’empreinte (la suppression d’un commentaire est détectable)')
   assert.equal(issueCursor(acked), issueCursor(afterNewComment),
-    '★ 计数碰撞：3 → 2 → 3 时指纹回到原值，新评论无法被识别（已知盲区，根治需把评论 id 集纳入语义）')
-  // ③ 标题改了又改回 —— 同样回到原指纹
+    '★ Collision de comptage : à 3 → 2 → 3, l’empreinte revient à sa valeur d’origine, le nouveau commentaire est impossible à identifier (angle mort connu ; le résoudre de fond exigerait d’inclure l’ensemble des id de commentaires dans la sémantique)')
+  // ③ Le titre est modifié puis restauré — l’empreinte revient aussi à sa valeur d’origine
   assert.equal(issueCursor(base), issueCursor({ ...base, title: String(base.title || '') }),
-    '标题回到原值 ⇒ 指纹回到原值（A→B→A 会静默）')
+    'Le titre revient à sa valeur d’origine ⇒ l’empreinte revient à sa valeur d’origine (A→B→A passe en silence)')
 })
 
-test('数据源房：GitHub list 复用 --include/ETag，CRLF 正文解析与截断标记', async () => {
+test('Fournisseur de données : la liste GitHub réutilise --include/ETag, analyse le corps en CRLF et signale la troncature', async () => {
   const calls = []
   const body = JSON.stringify([sample])
   const provider = createGithubProvider({
@@ -101,7 +102,7 @@ test('数据源房：GitHub list 复用 --include/ETag，CRLF 正文解析与截
   assert.equal(checks.every((check) => check.ok), true)
 })
 
-test('数据源房：GitHub 失败结果脱敏，不把凭证带回模型', async () => {
+test('Fournisseur de données : les échecs GitHub sont débarrassés des secrets, aucun identifiant ne remonte au modèle', async () => {
   const token = 'ghp_12345678901234567890'
   const provider = createGithubProvider({
     run: async () => ({ code: 1, stdout: '', stderr: `Authorization: token ${token}` }),
@@ -112,7 +113,7 @@ test('数据源房：GitHub 失败结果脱敏，不把凭证带回模型', asyn
   assert.ok(out.error.includes('***'))
 })
 
-test('数据源房：Gitee list 复用现有归一，保留字符串 issue 编号', async () => {
+test('Fournisseur de données : la liste Gitee réutilise la normalisation existante et préserve les numéros d’issue en chaîne', async () => {
   const provider = createGiteeProvider({
     token: '',
     fetchImpl: async (url) => ({
@@ -126,13 +127,13 @@ test('数据源房：Gitee list 复用现有归一，保留字符串 issue 编�
   assert.equal(out.ok, true)
   assert.equal(out.items[0].number, 'IKSQJH')
   assert.equal(out.items[0].state, 'open')
-  assert.equal(out.items[0].body, 'body-g', 'Gitee 归一化不能丢掉正文语义')
+  assert.equal(out.items[0].body, 'body-g', 'La normalisation Gitee ne doit pas perdre la sémantique du corps')
   assert.equal(out.truncated, false)
   const checks = await runProviderConformance(provider)
   assert.equal(checks.every((check) => check.ok), true)
 })
 
-test('数据源房：Gitee 可选 ack 使用裸数组标签体', async () => {
+test('Fournisseur de données : l’acquittement facultatif Gitee utilise un corps de labels en tableau nu', async () => {
   const writes = []
   const provider = createGiteeProvider({
     token: 'secret', acknowledge: undefined,
@@ -149,7 +150,7 @@ test('数据源房：Gitee 可选 ack 使用裸数组标签体', async () => {
   assert.equal(addLabel.init.body, '["主理鱼-已处理"]')
 })
 
-test('数据源房：GitLab 可选 ack 使用对象标签体，且只收 issue（MR 是 issue #9）', async () => {
+test('Fournisseur de données : l’acquittement facultatif GitLab utilise un corps de labels objet et n’accepte que les issues (les MR relèvent de l’issue #9)', async () => {
   const writes = []
   const provider = createGitlabProvider({
     token: 'secret',
@@ -181,14 +182,14 @@ test('数据源房：GitLab 可选 ack 使用对象标签体，且只收 issue�
   assert.equal(addLabel.init.body, '{"add_labels":"主理鱼:已处理"}')
   const note = writes.find((call) => call.url.endsWith('/issues/7/notes'))
   assert.equal(note.init.body, '{"body":"done"}')
-  // 反向：MR 回写明确拒绝，不发任何请求
+  // En sens inverse : l’écriture sur une MR est refusée explicitement, aucune requête n’est émise
   const before = writes.length
   const prOut = await provider.acknowledge({ repo: 'o/r', number: 7, label: 'x', kind: 'pull' })
   assert.equal(prOut.ok, false)
   assert.equal(writes.length, before)
 })
 
-test('数据源房：可选评论针脚接上后才声明 comments 能力', () => {
+test('Fournisseur de données : la capacité comments n’est déclarée qu’une fois le connecteur de commentaires optionnel branché', () => {
   const without = createGithubProvider({ run: async () => ({ code: 0, stdout: 'HTTP/2 200\n\n[]' }) })
   assert.equal(without.capabilities().includes('comments'), false)
   const withComments = createGithubProvider({
@@ -198,7 +199,7 @@ test('数据源房：可选评论针脚接上后才声明 comments 能力', () =
   assert.equal(withComments.capabilities().includes('comments'), true)
 })
 
-test('数据源房：同一一致性套件覆盖 fake/GitHub/Gitee/GitLab', async () => {
+test('Fournisseur de données : la même suite de cohérence couvre fake/GitHub/Gitee/GitLab', async () => {
   const providers = [
     minimalProvider(),
     createGithubProvider({ run: async () => ({ code: 0, stdout: 'HTTP/2 200\n\n[]' }) }),

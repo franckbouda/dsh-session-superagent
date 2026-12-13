@@ -10,7 +10,7 @@ const CLIENT_SOURCE = readFileSync(new URL('../client.js', import.meta.url), 'ut
 
 function comparatorBlock(source) {
   const match = /\/\/ SEMVER_COMPARATOR_SOURCE_START([\s\S]*?)\/\/ SEMVER_COMPARATOR_SOURCE_END/.exec(source)
-  assert.ok(match, '必须保留唯一同源 comparator 标记块')
+  assert.ok(match, 'Le bloc de marquage du comparator (source unique) doit être préservé')
   const lines = match[1].split('\n')
   const indents = lines.filter((line) => line.trim()).map((line) => /^\s*/.exec(line)[0].length)
   const indent = Math.min(...indents)
@@ -21,7 +21,7 @@ function sign(left, right) {
   return compareSemver(left, right)
 }
 
-test('SemVer 官方 precedence 链与数字/非数字 prerelease 规则完整成立', () => {
+test('La chaîne de precedence officielle SemVer et les règles prerelease numériques/non numériques tiennent intégralement', () => {
   const ordered = [
     '1.0.0-alpha',
     '1.0.0-alpha.1',
@@ -37,37 +37,37 @@ test('SemVer 官方 precedence 链与数字/非数字 prerelease 规则完整成
     assert.equal(sign(ordered[index], ordered[index - 1]), 1, ordered[index] + ' > ' + ordered[index - 1])
   }
   assert.equal(sign('1.0.0-alpha.999999999999999999999999', '1.0.0-alpha.1000000000000000000000000'), -1)
-  assert.equal(sign('1.0.0-1', '1.0.0-alpha'), -1, '数字标识符必须低于非数字标识符')
-  assert.equal(sign('1.0.0-2', '1.0.0-10'), -1, '数字标识符按数值而不是字典序')
-  assert.equal(sign('1.0.0-alpha', '1.0.0-alpha.0'), -1, '前缀相同时标识符更多者更高')
-  assert.equal(sign('1.0.0--', '1.0.0-A'), -1, 'prerelease 非数字标识符按 ASCII')
-  assert.equal(sign('1.0.0-A', '1.0.0-a'), -1, 'ASCII 大写低于小写，不用 localeCompare')
+  assert.equal(sign('1.0.0-1', '1.0.0-alpha'), -1, 'Un identifiant numérique doit être inférieur à un identifiant non numérique')
+  assert.equal(sign('1.0.0-2', '1.0.0-10'), -1, 'Les identifiants numériques se comparent par valeur, pas par ordre lexicographique')
+  assert.equal(sign('1.0.0-alpha', '1.0.0-alpha.0'), -1, 'À préfixe égal, celui avec plus d’identifiants est plus élevé')
+  assert.equal(sign('1.0.0--', '1.0.0-A'), -1, 'Les identifiants non numériques d’un prerelease suivent ASCII')
+  assert.equal(sign('1.0.0-A', '1.0.0-a'), -1, 'En ASCII, la majuscule est inférieure à la minuscule ; pas de localeCompare')
 })
 
-test('major/minor/patch 以十进制字符串比较，不受安全整数或固定进制限制', () => {
+test('major/minor/patch se comparent comme chaînes décimales, sans limite d’entier sûr ni de base fixe', () => {
   assert.equal(sign('999999999999999999999999999999.0.0', '2.0.0'), 1)
   assert.equal(sign('1.100000000000000000000000000000.0', '1.99999999999999999999999999999.0'), 1)
   assert.equal(sign('1.0.9007199254740993', '1.0.9007199254740992'), 1)
-  // SemVer 先比较 major：minor=1000 不能进位成 major=1，也不能与 1.0.0 碰撞。
+  // SemVer compare d’abord major : minor=1000 ne doit pas remonter en major=1, ni entrer en collision avec 1.0.0.
   assert.equal(sign('0.1000.0', '1.0.0'), -1)
   assert.equal(sign('1.0.0', '0.1000.0'), 1)
   assert.equal(sign('0.1001.0', '0.1000.999999999999999999'), 1)
 })
 
-test('build metadata 完全忽略；release 高于 prerelease，旧 prerelease 不触发更新方向', () => {
+test('Les build metadata sont entièrement ignorées ; release au-dessus de prerelease, un vieux prerelease ne déclenche pas la direction de mise à jour', () => {
   assert.equal(sign('0.9.273+build.5', '0.9.273'), 0)
   assert.equal(sign('0.9.273+build.5', '0.9.273+build.99'), 0)
   assert.equal(sign('0.9.273-rc.1+build.5', '0.9.273-rc.1+other'), 0)
   assert.equal(sign('0.9.273-rc.1', '0.9.273'), -1)
   assert.equal(sign('0.9.273-rc.1', '0.9.273+build.5'), -1)
   assert.equal(sign('0.9.272-rc.1', '0.9.273'), -1)
-  // GET 的方向固定是 compareSemver(latest, installed)：这些 latest 均不应提示更新。
+  // La direction du GET est figée sur compareSemver(latest, installed) : aucun de ces latest ne doit proposer de mise à jour.
   for (const latest of ['0.9.273-rc.1', '0.9.273+build.5', '0.9.272-rc.1']) {
-    assert.equal(sign(latest, '0.9.273') === 1, false, latest + ' 不得视为更新')
+    assert.equal(sign(latest, '0.9.273') === 1, false, latest + ' ne doit pas être considéré comme une mise à jour')
   }
 })
 
-test('严格 grammar 拒绝前导零、空标识符、范围和非字符串，不 coercion', () => {
+test('La grammaire stricte rejette les zéros initiaux, les identifiants vides, les plages et les non-chaînes, sans coercion', () => {
   for (const version of [
     '0.0.0', '1.2.3-rc.1', '1.2.3+001', '1.2.3-rc.1+build.5',
     '999999999999999999999999999999999999999.0.0',
@@ -82,12 +82,12 @@ test('严格 grammar 拒绝前导零、空标识符、范围和非字符串，�
   assert.equal(sign('1.2.3', 'not-semver'), null)
 })
 
-test('client UMD 内联 comparator 与 lib/semver.js 逐字同源且行为一致', () => {
+test('Le comparator inliné du client UMD est verbatim identique à lib/semver.js et comportementalement cohérent', () => {
   assert.equal((CLIENT_SOURCE.match(/\/\/ SEMVER_COMPARATOR_SOURCE_START/g) || []).length, 1)
   assert.equal((CLIENT_SOURCE.match(/\/\/ SEMVER_COMPARATOR_SOURCE_END/g) || []).length, 1)
   const server = comparatorBlock(SERVER_SOURCE)
   const client = comparatorBlock(CLIENT_SOURCE)
-  assert.equal(client, server, 'UMD 不得维护漂移的第二套比较算法')
+  assert.equal(client, server, 'L’UMD ne doit pas maintenir un deuxième algorithme de comparaison divergent')
 
   const context = vm.createContext({})
   vm.runInContext(client + '\nthis.compareSemver = compareSemver; this.isStrictSemver = isStrictSemver', context)
@@ -157,7 +157,7 @@ async function discoverWithVersions(versions) {
   }
   vm.createContext(sandbox)
   vm.runInContext(CLIENT_SOURCE, sandbox)
-  assert.ok(definition, 'client.js 必须注册 UMD 模块')
+  assert.ok(definition, 'client.js doit enregistrer le module UMD')
 
   const React = {
     Fragment: Symbol('Fragment'),
@@ -188,19 +188,19 @@ async function discoverWithVersions(versions) {
     throw new Error('MODULE_NOT_FOUND: ' + name)
   }).apply(ctx)
   const desk = registrations.find((item) => item.options.name === 'main' && item.options.key === 'session-superagent')
-  assert.ok(desk, '缺真实 ZhuliPanel 注册')
+  assert.ok(desk, 'Enregistrement réel de ZhuliPanel manquant')
   const root = desk.Component({})
-  assert.ok(root && typeof root.type === 'function', 'main 入口必须返回真实 SuperagentPage')
+  assert.ok(root && typeof root.type === 'function', 'L’entrée main doit retourner la vraie SuperagentPage')
   root.type(root.props || {})
   await new Promise((resolve) => setImmediate(resolve))
   await new Promise((resolve) => setImmediate(resolve))
   return calls
 }
 
-test('真实 discoverBase 按 SemVer 选实例：release/prerelease、major 与任意大整数', async () => {
+test('Le vrai discoverBase choisit l’instance selon SemVer : release/prerelease, major et entiers arbitrairement grands', async () => {
   const scenarios = [
     {
-      name: 'release 高于 rc，build 不制造额外优先级',
+      name: 'release au-dessus de rc, le build ne crée pas de priorité supplémentaire',
       versions: {
         '/session-superagent': '0.9.273-rc.1',
         '/session-superagent/r2': '0.9.273+build.5',
@@ -209,7 +209,7 @@ test('真实 discoverBase 按 SemVer 选实例：release/prerelease、major 与�
       expected: '/session-superagent/r2',
     },
     {
-      name: 'major 优先于 minor=1000，禁止固定 base 碰撞',
+      name: 'major prioritaire sur minor=1000, collision de base fixe interdite',
       versions: {
         '/session-superagent': '0.1000.0',
         '/session-superagent/r2': '1.0.0',
@@ -217,7 +217,7 @@ test('真实 discoverBase 按 SemVer 选实例：release/prerelease、major 与�
       expected: '/session-superagent/r2',
     },
     {
-      name: '超出 Number.MAX_SAFE_INTEGER 仍精确',
+      name: 'encore exact au-delà de Number.MAX_SAFE_INTEGER',
       versions: {
         '/session-superagent': '9007199254740992.999999999999999999.0',
         '/session-superagent/r2': '9007199254740993.0.0',
@@ -225,7 +225,7 @@ test('真实 discoverBase 按 SemVer 选实例：release/prerelease、major 与�
       expected: '/session-superagent/r2',
     },
     {
-      name: '完整 SemVer 顺序而不是字典序选择 prerelease',
+      name: 'prerelease choisi selon l’ordre SemVer complet, pas l’ordre lexicographique',
       versions: {
         '/session-superagent': '1.0.0-beta.2',
         '/session-superagent/r2': '1.0.0-beta.11',
@@ -237,13 +237,13 @@ test('真实 discoverBase 按 SemVer 选实例：release/prerelease、major 与�
   for (const scenario of scenarios) {
     const calls = await discoverWithVersions(scenario.versions)
     const stateCalls = calls.filter((url) => new URL(url, 'http://fixture.local').pathname === scenario.expected + '/state')
-    assert.ok(stateCalls.length >= 2, scenario.name + '：发现后必须继续使用最高 precedence 的 base；实际 ' + calls.join(', '))
+    assert.ok(stateCalls.length >= 2, scenario.name + ' : après découverte, il faut continuer avec la base de precedence la plus élevée ; obtenu ' + calls.join(', '))
     const baseNote = calls.find((url) => url.includes('/client-note?key=client-base'))
-    assert.ok(baseNote && baseNote.startsWith(scenario.expected + '/'), scenario.name + '：client-base 必须记录所选前缀')
+    assert.ok(baseNote && baseNote.startsWith(scenario.expected + '/'), scenario.name + ' : client-base doit enregistrer le préfixe choisi')
   }
 })
 
-test('discoverBase 跳过非法版本；同 precedence 的 build 不无故切换实例', async () => {
+test('discoverBase saute les versions invalides ; un build de même precedence ne change pas d’instance sans raison', async () => {
   const calls = await discoverWithVersions({
     '/session-superagent': '0.9.273+build.1',
     '/session-superagent/r2': ['0.9.274'],

@@ -9,9 +9,9 @@ const GLOBAL_PANEL_ID = 'session-superagent'
 const RIGHT_TAB_ID = 'dsh-session-superagent/session'
 const RIGHT_TAB_KIND = 'sessionSuperagent'
 
-// 宿主 SidebarRightTabRegistry 的最小保真版：id 唯一、同 kind 同 band 冲突即抛，
-// 同 kind 不同 band 按 rank shadow（extension > builtin > fallback），
-// get(kind) 返回 inForce definition —— client.js 的可用性判定就查这张表。
+// Version minimaliste fidèle du SidebarRightTabRegistry de l’hôte : id unique, conflit même kind même band → throw,
+// même kind band différent → shadow par rank (extension > builtin > fallback),
+// get(kind) renvoie la definition inForce — c’est cette table que client.js consulte pour la disponibilité.
 function rightTabRegistry(calls) {
   const RANKS = { extension: 3, builtin: 2, fallback: 1 }
   const slots = new Map()
@@ -47,7 +47,7 @@ function rightTabRegistry(calls) {
     },
     get: (kind) => slots.get(kind)?.inForce.definition,
     entries: () => [...slots.values()].map((slot) => slot.inForce.definition),
-    // 模拟别的插件先用同 kind 占位
+    // Simuler un autre plugin qui occupe d’abord le même kind
     seed(definition) {
       const band = definition.priority || 'extension'
       ids.add(definition.id)
@@ -61,8 +61,8 @@ function navigationFixture() {
   const tabs = []
   const listeners = new Set()
   const emit = () => { for (const listener of [...listeners]) listener() }
-  // 宿主 registry 的语义：register 把 definition 放进按 kind 索引的表，dispose 摘掉；
-  // openTab 在 kind 没注册时抛错（client.js 里那条 no tab type is registered 的来源）。
+  // Sémantique du registry de l’hôte : register place la definition dans une table indexée par kind, dispose la retire ;
+  // openTab lève quand le kind n’est pas enregistré (origine du « no tab type is registered » dans client.js).
   const registry = rightTabRegistry(calls)
   const sessionCatalog = { phase: 'ready', byId: { 'session-a': { title: '会话 A' }, 'session-b': { title: '会话 B' } } }
   const services = {
@@ -292,13 +292,13 @@ function prepareModularQueue(queue, lastIndex) {
   }
 }
 
-test('模块化视图只在 body.modular 存在时接入主面板，并完整渲染中文投影', () => {
+test('La vue modulaire ne s’accroche au panneau principal que lorsque body.modular existe et rend entièrement la projection chinoise', () => {
   const plain = loadClient()
   const plainDesk = plain.registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
   const plainSnap = { loading: false, error: null, body: { credentials: {}, watchers: [] } }
   const plainTabs = walk(plain.render(plainDesk, deskQueue(plainSnap)))
     .filter((node) => node.type === 'button' && node.props.role === 'tab')
-  assert.equal(plainTabs.length, 4, '旧 body 不得多出模块化页签')
+  assert.equal(plainTabs.length, 4, 'Un ancien body ne doit pas ajouter d’onglet modulaire')
 
   const { nodes } = renderModular(fullModular('zh-CN'))
   const tabs = nodes.filter((node) => node.type === 'button' && node.props.role === 'tab')
@@ -318,12 +318,12 @@ test('模块化视图只在 body.modular 存在时接入主面板，并完整渲
     '恢复', '停止', '发送 Outbox', '保存草稿', '清空草稿',
   ]) assert.ok(text.includes(expected), 'modular view missing: ' + expected)
   const draftInput = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === '草稿内容')
-  assert.ok(draftInput && draftInput.props.value.includes('draft goal'), '草稿 textarea 必须保留结构化值')
-  assert.ok(!text.includes('[object Object]'), '结构化 problem/draft 不得直接转成 [object Object]')
+  assert.ok(draftInput && draftInput.props.value.includes('draft goal'), 'Le textarea du draft doit conserver la valeur structurée')
+  assert.ok(!text.includes('[object Object]'), 'Un problem/draft structuré ne doit pas devenir directement [object Object]')
   assert.ok(nodes.filter((node) => node.props && node.props.className === 'dt-section-title').every((node) => node.type === 'h2'))
 })
 
-test('未知 null 显示未知，显式空集合显示 0 与空态，二者不混淆', () => {
+test('null inconnu affiche inconnu ; une collection explicitement vide affiche 0 et l’état vide — les deux ne se confondent pas', () => {
   const unknown = renderModular(unknownModular())
   const unknownCounts = unknown.nodes
     .filter((node) => node.props && node.props.className === 'dt-count')
@@ -349,7 +349,7 @@ test('未知 null 显示未知，显式空集合显示 0 与空态，二者不�
   assert.deepEqual(loadLabels, ['运行中 0 / 0', '排队 0'])
 })
 
-test('模块化视图使用 en 文案，并保留零值与结构化草稿', () => {
+test('La vue modulaire utilise les textes en et conserve les zéros et le draft structuré', () => {
   const modular = fullModular('en-US')
   modular.execution.queued = 0
   modular.records.outbox.counts.failed = 0
@@ -367,7 +367,7 @@ test('模块化视图使用 en 文案，并保留零值与结构化草稿', () =
   assert.ok(!text.includes('[object Object]'))
 })
 
-test('resume/stop/flush/save/clear 回调收到真实 Ticket 与草稿值', async () => {
+test('Les callbacks resume/stop/flush/save/clear reçoivent le Ticket réel et la valeur du draft', async () => {
   const calls = []
   const actions = {
     resume: (ticketId) => calls.push(['resume', ticketId]),
@@ -382,13 +382,13 @@ test('resume/stop/flush/save/clear 回调收到真实 Ticket 与草稿值', asyn
 
   enabledButton(nodes, 'Resume').props.onClick()
   enabledButton(nodes, 'Stop').props.onClick()
-  assert.deepEqual(calls, [['resume', 'ticket-2']], '点击 Stop 只能开确认层')
+  assert.deepEqual(calls, [['resume', 'ticket-2']], 'Cliquer sur Stop ne doit ouvre que la couche de confirmation')
   const opened = client.stateCalls().at(-1)
   prepareModularQueue(queue, opened.index)
   queue[opened.index] = true
   nodes = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
   const confirmations = nodes.filter((node) => node.type === 'button' && nodeText(node) === 'Stop' && node.props['aria-haspopup'] !== 'dialog')
-  assert.ok(confirmations.length > 0, '确认层必须有 Stop 按钮')
+  assert.ok(confirmations.length > 0, 'La couche de confirmation doit avoir un bouton Stop')
   await confirmations.at(-1).props.onClick()
   button(nodes, 'Flush outbox').props.onClick()
   assert.deepEqual(calls, [['resume', 'ticket-2'], ['stop', 'ticket-1'], ['flush']])
@@ -426,7 +426,7 @@ test('resume/stop/flush/save/clear 回调收到真实 Ticket 与草稿值', asyn
   assert.ok(nodes.some((node) => node.props && node.props.role === 'alert'))
 })
 
-test('生产 {ticketId,body} 草稿只编辑 body，revision=0 不会被当成未知', async () => {
+test('Un draft de production {ticketId,body} n’édite que body ; revision=0 n’est pas pris pour inconnu', async () => {
   const modular = emptyModular('en')
   modular.draft = createDraft({ ticketId: 'ticket-1', body: 'old text' }, { revision: 0 })
   const calls = []
@@ -453,7 +453,7 @@ test('生产 {ticketId,body} 草稿只编辑 body，revision=0 不会被当成�
   assert.equal(JSON.stringify(calls[1].clear), JSON.stringify({ ticketId: 'ticket-1', revision: 0, clear: true }))
 })
 
-test('onModularAction 是可选的统一回调出口；没有回调时按钮不伪装可用', () => {
+test('onModularAction est la sortie de callback unifiée optionnelle ; sans callback, les boutons ne simulent pas qu’ils sont utilisables', () => {
   const calls = []
   const unified = renderModular(fullModular('en'), {
     onAction: (name, payload) => calls.push([name, payload]),
@@ -475,7 +475,7 @@ test('onModularAction 是可选的统一回调出口；没有回调时按钮不�
   assert.equal(button(disabled.nodes, 'Clear draft').props.disabled, true)
 })
 
-test('另一标签页推进 revision 后，本地未保存草稿仍保留', () => {
+test('Quand un autre onglet fait avancer la révision, le draft local non enregistré est conservé', () => {
   const modular = fullModular('en')
   modular.draft = {
     base: { ticketId: 'ticket-1', body: 'server-A' },
@@ -503,7 +503,7 @@ test('另一标签页推进 revision 后，本地未保存草稿仍保留', () =
   assert.equal(preserved.props.value, 'client-B-unsaved')
 })
 
-test('主 tab 卸载后从 sessionStorage 恢复未保存草稿', () => {
+test('Après démontage de l’onglet principal, le draft non enregistré est restauré depuis sessionStorage', () => {
   const values = new Map()
   globalThis.sessionStorage = {
     getItem: (key) => values.has(key) ? values.get(key) : null,
@@ -729,7 +729,7 @@ test('#88 : adoption du serveur — confirmation requise, annulation sans effet,
   }
 })
 
-test('共享 SuperagentPage 接入左侧全局页、右栏正文/标题与开始页 definition', () => {
+test('SuperagentPage partagé : branche la page globale à gauche, le corps/titre de la colonne droite et la definition de la page d’accueil', () => {
   const { calls, services } = navigationFixture()
   const client = loadClient({ services })
   const main = registered(client, 'main', GLOBAL_PANEL_ID)
@@ -741,12 +741,12 @@ test('共享 SuperagentPage 接入左侧全局页、右栏正文/标题与开始
 
   const globalTree = main.Component({})
   const sessionTree = body.Component({ sessionId: 'session-a' })
-  assert.equal(globalTree.type, sessionTree.type, '两个容器必须复用同一个 SuperagentPage')
+  assert.equal(globalTree.type, sessionTree.type, 'Les deux conteneurs doivent réutiliser le même SuperagentPage')
   assert.equal(globalTree.type.name, 'SuperagentPage')
   assert.equal(globalTree.props.scope, 'global')
   assert.equal(sessionTree.props.scope, 'session')
   assert.equal(sessionTree.props.sessionId, 'session-a')
-  assert.ok(title.Component, '右栏标题必须与正文同 key 注册')
+  assert.ok(title.Component, 'Le titre de la colonne droite doit être enregistré avec la même clé que le corps')
 
   assert.equal(calls.definitions.length, 1)
   const definition = calls.definitions[0]
@@ -760,14 +760,14 @@ test('共享 SuperagentPage 接入左侧全局页、右栏正文/标题与开始
   assert.match(definition.guide[0].description(), /Ticket.*Outbox.*草稿/)
 })
 
-test('会话头部与 Dock/Orbit 都只按 kind 打开当前 sessionId 的右栏', async () => {
+test('L’en-tête de session et le Dock/Orbit n’ouvrent la colonne droite du sessionId courant que par kind', async () => {
   const { calls, services } = navigationFixture()
   const client = loadClient({ services })
   const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
   const headerNodes = walk(client.render(header, [null, false], { sessionId: 'session-a' }))
   const headerButton = headerNodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
   assert.ok(headerButton)
-  assert.equal(flatText(headerNodes).includes('主理鱼'), false, '头部 utility 只渲染图标，文字留在 aria-label/title')
+  assert.equal(flatText(headerNodes).includes('主理鱼'), false, 'L’utilitaire d’en-tête ne rend qu’une icône ; le texte reste dans aria-label/title')
   await headerButton.props.onClick()
 
   const orbit = registered(client, 'conversation.composer.dock', 'session-superagent-orbit')
@@ -779,7 +779,7 @@ test('会话头部与 Dock/Orbit 都只按 kind 打开当前 sessionId 的右栏
   assert.equal(calls.openTab.flat().some((value) => String(value).includes('sidebar://')), false)
 })
 
-test('会话头部订阅 sidebarRight.view，pressed 后对当前 Session 同 kind 页签二次 hide/toggle', async () => {
+test('L’en-tête de session s’abonne à sidebarRight.view ; après pressed, un second clic fait hide/toggle sur l’onglet de même kind de la Session courante', async () => {
   const { calls, services, tabs } = navigationFixture()
   tabs.push({ id: 'other-kind', sessionId: 'session-a', kind: 'other', visible: true })
   const client = loadClient({ services })
@@ -790,24 +790,24 @@ test('会话头部订阅 sidebarRight.view，pressed 后对当前 Session 同 ki
   let nodes = renderHeader(false)
   assert.equal(headerButton(nodes).props['aria-pressed'], false)
   const cleanups = client.runEffects()
-  assert.equal(cleanups.length, 1, '能力完整时必须真正订阅 sidebarRight.view')
+  assert.equal(cleanups.length, 1, 'Quand les capacités sont complètes, il faut vraiment s’abonner à sidebarRight.view')
   await headerButton(nodes).props.onClick()
   assert.deepEqual(calls.openTab, [[RIGHT_TAB_KIND]])
-  assert.ok(client.stateCalls().some((call) => call.index === 1 && call.next === true), 'view 发布后 pressed 必须同步')
+  assert.ok(client.stateCalls().some((call) => call.index === 1 && call.next === true), 'Après publication de view, pressed doit se synchroniser')
 
   nodes = renderHeader(true)
   assert.equal(headerButton(nodes).props['aria-pressed'], true)
   await headerButton(nodes).props.onClick()
-  assert.deepEqual(calls.hide, ['session-tab'], '不得 hide 其它 kind 或其它 Session')
-  assert.equal(calls.openTab.length, 1, '二次点击是 hide，不是再次 open')
+  assert.deepEqual(calls.hide, ['session-tab'], 'Ne pas cacher un autre kind ou une autre Session')
+  assert.equal(calls.openTab.length, 1, 'Le second clic est un hide, pas un open de plus')
 
   nodes = renderHeader(false)
   await headerButton(nodes).props.onClick()
-  assert.equal(calls.openTab.length, 2, 'hide 后再次点击恢复 open/reveal')
+  assert.equal(calls.openTab.length, 2, 'Après hide, un nouveau clic rétablit open/reveal')
   for (const cleanup of cleanups) cleanup()
 })
 
-test('sidebarRight.view/tabsIn/hide 能力缺失时头部明确保持 open-only', async () => {
+test('Quand les capacités sidebarRight.view/tabsIn/hide manquent, l’en-tête reste explicitement en open-only', async () => {
   const { calls, services } = navigationFixture()
   services.sidebarRight = { openTab: (...args) => { calls.openTab.push(args) } }
   const client = loadClient({ services })
@@ -816,14 +816,14 @@ test('sidebarRight.view/tabsIn/hide 能力缺失时头部明确保持 open-only'
   const trigger = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
   assert.equal(trigger.props['aria-pressed'], false)
   assert.equal(trigger.props.disabled, false)
-  assert.equal(client.runEffects().length, 0, '没有 view.subscribe 时不伪造可见性订阅')
+  assert.equal(client.runEffects().length, 0, 'Sans view.subscribe, ne pas simuler d’abonnement de visibilité')
   await trigger.props.onClick()
   await trigger.props.onClick()
   assert.deepEqual(calls.openTab, [[RIGHT_TAB_KIND], [RIGHT_TAB_KIND]])
   assert.deepEqual(calls.hide, [])
 })
 
-test('缺 sidebarRightTabs.register 时头部禁用并解释 definition 未注册', () => {
+test('Quand sidebarRightTabs.register manque, l’en-tête est désactivé et explique que la definition n’est pas enregistrée', () => {
   const { services } = navigationFixture()
   delete services.sidebarRightTabs
   const client = loadClient({ services })
@@ -834,51 +834,51 @@ test('缺 sidebarRightTabs.register 时头部禁用并解释 definition 未注�
   assert.match(trigger.props.title, /sidebarRightTabs\.register 服务不存在/)
 })
 
-test('宿主服务晚于插件就绪时头部仍能挂上（真机 sidebarRight 报服务不存在的根因）', () => {
+test('Quand les services de l’hôte sont prêts après le plugin, l’en-tête peut quand même s’accrocher (cause racine du « service inexistant » de sidebarRight sur machine réelle)', () => {
   const { services } = navigationFixture()
-  // apply 时宿主服务一个都还没有 —— 真机首次加载就是这个时序。
+  // Au moment de apply, l’hôte n’a encore aucun service — c’est cet ordre au premier chargement sur machine réelle.
   const live = {}
   const client = loadClient({ services: live, deferInject: true })
   assert.equal(client.registrations.some((r) => r.opts.id === 'session-superagent-current'), false,
-    '服务全缺时头部本来就不该注册')
-  // 宿主随后就绪，Cordis 触发 ctx.inject 回调
+    'Quand tous les services manquent, l’en-tête ne doit pas être enregistré')
+  // L’hôte devient ensuite prêt ; Cordis déclenche les rappels ctx.inject
   Object.assign(live, services)
-  assert.equal(client.flushInjects(), 3, '三个依赖组（sidebarRightTabs / sidebarRight / layout）各自的 inject 都应触发')
+  assert.equal(client.flushInjects(), 3, 'Les trois groupes de dépendances (sidebarRightTabs / sidebarRight / layout) doivent chacun déclencher leur inject')
   const header = client.registrations.find((r) => r.opts.id === 'session-superagent-current')
-  assert.ok(header, '服务就绪后必须补挂头部入口')
+  assert.ok(header, 'Après que les services sont prêts, l’entrée d’en-tête doit être rebranchée')
   const tree = client.render(header, [null, false], { sessionId: 'session-a' })
   const trigger = walk(tree).find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
-  assert.ok(trigger, '必须渲染出头部按钮')
-  assert.equal(trigger.props.disabled, false, '拿到 sidebarRight 后不能再显示禁用')
+  assert.ok(trigger, 'Le bouton d’en-tête doit être rendu')
+  assert.equal(trigger.props.disabled, false, 'Une fois sidebarRight obtenu, ne plus afficher désactivé')
 })
 
-test('宿主 sidebarRightTabs 晚于 apply 就绪时右栏 definition 必须补注册，点头部不再报 no tab type registered', async () => {
+test('Quand sidebarRightTabs de l’hôte est prêt après apply, la definition de la colonne droite doit être ré-enregistrée ; cliquer sur l’en-tête ne donne plus « no tab type registered »', async () => {
   const { calls, services } = navigationFixture()
-  // apply 时宿主一个服务都还没有 —— 真机首次加载就是这个时序。
+  // Au moment de apply, l’hôte n’a encore aucun service — c’est cet ordre au premier chargement sur machine réelle.
   const live = {}
   const client = loadClient({ services: live, deferInject: true })
   Object.assign(live, services)
-  assert.equal(client.flushInjects(), 3, '三个依赖组的 inject 都应触发')
+  assert.equal(client.flushInjects(), 3, 'Les inject des trois groupes de dépendances doivent tous se déclencher')
 
-  assert.equal(calls.definitions.length, 1, '服务就绪后必须补注册右栏 definition')
+  assert.equal(calls.definitions.length, 1, 'Après que les services sont prêts, la definition de la colonne droite doit être ré-enregistrée')
   assert.equal(calls.definitions[0].id, RIGHT_TAB_ID)
   assert.equal(calls.definitions[0].kind, RIGHT_TAB_KIND)
   assert.ok(client.liveRegistrations().some((item) => item.opts.name === 'sidebar.right.pane.tab'
-    && item.opts.key === RIGHT_TAB_ID), '服务就绪后必须补挂右栏 body')
+    && item.opts.key === RIGHT_TAB_ID), 'Après que les services sont prêts, le corps de la colonne droite doit être rebranché')
   assert.ok(client.liveRegistrations().some((item) => item.opts.name === 'sidebar.right.pane.tab.title'
-    && item.opts.key === RIGHT_TAB_ID), '服务就绪后必须补挂右栏标题')
+    && item.opts.key === RIGHT_TAB_ID), 'Après que les services sont prêts, le titre de la colonne droite doit être rebranché')
 
   const header = client.registrations.find((item) => item.opts.id === 'session-superagent-current')
   const nodes = walk(client.render(header, [null, false], { sessionId: 'session-a' }))
   const trigger = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
   assert.equal(trigger.props.disabled, false)
   await trigger.props.onClick()
-  assert.deepEqual(calls.openTab, [[RIGHT_TAB_KIND]], '补注册后点击必须真的打开右栏')
+  assert.deepEqual(calls.openTab, [[RIGHT_TAB_KIND]], 'Après ré-enregistrement, le clic doit vraiment ouvrir la colonne droite')
   assert.equal(client.stateCalls().some((call) => call.index === 0 && typeof call.next === 'string'), false,
-    '不得渲染「切换右栏失败」')
+    'Ne pas rendre « 切换右栏失败 »')
 })
 
-test('definition 注册失败时头部保持禁用并给出真实原因，不伪装成可点', () => {
+test('Quand l’enregistrement de la definition échoue, l’en-tête reste désactivé et donne la vraie raison, sans simuler un clic possible', () => {
   const { services } = navigationFixture()
   services.sidebarRightTabs = {
     register() { throw new Error('sidebarRight: tab type id "test/duplicate" is already registered') },
@@ -892,20 +892,20 @@ test('definition 注册失败时头部保持禁用并给出真实原因，不伪
   assert.equal(trigger.props.disabled, true)
   assert.equal(trigger.props.title,
     '主理鱼右栏注册失败：sidebarRight: tab type id "test/duplicate" is already registered',
-    '注册失败必须显示真实原因，不能只说「尚未注册」')
+    'Un échec d’enregistrement doit afficher la vraie raison, pas seulement « 尚未注册 »')
   assert.equal(typeof trigger.props.onClick, 'function')
 })
 
-test('sessions 服务永远不到时右栏 definition 仍必须注册（注册不能绑在 sessions 上）', async () => {
+test('Même si le service sessions n’arrive jamais, la definition de la colonne droite doit être enregistrée (l’enregistrement ne doit pas être lié à sessions)', async () => {
   const { calls, services } = navigationFixture()
   const live = {}
   const client = loadClient({ services: live, deferInject: true })
   Object.assign(live, services)
   delete live.sessions
-  assert.ok(client.flushInjects() > 0, 'sidebarRight/sidebarRightTabs 已就绪，对应 inject 必须触发')
-  assert.equal(calls.definitions.length, 1, 'sessions 缺失不能连累右栏 definition 注册')
+  assert.ok(client.flushInjects() > 0, 'sidebarRight/sidebarRightTabs sont prêts : les inject correspondants doivent se déclencher')
+  assert.equal(calls.definitions.length, 1, 'L’absence de sessions ne doit pas pénaliser l’enregistrement de la definition de la colonne droite')
   const header = client.registrations.find((item) => item.opts.id === 'session-superagent-current')
-  assert.ok(header, 'sessions 缺失时头部仍应挂上（头部只需要 sidebarRight）')
+  assert.ok(header, 'Même sans sessions, l’en-tête doit s’accrocher (il n’a besoin que de sidebarRight)')
   const nodes = walk(client.render(header, [null, false], { sessionId: 'session-a' }))
   const trigger = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
   assert.equal(trigger.props.disabled, false)
@@ -913,35 +913,35 @@ test('sessions 服务永远不到时右栏 definition 仍必须注册（注册�
   assert.deepEqual(calls.openTab, [[RIGHT_TAB_KIND]])
 })
 
-test('sidebarRight 晚于 sidebarRightTabs 到达时头部要转成可用，不能被依赖顺序永久禁用', async () => {
+test('Quand sidebarRight arrive après sidebarRightTabs, l’en-tête doit devenir utilisable ; l’ordre des dépendances ne doit pas le désactiver pour toujours', async () => {
   const { calls, services } = navigationFixture()
   const live = { sidebarRightTabs: services.sidebarRightTabs }
   const client = loadClient({ services: live, deferInject: true })
-  assert.equal(client.flushInjects(), 1, '只有 sidebarRightTabs 就绪时只触发它那一组')
-  // 此时 definition 已注册，但 sidebarRight 还没到：头部可以挂、必须明确说缺什么（不能假装可用）。
+  assert.equal(client.flushInjects(), 1, 'Quand seul sidebarRightTabs est prêt, seul son groupe se déclenche')
+  // À ce stade la definition est enregistrée, mais sidebarRight n’est pas encore arrivé : l’en-tête peut s’accrocher et doit dire clairement ce qui manque (pas simuler la disponibilité).
   const early = client.registrations.find((item) => item.opts.id === 'session-superagent-current')
   if (early) {
     const earlyTrigger = walk(client.render(early, [null, false], { sessionId: 'session-a' }))
       .find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
-    assert.equal(earlyTrigger.props.disabled, true, 'sidebarRight 未就绪时不能显示可用')
+    assert.equal(earlyTrigger.props.disabled, true, 'Tant que sidebarRight n’est pas prêt, ne pas afficher disponible')
     assert.match(earlyTrigger.props.title, /sidebarRight\.openTab 服务不存在/)
   }
-  // 宿主随后补齐 sidebarRight —— 此时 definition 已注册，头部必须跟着可用。
+  // L’hôte complète ensuite sidebarRight — la definition est déjà enregistrée, l’en-tête doit devenir disponible.
   live.sidebarRight = services.sidebarRight
   live.layout = services.layout
   live.sessions = services.sessions
   assert.ok(client.flushInjects() > 0)
   const header = client.registrations.find((item) => item.opts.id === 'session-superagent-current')
-  assert.ok(header, 'sidebarRight 就绪后必须补挂头部')
+  assert.ok(header, 'Après que sidebarRight est prêt, l’en-tête doit être rebranché')
   const nodes = walk(client.render(header, [null, false], { sessionId: 'session-a' }))
   const trigger = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
-  assert.equal(trigger.props.disabled, false, '不能因为 sidebarRight 后到而永久禁用')
+  assert.equal(trigger.props.disabled, false, 'L’arrivée tardive de sidebarRight ne doit pas désactiver pour toujours')
   assert.equal(trigger.props.title, '本会话的主理鱼')
   await trigger.props.onClick()
   assert.deepEqual(calls.openTab, [[RIGHT_TAB_KIND]])
 })
 
-test('宿主 registry 实例被重建后必须重新注册，不能因为本地已有 cleanup 就永久丢失右栏', async () => {
+test('Quand l’instance registry de l’hôte est reconstruite, il faut ré-enregistrer ; un cleanup local ne doit pas faire perdre la colonne droite pour toujours', async () => {
   const { calls, services } = navigationFixture()
   const live = {}
   const client = loadClient({ services: live, deferInject: true })
@@ -949,11 +949,11 @@ test('宿主 registry 实例被重建后必须重新注册，不能因为本地�
   client.flushInjects()
   assert.equal(calls.definitions.length, 1)
 
-  // 宿主 HMR：服务换成新的空 registry，旧注册随旧 ctx 一起消失。
+  // HMR de l’hôte : le service est remplacé par un nouveau registry vide ; les anciens enregistrements disparaissent avec l’ancien ctx.
   const rebuilt = rightTabRegistry(calls)
   live.sidebarRightTabs = rebuilt
-  assert.ok(client.replayInjects() > 0, '依赖重建时 Cordis 会重跑 inject 回调')
-  assert.equal(rebuilt.get(RIGHT_TAB_KIND)?.id, RIGHT_TAB_ID, '必须把 definition 注册到新 registry')
+  assert.ok(client.replayInjects() > 0, 'Quand les dépendances sont reconstruites, Cordis rejoue les rappels inject')
+  assert.equal(rebuilt.get(RIGHT_TAB_KIND)?.id, RIGHT_TAB_ID, 'La definition doit être enregistrée dans le nouveau registry')
 
   const header = client.registrations.find((item) => item.opts.id === 'session-superagent-current')
   const nodes = walk(client.render(header, [null, false], { sessionId: 'session-a' }))
@@ -961,19 +961,19 @@ test('宿主 registry 实例被重建后必须重新注册，不能因为本地�
   assert.equal(trigger.props.disabled, false)
 })
 
-test('同 kind 被别的插件占住时头部必须禁用，不能点开别人的页签', async () => {
+test('Quand un autre plugin occupe le même kind, l’en-tête doit être désactivé ; on ne doit pas pouvoir ouvrir l’onglet d’un autre', async () => {
   const { services, registry } = navigationFixture()
   registry.seed({ id: 'other/plugin', kind: RIGHT_TAB_KIND, priority: 'extension', title: () => '别人的页签' })
   const client = loadClient({ services })
   const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
   const nodes = walk(client.render(header, [null, false], { sessionId: 'session-a' }))
   const trigger = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
-  assert.equal(trigger.props.disabled, true, 'kind 在 registry 里不是我们的 definition 时不能算可用')
-  assert.match(trigger.props.title, /已被 other\/plugin 占用/, '必须说明被谁占了，而不是笼统地说未注册')
-  assert.equal(registry.get(RIGHT_TAB_KIND)?.id, 'other/plugin', '夹具前提：被 shadow 的是我们')
+  assert.equal(trigger.props.disabled, true, 'Quand le kind n’est pas notre definition dans le registry, il ne faut pas le compter comme disponible')
+  assert.match(trigger.props.title, /已被 other\/plugin 占用/, 'Il faut dire qui occupe, au lieu de vaguely dire « non enregistré »')
+  assert.equal(registry.get(RIGHT_TAB_KIND)?.id, 'other/plugin', 'Prémisse de la fixture : c’est nous qui sommes shadowés')
 })
 
-test('definition 没注册时 Dock 入口不得触发宿主错误，降级原因要看得见', async () => {
+test('Quand la definition n’est pas enregistrée, l’entrée Dock ne doit pas déclencher d’erreur hôte ; la raison de dégradation doit être visible', async () => {
   const { services } = navigationFixture()
   services.sidebarRightTabs = {
     register() { throw new Error('sidebarRight: tab type id "test/duplicate" is already registered') },
@@ -988,11 +988,11 @@ test('definition 没注册时 Dock 入口不得触发宿主错误，降级原因
   await trigger.props.onClick()
   const errors = client.stateCalls().filter((call) => call.index === 1 && typeof call.next === 'string')
   assert.equal(errors.some((call) => /no tab type is registered/.test(call.next)), false,
-    'Dock 不得把宿主内部错误当成用户提示（且弹层没开时根本看不见）')
+    'Le Dock ne doit pas prendre une erreur interne de l’hôte pour un message utilisateur (et de toute façon elle est invisible tant que la couche n’est pas ouverte)')
   assert.match(flatText(nodes), /已保留旧操作列表/)
 })
 
-test('layout 晚于 apply 就绪时左栏全局页与品牌入口必须补挂', () => {
+test('Quand layout est prêt après apply, la page globale de gauche et l’entrée de marque doivent être rebranchées', () => {
   const { services } = navigationFixture()
   const live = { sidebarRight: services.sidebarRight, sidebarRightTabs: services.sidebarRightTabs }
   const client = loadClient({ services: live, deferInject: true })
@@ -1000,11 +1000,11 @@ test('layout 晚于 apply 就绪时左栏全局页与品牌入口必须补挂', 
   live.layout = services.layout
   live.sessions = services.sessions
   assert.ok(client.flushInjects() > 0)
-  assert.ok(registered(client, 'main', GLOBAL_PANEL_ID), 'layout 就绪后必须补挂左侧全局页')
-  assert.ok(registered(client, 'sidebar.panellist', GLOBAL_PANEL_ID), 'layout 就绪后必须补挂品牌入口')
+  assert.ok(registered(client, 'main', GLOBAL_PANEL_ID), 'Après que layout est prêt, la page globale de gauche doit être rebranchée')
+  assert.ok(registered(client, 'sidebar.panellist', GLOBAL_PANEL_ID), 'Après que layout est prêt, l’entrée de marque doit être rebranchée')
 })
 
-test('头部图标是官方鲸鱼线稿，且不再借用带底色的 toolbar variant', () => {
+test('L’icône d’en-tête est le croquis de baleine officiel et n’emprunte plus la variante toolbar avec fond', () => {
   const { services } = navigationFixture()
   const Tooltip = function HostTooltip() {}
   const Button = function HostButton() {}
@@ -1012,26 +1012,26 @@ test('头部图标是官方鲸鱼线稿，且不再借用带底色的 toolbar va
   const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
   const tree = client.render(header, [null, false], { sessionId: 'session-a' })
   const trigger = tree.props.children[0].props.children[0]
-  // 官方 Forge 的头部入口不传 variant：默认 ghost 才没有底色，toolbar 会带一块填充。
-  assert.equal(trigger.props.variant, 'ghost', '不得再用 toolbar（真机上就是那块深色底）')
+  // L’entrée d’en-tête du Forge officiel ne passe pas de variant : seul ghost par défaut n’a pas de fond ; toolbar ajoute un bloc de remplissage.
+  assert.equal(trigger.props.variant, 'ghost', 'Plus de toolbar (sur machine réelle, c’est ce fond foncé)')
   assert.equal(trigger.props.className, 'dt-header-entry dt-header-entry-host')
   const icon = trigger.props.icon
-  // 入口图标是 SuperagentNavIcon 包一层，里面必须是品牌鲸鱼而不是旧轨道环。
+  // L’icône d’entrée est SuperagentNavIcon avec une couche ; à l’intérieur, il faut la baleine de marque, pas l’ancien anneau orbital.
   assert.equal(icon.type.name, 'SuperagentNavIcon')
   const nodes = walk(icon)
   const svg = nodes.find((node) => node.type === 'svg')
-  assert.equal(svg.props.viewBox, '0 0 50 50', '官方 whale 视口')
+  assert.equal(svg.props.viewBox, '0 0 50 50', 'Viewport whale officiel')
   const path = nodes.find((node) => node.type === 'path')
-  assert.equal(path.props.fill, 'none', '线稿不填色')
-  assert.equal(path.props.stroke, 'currentColor', '颜色跟随主题文字色')
-  assert.ok(String(path.props.d).length > 2000, '用的是官方 whale path 本体')
-  // 只留主轮廓与尾鳍：眼睛(301)与腹部纹理(673)两段被去掉，16px 下才不会糊。
-  assert.equal(String(path.props.d).match(/[Mm]/g).length, 2, '简化后只剩两段子路径')
-  // 状态环只留在面板内部：入口里的鲸鱼自己不带卫星点。
+  assert.equal(path.props.fill, 'none', 'Le croquis n’est pas rempli')
+  assert.equal(path.props.stroke, 'currentColor', 'La couleur suit la couleur du texte du thème')
+  assert.ok(String(path.props.d).length > 2000, 'C’est bien le path whale officiel lui-même')
+  // On ne garde que le contour principal et la nageoire caudale : les segments œil(301) et texture abdominale(673) sont retirés pour rester nets à 16px.
+  assert.equal(String(path.props.d).match(/[Mm]/g).length, 2, 'Après simplification, il ne reste que deux sous-chemins')
+  // L’anneau de statut reste à l’intérieur du panneau : la baleine de l’entrée n’a pas elle-même de point satellite.
   assert.equal(nodes.filter((node) => node.type === 'circle').length, 0)
 })
 
-test('头部优先复用官方 Tooltip，缺原语才回退原生 title', () => {
+test('L’en-tête réutilise d’abord le Tooltip officiel ; il ne retombe sur le title natif que si la primitive manque', () => {
   const { services } = navigationFixture()
   const Tooltip = function HostTooltip() {}
   const Button = function HostButton() {}
@@ -1045,7 +1045,7 @@ test('头部优先复用官方 Tooltip，缺原语才回退原生 title', () => 
   assert.equal(tooltip.props.openOnClick, true)
   const trigger = tooltip.props.children[0]
   assert.equal(trigger.props['aria-pressed'], false)
-  assert.equal(trigger.props.title, undefined, '官方 Tooltip 路径不再重复原生 title')
+  assert.equal(trigger.props.title, undefined, 'Le chemin Tooltip officiel ne répète plus le title natif')
 
   const fallback = loadClient({ services })
   const fallbackHeader = registered(fallback, 'conversation.session.header.utilities', 'session-superagent-current')
@@ -1057,10 +1057,10 @@ test('头部优先复用官方 Tooltip，缺原语才回退原生 title', () => 
   const withoutButtonHeader = registered(withoutButton, 'conversation.session.header.utilities', 'session-superagent-current')
   const withoutButtonNodes = walk(withoutButton.render(withoutButtonHeader, [null, false], { sessionId: 'session-a' }))
   const withoutButtonTrigger = withoutButtonNodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
-  assert.equal(withoutButtonTrigger.props.title, '本会话的主理鱼', '只有 Tooltip、没有 forwardRef Button 时必须显式回退')
+  assert.equal(withoutButtonTrigger.props.title, '本会话的主理鱼', 'Avec seulement Tooltip et sans Button forwardRef, le repli doit être explicite')
 })
 
-test('宿主服务缺失时头部明确禁用，Dock 显示旧操作列表降级原因', () => {
+test('Quand les services de l’hôte manquent, l’en-tête est explicitement désactivé et le Dock affiche la raison de dégradation avec l’ancienne liste d’actions', () => {
   const { services } = navigationFixture()
   delete services.sidebarRight
   delete services.sidebarRightTabs
@@ -1074,10 +1074,10 @@ test('宿主服务缺失时头部明确禁用，Dock 显示旧操作列表降级
   const orbit = registered(client, 'conversation.composer.dock', 'session-superagent-orbit')
   const nodes = walk(client.render(orbit, [[], null, true, { x: 200, y: 400 }, '主理鱼']))
   assert.ok(flatText(nodes).includes('宿主 sidebarRight 服务不存在；已保留旧操作列表。'))
-  assert.ok(registered(client, 'main', GLOBAL_PANEL_ID), '缺右栏服务不能连累左侧全局页')
+  assert.ok(registered(client, 'main', GLOBAL_PANEL_ID), 'L’absence du service de colonne droite ne doit pas pénaliser la page globale de gauche')
 })
 
-test('旧中栏注册已删除，品牌改名仍重注册右栏 definition 与标题', () => {
+test('L’ancien enregistrement de la colonne centrale a été supprimé ; le renommage de la marque ré-enregistre quand même la definition et le titre de la colonne droite', () => {
   const { calls, services } = navigationFixture()
   const values = new Map()
   const localStorage = {
@@ -1091,7 +1091,7 @@ test('旧中栏注册已删除，品牌改名仍重注册右栏 definition 与�
 
   localStorage.setItem('dsh-session-superagent.tab-name', '夜猫')
   assert.equal(client.dispatchWindowEvent('storage', { key: 'dsh-session-superagent.tab-name', newValue: '夜猫' }), 1)
-  assert.equal(calls.definitions.length, 2, 'definition 必须先释放再重注册')
+  assert.equal(calls.definitions.length, 2, 'La definition doit d’abord être libérée puis ré-enregistrée')
   assert.equal(calls.definitions.at(-1).title(), '夜猫')
   assert.equal(calls.definitions.at(-1).guide[0].title(), '夜猫')
   const title = client.liveRegistrations().find((item) => item.opts.name === 'sidebar.right.pane.tab.title'
@@ -1101,7 +1101,7 @@ test('旧中栏注册已删除，品牌改名仍重注册右栏 definition 与�
   assert.ok(registered(client, 'conversation.composer.dock', 'session-superagent-orbit'))
 })
 
-test('全局/会话读取显式分流；右栏缺 sessionId 时不回退读取全局', async () => {
+test('Les lectures globale/session sont explicitement séparées ; quand la colonne droite n’a pas de sessionId, elle ne retombe pas sur la lecture globale', async () => {
   const reads = []
   const { services } = navigationFixture()
   const client = loadClient({
@@ -1126,10 +1126,10 @@ test('全局/会话读取显式分流；右栏缺 sessionId 时不回退读取�
   nodes = walk(client.render(right, loading()))
   assert.ok(flatText(nodes).includes('右栏 slot 没有提供当前 sessionId；未读取全局数据，也未发出任何会话写操作。'))
   client.runEffects()
-  assert.equal(reads.some((url) => url.includes('/state')), false, '缺 sessionId 不得通过 discoverBase 或 load 读取全局状态')
+  assert.equal(reads.some((url) => url.includes('/state')), false, 'Sans sessionId, ne pas lire l’état global via discoverBase ou load')
 })
 
-test('会话右栏内建 Ticket/Outbox/草稿写操作都携带当前 sessionId', async () => {
+test('Les écritures Ticket/Outbox/draft intégrées à la colonne droite de session portent toutes le sessionId courant', async () => {
   const writes = []
   const modular = { ...fullModular(), actions: true }
   const { services } = navigationFixture()
@@ -1152,11 +1152,11 @@ test('会话右栏内建 Ticket/Outbox/草稿写操作都携带当前 sessionId'
     '/session-superagent/tickets', '/session-superagent/outbox',
     '/session-superagent/draft', '/session-superagent/draft',
   ])
-  for (const write of writes) assert.equal(write.body.sessionId, 'session-a', write.url + ' 缺少 sessionId')
-  assert.equal(writes.some((write) => write.body.action === 'pause-processing'), false, '会话页不得发出全局 processing pause')
+  for (const write of writes) assert.equal(write.body.sessionId, 'session-a', write.url + ' sessionId manquant')
+  assert.equal(writes.some((write) => write.body.action === 'pause-processing'), false, 'La page de session ne doit pas émettre de pause-processing global')
 })
 
-test('全局页复用 sessions catalog 选择新建目标，sessionId 只进入新建请求', async () => {
+test('La page globale réutilise le catalog sessions pour choisir la cible de création ; le sessionId n’entre que dans la requête de création', async () => {
   const writes = []
   const reads = []
   const { services } = navigationFixture()
@@ -1177,7 +1177,7 @@ test('全局页复用 sessions catalog 选择新建目标，sessionId 只进入�
   assert.ok(target)
   target.props.onChange({ target: { value: 'session-a' } })
   const changed = client.stateCalls().at(-1)
-  assert.equal(changed.index, 3, '目标选择复用现有 form hook，不插入新的位置化 hook')
+  assert.equal(changed.index, 3, 'La sélection de cible réutilise le form hook existant, sans insérer de nouveau hook positionnel')
   queue[3] = changed.next
 
   nodes = walk(client.render(main, queue))
@@ -1190,10 +1190,10 @@ test('全局页复用 sessions catalog 选择新建目标，sessionId 只进入�
   assert.equal(created.body.sessionId, 'session-a')
   assert.equal(created.body.repo, 'acme/new')
   assert.ok(reads.includes('/session-superagent/state?scope=global'))
-  assert.equal(reads.some((url) => url.includes('sessionId=session-a')), false, '全局读取不能被新建目标改成会话 scope')
+  assert.equal(reads.some((url) => url.includes('sessionId=session-a')), false, 'Une lecture globale ne doit pas être transformée en scope session par la cible de création')
 })
 
-test('全局新建缺 sessions catalog 时显示真实错误且不伪造可建状态', async () => {
+test('Quand la création globale n’a pas de catalog sessions, elle affiche la vraie erreur et ne simule pas un état créable', async () => {
   const writes = []
   const { services } = navigationFixture()
   delete services.sessions
@@ -1218,19 +1218,19 @@ test('全局新建缺 sessions catalog 时显示真实错误且不伪造可建�
   assert.equal(writes.includes('/session-superagent/watch'), false)
 })
 
-// ── 服务端算出来的东西，前端必须真的用上 ─────────────────────────
-// 2.0.79 加了 scanStaleTickets 并在投影里输出 staleTickets，但 client.js 一直没读它：
-// 算了不用 = 没做。用户看不到，面板上卡住的 Ticket 和正在跑的长得一样。
-// 这条断言钉住「投影字段必须被前端消费」，防止以后再加字段又忘了接。
-test('面板必须消费投影里的 staleTickets（算了不用等于没做）', async () => {
+// ── Ce que le serveur calcule, le front doit vraiment l’utiliser ─────────────────────────
+// 2.0.79 a ajouté scanStaleTickets et émet staleTickets dans la projection, mais client.js ne l’a jamais lu :
+// calculer sans utiliser = ne pas faire. L’utilisateur ne voit rien ; sur le panneau, un Ticket bloqué ressemble à un Ticket en cours.
+// Cette assertion fixe « les champs de projection doivent être consommés par le front », pour éviter d’oublier le branchement au prochain champ ajouté.
+test('Le panneau doit consommer staleTickets de la projection (le calculer sans l’utiliser revient à ne pas le faire)', async () => {
   const { readFileSync } = await import('node:fs')
   const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  assert.ok(client.includes('staleTickets'), 'client.js 必须读取投影的 staleTickets 字段')
-  assert.ok(client.includes('staleById'), '必须建成查表，否则每行都要线性扫')
-    assert.ok(client.includes('const stageProps = (status, ticketId)'), 'stageProps 必须接受 ticketId 才能查到陈旧项')
-  assert.ok(client.includes('staleReason'), '陈旧原因要透传到 UI，不能只标一个颜色')
-  // 陈旧要优先于原状态：否则 ended 会盖掉「其实卡住了」
-  assert.ok(client.includes("stale: true"), '陈旧标记要能被下游识别')
+  assert.ok(client.includes('staleTickets'), 'client.js doit lire le champ staleTickets de la projection')
+  assert.ok(client.includes('staleById'), 'Il faut construire une table de lookup, sinon chaque ligne fait un scan linéaire')
+    assert.ok(client.includes('const stageProps = (status, ticketId)'), 'stageProps doit accepter ticketId pour retrouver les éléments périmés')
+  assert.ok(client.includes('staleReason'), 'La raison de périmaturité doit être transmise à l’UI, pas seulement une couleur')
+  // Le périmé doit primer sur l’état d’origine : sinon ended masquerait « en réalité bloqué »
+  assert.ok(client.includes("stale: true"), 'Le marqueur de périmaturité doit être identifiable en aval')
 })
 
 // ── #97 : le tableau de bord des tickets accessible depuis le volet de session ─────────

@@ -11,7 +11,7 @@ async function load(name) {
   return import('../lib/index.js?' + name + '=' + Date.now())
 }
 
-test('模块化 CAS 在锁内基于最新快照提交，watcher 写入不回滚 Ticket', async () => {
+test('CAS modulaire : commit dans le verrou sur le dernier instantané, l’écriture du watcher ne rebobine pas le Ticket', async () => {
   const mod = await load('modular-cas')
   const first = mod.__test.commitModularState(0, (disk) => ({ ...disk, tickets: { t1: { id: 't1', status: 'open' } } }))
   assert.equal(first.modularVersion, 1)
@@ -34,7 +34,7 @@ test('模块化 CAS 在锁内基于最新快照提交，watcher 写入不回滚 
   assert.equal(disk.watchers['o/r#s'].enabled, false)
 })
 
-test('模块化 CAS 冲突显式可见且不写盘', async () => {
+test('CAS modulaire : le conflit est visible explicitement et n’écrit pas sur disque', async () => {
   const mod = await load('modular-conflict')
   mod.__test.commitModularState(0, (disk) => ({ ...disk, tickets: { kept: { id: 'kept' } } }))
   const conflict = mod.__test.commitModularState(0, (disk) => ({ ...disk, tickets: { lost: { id: 'lost' } } }))

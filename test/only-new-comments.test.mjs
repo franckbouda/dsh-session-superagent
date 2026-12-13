@@ -13,7 +13,7 @@ assertTempStateDir('only-new-comments.test.mjs')
 const mod = await import('../lib/index.js?only-new-comments=' + Date.now())
 const { __test } = mod
 
-// 用相对当前时间的日期，避免 pruneSeen 的 30 天遗忘窗口先把测试 seen 清掉。
+// Des dates relatives à l’heure actuelle, pour éviter que la fenêtre d’oubli de 30 jours de pruneSeen ne vide d’abord les seen du test.
 const NOW = Date.now()
 const atDay = (offset) => new Date(NOW + offset * 86400000).toISOString()
 const BASE = atDay(-4)
@@ -78,7 +78,7 @@ function githubDeps({ discussion = [], review = [], reviewError = false } = {}) 
       if (args.some((arg) => String(arg).includes('/issues/'))) {
         return { code: 0, stdout: discussion.length ? JSON.stringify({ login: 'octocat', at: discussion.at(-1) }) : 'null', stderr: '' }
       }
-      throw new Error('意外 gh 调用：' + args.join(' '))
+      throw new Error('appel gh inattendu : ' + args.join(' '))
     },
   }
 }
@@ -87,7 +87,7 @@ async function poll(entry, items, deps) {
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, deps)
 }
 
-test('normalizeFilters / mergeFilters 保留 onlyNewComments 布尔与部分更新', () => {
+test('normalizeFilters / mergeFilters conservent le booléen onlyNewComments et les mises à jour partielles', () => {
   assert.equal(normalizeFilters().onlyNewComments, false)
   assert.equal(normalizeFilters({ onlyNewComments: true }).onlyNewComments, true)
   assert.equal(normalizeFilters({ onlyNewComments: 1 }).onlyNewComments, false)
@@ -97,7 +97,7 @@ test('normalizeFilters / mergeFilters 保留 onlyNewComments 布尔与部分更�
   assert.equal(mergeFilters(merged, { onlyNewComments: false }).onlyNewComments, false)
 })
 
-test('onlyNewComments：无评论不唤醒且不推进 seen/cursor', async () => {
+test('onlyNewComments : sans commentaire, pas de réveil et ni seen ni cursor avancés', async () => {
   const entry = makeEntry()
   await poll(entry, [makeItem()], githubDeps())
   assert.equal(entry.deferReason, null)
@@ -106,7 +106,7 @@ test('onlyNewComments：无评论不唤醒且不推进 seen/cursor', async () =>
   assert.equal(entry.cursor, BASE)
 })
 
-test('onlyNewComments：push 或改标签只更新 updated_at 时不唤醒', async () => {
+test('onlyNewComments : un push ou un changement d’étiquette qui ne met à jour que updated_at ne réveille pas', async () => {
   const entry = makeEntry()
   await poll(entry, [makeItem(1, { labels: [{ name: 'priority' }] })], githubDeps())
   assert.equal(entry.deferReason, null)
@@ -128,7 +128,7 @@ test('#99 onlyNewComments : renommer une issue ne rend pas son dernier commentai
   assert.equal(entry.round, round)
 })
 
-test('onlyNewComments：旧 discussion comment 不唤醒', async () => {
+test('onlyNewComments : un ancien discussion comment ne réveille pas', async () => {
   const entry = makeEntry(1, { seen: { 1: OLD }, cursor: BASE })
   await poll(entry, [makeItem()], githubDeps({ discussion: [OLD] }))
   assert.equal(entry.deferReason, null)
@@ -137,7 +137,7 @@ test('onlyNewComments：旧 discussion comment 不唤醒', async () => {
   assert.equal(entry.cursor, BASE)
 })
 
-test('onlyNewComments：新 discussion comment 唤醒并把水位推到评论时间', async () => {
+test('onlyNewComments : un nouveau discussion comment réveille et pousse le watermark jusqu’à l’heure du commentaire', async () => {
   const entry = makeEntry()
   await poll(entry, [makeItem()], githubDeps({ discussion: [NEW] }))
   assert.equal(entry.deferReason, 'observe')
@@ -145,36 +145,36 @@ test('onlyNewComments：新 discussion comment 唤醒并把水位推到评论时
   assert.match(entry.obs['issue:1'].cursor, /^c:/)
 })
 
-test('onlyNewComments：GitHub PR discussion 与 review comments 取最新，review 能推水位', async () => {
+test('onlyNewComments : GitHub prend les plus récents parmi PR discussion et review comments ; la review peut pousser le watermark', async () => {
   const entry = makeEntry()
   const deps = githubDeps({ discussion: [OLD], review: [NEWER] })
   await poll(entry, [makeItem(1, { pull_request: {} })], deps)
   assert.equal(entry.deferReason, 'observe')
   assert.ok(entry.obs['issue:1'].observedRound)
   assert.match(entry.obs['issue:1'].cursor, /^c:/)
-  assert.ok(deps.calls.some((args) => args.some((arg) => String(arg).includes('/pulls/1/comments'))), '必须查询 PR review comments')
+  assert.ok(deps.calls.some((args) => args.some((arg) => String(arg).includes('/pulls/1/comments'))), 'doit interroger les PR review comments')
 })
 
-test('onlyNewComments v2：同一 timestamp 的第二条评论靠计数继续候选', async () => {
+test('onlyNewComments v2 : le deuxième commentaire du même timestamp reste candidate grâce au comptage', async () => {
   const entry = makeEntry(1, { watermarkVersion: 2, round: 0, obs: {}, observe: true })
   await poll(entry, [makeItem(1, { comments: 1 })], githubDeps({ discussion: [NEW] }))
   assert.equal(entry.deferReason, 'observe')
   const firstRound = entry.round
   await poll(entry, [makeItem(1, { comments: 2 })], githubDeps({ discussion: [NEW, NEW] }))
-  assert.equal(entry.deferReason, 'observe', '同秒第二条评论不能被判成旧闻')
+  assert.equal(entry.deferReason, 'observe', 'le deuxième commentaire de la même seconde ne doit pas être jugé ancienne')
   assert.ok(entry.round > firstRound)
 })
 
-test('onlyNewComments v2：review id 不遮蔽 discussion 同秒新增', async () => {
+test('onlyNewComments v2 : les review id ne masquent pas les ajouts discussion de la même seconde', async () => {
   const entry = makeEntry(1, { watermarkVersion: 2, round: 0, obs: {}, observe: true })
   await poll(entry, [makeItem(1, { pull_request: {}, comments: 1 })], githubDeps({ discussion: [NEW], review: [NEW] }))
   const firstRound = entry.round
   await poll(entry, [makeItem(1, { pull_request: {}, comments: 2 })], githubDeps({ discussion: [NEW, NEW], review: [NEW] }))
   assert.equal(entry.deferReason, 'observe')
-  assert.ok(entry.round > firstRound, 'discussion 变化必须进入独立通道指纹')
+  assert.ok(entry.round > firstRound, 'le changement discussion doit entrer dans l’empreinte du canal indépendant')
 })
 
-test('onlyNewComments v2：GraphQL→REST 与下次 GraphQL 恢复不产生新内容', async () => {
+test('onlyNewComments v2 : le repli GraphQL→REST et le rétablissement GraphQL suivant ne produisent pas de nouveau contenu', async () => {
   const entry = makeEntry(1, { watermarkVersion: 2, round: 0, obs: {}, observe: true })
   const fallback = {
     ghRun: async (_file, args) => {
@@ -186,11 +186,11 @@ test('onlyNewComments v2：GraphQL→REST 与下次 GraphQL 恢复不产生新�
   await poll(entry, [makeItem(1, { pull_request: {}, comments: 1 })], fallback)
   const firstRound = entry.round
   await poll(entry, [makeItem(1, { pull_request: {}, comments: 1 })], githubDeps({ discussion: [NEW], review: [NEW] }))
-  assert.equal(entry.deferReason, null, '探测路径恢复不是新评论')
+  assert.equal(entry.deferReason, null, 'le rétablissement du chemin de sonde n’est pas un nouveau commentaire')
   assert.equal(entry.round, firstRound)
 })
 
-test('onlyNewComments：评论查询失败单独记账，不唤醒、不推水位且下轮强制重试', async () => {
+test('onlyNewComments : l’échec de requête des commentaires est compté à part ; pas de réveil, pas d’avancée du watermark, retry forcé au cycle suivant', async () => {
   const entry = makeEntry(1, { etag: 'W/"old"' })
   const deps = { ghRun: async () => ({ code: 1, stdout: '', stderr: 'boom' }) }
   await poll(entry, [makeItem()], deps)
@@ -199,10 +199,10 @@ test('onlyNewComments：评论查询失败单独记账，不唤醒、不推水�
   assert.equal(entry.filterCounts['无新评论'], undefined)
   assert.deepEqual(entry.seen, {})
   assert.equal(entry.cursor, BASE)
-  assert.equal(entry.etag, undefined, '不能提交 ETag，否则下轮 304 会把失败吞掉')
+  assert.equal(entry.etag, undefined, 'ne pas soumettre l’ETag, sinon le 304 du cycle suivant avalerait l’échec')
 })
 
-test('onlyNewComments：GitHub 评论空响应是获取失败，不是无评论', async () => {
+test('onlyNewComments : une réponse vide des commentaires GitHub est un échec de récupération, pas une absence de commentaires', async () => {
   const entry = makeEntry()
   const deps = {
     ghRun: async (_file, args) => args.includes('graphql')
@@ -218,7 +218,7 @@ test('onlyNewComments：GitHub 评论空响应是获取失败，不是无评论'
   assert.equal(entry.etag, undefined)
 })
 
-test('onlyNewComments：Gitee PR discussion 与 review 两类评论取最新', async () => {
+test('onlyNewComments : Gitee prend les plus récents parmi les deux types de commentaires PR discussion et review', async () => {
   const entry = makeEntry(8, { id: 'gitee:acme/comments#session-only-comments', provider: 'gitee' })
   const calls = []
   const fetchImpl = async (url) => {
@@ -233,11 +233,11 @@ test('onlyNewComments：Gitee PR discussion 与 review 两类评论取最新', a
   assert.equal(entry.deferReason, 'observe')
   assert.ok(entry.obs['issue:8'].observedRound)
   assert.match(entry.obs['issue:8'].cursor, /^c:/)
-  assert.ok(calls.some((url) => url.includes('/pulls/8/comments?per_page=100')), '要有 pull discussion')
-  assert.ok(calls.some((url) => url.includes('/pulls/8/comments?comment_type=pr_comment')), '要有 PR review')
+  assert.ok(calls.some((url) => url.includes('/pulls/8/comments?per_page=100')), 'doit y avoir une pull discussion')
+  assert.ok(calls.some((url) => url.includes('/pulls/8/comments?comment_type=pr_comment')), 'doit y avoir une PR review')
 })
 
-test('onlyNewComments：Gitee issue discussion 新评论唤醒并走 issues 端点', async () => {
+test('onlyNewComments : un nouveau commentaire sur la issue discussion Gitee réveille et passe par le point d’arrivée issues', async () => {
   const entry = makeEntry(9, { id: 'gitee:acme/comments#session-only-comments', provider: 'gitee' })
   const calls = []
   const fetchImpl = async (url) => {
@@ -249,10 +249,10 @@ test('onlyNewComments：Gitee issue discussion 新评论唤醒并走 issues 端�
   assert.ok(entry.obs['issue:9'].observedRound)
   assert.match(entry.obs['issue:9'].cursor, /^c:/)
   assert.ok(calls.some((url) => url.includes('/issues/9/comments?per_page=100')))
-  assert.ok(calls.every((url) => !url.includes('comment_type=pr_comment')), '普通 issue 不应查询 PR review')
+  assert.ok(calls.every((url) => !url.includes('comment_type=pr_comment')), 'une issue ordinaire ne doit pas interroger les PR review')
 })
 
-test('onlyNewComments：Gitee discussion 恰好 500 条时确认第 6 页为空后可唤醒', async () => {
+test('onlyNewComments : quand la discussion Gitee compte exactement 500 commentaires, le réveil est possible après confirmation que la page 6 est vide', async () => {
   const entry = makeEntry(500, { id: 'gitee:acme/comments#session-only-comments', provider: 'gitee', seen: { 500: OLD } })
   const pages = []
   const fetchImpl = async (url) => {
@@ -272,7 +272,7 @@ test('onlyNewComments：Gitee discussion 恰好 500 条时确认第 6 页为空�
   assert.equal(entry.filterCounts['评论获取失败'], undefined)
 })
 
-test('onlyNewComments：Gitee discussion 超过 500 条时按获取失败重试，不假装已看到最新', async () => {
+test('onlyNewComments : quand la discussion Gitee dépasse 500 commentaires, retry comme un échec de récupération ; sans feindre d’avoir vu le plus récent', async () => {
   const entry = makeEntry(501, { id: 'gitee:acme/comments#session-only-comments', provider: 'gitee', seen: { 501: OLD } })
   const pages = []
   const fetchImpl = async (url) => {
@@ -292,7 +292,7 @@ test('onlyNewComments：Gitee discussion 超过 500 条时按获取失败重试�
   assert.equal(entry.cursor, BASE)
 })
 
-test('onlyNewComments：pending 在无新评论时不重提，pending 数据保留', async () => {
+test('onlyNewComments : pending n’est pas repassé quand il n’y a pas de nouveau commentaire ; les données pending sont préservées', async () => {
   const pending = { 1: { tries: 1, first: OLD, at: OLD } }
   const entry = makeEntry(1, { pending, seen: { 1: OLD } })
   await poll(entry, [makeItem()], githubDeps({ discussion: [OLD] }))
@@ -302,7 +302,7 @@ test('onlyNewComments：pending 在无新评论时不重提，pending 数据保�
   assert.equal(entry.cursor, BASE)
 })
 
-test('onlyNewComments：同批另有 fresh 时，pending 也不能搭车重提旧评论', async () => {
+test('onlyNewComments : quand le même lot contient d’autres fresh, pending ne doit pas en profiter pour repasser d’anciens commentaires', async () => {
   const pending = { 2: { tries: 1, first: OLD, at: OLD } }
   const entry = makeEntry(1, { observe: false, pending, seen: { 2: OLD }, batchLimit: 5 })
   const state = __test.readState()
@@ -312,7 +312,7 @@ test('onlyNewComments：同批另有 fresh 时，pending 也不能搭车重提�
   const deps = {
     ghRun: async (_file, args) => {
       calls.push(args)
-      if (!args.includes('graphql')) throw new Error('两条 issue 不应查询 PR review')
+      if (!args.includes('graphql')) throw new Error('deux issues ne doivent pas interroger les PR review')
       return {
         code: 0, stderr: '',
         stdout: JSON.stringify({ data: { repository: {
@@ -329,13 +329,13 @@ test('onlyNewComments：同批另有 fresh 时，pending 也不能搭车重提�
   await poll(entry, [makeItem(1), makeItem(2)], deps)
   const message = String(calls.at(-1))
   assert.match(message, /条目 1/)
-  assert.ok(!message.includes('条目 2'), '旧评论 pending 不得因另一条 fresh 搭车重提：' + message)
-  assert.deepEqual(entry.pending[2], pending[2], '未通过新评论过滤的 pending 必须保留')
+  assert.ok(!message.includes('条目 2'), 'le pending d’ancien commentaire ne doit pas en profiter pour repasser à cause d’un autre fresh : ' + message)
+  assert.deepEqual(entry.pending[2], pending[2], 'le pending n’ayant pas passé le filtre nouveau commentaire doit être préservé')
 })
 
-test('普通模式不受 onlyNewComments 查询与过滤影响', async () => {
+test('le mode ordinaire n’est pas affecté par les requêtes et le filtrage onlyNewComments', async () => {
   const entry = makeEntry(1, { filters: normalizeFilters() })
-  await poll(entry, [makeItem()], { ghRun: async () => { throw new Error('普通模式不该查评论') } })
+  await poll(entry, [makeItem()], { ghRun: async () => { throw new Error('le mode ordinaire ne doit pas interroger les commentaires') } })
   assert.equal(entry.deferReason, 'observe')
   assert.ok(entry.obs['issue:1'].observedRound)
   assert.match(entry.obs['issue:1'].cursor, /^h:/)

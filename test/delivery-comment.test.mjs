@@ -36,13 +36,13 @@ async function withFakeGitee(run) {
   try { return await run(calls) } finally { globalThis.fetch = original }
 }
 
-test('comment:true 把 note 回写到 Gitee issue，并保存本地 ack 记录', async () => {
+test('comment:true renvoie la note sur l’issue Gitee et conserve l’enregistrement d’ack local', async () => {
   await start.execute({ repo: 'gitee:acme/delivery' })
   const result = await withFakeGitee(async (calls) => {
     const out = JSON.parse(await ack.execute({ repo: 'acme/delivery', number: 7, note: '已修，见 #57', comment: true, format: 'json' }))
     const comment = calls.find((call) => call.method === 'POST' && call.url.includes('/issues/7/comments'))
-    assert.ok(comment, '必须真的 POST 评论：' + calls.map((call) => call.method + ' ' + call.url).join('\n'))
-    assert.ok(comment.body.body.startsWith('已修，见 #57\n\n<!-- dsh-outbox:'), '正文必须保留 note，并带崩溃恢复查重 marker')
+    assert.ok(comment, 'Le commentaire doit vraiment être posté : ' + calls.map((call) => call.method + ' ' + call.url).join('\n'))
+    assert.ok(comment.body.body.startsWith('已修，见 #57\n\n<!-- dsh-outbox:'), 'le corps doit conserver la note et porter le marker de déduplication après crash')
     return out
   })
   assert.equal(result.ok, true)
@@ -52,18 +52,18 @@ test('comment:true 把 note 回写到 Gitee issue，并保存本地 ack 记录',
   assert.equal(entry.acked['7'].note, '已修，见 #57')
 })
 
-test('kind:pull 回写到 Gitee pulls 端点；默认 comment=false 不发评论', async () => {
+test('kind:pull écrit en retour sur l’endpoint pulls de Gitee ; comment=false par défaut n’envoie pas de commentaire', async () => {
   await withFakeGitee(async (calls) => {
     await ack.execute({ repo: 'acme/delivery', number: 8, note: '已处理', comment: true, kind: 'pull' })
-    assert.ok(calls.some((call) => call.method === 'POST' && call.url.includes('/pulls/8/comments')), 'PR 必须走 pulls 端点')
+    assert.ok(calls.some((call) => call.method === 'POST' && call.url.includes('/pulls/8/comments')), 'la PR doit passer par l’endpoint pulls')
   })
   await withFakeGitee(async (calls) => {
     await ack.execute({ repo: 'acme/delivery', number: 9, note: '只本地记录' })
-    assert.ok(!calls.some((call) => call.url.includes('/comments')), '默认不允许发评论')
+    assert.ok(!calls.some((call) => call.url.includes('/comments')), 'par défaut, l’envoi de commentaire est interdit')
   })
 })
 
-test('ack ID 包含操作语义：后续 comment:true 与新 note 不被首次 ack 吞掉', async () => {
+test('L’ID d’ack contient la sémantique de l’opération : un comment:true ultérieur et une nouvelle note ne sont pas avalés par le premier ack', async () => {
   await withFakeGitee(async (calls) => {
     await ack.execute({ repo: 'acme/delivery', number: 7, note: 'first', comment: false, format: 'json' })
     const second = JSON.parse(await ack.execute({ repo: 'acme/delivery', number: 7, note: 'second', comment: true, format: 'json' }))
@@ -74,53 +74,53 @@ test('ack ID 包含操作语义：后续 comment:true 与新 note 不被首次 a
   })
 })
 
-test('comment:true 缺 note 时，在打标签或建标签之前就拒绝', async () => {
+test('comment:true sans note est refusé avant de poser ou de créer un label', async () => {
   await withFakeGitee(async (calls) => {
     const out = String(await ack.execute({ repo: 'acme/delivery', number: 10, comment: true }))
     assert.match(out, /需要同时提供 note/)
-    assert.equal(calls.length, 0, '参数错误时不能发生任何外部写操作或标签探测')
+    assert.equal(calls.length, 0, 'en cas d’erreur de paramètre, aucune écriture externe ni sonde de label ne doit avoir lieu')
   })
 })
 
-// ── 来自 PR #81（@Woisol）第 2 个 commit，用例原样保留 ────────────────────────
-test('长 note：评论正文完整，状态里只留 200 字副本；同前缀的两条长 note 不会撞 ack id', async () => {
+// ── Issu du 2e commit de la PR #81 (@Woisol), cas conservé tel quel ────────────────────────
+test('Note longue : le corps du commentaire est complet, l’état ne garde qu’une copie de 200 caractères ; deux notes longues de même préférence ne collisionnent pas l’ack id', async () => {
   await start.execute({ repo: 'gitee:acme/longnote' })
   const long = 'A'.repeat(260) + '结束'
   await withFakeGitee(async (calls) => {
     await ack.execute({ repo: 'acme/longnote', number: 11, note: long, comment: true, format: 'json' })
     const comment = calls.find((call) => call.method === 'POST' && call.url.includes('/issues/11/comments'))
-    assert.ok(comment, '必须真的发评论')
+    assert.ok(comment, 'le commentaire doit vraiment être envoyé')
     const body = String(comment.body.body)
-    assert.ok(body.startsWith(long), '评论正文必须完整（不能沿用 200 字截断）：实际 ' + body.length + ' 字符')
-    assert.ok(body.includes('<!-- dsh-outbox:'), '完整正文之后仍要带崩溃恢复 marker')
+    assert.ok(body.startsWith(long), 'Le corps du commentaire doit être complet (pas de troncature à 200 caractères) : ' + body.length + ' caractères')
+    assert.ok(body.includes('<!-- dsh-outbox:'), 'le marker de récupération après crash doit toujours suivre le corps complet')
   })
   const state = JSON.parse(readFileSync(join(STATE_DIR, 'watchers.json'), 'utf8'))
   assert.equal(state.watchers['gitee:acme/longnote#session-delivery'].acked['11'].note.length, 200,
-    '状态里「怎么处理的」仍是有界副本（acked 最多 20 条）')
+    'dans l’état, « comment ça a été traité » reste une copie bornée (acked : 20 entrées maximum)')
 
-  // 幂等 id 用完整 note：同前缀、只在第 200 字之后不同的两条 note 必须各发一条。
+  // L’idempotence de l’id utilise la note complète : deux notes de même préférence, différentes seulement après le 200e caractère, doivent chacune en envoyer une.
   await withFakeGitee(async (calls) => {
     await ack.execute({ repo: 'acme/longnote', number: 12, note: 'B'.repeat(260) + '一', comment: true, format: 'json' })
     await ack.execute({ repo: 'acme/longnote', number: 12, note: 'B'.repeat(260) + '二', comment: true, format: 'json' })
     const comments = calls.filter((call) => call.method === 'POST' && call.url.includes('/issues/12/comments'))
-    assert.equal(comments.length, 2, '同前缀长 note 是两条不同的 ack，必须各发一条评论')
+    assert.equal(comments.length, 2, 'deux notes longues de même préférence sont deux ack distincts : chacun doit envoyer son commentaire')
   })
 })
 
-// ── 维护者补的回归（作者那条覆盖不到的分支）──────────────────────────────────
+// ── Régression ajoutée par le mainteneur (la branche que le cas de l’auteur ne couvre pas)──────────────────────────────────
 //
-// 作者那条用例的两次 ack 之间 `delivered.cursor` 被清掉了（readback cursor 与投递水位相同），
-// 于是第二次 ack 换了 eventCursor，即使 id 只用前 200 字也不会撞 —— 用例能过，
-// 但不证明「id 用了完整 note」。这里把状态摆成**真机上更常见的形状**：
-// 上一次投递的水位还在（`delivered` 有 cursor），ack 之后 readback 的 cursor 与之不同
-// ⇒ 下一次 ack 仍拿同一个 eventCursor。此时若 id 仍用截断值，两条只在第 200 字之后
-// 不同的 note 会算出同一个 id，第二次进 outbox 被判 duplicate，评论被静默丢掉且仍报 ok。
-test('长 note 幂等 id 用完整 note：delivered 水位未收敛时，同前缀第二条也必须发出', async () => {
+// Dans le cas de l’auteur, `delivered.cursor` est effacé entre les deux ack (le cursor de relecture
+// rejoint le watermark de livraison) : le second ack change d’eventCursor et même un id limité aux 200
+// premiers caractères ne collisionne pas — le cas passe, mais ne prouve pas « l’id utilise la note
+// complète ». Ici, l’état prend la **forme plus courante en réel** : le watermark de la livraison
+// précédente est encore là (`delivered` a un cursor) et, après l’ack, le cursor de relecture en diffère
+// ⇒ l’ack suivant reprend le même eventCursor. Si l’id gardait la valeur tronquée, deux notes différentes
+test('L’idempotence de la note longue utilise la note complète : tant que le watermark delivered n’a pas convergé, la seconde de même préférence doit aussi partir', async () => {
   await start.execute({ repo: 'gitee:acme/longnote-pending' })
   const watcherId = 'gitee:acme/longnote-pending#session-delivery'
   const file = join(STATE_DIR, 'watchers.json')
 
-  // 造出「已投递、尚未处置」的真实形状：delivered 有 cursor，handled 仍为 null。
+  // Fabrique la forme réelle « livré, pas encore traité » : delivered a un cursor, handled reste null.
   const seed = JSON.parse(readFileSync(file, 'utf8'))
   seed.watchers[watcherId].obs = {
     'issue:30': {
@@ -141,7 +141,7 @@ test('长 note 幂等 id 用完整 note：delivered 水位未收敛时，同前�
     assert.equal(second.ok, true)
     const comments = calls.filter((call) => call.method === 'POST' && call.url.includes('/issues/30/comments'))
     assert.equal(comments.length, 2,
-      '两条 note 是两次不同的处置结论，各要一条评论（只发 1 条 = 第二次被 duplicate 静默吞掉）')
+      'les deux notes sont deux conclusions de traitement distinctes : chacune exige son commentaire (envoyer un seul = la seconde avalée en silence par duplicate)')
     assert.ok(String(comments[0].body.body).includes('【结论一】'))
     assert.ok(String(comments[1].body.body).includes('【结论二】'))
   })

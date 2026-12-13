@@ -34,7 +34,7 @@ function harness({ position = { left: 32, top: 48 }, skipCreate = false } = {}) 
     const index = cursor
     cursor += 1
     if (!slots[index]) slots[index] = { kind, value: create() }
-    assert.equal(slots[index].kind, kind, `hook #${index} 的顺序/类型必须稳定`)
+    assert.equal(slots[index].kind, kind, `l’ordre et le type du hook #${index} doivent rester stables`)
     hookLog.push(kind)
     return slots[index]
   }
@@ -130,7 +130,7 @@ function flatten(node, output = []) {
   return output
 }
 
-test('缺宿主 portal、hook 或 DSH 原语时显式报不可用，不创建第三套弹层', () => {
+test('en l’absence du portal hôte, d’un hook ou d’une primitive DSH, signaler explicitement l’indisponibilité sans créer une troisième couche surgissante', () => {
   const { React, primitives } = harness({ skipCreate: true })
   const { createPortal, ...reactWithoutPortal } = React
   assert.throws(
@@ -149,10 +149,10 @@ test('缺宿主 portal、hook 或 DSH 原语时显式报不可用，不创建第
       new RegExp(`DSH primitives\\.${name} 不可用`),
     )
   }
-  assert.ok(createPortal, '假宿主 portal 本身应存在')
+  assert.ok(createPortal, 'le fake portal hôte lui-même devrait exister')
 })
 
-test('定位固定 top/end/8/8，主 MenuSurface portal 到指定 target，并写 fixed left/top/width/zIndex', () => {
+test('positionnement figé top/end/8/8, la MenuSurface principale part en portal vers la target spécifiée et écrit fixed left/top/width/zIndex', () => {
   const fakeDom = fakeDocument()
   const { ui, primitives, anchorCalls } = harness()
   const anchorRef = { current: focusable('orbit') }
@@ -202,7 +202,7 @@ test('定位固定 top/end/8/8，主 MenuSurface portal 到指定 target，并�
   assert.equal('flip' in anchorCalls[0], false)
 })
 
-test('open false/true/false 的 hook 顺序完全一致，关闭时不渲染但仍调用两个宿主 hooks', () => {
+test('l’ordre des hooks est exactement identique pour open false/true/false ; fermé, rien n’est rendu mais les deux hooks hôte sont quand même appelés', () => {
   const fakeDom = fakeDocument()
   const { ui, render, anchorCalls, dismissCalls } = harness()
   const anchorRef = { current: focusable('orbit') }
@@ -222,11 +222,11 @@ test('open false/true/false 的 hook 顺序完全一致，关闭时不渲染但�
   assert.deepEqual(anchorCalls.map((call) => call.open), [false, true, false])
   assert.deepEqual(dismissCalls.map((call) => call[1]), [false, true, false])
   assert.equal(closed.effects.length, opened.effects.length)
-  assert.equal(closed.effects.at(-1).create(), undefined, '关闭时本地 effect 不注册交互')
+  assert.equal(closed.effects.at(-1).create(), undefined, 'fermé, l’effect local n’enregistre aucune interaction')
   assert.equal(fakeDom.registrations.length, 0)
 })
 
-test('stable close 跨 onClose 重渲染保持 identity，外点 close(false) 映射 reason 并使用最新回调', () => {
+test('le stable close garde son identity à travers un re-rendu de onClose ; le close(false) du point extérieur mappe la reason et utilise le callback le plus récent', () => {
   const fakeDom = fakeDocument()
   const { ui, render, dismissCalls } = harness()
   const anchorRef = { current: focusable('orbit') }
@@ -243,7 +243,7 @@ test('stable close 跨 onClose 重渲染保持 identity，外点 close(false) �
   const stableClose = dismissCalls[0][2]
   render(() => ui.OrbitPopover({ ...props, onClose: (detail) => second.push(detail) }))
   assert.strictEqual(dismissCalls[1][2], stableClose)
-  assert.strictEqual(dismissCalls[1][0], dismissCalls[0][0], 'panelRef 必须稳定')
+  assert.strictEqual(dismissCalls[1][0], dismissCalls[0][0], 'panelRef doit rester stable')
   assert.strictEqual(dismissCalls[1][3], anchorRef)
   assert.equal(dismissCalls[1][1], true)
   stableClose(false)
@@ -251,7 +251,7 @@ test('stable close 跨 onClose 重渲染保持 identity，外点 close(false) �
   assert.deepEqual(second, [{ reason: 'outside-pointer' }])
 })
 
-test('本地 effect 初始聚焦 surface，Escape prevent/stop 并关闭，cleanup 对称解绑且焦点回圆环', () => {
+test('l’effect local focalise initialement la surface, Escape prevent/stop puis ferme, le cleanup se désabonne symétriquement et le focus revient à l’anneau', () => {
   const fakeDom = fakeDocument()
   const { ui, render } = harness()
   const ring = focusable('orbit-ring')
@@ -270,14 +270,14 @@ test('本地 effect 初始聚焦 surface，Escape prevent/stop 并关闭，clean
   surface.ref.current = panel
   rendered.effects.at(-2).create()
   const cleanup = rendered.effects.at(-1).create()
-  assert.equal(panel.calls.length, 1, 'effect mount 后应初始聚焦 dialog')
+  assert.equal(panel.calls.length, 1, 'après le mount de l’effect, le dialog devrait être focalisé initialement')
   assert.equal(fakeDom.registrations.length, 1)
   const [eventName, listener, capture] = fakeDom.registrations[0]
   assert.equal(eventName, 'keydown')
   assert.equal(capture, true)
 
   listener({ key: 'Escape', repeat: true })
-  assert.deepEqual(closed, [], 'repeat Escape 不重复请求关闭')
+  assert.deepEqual(closed, [], 'un Escape répété ne redemande pas la fermeture')
   let prevented = 0
   let stopped = 0
   listener({
@@ -292,11 +292,11 @@ test('本地 effect 初始聚焦 surface，Escape prevent/stop 并关闭，clean
 
   cleanup()
   assert.deepEqual(fakeDom.removals, [[eventName, listener, true]])
-  assert.equal(ring.calls.length, 1, '关闭清理必须回焦圆环')
-  assert.equal(panel.calls.length, 1, 'cleanup 不得回焦旧 surface')
+  assert.equal(ring.calls.length, 1, 'le nettoyage de fermeture doit rendre le focus à l’anneau')
+  assert.equal(panel.calls.length, 1, 'le cleanup ne doit pas rendre le focus à l’ancienne surface')
 })
 
-test('position null→visible 才聚焦一次，后续定位更新不抢焦点，重新 open 才重置', () => {
+test('la focalisation n’a lieu qu’une fois, de position null à visible ; les mises à jour de position suivantes ne volent pas le focus, seul un re-open réinitialise', () => {
   const fakeDom = fakeDocument()
   const { ui, render, setPosition } = harness({ position: null })
   const ring = focusable('orbit-ring')
@@ -316,7 +316,7 @@ test('position null→visible 才聚焦一次，后续定位更新不抢焦点�
   assert.equal(surfaceOf(hidden.value).props.style.visibility, 'hidden')
   hidden.effects.at(-2).create()
   const hiddenCleanup = hidden.effects.at(-1).create()
-  assert.equal(panel.calls.length, 0, 'position=null 的隐藏首帧不得聚焦')
+  assert.equal(panel.calls.length, 0, 'la première frame cachée avec position=null ne doit pas focaliser')
 
   setPosition({ left: 32, top: 48 })
   const visible = render(() => ui.OrbitPopover({ ...props, open: true }))
@@ -324,15 +324,15 @@ test('position null→visible 才聚焦一次，后续定位更新不抢焦点�
   visible.effects.at(-2).create()
   const visibleCleanup = visible.effects.at(-1).create()
   assert.equal(surfaceOf(visible.value).props.style.visibility, 'visible')
-  assert.equal(panel.calls.length, 1, 'position 到达后必须补做一次初始聚焦')
+  assert.equal(panel.calls.length, 1, 'une fois la position arrivée, une focalisation initiale doit être rejouée')
 
   setPosition({ left: 64, top: 80 })
   const moved = render(() => ui.OrbitPopover({ ...props, open: true }))
   visibleCleanup()
   moved.effects.at(-2).create()
   const movedCleanup = moved.effects.at(-1).create()
-  assert.equal(panel.calls.length, 1, 'scroll/resize 导致 position 更新不得重复聚焦')
-  assert.equal(ring.calls.length, 0, '定位 effect 重跑不得回焦圆环')
+  assert.equal(panel.calls.length, 1, 'une mise à jour de position due à scroll/resize ne doit pas focaliser à nouveau')
+  assert.equal(ring.calls.length, 0, 'la réexécution de l’effect de positionnement ne doit pas rendre le focus à l’anneau')
 
   movedCleanup()
   const closed = render(() => ui.OrbitPopover({ ...props, open: false }))
@@ -340,11 +340,11 @@ test('position null→visible 才聚焦一次，后续定位更新不抢焦点�
   const reopened = render(() => ui.OrbitPopover({ ...props, open: true }))
   reopened.effects.at(-2).create()
   const reopenedCleanup = reopened.effects.at(-1).create()
-  assert.equal(panel.calls.length, 2, '每次重新 open 应重新获得一次自动聚焦')
+  assert.equal(panel.calls.length, 2, 'chaque re-open devrait obtenir à nouveau une focalisation automatique')
   reopenedCleanup()
 })
 
-test('outside-pointer 清理不回焦圆环，也不覆盖外部按钮焦点', () => {
+test('le cleanup outside-pointer ne rend pas le focus à l’anneau et n’écrase pas le focus du bouton extérieur', () => {
   const fakeDom = fakeDocument()
   const { ui, render, dismissCalls } = harness()
   const ring = focusable('orbit-ring')
@@ -371,10 +371,10 @@ test('outside-pointer 清理不回焦圆环，也不覆盖外部按钮焦点', (
   cleanup()
   assert.deepEqual(closed, [{ reason: 'outside-pointer' }])
   assert.equal(outside.calls.length, 1)
-  assert.equal(ring.calls.length, 0, '外点关闭必须把焦点留给外部目标')
+  assert.equal(ring.calls.length, 0, 'la fermeture par point extérieur doit laisser le focus à la cible extérieure')
 })
 
-test('confirm 清理不覆盖 Modal 初始焦点，onConfirmClose 才显式回圆环', () => {
+test('le cleanup de confirm n’écrase pas le focus initial de la Modal ; onConfirmClose rend explicitement le focus à l’anneau', () => {
   const fakeDom = fakeDocument()
   const { ui, render } = harness()
   const ring = focusable('orbit-ring')
@@ -408,20 +408,20 @@ test('confirm 清理不覆盖 Modal 初始焦点，onConfirmClose 才显式回�
   opened.value.confirm.onRequestConfirm()
   assert.deepEqual(closed, [{ reason: 'confirm' }])
 
-  // 真实 Chromium 的提交顺序：Modal 初始焦点先到 #modal-cancel，Orbit cleanup 随后运行。
+  // Ordre de commit du vrai Chromium : le focus initial de la Modal arrive d’abord sur #modal-cancel, le cleanup d’Orbit s’exécute ensuite.
   modalCancel.focus()
   const confirming = renderPair(false)
   cleanup()
   assert.equal(modalCancel.calls.length, 1)
-  assert.equal(ring.calls.length, 0, 'confirm 清理不得从 Modal 抢回圆环')
+  assert.equal(ring.calls.length, 0, 'le cleanup de confirm ne doit pas reprendre l’anneau à la Modal')
   confirming.effects.at(-1).create()
 
   assert.equal(confirming.value.confirm.onConfirmClose(), true)
-  assert.equal(ring.calls.length, 1, '确认层关闭后才由 onConfirmClose 显式回圆环')
+  assert.equal(ring.calls.length, 1, 'ce n’est qu’après la fermeture de la couche de confirmation que onConfirmClose rend explicitement le focus à l’anneau')
   assert.equal(modalCancel.calls.length, 1)
 })
 
-test('首帧 position=null 只隐藏 surface，不自行 flip、center 或发明备用坐标', () => {
+test('la première frame avec position=null ne fait que cacher la surface, sans flip, center ni coordonnées de secours inventées', () => {
   const fakeDom = fakeDocument()
   const { ui, anchorCalls } = harness({ position: null })
   const anchorRef = { current: focusable('orbit') }
@@ -442,7 +442,7 @@ test('首帧 position=null 只隐藏 surface，不自行 flip、center 或发明
   assert.deepEqual(Object.keys(anchorCalls[0]).sort(), ['align', 'anchorRef', 'gap', 'margin', 'open', 'panelRef', 'side'].sort())
 })
 
-test('默认 portal target 是 document.body；适配树没有 Tooltip、Modal 背板或第二个 portal', () => {
+test('la target de portal par défaut est document.body ; l’arbre adapté ne contient ni Tooltip, ni backdrop de Modal, ni second portal', () => {
   const fakeDom = fakeDocument()
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
   try {
@@ -470,7 +470,7 @@ test('默认 portal target 是 document.body；适配树没有 Tooltip、Modal �
   }
 })
 
-test('业务 width 必须来自调用方；无 portal target 时不退化为普通 surface', () => {
+test('la width métier doit venir de l’appelant ; sans target de portal, pas de dégradation en surface ordinaire', () => {
   const fakeDom = fakeDocument()
   const { ui } = harness()
   const anchorRef = { current: focusable('orbit') }
@@ -486,7 +486,7 @@ test('业务 width 必须来自调用方；无 portal target 时不退化为普�
   )
 })
 
-test('删除确认默认先 onCloseOrbit({reason:confirm})，记录 orbit，并在确认关闭后只回焦圆环', () => {
+test('la confirmation de suppression appelle d’abord onCloseOrbit({reason:confirm}), enregistre orbit, puis après la fermeture de la confirmation ne rend le focus qu’à l’anneau', () => {
   const { ui, render } = harness()
   const ring = focusable('orbit-ring')
   const deletedButton = focusable('deleted-button')
@@ -507,14 +507,14 @@ test('删除确认默认先 onCloseOrbit({reason:confirm})，记录 orbit，并�
 
   assert.equal(during.value.onConfirmClose(), true)
   assert.equal(ring.calls.length, 1)
-  assert.equal(deletedButton.calls.length, 0, '不得回焦已卸载的删除按钮/opener')
+  assert.equal(deletedButton.calls.length, 0, 'ne doit pas rendre le focus au bouton de suppression/opener démonté')
   const after = render(() => ui.useOrbitConfirm(props))
   assert.equal(after.value.restoreFocus, null)
   assert.equal(after.value.onConfirmClose(), false)
   assert.equal(ring.calls.length, 1)
 })
 
-test('自定义 onRequestConfirm 收到 restoreFocus=orbit，orbit 仍先关闭；轮询重渲染使用最新回调且 identity 稳定', () => {
+test('onRequestConfirm personnalisé reçoit restoreFocus=orbit, orbit se ferme quand même d’abord ; le re-rendu du polling utilise le callback le plus récent avec un identity stable', () => {
   const { ui, render } = harness()
   const ring = focusable('orbit-ring')
   const orbitRef = { current: ring }
@@ -542,7 +542,7 @@ test('自定义 onRequestConfirm 收到 restoreFocus=orbit，orbit 仍先关闭�
   assert.equal(ring.calls.length, 1)
 })
 
-test('窄视口先把 width 限制为视口减 16，再交给 DSH clamp 坐标', () => {
+test('sur un viewport étroit, la width est d’abord limitée à la viewport moins 16, puis les coordonnées sont confiées au clamp DSH', () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
   try {
     Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: { innerWidth: 320 } })

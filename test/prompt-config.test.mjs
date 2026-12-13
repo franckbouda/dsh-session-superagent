@@ -14,7 +14,7 @@ function variables(template) {
   return [...new Set([...template.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map((match) => match[1]))].sort()
 }
 
-test('提示词房：只有 wake/ack/outbox/resume 四张单会话模板，zh/en/fr 变量一致', () => {
+test('Salle des consignes : uniquement quatre modèles mono-session wake/ack/outbox/resume, variables identiques en zh/en/fr', () => {
   assert.deepEqual(PROMPT_KEYS, ['wake', 'ack', 'outbox', 'resume'])
   assert.deepEqual(PROMPT_LANGUAGES, ['zh', 'en', 'fr'])
   for (const language of PROMPT_LANGUAGES) {
@@ -30,7 +30,7 @@ test('提示词房：只有 wake/ack/outbox/resume 四张单会话模板，zh/en
   assert.doesNotMatch(all, /orchestrator|worker pool|团队多角色|多智能体角色/i)
 })
 
-test('提示词房：部分覆盖回退默认，调用方事后改 overrides 不影响配置', () => {
+test('Salle des consignes : le recouvrement partiel retombe sur le défaut ; modifier les overrides après coup n’affecte pas la config', () => {
   const overrides = { zh: { wake: '自定义 {repo}：{items}；{goal}' } }
   const config = createPromptConfig(overrides)
   overrides.zh.wake = '事后篡改 {repo}'
@@ -45,7 +45,7 @@ test('提示词房：部分覆盖回退默认，调用方事后改 overrides 不
   assert.ok(Object.isFrozen(config.zh))
 })
 
-test('提示词房：setPromptOverride 不可变且只改指定语言与键', () => {
+test('Salle des consignes : setPromptOverride est immuable et ne modifie que la langue et la clé indiquées', () => {
   const original = createPromptConfig()
   const next = setPromptOverride(original, 'resume', 'en', 'Resume {ticketId}: {reason}')
 
@@ -59,7 +59,7 @@ test('提示词房：setPromptOverride 不可变且只改指定语言与键', ()
   assert.ok(Object.isFrozen(next) && Object.isFrozen(next.en))
 })
 
-test('提示词房：连续覆盖不清掉其他键，清除后精确回到默认', () => {
+test('Salle des consignes : les recouvrements successifs n’effacent pas les autres clés ; après suppression, retour exact au défaut', () => {
   const first = setPromptOverride(createPromptConfig(), 'ack', 'zh', '完成 {repo} {numbers}：{note}')
   const second = setPromptOverride(first, 'outbox', 'zh', '发送 {ticketId}：{body}')
   const cleared = clearPromptOverride(second, 'ack', 'zh')
@@ -69,10 +69,10 @@ test('提示词房：连续覆盖不清掉其他键，清除后精确回到默�
   assert.equal(cleared.zh.ack, DEFAULT_PROMPTS.zh.ack)
   assert.equal(cleared.zh.outbox, '发送 {ticketId}：{body}')
   assert.equal(first.zh.outbox, DEFAULT_PROMPTS.zh.outbox)
-  assert.deepEqual(clearPromptOverride(second, 'ack', 'zh'), cleared, '重复清除结果一致')
+  assert.deepEqual(clearPromptOverride(second, 'ack', 'zh'), cleared, 'La suppression répétée donne le même résultat')
 })
 
-test('提示词房：默认对象被冻结，覆盖动作不能反向污染默认', () => {
+test('Salle des consignes : l’objet par défaut est gelé ; une action de recouvrement ne peut pas polluer le défaut en retour', () => {
   assert.throws(() => { DEFAULT_PROMPTS.zh.wake = '污染' }, TypeError)
   assert.throws(() => { DEFAULT_PROMPTS.en.extra = '污染' }, TypeError)
   const custom = createPromptConfig({ en: { wake: 'Custom {repo} {items} {goal}' } })
@@ -80,7 +80,7 @@ test('提示词房：默认对象被冻结，覆盖动作不能反向污染默�
   assert.equal(DEFAULT_PROMPTS.en.wake.includes('[Superagent]'), true)
 })
 
-test('提示词房：未知键、未知语言、空模板和非对象输入都显式拒绝', () => {
+test('Salle des consignes : clés inconnues, langues inconnues, modèles vides et entrées non-objets sont tous explicitement refusés', () => {
   assert.throws(() => createPromptConfig({ de: { wake: 'bonjour' } }), /language/)
   assert.throws(() => createPromptConfig({ zh: { orchestrator: 'bad' } }), /unknown prompt/)
   assert.throws(() => createPromptConfig({ zh: { wake: '  ' } }), /non-empty/)
@@ -91,7 +91,7 @@ test('提示词房：未知键、未知语言、空模板和非对象输入都�
   assert.throws(() => clearPromptOverride(createPromptConfig(), 'wake', 'de'), /language/)
 })
 
-test('提示词房：fr 目录完整、支持部分覆盖、设置与清除', () => {
+test('Salle des consignes : le répertoire fr est complet, avec recouvrement partiel, pose et suppression', () => {
   const base = createPromptConfig()
   assert.deepEqual(Object.keys(base.fr).sort(), [...PROMPT_KEYS].sort())
   assert.equal(base.fr.wake, DEFAULT_PROMPTS.fr.wake)

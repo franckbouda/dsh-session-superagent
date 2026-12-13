@@ -1,10 +1,10 @@
-// verify-panel-chromium.mjs 的安装/仓库路径解析（0.10.8 修复：验的是旧安装、写死本机临时路径）。
+// résolution des chemins d’installation/dépôt de verify-panel-chromium.mjs (correctif 0.10.8 : on vérifiait l’ancienne installation, chemin temporaire local codé en dur).
 //
-// 事故：脚本曾写死 `D:/DeepSeek Harness/Desktop/resources/app.asar`。宿主早已是
-// `Desktop-0.2.2-rc.1`，于是那套「真实 Chromium + 安装版 React/primitives」验的是旧前端资源；
-// 仓库根还有一条回落到本机 `.tmp-issue9-push-…` 的兜底。
+// incident : le script écrivait en dur `D:/DeepSeek Harness/Desktop/resources/app.asar`. L’hôte est depuis
+// `Desktop-0.2.2-rc.1`, ce banc « Chromium réel + React/primitives installés » vérifiait les anciennes ressources frontend ;
+// et la racine du dépôt avait encore un repli vers `.tmp-issue9-push-…` local.
 //
-// 这里测的是 --print-paths 探针（只解析、不启动浏览器），所以不依赖 ego-browser。
+// on teste ici la sonde --print-paths (résout sans lancer le navigateur), donc sans dépendre d’ego-browser.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -27,7 +27,7 @@ function printPaths(env, script = SCRIPT) {
   return JSON.parse(out)
 }
 
-/** 造一套「安装」：resources/app.asar + DeepSeek Harness.exe，app.asar 的 mtime 决定新旧。 */
+/** crée une « installation » : resources/app.asar + DeepSeek Harness.exe ; le mtime de app.asar décide neuf/ancien. */
 function fakeInstall(parent, name, mtimeMs) {
   const root = join(parent, name)
   mkdirSync(join(root, 'resources'), { recursive: true })
@@ -40,13 +40,13 @@ function fakeInstall(parent, name, mtimeMs) {
 
 const CLEAR = { DSH_INSTALL_ROOT: '', DSH_ASAR: '', DSH_ELECTRON: '' }
 
-test('源码里不再写死旧 Desktop 安装与本机临时仓库路径', () => {
+test('le code source ne code plus en dur l’ancienne installation Desktop ni le chemin de dépôt temporaire local', () => {
   const source = readFileSync(SCRIPT, 'utf8')
-  assert.equal(source.includes('Desktop/resources/app.asar'), false, '不许写死旧 Desktop 安装')
-  assert.equal(source.includes('.tmp-issue9-push'), false, '不许写死本机临时仓库路径')
+  assert.equal(source.includes('Desktop/resources/app.asar'), false, 'ne doit pas coder en dur l’ancienne installation Desktop')
+  assert.equal(source.includes('.tmp-issue9-push'), false, 'ne doit pas coder en dur le chemin de dépôt temporaire local')
 })
 
-test('多套安装共存：选 app.asar mtime 最新的那套（不静默验旧版）', () => {
+test('plusieurs installations coexistent : choisir celle dont l’app.asar a le mtime le plus récent (pas de vérification silencieuse d’une ancienne version)', () => {
   const base = tempDir('superagent-install-scan-')
   const older = fakeInstall(base, 'Desktop', Date.parse('2026-10-29T22:02:00Z'))
   const newer = fakeInstall(base, 'Desktop-0.2.2-rc.1', Date.parse('2026-11-05T00:27:00Z'))
@@ -57,7 +57,7 @@ test('多套安装共存：选 app.asar mtime 最新的那套（不静默验旧�
   assert.match(paths.source, /scan/)
 })
 
-test('显式 DSH_ASAR + DSH_ELECTRON 优先于扫描结果', () => {
+test('DSH_ASAR + DSH_ELECTRON explicites priment sur le résultat du scan', () => {
   const base = tempDir('superagent-install-explicit-')
   const explicit = fakeInstall(base, 'Desktop-explicit', Date.parse('2026-10-01T00:00:00Z'))
   const newer = fakeInstall(base, 'Desktop-newer', Date.parse('2026-11-06T00:00:00Z'))
@@ -68,7 +68,7 @@ test('显式 DSH_ASAR + DSH_ELECTRON 优先于扫描结果', () => {
   assert.match(paths.source, /DSH_ASAR/)
 })
 
-test('只给 DSH_ASAR 不给 DSH_ELECTRON 要报错（不许验半套安装）', () => {
+test('DSH_ASAR seul sans DSH_ELECTRON doit remonter une erreur (pas de vérification d’une installation à moitié)', () => {
   const base = tempDir('superagent-install-half-')
   const only = fakeInstall(base, 'Desktop-half', Date.now())
   let code = 0

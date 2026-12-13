@@ -1,11 +1,15 @@
-// 唤醒消息的 source 语义（2026-12-02）。
+// Sémantique source du message de réveil (2026-12-02).
 //
-// 为什么要有这条：唤醒是**机器注入**，但旧实现把 source.kind 写成 'user'，
-// 会话里看起来就像人问了一句话 —— 判别「人说的」和「注入的」的插件（例如
-// dsh-gokifu-compact 的 injectionKind）会把它误判成人提问。
+// Pourquoi ce fichier : le réveil est une **injection machine**, mais l’ancienne
+// implémentation écrivait source.kind = 'user' ; dans la session, on aurait cru qu’une
+// personne posait une question — les plugins qui distinguent « dit par un humain » et
+// « injecté » (par exemple injectionKind de dsh-gokifu-compact) le prenaient pour une
+// question humaine.
 //
-// 同时只带使用者需要知道的三件事：是注入、盯哪个仓库、什么事件。
-// 插件名 / 版本 / 主页属于开发者排障信息，放 watch_status / watch_doctor，不进模型上下文。
+// On n’emporte que les trois choses que l’utilisateur doit savoir : c’est une injection,
+// quel dépôt est surveillé, quel événement. Nom du plugin / version / page d’accueil sont
+// des informations de diagnostic pour développeurs : elles vont dans watch_status /
+// watch_doctor, pas dans le contexte du modèle.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -17,41 +21,41 @@ process.env.DSH_SUPERAGENT_OFFLINE = '1'
 
 const { __test } = await import('../lib/index.js?wake-source=' + Date.now())
 
-test('唤醒 source 是注入语义，不再是 user', () => {
+test('La source du réveil a la sémantique de l’injection, plus user', () => {
   const facts = __test.wakeSourceFacts('【主理鱼】MYCF711/dsh-session-superagent 有 1 条新动态：\n#88 ...')
   assert.equal(facts.repo, 'MYCF711/dsh-session-superagent')
   assert.equal(facts.cause, 'issue')
 })
 
-test('PR 响应首行的 cause 是 pr，且仍取得到仓库（#88 不能被当成仓库名一部分）', () => {
+test('Cause = pr sur la première ligne d’une réponse PR, et le dépôt reste extractible (#88 ne doit pas finir dans le nom du dépôt)', () => {
   const facts = __test.wakeSourceFacts('【PR 响应】MYCF711/dsh-session-superagent#88 有 2 条新动态（评论只展开前 1 条）')
-  assert.equal(facts.repo, 'MYCF711/dsh-session-superagent', '编号不能混进仓库名')
+  assert.equal(facts.repo, 'MYCF711/dsh-session-superagent', 'Le numéro ne doit pas se mélanger au nom du dépôt')
   assert.equal(facts.cause, 'pr')
 })
 
-test('推新 commit / 评审这类没有「条新动态」字样的文本不能被误判成 issue', () => {
+test('Un texte sans la mention « nouvelle(s) activité(s) » — push d’un nouveau commit, revue — ne doit pas être classé à tort en issue', () => {
   const facts = __test.wakeSourceFacts('【主理鱼】o/r 有新 commit：abc1234 作者 @someone')
   assert.equal(facts.repo, 'o/r')
-  assert.notEqual(facts.cause, 'issue', '没有新动态字样时不得猜成 issue')
+  assert.notEqual(facts.cause, 'issue', 'Sans la mention de nouvelle activité, ne pas deviner issue')
 })
 
-test('认不出仓库时不编造 repo 字段（宁可缺，不许猜）', () => {
+test('Quand le dépôt est méconnaissé, ne pas inventer le champ repo (mieux vaut manquer que deviner)', () => {
   const facts = __test.wakeSourceFacts('【watch】ping')
   assert.equal(facts.repo, undefined)
   assert.equal(typeof facts.cause, 'string')
 })
 
-test('channel 标明事件来自哪个平台，为后续 qq/飞书 预留（与 cause 分开：一个说平台，一个说事件）', () => {
+test('channel indique la plateforme d’origine de l’événement, en réserve pour qq/Feishu (séparé de cause : l’un dit la plateforme, l’autre l’événement)', () => {
   const github = __test.wakeSourceFacts('【主理鱼】o/r 有 1 条新动态：', 'github')
   assert.equal(github.channel, 'github')
   assert.equal(github.cause, 'issue')
   const gitee = __test.wakeSourceFacts('【主理鱼】o/r 有 1 条新动态：', 'gitee')
   assert.equal(gitee.channel, 'gitee')
-  // 未传渠道时不编造 channel 字段（旧调用点不能凭空多出一个假值）
+  // Sans canal fourni, ne pas inventer le champ channel (un ancien point d’appel ne doit pas recevoir une valeur fausse qui sort de nulle part)
   assert.equal(__test.wakeSourceFacts('【主理鱼】o/r 有 1 条新动态：').channel, undefined)
 })
 
-test('同会话守多个仓库时 repo 必须带（否则模型不知道该看哪个仓库）', () => {
+test('Quand une même session surveille plusieurs dépôts, repo doit être présent (sinon le modèle ne sait pas quel dépôt regarder)', () => {
   const a = __test.wakeSourceFacts('【主理鱼】owner/repo-a 有 1 条新动态：', 'github')
   const b = __test.wakeSourceFacts('【主理鱼】owner/repo-b 有 1 条新动态：', 'github')
   assert.equal(a.repo, 'owner/repo-a')
@@ -59,7 +63,7 @@ test('同会话守多个仓库时 repo 必须带（否则模型不知道该看�
   assert.notEqual(a.repo, b.repo)
 })
 
-test('真实 wake 发出的消息 source.kind 是 superagent-wake，且带 repo/cause', () => {
+test('Le message émis par un vrai wake a source.kind = superagent-wake, avec repo/cause', () => {
   const sent = []
   const agent = { status: 'idle', followup: (message) => sent.push(message) }
   const ctx = { agents: { get: () => agent }, get: () => null }
@@ -67,58 +71,61 @@ test('真实 wake 发出的消息 source.kind 是 superagent-wake，且带 repo/
   assert.equal(result.ok, true)
   assert.equal(sent.length, 1)
   const source = sent[0].source
-  assert.equal(source.kind, 'superagent-wake', '不得再写成 user')
+  assert.equal(source.kind, 'superagent-wake', 'Ne plus écrire user')
   assert.equal(source.repo, 'MYCF711/dsh-session-superagent')
   assert.equal(source.cause, 'issue')
-  assert.equal(source.channel, 'github', '渠道要标明')
-  assert.equal(source.plugin, undefined, '插件名不进模型上下文')
-  assert.equal(source.pluginVersion, undefined, '版本不进模型上下文')
-  assert.equal(source.homepage, undefined, '链接不进模型上下文')
+  assert.equal(source.channel, 'github', 'Le canal doit être indiqué')
+  assert.equal(source.plugin, undefined, 'Le nom du plugin n’entre pas dans le contexte du modèle')
+  assert.equal(source.pluginVersion, undefined, 'La version n’entre pas dans le contexte du modèle')
+  assert.equal(source.homepage, undefined, 'Le lien n’entre pas dans le contexte du modèle')
 })
 
-// ── 标签进 source（2026-12-03）──────────────────────────────────────
-// objective 的第二级叫「正则/**标签**」，但在此之前标签走不通：
-// wake 正文里有 `标签: p1, bug` 这一行（watch.js 的 renderItem 加的），
-// 而 wakeSourceFacts 从没把它提取出来 —— 于是「按标签路由」只能靠正则去猜 subject 里不存在的字。
+// ── Les étiquettes entrent dans source (2026-12-03) ──────────────────────
+// Le deuxième niveau de objective s’appelle « regex / **étiquettes** », mais avant ça les
+// étiquettes n’étaient pas exploitables : le corps du wake contient la ligne `标签: p1, bug`
+// (ajoutée par renderItem dans watch.js), et wakeSourceFacts ne l’a jamais extraite — le
+// « routage par étiquette » ne pouvait donc que deviner par regex des caractères absents
+// du subject.
 //
-// 注意：路由本身**不读 source**，subject 由调用方（Hub 预设）构造。
-// 所以这里只保证「事实被正确交出去」，预设才有东西可用。
-test('wakeSourceFacts：抽出标签，且在「指派:」「http」处停住', () => {
+// Attention : le routage lui-même **ne lit pas source** ; le subject est construit par
+// l’appelant (préréglage Hub). On garantit donc seulement que « les faits sont correctement
+// remis », pour que le préréglage ait de quoi travailler.
+test('wakeSourceFacts : extrait les étiquettes et s’arrête à « 指派: » et « http »', () => {
   const body = '【主理鱼】acme/widgets 有 1 条新动态\n'
     + '- #42 (issue) 标签: p1, bug 指派: @x https://github.com/acme/widgets/issues/42'
   const facts = __test.wakeSourceFacts(body, 'github')
-  // 贪婪匹配会把「指派: @x https://…」一起吃进去 —— 第一版就是这么错的（实测被抓）
-  assert.equal(facts.labels, 'p1,bug', '标签只到「指派:」之前，实际 ' + JSON.stringify(facts.labels))
+  // Une correspondance gourmande avalerait aussi « 指派: @x https://… » — c’est l’erreur de la première version (attrapée en pratique)
+  assert.equal(facts.labels, 'p1,bug', 'Les étiquettes s’arrêtent avant « 指派: », en réalité ' + JSON.stringify(facts.labels))
 })
 
-test('wakeSourceFacts：标签在行尾、只有一条、以及没有标签三种情形', () => {
+test('wakeSourceFacts : étiquettes en fin de ligne, une seule étiquette, et absence d’étiquette — les trois cas', () => {
   const mk = (tail) => __test.wakeSourceFacts('【主理鱼】acme/w 有 1 条新动态\n- #1 (issue) ' + tail, 'github')
-  assert.equal(mk('标签: p1, bug').labels, 'p1,bug', '标签在行尾')
-  assert.equal(mk('(issue) 标签: only-one https://a/b/1').labels, 'only-one', '单标签 + URL')
-  assert.equal(mk('(issue) 无标签行 https://a/b/1').labels, undefined, '没有标签时不该编一个空的')
+  assert.equal(mk('标签: p1, bug').labels, 'p1,bug', 'Étiquettes en fin de ligne')
+  assert.equal(mk('(issue) 标签: only-one https://a/b/1').labels, 'only-one', 'Étiquette unique + URL')
+  assert.equal(mk('(issue) 无标签行 https://a/b/1').labels, undefined, 'Sans étiquette, ne pas en inventer une vide')
 })
 
-// ── Issue #3 : 唤醒正文法语化（locale fr）后的 source 推导 ──────────
-// 法语 wake 的 repo / cause / 标签必须和 zh 一样能被 wakeSourceFacts 正确抽出，
-// 否则 Hub 按 source 拼 subject 时，法语守会丢掉仓库与标签。
-test('wakeSourceFacts：法语 wake 抽出 repo、cause=issue 与 Étiquettes 标签', () => {
+// ── Issue #3 : dérivation source après la françaisisation du corps du réveil (locale fr) ──
+// repo / cause / étiquettes d’un wake français doivent être correctement extraites par
+// wakeSourceFacts comme en zh, sinon le Hub, en composant le subject d’après source,
+// perdrait dépôt et étiquettes pour les veilles françaises.
+test('wakeSourceFacts : dans un wake français, extrait repo, cause=issue et les étiquettes marquées « Étiquettes »', () => {
   const body = '【主理鱼】acme/widgets — 1 nouvelle(s) activité(s) : #42 [open] Titre — @alice (issue) Étiquettes : p1, bug Assignés : @x https://github.com/acme/widgets/issues/42'
   const facts = __test.wakeSourceFacts(body, 'github')
   assert.equal(facts.repo, 'acme/widgets')
-  assert.equal(facts.cause, 'issue', '法语新动态抬头 → issue')
-  assert.equal(facts.labels, 'p1,bug', 'Étiquettes 在 Assignés 前停住')
+  assert.equal(facts.cause, 'issue', 'En-tête de nouvelle activité en français → issue')
+  assert.equal(facts.labels, 'p1,bug', '« Étiquettes » s’arrête avant « Assignés »')
   assert.equal(facts.channel, 'github')
 })
 
-test('wakeSourceFacts：法语首次同步无活动字样 → cause=repo（与 zh 对齐）', () => {
+test('wakeSourceFacts : première synchronisation française sans mention d’activité → cause=repo (aligné sur zh)', () => {
   const body = '【主理鱼】acme/widgets — première synchronisation : 3 élément(s) en attente dans le dépôt : #1 [open] T — @a (issue) https://x/1'
   const facts = __test.wakeSourceFacts(body)
   assert.equal(facts.repo, 'acme/widgets')
   assert.equal(facts.cause, 'repo')
 })
 
-test('wakeSourceFacts（反向）：无法/中活动字样的文本不得猜成 issue', () => {
+test('wakeSourceFacts (inverse) : un texte sans mention d’activité en français ni en chinois ne doit pas être deviné en issue', () => {
   const facts = __test.wakeSourceFacts('【主理鱼】o/r nouveau commit : abc1234 auteur @x')
   assert.notEqual(facts.cause, 'issue')
 })
-

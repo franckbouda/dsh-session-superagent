@@ -12,7 +12,7 @@ function stateWith(...records) {
   return state
 }
 
-test('交付房：空批次不调用 send，也不推进 round', async () => {
+test('Salle de livraison : un lot vide n’appelle pas send et ne fait pas avancer round', async () => {
   const state = createWatermarkState()
   let calls = 0
   const out = await deliverBatch({ state, listed: [], send: async () => { calls += 1 } })
@@ -21,7 +21,7 @@ test('交付房：空批次不调用 send，也不推进 round', async () => {
   assert.equal(calls, 0)
 })
 
-test('交付房：明确成功后只提交 listed，rest 不得提前交付', async () => {
+test('Salle de livraison : après succès explicite, seuls listed sont confirmés ; rest ne doit pas être livré en avance', async () => {
   const listed = [rec('issue:1', 'a'), rec('issue:2', 'b')]
   const state = stateWith(...listed)
   const out = await deliverBatch({ state, listed, send: async () => ({ ok: true }), at: AT })
@@ -32,7 +32,7 @@ test('交付房：明确成功后只提交 listed，rest 不得提前交付', as
   assert.equal(out.state.round, 4)
 })
 
-test('交付房：ok:false / busy / throw 均不提交 delivered', async () => {
+test('Salle de livraison : ok:false / busy / throw ne confirment jamais delivered', async () => {
   for (const reply of [{ ok: false }, { ok: false, busy: true }, new Error('send failed')]) {
     const state = stateWith(rec('issue:1', 'a'))
     const out = await deliverBatch({
@@ -45,7 +45,7 @@ test('交付房：ok:false / busy / throw 均不提交 delivered', async () => {
   }
 })
 
-test('交付房：部分回执只提交成功 key，未知/重复 key 不会污染状态', async () => {
+test('Salle de livraison : un accusé partiel ne confirme que les clés réussies ; les clés inconnues/dupliquées ne polluent pas l’état', async () => {
   const state = stateWith(rec('issue:1', 'a'), rec('issue:2', 'b'))
   const out = await deliverBatch({
     state, listed: [rec('issue:1', 'a'), rec('issue:2', 'b')],
@@ -58,7 +58,7 @@ test('交付房：部分回执只提交成功 key，未知/重复 key 不会污�
   assert.deepEqual(out.ignoredKeys, ['issue:unknown'])
 })
 
-test('交付房：ack 成功必须带回处置后 cursor，只写本行', async () => {
+test('Salle de livraison : un ack réussi doit ramener le cursor après traitement et n’écrit que sa propre ligne', async () => {
   const state = stateWith(rec('issue:7', 'old'), rec('issue:8', 'other'))
   const before8 = state.obs['issue:8']
   const out = await acknowledgeBatch({
@@ -72,7 +72,7 @@ test('交付房：ack 成功必须带回处置后 cursor，只写本行', async 
   assert.deepEqual(out.state.obs['issue:8'], before8)
 })
 
-test('交付房：ack 缺 post-cursor 是失败，不允许制造自唤醒', async () => {
+test('Salle de livraison : un ack sans post-cursor est un échec ; il ne faut pas fabriquer d’auto-réveil', async () => {
   const state = stateWith(rec('issue:7', 'old'))
   const out = await acknowledgeBatch({
     state, items: [rec('issue:7', 'old')], acknowledge: async () => ({ ok: true }),
@@ -83,7 +83,7 @@ test('交付房：ack 缺 post-cursor 是失败，不允许制造自唤醒', asy
   assert.equal(out.state.obs['issue:7'].handled, null)
 })
 
-test('交付房：多条 ack 独立结算，一条失败不吞其他成功', async () => {
+test('Salle de livraison : chaque ack se règle indépendamment ; un échec n’avale pas les autres succès', async () => {
   const state = stateWith(rec('issue:7', 'a'), rec('issue:8', 'b'))
   const out = await acknowledgeBatch({
     state,

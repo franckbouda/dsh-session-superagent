@@ -27,7 +27,7 @@ function workerHost(calls) {
   }
 }
 
-test('生产 worker：Ticket 先落盘，Outbox 创建独立 session，同事件重放不重复 prompt', async () => {
+test('Production worker : le Ticket est d’abord persisté, l’Outbox crée une session indépendante, la rejouaison du même événement ne reprompte pas', async () => {
   const { mod } = await setup('worker-production')
   const calls = []
   const ctx = workerHost(calls)
@@ -49,11 +49,11 @@ test('生产 worker：Ticket 先落盘，Outbox 创建独立 session，同事件
   // cette version : rien n'est reparti, et le rapport le dit.
   assert.equal(second.ok, false, JSON.stringify(second))
   assert.equal(second.status, 'duplicate', JSON.stringify(second))
-  assert.equal(calls.length, 1, '同一 cursor 不得重复 prompt')
+  assert.equal(calls.length, 1, 'Le même curseur ne doit pas reprompter')
   assert.equal(mod.__test.readState().outbox.length, 1, 'la relecture identique ne crée pas de second message')
 })
 
-test('生产 inline：唤醒后登记当前 session Ticket，不触达 worker', async () => {
+test('Production inline : après le réveil, le Ticket de la session courante est enregistré, le worker n’est pas sollicité', async () => {
   const { mod } = await setup('inline-production')
   const entry = { provider: 'github', repo: 'o/r', sessionId: 'session-a', workdir: '/tmp/work' }
   const routed = await mod.__test.recordRuntimeDelivery(entry, { number: 2, key: 'issue:2', title: 'Inline', updated_at: '2026-11-22T00:00:00Z' })
@@ -63,7 +63,7 @@ test('生产 inline：唤醒后登记当前 session Ticket，不触达 worker', 
   assert.equal(routed.disposition, 'deliver')
 })
 
-test('生产身份：bot 与无评论系统事件不得复活 ended Ticket', async () => {
+test('Production identité : les bots et les événements système sans commentaire ne doivent pas rouvrir un Ticket ended', async () => {
   const { mod } = await setup('actor-production')
   const entry = { provider: 'github', repo: 'o/r', sessionId: 'session-a', workdir: '/tmp/work' }
   const original = { number: 7, key: 'issue:7', title: 'Bot', updated_at: '2026-11-22T00:00:00Z' }
