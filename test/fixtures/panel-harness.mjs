@@ -16,7 +16,7 @@ const SOURCE = readFileSync(fileURLToPath(new URL('../../client.js', import.meta
  */
 export function loadClient(options = {}) {
   let mod = null
-  // setTimeout 的登记表（用例调 flushTimers() 才真的执行）+ 微任务队列
+  // Registre des setTimeout (les cas ne les exécutent vraiment qu’à flushTimers()) + file des microtasks
   const timers = []
   const micro = []
   // Issue #114 : avec persistentRefs, les refs sont positionnelles et survivent aux
@@ -27,8 +27,8 @@ export function loadClient(options = {}) {
   const persistentRefs = options.persistentRefs === true
   const refSlots = []
   let refCursor = 0
-  // window 级监听要能被用例触发（页签名称靠 'storage' 事件跟随其它页面）：
-  // 以前 addEventListener 是空函数，注册了也永远收不到事件 —— 桩比运行时干净就会掩盖 bug。
+  // Les écouteurs de niveau window doivent pouvoir être déclenchés par les cas (le nom de l’onglet suit les autres pages via l’événement « storage ») :
+  // auparavant addEventListener était une fonction vide : un écouteur enregistré ne recevait jamais d’événement — un stub plus propre que le runtime masque les bugs.
   const windowListeners = new Map()
   // Cordis 的 ctx.inject(deps, cb) 回调登记表（见下方 ctx.inject）
   const deferredInjects = []
@@ -64,8 +64,8 @@ export function loadClient(options = {}) {
       querySelector: options.querySelector,
     },
     fetch: options.fetch || (() => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{}') })),
-    // 页签名称的本地覆盖存在 localStorage 里（本浏览器 profile 范围）。沙箱默认**没有**它 ——
-    // 等同于隐私模式/受限沙箱，用例要模拟「存得住」时显式传一个内存版实现。
+    // Le remplacement local du nom de l’onglet vit dans localStorage (périmètre du profil de ce navigateur). Le sandbox n’en a par défaut **aucun** —
+    // équivalent du mode privé ou d’un sandbox restreinte ; les cas qui simulent une « écriture qui tient » passent explicitement une implémentation en mémoire.
     localStorage: options.localStorage,
     sessionStorage: options.sessionStorage,
     setInterval: () => 0,
@@ -116,8 +116,8 @@ export function loadClient(options = {}) {
       }
       return [value, setter]
     },
-    // effect 默认**不执行**（真跑起来会触发 /state 轮询，破坏既有静态用例）。
-    // 但「订阅 → 外部事件 → 改状态」这类行为必须能验：这里记下来，用例显式 runEffects() 才执行。
+    // L’effect n’est **pas exécuté** par défaut (le faire tourner déclencherait le polling /state et casserait les cas statiques existants).
+    // Mais les comportements « abonnement → événement externe → changement d’état » doivent rester vérifiables : ils sont enregistrés ici et les cas les exécutent explicitement via runEffects().
     useEffect(fn, deps) { if (typeof fn === 'function') effects.push({ fn, deps }) },
     useCallback: (fn) => fn,
     useRef: persistentRefs
@@ -130,7 +130,7 @@ export function loadClient(options = {}) {
       : (value) => ({ current: value }),
   }
 
-  // 本 render 里登记的 effect（runEffects() 才执行），每次 render 清空
+  // Effects enregistrés pendant ce render (exécutés seulement par runEffects()), vidés à chaque render
   const effects = []
   const registrations = []
   const defaultSessionCatalog = { phase: 'ready', byId: { s1: { title: '当前项目会话' }, 'session-a': { title: '会话 A' } } }
@@ -202,9 +202,9 @@ export function loadClient(options = {}) {
     hooks.index = 0
     refCursor = 0
     const tree = registration.Component(props)
-    // 审核 T38：位置化队列会**静默错位**。但校验不能在这里做 ——
-    // 此刻只跑完**根组件**，子组件（如 ConfirmBtn 自带 useState）要等 walk() 展开时才跑。
-    // 所以把「预期槽位数」记在树上，由 walk() 收尾时比对。
+    // Audit T38 : les files positionnelles se **désalignent en silence**. Mais la vérification ne peut pas se faire ici —
+    // à ce stade seul le **composant racine** a fini de tourner ; les sous-composants (ConfirmBtn avec son propre useState, par exemple) ne tournent qu’à l’expansion par walk().
+    // On note donc le « nombre de slots attendu » sur l’arbre, et walk() le compare en fin de parcours.
     Object.defineProperty(tree, '__panelVerify', {
       enumerable: false,
       value: () => {
