@@ -91,7 +91,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Déclencheurs
 
-48 libellés.
+54 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -109,19 +109,25 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Session A · session-a
 - Ce choix concerne uniquement les nouveaux suivis. Il ne modifie ni la lecture globale ni les actions groupées.
 - Dépôt
+- owner/name, gitlab:groupe/projet ou gitee:owner/name
 - Type de suivi
 - Tickets et pull requests reçus
 - Pull requests envoyées
 - Intervalle (secondes)
 - Étiquettes à inclure
+- Séparez les étiquettes par des virgules. Laissez vide pour tout inclure.
 - Étiquettes à exclure
+- Séparez les étiquettes par des virgules. Laissez vide pour ne rien exclure.
 - Limiter le suivi à ces auteurs
+- Identifiants GitHub séparés par des virgules. Laissez vide pour accepter tous les auteurs.
 - Plages horaires
 - →
 - Laissez vide pour couvrir toute la journée.
 - Ajouter une plage horaire
 - Objectif ou règles
+- Facultatif. Ce texte sera joint au message de réveil.
 - Étiquette des éléments traités
+- traité
 - Éléments attribués uniquement
 - Nouveaux commentaires uniquement
 - Observation seule

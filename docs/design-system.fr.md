@@ -38,6 +38,7 @@ Les nouvelles pages peuvent reprendre les familles suivantes. Les valeurs chiffr
 | Données | `dt-stats`, `dt-stat`, `dt-stat-value`, `dt-kv`, `dt-table`, `dt-timeline`, `dt-count` |
 | Glossaire | `dt-glossary`, `dt-glossary-group`, `dt-glossary-modal`, `dt-legend` |
 | États vides et aide | `dt-empty`, `dt-hint`, `dt-link`, `dt-more-link` |
+| Aides et choix de formulaire | `dt-field-help` (consigne de saisie permanente, jeton `--dsw-alias-label-secondary`, reliée au contrôle par `aria-describedby`), `dt-switch-help` (aide dédiée d'un commutateur, sa propre ligne dans le conteneur étroit), `dt-choice-segment` (classe racine du groupe radio nommé local — hors de la liste masquée du périmètre session ; état sélectionné stylé par `aria-checked`) |
 
 La feuille importée contient aussi les familles `dt-ticket*`, `dt-admission*`, `dt-changed-*`, `dt-prompt*` et `dt-rule*` du système officiel de tickets, de distribution et d’évaluation. La fiche initiale les recensait comme disponibles pour de futurs écrans. Leur présence dans la feuille ne suffit pas à déterminer si une vue de la version examinée les utilise.
 
@@ -46,6 +47,19 @@ La feuille importée contient aussi les familles `dt-ticket*`, `dt-admission*`, 
 Dans la navigation décrite à l’origine, le nom de l’onglet `conversation.view` de la seconde ligne d’en-tête était personnalisable. Le champ réutilisait `Field` (`dt-field` et `dt-field-head`), `Input` (`dt-input`), `Btn` (`dt-btn`, variantes `dt-btn-primary` ou `dt-btn-ghost`, avec `dt-btn-sm`) et `Hint` (`p.dt-hint`). Il n’a demandé aucun nouveau style.
 
 L’audit de contraste regroupait les résultats par sélecteur et couleur. Une légende ajoutée avec `small` aurait créé un groupe supplémentaire pour `.dt-field small`. Le contraste mesuré de `label-caption` sur fond blanc était de 3,45 pour 1. Avec `p.dt-hint`, le nombre de groupes sous le seuil restait identique à la référence historique, soit 16 pour le thème clair et 13 pour le sombre. Pour une aide de champ, réutilisez `Hint`. Ces chiffres mesurent les écarts constatés lors de cet audit.
+
+### Adaptations consignées (2026-12-12, revues de la PR #182 — boîte noire et interface officielle)
+
+Conformément à AGENTS.md §0 : source, justification, empreinte et vérifications restantes pour chaque adaptation à une seule couche.
+
+| Adaptation | Primitive réemployée | Justification | Vérifications restantes |
+|---|---|---|---|
+| Non-délégation au `SegmentedControl` hôte + composant radio local (issue #157) | Patron radiogroup/radio/roving déjà utilisé par l'hôte lui-même (`dsh-client-ui-settings-account` DesktopOnboarding, `dsh-client-ui-user-questions` QuestionComposer) ; l'hôte n'expose aucune primitive radio (`Checkbox` présent, `Radio`/`RadioGroup` absent) | Inspection de l'asar hôte (dsh-desktop 0.2.2-rc.5) : l'export `SegmentedControl` rend `role=tablist`/`role=tab` avec un `aria-controls` vers un panneau jamais rendu — un choix unique de formulaire doit employer un groupe radio nommé ; la délégation masquait en outre le contrôle dans le volet de session (liste masquée `dt-segmented`) | Clavier, focus et restitution réels dans la WebView DSH ; contraste et état sélectionné mesurés dans l'hôte |
+| Classe racine dédiée `dt-choice-segment` (revue boîte noire, C1) | Mise en page reprise de `.dt-segmented` (règle de base + query de conteneur étroite), hors de la liste masquée `.dt-page[data-scope='session']` | Sans délégation, le contrôle local portait `dt-segmented` et devenait invisible dans le volet de session sur un chemin reachable (onboarding → onglet trigger) ; la règle masquée n'est pas touchée | Les aperçus sérialisent désormais `data-scope` (reprise du lot #129) ; reconfirmer la visibilité dans l'hôte |
+| `dt-field-help` (issue #156) | Typographie `dt-field small` + jeton `--dsw-alias-label-secondary` ; association `aria-describedby` | Les consignes (virgules, sens d'un champ vide) vivaient dans les placeholders : disparues dès la saisie et mesurées à 1,26:1 en clair ; contraste relevé par la revue sur les captures du 11 décembre (6,11:1 / 8,98:1) | Mesure du contraste calculé dans DSH (deux thèmes) |
+| `dt-switch-help` (issue #158) | `dt-hint` + règle de conteneur étroite (`flex-wrap` + `flex-basis:100%`) | À 320 px, libellé + commutateur + aide débordaient d'environ 20 px ; l'aide prend sa propre ligne sous le libellé et le commutateur, disposition large conservée | Mesure du débord dans DSH à 320 px ; focus du commutateur dans l'hôte |
+
+Empreinte : relevés effectués le 12 décembre 2026 sur l'installation DSH de cette machine (dsh-desktop 0.2.2-rc.5, `app.asar`, bundle web-frontend `index-Ciz7DZxv.js`) ; l'empreinte 0.2.2-rc.5 citée par la revue coïncide avec celle relevée ici. Les références officielles `$DSH_HOME/dsh-ui-official/` et `DSH-UI-official.md` sont absentes de cette machine : la conformité au sens strict reste à confirmer dans l'hôte.
 
 ## 3. Animations
 

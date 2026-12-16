@@ -152,3 +152,42 @@ test('#36 : session GitHub seule — sonde GitLab ignorée', async () => {
   assert.notEqual(body.gh.ok, null, 'GitHub : la sonde gh tourne')
   assert.equal(body.gitlab.ok, null, 'pas de watchers GitLab : sonde GitLab ignorée')
 })
+
+// issue 159 : le cache tokenScopes est global au module. Dans un périmètre sans veille
+// GitHub, /state ne doit plus réexposer le résultat précédent (il vient d'un autre
+// périmètre) ni null (côté client null = « vérification en cours ») : la sonde étant
+// ignorée, l'état explicite est { ok: null, skipped }. Transition demandée par l'issue :
+// sans veille → GitHub → GitLab seul.
+test('issue 159 : sans veille GitHub, /state ne réutilise pas le résultat tokenScopes précédent', async () => {
+  cleanState()
+  // 1) Session GitHub : la sonde tokenScopes (fire-and-forget) se pose dans le cache.
+  mod.__test.writeState({ watchers: { 'acme/gh#session-probe': watcher('acme/gh#session-probe', 'acme/gh', 'github') } })
+  let settled = null
+  for (let attempt = 0; attempt < 50 && settled === null; attempt += 1) {
+    const body = await getState()
+    assert.notEqual(body.gh.ok, null, 'GitHub : la sonde gh tourne')
+    if (body.tokenScopes) settled = body.tokenScopes
+    else await new Promise((resolve) => setTimeout(resolve, 40))
+  }
+  assert.ok(settled, 'la sonde tokenScopes doit finir par se poser en session GitHub')
+
+  // 2) Plus aucune veille GitHub : le résultat précédent ne doit pas être réutilisé.
+  cleanState()
+  const none = await getState()
+  assert.equal(none.tokenScopes && none.tokenScopes.ok, null,
+    'sans veille GitHub : le résultat tokenScopes précédent ne doit pas être réexposé')
+  assert.ok(none.tokenScopes && none.tokenScopes.skipped,
+    'sans veille GitHub : la sonde ignorée doit exposer un état « sans objet » (skipped)')
+  assert.equal(none.gh && none.gh.ok, null, 'sans veille GitHub : la sonde gh reste ignorée')
+
+  // 3) Transition vers GitLab seul : même état « sans objet » pour GitHub, sonde GitLab active.
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ username: 'testuser' }), text: async () => JSON.stringify({ username: 'testuser' }) })
+  await setGitlabToken(TOKEN)
+  mod.__test.writeState({ watchers: { 'gitlab:acme/gl#session-probe': watcher('gitlab:acme/gl#session-probe', 'acme/gl', 'gitlab') } })
+  const gitlabOnly = await getState()
+  assert.equal(gitlabOnly.tokenScopes && gitlabOnly.tokenScopes.ok, null,
+    'GitLab seul : les autorisations GitHub restent « sans objet »')
+  assert.ok(gitlabOnly.tokenScopes && gitlabOnly.tokenScopes.skipped,
+    'GitLab seul : la raison doit être exposée')
+  assert.equal(gitlabOnly.gitlab && gitlabOnly.gitlab.ok, true, 'GitLab seul : sa propre sonde tourne')
+})
