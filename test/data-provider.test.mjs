@@ -228,7 +228,12 @@ test('Les adaptateurs GitLab et Gitee localisent les erreurs internes et conserv
     const failed = await provider.acknowledge(ctx)
     assert.equal(failed.reason, 'list-failed')
     assert.equal(failed.status, 403)
-    assert.equal(failed.error, 'Lecture des étiquettes existantes impossible (HTTP 403) : ' + remoteDetail)
+    // #30 : GitLab classe désormais l'échec de façon explicite (jeton sans droit,
+    // détail brut de la forge conservé en fin de message) ; Gitee garde le wrapper
+    // historique. L'intent du test tient pour les deux : message localisé + détail.
+    assert.equal(failed.error, createProvider === createGitlabProvider
+      ? 'Le jeton GitLab n’a pas les droits sur gitlab.com (HTTP 403) — vérifiez les scopes du jeton : ' + remoteDetail
+      : 'Lecture des étiquettes existantes impossible (HTTP 403) : ' + remoteDetail)
     assert.deepEqual(calls, ['GET'])
     const legacy = await createProvider({ fetchImpl }).acknowledge({ ...ctx, label: '' })
     assert.equal(legacy.error, 'label is required')

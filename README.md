@@ -144,9 +144,12 @@ config:
   defaultAckLabel: '主理鱼:已处理'
   defaultAckLabelGitee: 主理鱼-已处理
   defaultAckLabelGitlab: '主理鱼:已处理'
+  gitlabHosts: []   # instances GitLab auto-hébergées (issue #30) — voir la section GitLab
 ```
 
 `brandName` personnalise la marque affichée dans le panneau et les réveils. Les étiquettes par défaut s’appliquent aux suivis qui n’ont pas leur propre `ackLabel`. Gitee refuse le caractère ASCII deux-points dans les noms d’étiquette. Le plugin reprend la valeur par défaut si la valeur configurée est invalide.
+
+`gitlabHosts` déclare les hôtes des instances GitLab auto-hébergées (issue #30). Une URL `https://<hôte>/<chemin>` ou un préfixe `gitlab:<hôte>/<chemin>` n’est reconnu sur une instance personnalisée que si son hôte y figure ; un hôte non déclaré est refusé explicitement plutôt que deviné. La liste est vide par défaut : seul gitlab.com est reconnu et les veilles existantes restent inchangées. Chaque instance déclarée a son propre jeton d’accès personnel — voir la section GitLab.
 
 L’onglet suit la marque du plugin, affichée par défaut comme « SuperAgent » en français. Vous pouvez choisir un autre titre dans **Réglages → Sources → Nom de l’onglet**. L’enregistrement prend effet immédiatement dans ce navigateur et vaut pour toutes ses sessions. Effacez le champ pour rétablir le nom de la marque. Si le stockage local du navigateur est indisponible, le choix vaut jusqu’au rechargement.
 
@@ -161,12 +164,28 @@ https://gitee.com/owner/name  # URL Gitee acceptée
 ## GitLab
 
 ```text
-gitlab:groupe/projet                 # Dépôt GitLab.com
-gitlab:groupe/sous-groupe/projet     # Sous-groupe
-https://gitlab.com/groupe/projet     # URL GitLab.com acceptée
+gitlab:groupe/projet                          # Dépôt GitLab.com
+gitlab:groupe/sous-groupe/projet              # Sous-groupe
+https://gitlab.com/groupe/projet              # URL GitLab.com acceptée
+https://gitlab.example.com/groupe/projet      # Instance auto-hébergée (hôte déclaré dans gitlabHosts)
+gitlab:gitlab.example.com/groupe/projet       # Forme préfixée équivalente
 ```
 
 Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limiter la période avec `updated_after` et relit la liste sans requête conditionnelle par ETag. Pour lire les notes et les étiquettes, configurez un jeton d’accès personnel, y compris pour un dépôt public. L’essai amont du 7 décembre 2026 a obtenu HTTP 401 en accès anonyme sur ces opérations. Dans le panneau SuperAgent, ouvrez **Réglages → Identifiants**, renseignez **Jeton GitLab**, puis cliquez sur **Enregistrer les identifiants**. Laisser le champ vide conserve le jeton déjà configuré ; cela ne l’efface pas et ne configure pas de nouveau jeton.
+
+### Instances auto-hébergées (issue #30)
+
+1. **Déclarer l’hôte** dans la configuration du plugin : `gitlabHosts: ['gitlab.example.com']` (section Configuration ci-dessus). Une URL `https://<hôte>/<chemin>` ou un préfixe `gitlab:<hôte>/<chemin>` n’est reconnu que pour un hôte déclaré ; un hôte inconnu est refusé explicitement, jamais deviné. Les sous-groupes sont préservés intégralement (`groupe/sous-groupe/projet`).
+2. **Enregistrer le jeton de l’instance.** Le champ « Jeton GitLab » du panneau couvre GitLab.com ; les jetons des instances déclarées se sauvent séparément, sous la clé `gitlabHostTokens` (objet hôte → jeton personnel `glpat-…`) du fichier `secrets.json` du répertoire d’état du plugin (par défaut `~/.dsh/state/session-superagent/`, permissions 0600) — ou via la route `/session-superagent/credentials` que le panneau utilise, avec le même corps `{ "gitlabHostTokens": { "gitlab.example.com": "glpat-…" } }`. Une valeur vide supprime le jeton de l’instance. La forme `glpat-` est contrôlée à l’enregistrement, comme pour GitLab.com.
+3. **Créer la veille** : `watch_start('https://gitlab.example.com/groupe/projet')`. L’identité d’un projet GitLab est le couple (hôte, chemin) : deux projets au même chemin sur deux instances sont deux veilles distinctes, avec leurs curseurs et leurs jetons.
+
+**Migration.** Les veilles créées avant cette fonctionnalité continuent de fonctionner sans action : elles ciblent GitLab.com et le jeton `gitlabToken` existant. Une veille portant un hôte résout l’instance déclarée et son propre jeton ; un hôte sans jeton enregistré n’hérite jamais de celui de GitLab.com.
+
+**Erreurs explicites.** Chaque échec nomme l’instance concernée : hôte injoignable, jeton absent ou rejeté (HTTP 401), jeton sans droit (HTTP 403), projet introuvable sur l’hôte (HTTP 404) — messages localisés (zh/fr) avec le détail brut de la forge en fin.
+
+**Cas d’usage documenté.** L’instance `gitlab.dabou.best` miroite le dépôt GitHub `franckbouda/dsh-session-superagent` sous le chemin `ia/dsh/dsh-session-superagent`. Pour la suivre : déclarer `gitlabHosts: ['gitlab.dabou.best']`, enregistrer le jeton de cette instance, puis `watch_start('https://gitlab.dabou.best/ia/dsh/dsh-session-superagent')`. Le smoke en ligne sur cette instance exige un jeton fourni par l’opérateur : les tests de ce dépôt sont entièrement hors ligne.
+
+**Limite.** L’API doit être servie sous `/api/v4` à la racine de l’origine de l’instance ; une installation GitLab en « relative URL root » (sous un chemin, par exemple `https://h/gitlab/`) n’est pas prise en charge.
 
 `watch_pr_start` suit les commentaires et les approbations des demandes de fusion GitLab. Le réveil peut indiquer l’état du pipeline et la possibilité de fusion. Le suivi des nouveaux commits reste désactivé sur GitLab car la liste des demandes de fusion ne permet pas d’en identifier l’auteur de façon fiable.
 
@@ -201,7 +220,7 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 ## Vérification
 
-La suite du projet comporte 1970 tests unitaires.
+La suite du projet comporte 1989 tests unitaires.
 
 <a name="controle-dattribution-des-contributions"></a>
 
