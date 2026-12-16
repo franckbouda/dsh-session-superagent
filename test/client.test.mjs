@@ -4088,7 +4088,7 @@ test('Petit viewport Orbit : la Modal de confirmation de suppression est défila
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const marker = '    const PORTED_CSS = '
   const start = source.indexOf(marker) + marker.length
-  const end = source.indexOf(';\n\n    /** Monte les styles', start)
+  const end = source.indexOf(';\n\n    /** Accroche', start)
   assert.ok(start >= marker.length && end > start, 'Le vrai PORTED_CSS doit être lu')
   const rules = JSON.parse(source.slice(start, end)).split('\n')
   const modal = rules.find((rule) => rule.startsWith('.dt-modal {'))
@@ -5964,6 +5964,55 @@ test('Portée des règles de validation : un segment à choix unique reste un gr
   const clicked = render('default')
   clicked.radios[1].props.onClick()
   assert.deepEqual(clicked.changes, [], 'Cliquer un élément disabled ne rappelle pas')
+})
+
+// ── Issue 145 : faire tenir les deux types de suivi dans le formulaire français à 390 px ──
+//
+// Adaptation de la fusion : l'issue 157 (déjà sur main) a supprimé la délégation au
+// primitif hôte — le SegmentedControl de l'hôte expose des onglets (role=tab) avec
+// aria-controls vers un panneau absent, inadaptés à un choix de formulaire ; la
+// sémantique radio locale s'applique donc toujours (voir le test issue 157 plus haut).
+// Le repli local (seule implémentation depuis l'issue 157) gagne le clavier vertical
+// (haut/bas) et un focus qui ne fait pas défiler la page — à 390 px les deux libellés
+// passent à la ligne au lieu de déborder (voir preview-contract pour le conteneur
+// adaptable et la règle 430 px).
+test('Issue 145 : le repli SegmentedControl gère haut/bas sans faire défiler la page (délégation hôte supprimée par l’issue 157)', () => {
+  const options = [
+    { value: 'issue', label: 'Tickets et pull requests reçus' },
+    { value: 'pr', label: 'Pull requests envoyées' },
+  ]
+  // Repli : haut/bas naviguent comme gauche/droite ; le focus suit sans faire défiler la page.
+  const fallback = loadFallbackA11y()
+  const renderKind = (value) => {
+    const changes = []
+    const focused = []
+    const mounted = fallback.mount(fallback.internals.SegmentedControl, {
+      id: 'watcher-new-watchKind', options, value, label: 'Type de suivi',
+      onChange: (next) => changes.push(next),
+    })
+    const nodes = mounted.render()
+    const group = nodes.find((n) => n.props && n.props.role === 'radiogroup')
+    const radios = nodes.filter((n) => n.props && n.props.role === 'radio')
+    // Le nœud vient du sandbox vm : on normalise l'argument (deepStrictEqual
+    // comparerait sinon deux prototypages d'objet différents).
+    for (const radio of radios) radio.props.ref({ focus: (opts) => focused.push({ preventScroll: Boolean(opts && opts.preventScroll) }) })
+    return { changes, focused, group, radios }
+  }
+  const down = renderKind('issue')
+  down.group.props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+  assert.deepEqual(down.changes, ['pr'], 'la flèche bas doit avancer comme la flèche droite')
+  assert.deepEqual(down.focused, [{ preventScroll: true }], 'le focus suit sans faire défiler la page')
+  const up = renderKind('pr')
+  up.group.props.onKeyDown({ key: 'ArrowUp', preventDefault() {} })
+  assert.deepEqual(up.changes, ['issue'], 'la flèche haut doit reculer comme la flèche gauche')
+  assert.deepEqual(up.focused, [{ preventScroll: true }])
+  // Les flèches horizontales et Home/End sont conservées.
+  const right = renderKind('issue')
+  right.group.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+  assert.deepEqual(right.changes, ['pr'], 'les flèches horizontales sont conservées')
+  const home = renderKind('pr')
+  home.group.props.onKeyDown({ key: 'Home', preventDefault() {} })
+  assert.deepEqual(home.changes, ['issue'], 'Home reste disponible')
 })
 
 // ── Garde-fous d’entrée des preuves navigateur (v6 B1 ; réécriture structurée v6 Q2-2 ; finalisation v6 Q2R R1/R2) ──────

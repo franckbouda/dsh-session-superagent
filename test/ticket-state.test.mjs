@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { create, assign, wait, end, resume, history } from '../lib/rooms/ticket-state.js'
+import { create, assign, wait, end, resume, history, setTitle } from '../lib/rooms/ticket-state.js'
 
 const T0 = '2026-11-21T12:00:00.000Z'
 const T1 = '2026-11-21T12:01:00.000Z'
@@ -38,6 +38,8 @@ test('Ticket : create génère un DTO partagé, id dérivé par défaut, entrée
     updatedAt: T0,
     endedAt: null,
     endReason: null,
+    // Issue 147 : le titre de la forge rejoint le DTO — null pour les données antérieures.
+    title: null,
     history: [{ at: T0, type: 'created', detail: '' }],
   })
   assert.deepEqual(input, { threadKey: THREAD, at: T0 })
@@ -263,4 +265,28 @@ test('resume : un état non ended ne peut pas être repris (pas de saut par-dess
   // Après la réouverture, un resume devrait encore exiger ended — pas deux réouvertures d’affilée
   assert.throws(() => resume(back, { actor: 'human', at: '2026-12-04T02:00:00Z' }),
     /ended status is required/, 'Un Ticket déjà rouvert ne peut pas être repris une seconde fois')
+})
+
+// Issue 147 : le titre de la forge voyage avec le ticket — transmis à la création,
+// conservé par les transitions, rafraîchi sans événement d'histoire.
+test('Issue 147 : create conserve le titre ; setTitle met à jour de façon idempotente', () => {
+  const titled = create({ threadKey: THREAD, at: T0, title: 'Corriger le panneau' })
+  assert.equal(titled.title, 'Corriger le panneau')
+  // Les anciennes données sans titre restent valides (null, pas undefined).
+  assert.equal(openTicket().title, null)
+  // setTitle : même titre → même objet (aucune écriture inutile).
+  assert.equal(setTitle(titled, { title: 'Corriger le panneau' }), titled)
+  // Titre changé → nouveau ticket gelé ; historique et horodatages intacts.
+  const changed = setTitle(titled, { title: 'Nouveau titre', at: T1 })
+  assert.notEqual(changed, titled)
+  assert.equal(changed.title, 'Nouveau titre')
+  assert.equal(titled.title, 'Corriger le panneau', 'l’ancien ticket ne doit pas être muté')
+  assert.deepEqual(changed.history, titled.history, 'un rafraîchissement de titre n’est pas un événement de cycle de vie')
+  assert.equal(changed.updatedAt, titled.updatedAt)
+  assert.equal(Object.isFrozen(changed), true)
+  // Un titre non-texte est refusé (même contrat que les autres champs texte).
+  assert.throws(() => create({ threadKey: THREAD, at: T0, title: 42 }), TypeError)
+  // Les transitions conservent le titre.
+  const assigned = assign(changed, { ...ASSIGNMENT, at: T2 })
+  assert.equal(assigned.title, 'Nouveau titre')
 })

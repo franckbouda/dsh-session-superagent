@@ -16,11 +16,25 @@ const SOURCE = readFileSync(fileURLToPath(new URL('../../client.js', import.meta
  */
 export function loadClient(options = {}) {
   let mod = null
-  // setTimeout 的登记表（用例调 flushTimers() 才真的执行）+ 微任务队列
+  // Registre des setTimeout (les cas ne les exécutent vraiment qu’à flushTimers()) + file des microtasks
   const timers = []
   const micro = []
-  // window 级监听要能被用例触发（页签名称靠 'storage' 事件跟随其它页面）：
-  // 以前 addEventListener 是空函数，注册了也永远收不到事件 —— 桩比运行时干净就会掩盖 bug。
+  // #148 : simulation de focus optionnelle — loadClient({ dom: ['un-id', …] }) enregistre
+  // des bouchons focalisables ; document.getElementById les renvoie et focus() y consigne
+  // l'appel. Par défaut getElementById renvoie toujours null : les cas existants qui
+  // comptent sur « pas de DOM » restent inchangés (fidélité du banc avant tout).
+  const domIds = new Set(options.dom || [])
+  const domElements = new Map()
+  const focusLog = []
+  const getDomElement = (id) => {
+    if (!domIds.has(id)) return null
+    if (!domElements.has(id)) {
+      domElements.set(id, { id, textContent: '', parentNode: null, focus() { focusLog.push(id) } })
+    }
+    return domElements.get(id)
+  }
+  // Les écouteurs de niveau window doivent pouvoir être déclenchés par les cas (le nom de l’onglet suit les autres pages via l’événement « storage ») :
+  // auparavant addEventListener était une fonction vide : un écouteur enregistré ne recevait jamais d’événement — un stub plus propre que le runtime masque les bugs.
   const windowListeners = new Map()
   // Cordis 的 ctx.inject(deps, cb) 回调登记表（见下方 ctx.inject）
   const deferredInjects = []
@@ -46,7 +60,7 @@ export function loadClient(options = {}) {
     // Sans option, le sandbox n'a toujours pas de navigator (comportement inchangé).
     navigator: options.navigator,
     document: {
-      getElementById: () => null,
+      getElementById: getDomElement,
       createElement: () => ({ id: '', textContent: '' }),
       head: { appendChild() {} },
       addEventListener() {},
@@ -250,7 +264,16 @@ export function loadClient(options = {}) {
       }
       return cleanups
     },
-    // 触发 window 级事件（如 'storage'），返回真正被调用的监听数 —— 0 就说明代码没挂监听。
+    // #148 : setTimeout est enregistré mais jamais exécuté (voir plus haut) — les cas qui
+    // déclenchent un effet différé (transfert de focus après rendu) appellent ceci.
+    flushTimers: () => {
+      const due = timers.splice(0)
+      for (const timer of due) { try { timer.fn() } catch { /* le cas examine focusLog */ } }
+      return due.length
+    },
+    // #148 : ids réellement reçus par focus(), dans l'ordre — uniquement si options.dom.
+    focusLog: () => [...focusLog],
+    // Déclenche un événement de niveau window (comme « storage ») et renvoie le nombre d’écouteurs réellement appelés — 0 signifie que le code n’a enregistré aucun écouteur.
     dispatchWindowEvent: (type, event) => {
       const set = windowListeners.get(type)
       if (!set) return 0

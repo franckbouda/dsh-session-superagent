@@ -100,6 +100,15 @@ Dans la révision hôte étudiée (DSH 0.2.1-rc.5), les primitives sont exporté
 | Vue d’ensemble, trace et réglages | Réemployer les structures `dt-*` de SuperAgent pour les lignes, les sections, la chronologie et les états de chargement. Vérifier les actions et les états vide, chargé et en erreur. |
 | Surfaces propres au plugin | L’anneau de la barre d’état et le formulaire de veille s’appuient sur les primitives de l’hôte. Vérifier leur géométrie, l’entrée clavier, la validation et la préservation des brouillons. |
 
+### Adaptations consignées (2026-12-11, revues à l'aveugle des PR #188)
+
+Deux adaptations à une seule couche réutilisent des primitives officielles sans créer de composant dérivé ; elles sont consignées ici conformément à AGENTS.md §0 (source, justification, empreinte ou version, vérifications restantes).
+
+| Adaptation | Primitive réemployée | Justification | Vérifications restantes |
+|---|---|---|---|
+| `sa-fit-segmented` (issue #145) | `SegmentedControl` officiel, enveloppé d'une règle CSS (`@container (max-width: 430px)`, flex-wrap) | Les deux libellés français du « Type de suivi » doivent tenir à 390 px sans défilement horizontal ; l'apparence large et la sélection sont inchangées | Mesurer la géométrie native dans un volet DSH étroit (390 px) ; valider les flèches Haut/Bas et le focus réel dans l'hôte |
+| `sa-modular-search` (issue #146) | `Input` officiel (classe marqueur sans règle, marge en ligne) | La recherche du panneau doit s'appliquer aux tickets de l'onglet Salles y compris dans le volet de session, donc porter une classe hors de la liste masquée du périmètre session | Saisie clavier réelle et restitution du focus dans la WebView DSH ; confirmer la cohabitation recherche + filtres statut (la règle de périmètre masque les filtres en volet) |
+
 ### Adaptations consignées (2026-12-11, revues à l'aveugle des PR #184)
 
 Deux adaptations réutilisent ou étendent minimalement des structures officielles, sans composant dérivé ; consignées ici conformément à AGENTS.md §0 (source, justification, empreinte ou version, vérifications restantes).
