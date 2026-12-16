@@ -3955,7 +3955,7 @@ test('Petit viewport Orbit : la Modal de confirmation de suppression est défila
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const marker = '    const PORTED_CSS = '
   const start = source.indexOf(marker) + marker.length
-  const end = source.indexOf(';\n\n    /** 把移植', start)
+  const end = source.indexOf(';\n\n    /** Monte les styles', start)
   assert.ok(start >= marker.length && end > start, 'Le vrai PORTED_CSS doit être lu')
   const rules = JSON.parse(source.slice(start, end)).split('\n')
   const modal = rules.find((rule) => rule.startsWith('.dt-modal {'))
@@ -5758,7 +5758,7 @@ test('Gate StrictMode double montage : après cleanup, la rejouaison de l’effe
   assert.deepEqual(panel.violations(), [])
 })
 
-test('门禁作用域：单选分段一律本地 radio group（issue 157），方向键/Home/End/跳过 disabled 保留', () => {
+test('Portée des règles de validation : un segment à choix unique reste un groupe radio local (issue 157) ; flèches/Home/End et saut des éléments disabled conservés', () => {
   const options = [
     { value: 'default', label: '默认（只读）' },
     { value: 'user', label: '我的', disabled: true },
