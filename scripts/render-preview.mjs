@@ -131,9 +131,11 @@ const snapshot = {
         records: [
           // Issue 147 : le titre de la forge est le libellé principal ; le second ticket
           // est « ancien » (pas de titre) — le panneau lui garde un repère lisible.
-          { id: 'ticket:github:MYCF711/dsh-session-superagent#67', title: sample('Finaliser la reprise des correctifs UI', 'Finaliser la reprise des correctifs UI'), threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2 },
+          // Issue #52 : createdAt/updatedAt/endedAt alimentent les dates du détail — le
+          // français les localise (Intl.DateTimeFormat), les autres locales gardent l'ISO brut.
+          { id: 'ticket:github:MYCF711/dsh-session-superagent#67', title: sample('Finaliser la reprise des correctifs UI', 'Finaliser la reprise des correctifs UI'), threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2, createdAt: iso(26 * 3600000), updatedAt: iso(3600000), endedAt: null },
           // Issue 147 : ticket « ancien » — pas de titre ; repère lisible dépôt#numéro.
-          { id: 'ticket:github:acme/widgets#41', threadKey: 'github:acme/widgets#41', status: 'open', ownerSessionId: null, workdir: null, assignmentId: null, resumeCount: 0, historyCount: 0 }],
+          { id: 'ticket:github:acme/widgets#41', threadKey: 'github:acme/widgets#41', status: 'open', ownerSessionId: null, workdir: null, assignmentId: null, resumeCount: 0, historyCount: 0, createdAt: iso(5 * 3600000), updatedAt: iso(5 * 3600000), endedAt: null }],
         subscriptions: { active: 1, inactive: 0 },
         assignments: { total: 1, counts: { assigned: 1, waiting: 0, ended: 0 } },
         outbox: { total: 1, records: [{ id: 'ack:67', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', channel: { type: 'ack' }, body: sample('处理完成，准备回写。', 'Traitement terminé. La réponse est prête à être envoyée.'), status: 'failed', attempts: 1, nextAt: iso(-5000), createdAt: iso(60000), updatedAt: iso(5000), lastError: sample('网络超时：已按退避保留，恢复后可重试。', 'Délai réseau dépassé. La réponse reste en attente et pourra être renvoyée.') }], counts: { pending: 0, sending: 0, sent: 0, failed: 1, gone: 0 } },
@@ -189,6 +191,9 @@ const snapshot = {
         id: 'MYCF711/dsh-session-superagent#s1', repo: 'MYCF711/dsh-session-superagent', sessionId: 's1',
         intervalSec: 60, enabled: true, observe: false, title: sample('README 收尾与发布', 'Finalisation du README et publication'), note: sample('把 0.8.x 的文档补齐', 'Compléter la documentation de la version 0.8.x'),
         lastPoll: iso(15000), lastWake: iso(300000), lastWakeCount: 3, lastAbsorbed: 1, receipt: { state: 'delivered-waiting', since: iso(300000), ageMs: 300000 },
+        // Issue #52 : un réveil suivi d'un acquittement — le bandeau « Réveils utiles »
+        // montre le singulier français à 1 (« 1 réveil a été suivi… »).
+        quality: { itemsWoken: 1, itemsAcked: 1 },
         filters: { labels: ['ai-fix'], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         activeHours: '09:00-23:00', isolated: true, workdir: 'E:/temp/iso', lastWorktree: 'E:/temp/iso/.dsh-zhuli/a-b',
         history: [

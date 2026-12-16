@@ -77,6 +77,11 @@ function alternatives(node) {
   if (node?.type === 'Literal' && typeof node.value === 'string') return [node.value]
   if (node?.type === 'TemplateLiteral') return [node.quasis.map((piece) => piece.value.cooked).join('…')]
   if (node?.type === 'ConditionalExpression') return [...alternatives(node.consequent), ...alternatives(node.alternate)]
+  // Issue #52 : panelPlural(count, singulier, pluriel) est le pluriel sensible à la locale
+  // résolue (Intl.PluralRules) — ses deux formes françaises sont les alternatives du libellé.
+  if (node?.type === 'CallExpression' && node.callee.name === 'panelPlural') {
+    return [...alternatives(node.arguments[1]), ...alternatives(node.arguments[2])]
+  }
   return [null]
 }
 

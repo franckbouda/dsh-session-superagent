@@ -49,15 +49,44 @@ window.__ModuleLoader__.load({
     // rétrograde jamais un navigateur français — seule une préférence « fr »
     // explicite écrase la locale navigateur.
     let panelLocale = 'zh'
+    // Issue #52 — le tag de locale résolu (fr, fr-FR, fr-CA…) nourrit Intl.DateTimeFormat
+    // et Intl.PluralRules ; le panelLocale binaire ('fr'/'zh') continue de piloter uiText.
+    let panelLocaleTag = 'zh'
     if (typeof navigator !== 'undefined') selectPanelLocale(navigator.language)
     function selectPanelLocale(value) {
       if (typeof value !== 'string') return
-      panelLocale = /^fr(?:[-_]|$)/i.test(value.trim()) ? 'fr' : 'zh'
+      const tag = value.trim().replaceAll('_', '-')
+      if (/^fr(?:$|-)/i.test(tag)) {
+        panelLocale = 'fr'
+        panelLocaleTag = tag
+      } else {
+        panelLocale = 'zh'
+        panelLocaleTag = 'zh'
+      }
     }
     function applyServerPanelLocale(value) {
       if (typeof value !== 'string') return
       if (!/^fr(?:[-_]|$)/i.test(value.trim())) return
       selectPanelLocale(value)
+    }
+    // Issue #52 — dates et pluriels localisés : tous deux passent par le tag de locale
+    // résolu. Intl.PluralRules porte la règle française (0 et 1 → catégorie « one ») ;
+    // si l'hôte n'a pas d'Intl, repli sur la règle historique (compteur > 1).
+    function panelDateText(value, options) {
+      const date = value instanceof Date ? value : new Date(value)
+      if (Number.isNaN(date.getTime())) return null
+      try {
+        return new Intl.DateTimeFormat(panelLocaleTag, options).format(date)
+      } catch {
+        return null
+      }
+    }
+    function panelPlural(count, singular, plural) {
+      try {
+        return new Intl.PluralRules(panelLocaleTag).select(count) === 'one' ? singular : plural
+      } catch {
+        return count > 1 ? plural : singular
+      }
     }
     function displayedError(value) {
       return value && ((panelLocale === 'fr' && value.displayError) || value.error)
@@ -2073,6 +2102,16 @@ window.__ModuleLoader__.load({
       try { return JSON.stringify(value) } catch { return copy.unknown }
     }
 
+    // Issue #52 : une date absolue suit la locale du panneau — le français est localisé
+    // (Intl.DateTimeFormat, tag résolu fr / fr-FR / fr-CA…) ; les autres locales gardent
+    // la valeur brute (comportement historique, aucune régression). Valeur manquante ou
+    // invalide : repli sur modularValue (« Aucun » / « Inconnu »).
+    function modularDateText(value, copy) {
+      if (panelLocale !== 'fr' || value === null || value === undefined || value === '') return modularValue(value, copy)
+      const formatted = panelDateText(value, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      return formatted === null ? modularValue(value, copy) : formatted
+    }
+
     function modularState(value, copy) {
       return (value && copy.states[value]) || value || copy.unknown
     }
@@ -2405,9 +2444,9 @@ window.__ModuleLoader__.load({
               [copy.workdir, h('span', { className: 'dt-mono' }, modularValue(selectedTicket.workdir, copy))],
               [copy.resumes, modularCount(selectedTicket.resumeCount, copy)],
               [copy.history, modularCount(selectedTicket.historyCount, copy)],
-              [copy.createdAt, modularValue(selectedTicket.createdAt, copy)],
-              [copy.updatedAt, modularValue(selectedTicket.updatedAt, copy)],
-              [copy.endedAt, modularValue(selectedTicket.endedAt, copy)],
+              [copy.createdAt, modularDateText(selectedTicket.createdAt, copy)],
+              [copy.updatedAt, modularDateText(selectedTicket.updatedAt, copy)],
+              [copy.endedAt, modularDateText(selectedTicket.endedAt, copy)],
               [copy.endReason, modularValue(selectedTicket.endReason, copy)],
             ] }),
             h('div', { className: 'dt-danger-zone' },
@@ -5555,7 +5594,8 @@ window.__ModuleLoader__.load({
         // 低于 0.7 说明叫醒的多是噪音，该调过滤/优先级，而不是叫醒更多。
         qualityTotals.woken > 0
           ? h('div', { key: 'quality', className: 'dt-banner', role: 'status' },
-            h('p', null, uiText('叫醒质量：', 'Réveils utiles : ') + qualityTotals.acked + ' / ' + qualityTotals.woken + uiText(' 条叫醒后有动作（ack）。', ' réveils ont été suivis d’une action (ack). ')),
+            // Issue #52 : pluriel français — singulier pour 0 et 1 (Intl.PluralRules).
+            h('p', null, uiText('叫醒质量：', 'Réveils utiles : ') + qualityTotals.acked + ' / ' + qualityTotals.woken + uiText(' 条叫醒后有动作（ack）。', panelPlural(qualityTotals.woken, ' réveil a été suivi d’une action (ack). ', ' réveils ont été suivis d’une action (ack). '))),
             h('p', null, qualityTotals.acked / qualityTotals.woken >= 0.7
               ? uiText('这个比例算健康 —— 叫醒的多数确实需要处理。', 'La plupart des réveils ont nécessité une intervention.')
               : uiText('低于 0.7 说明叫醒的有不少是噪音：该调过滤条件或优先级，而不是叫醒更多。', 'En dessous de 70 %, ajustez les filtres ou les priorités pour réduire les réveils inutiles.')))
@@ -5659,7 +5699,11 @@ window.__ModuleLoader__.load({
         if (day(date) === day(today)) return uiText('今天', 'Aujourd’hui')
         const yesterday = new Date(today.getTime() - 86400000)
         if (day(date) === day(yesterday)) return uiText('昨天', 'Hier')
-        if (panelLocale === 'fr') return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })
+        // Issue #52 : même tag résolu que les dates modulaires (fr, fr-FR, fr-CA…).
+        if (panelLocale === 'fr') {
+          const localized = panelDateText(date, { day: 'numeric', month: 'long' })
+          if (localized) return localized
+        }
         return (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日'
       }
 
@@ -6281,7 +6325,8 @@ window.__ModuleLoader__.load({
         // N’apparaît que si > 0 : 0 est l’état normal, ça ne doit pas prendre de place.
         unrouted.count > 0
           ? h('div', { className: 'dt-banner', role: 'status', 'aria-atomic': 'true' },
-            h('p', null, uiText('有 ', 'Éléments sans destination : ') + unrouted.count + uiText(' 条未路由：它们有动静但没命中任何规则，还没派出去。', '. Ils ont reçu de l’activité mais aucune règle ne leur correspond.')
+            // Issue #52 : pluriel français — singulier pour 0 et 1 (Intl.PluralRules).
+            h('p', null, uiText('有 ', 'Éléments sans destination : ') + unrouted.count + uiText(' 条未路由：它们有动静但没命中任何规则，还没派出去。', panelPlural(unrouted.count, '. Il a reçu de l’activité mais aucune règle ne lui correspond.', '. Ils ont reçu de l’activité mais aucune règle ne leur correspond.'))
               // 原来这句写「要处理请在收件箱里选它重新路由」—— 面板里**没有**这个入口，
               // 也没有任何重放 API（双盲 B 组 2026-12-04 实测全仓 0 处实现）。
               // 承诺一个不存在的按钮，比不提示更糟：用户会去找，找不到就以为坏了。
