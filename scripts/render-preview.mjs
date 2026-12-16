@@ -252,19 +252,19 @@ function render(node) {
   const parts = []
   if (props.className) parts.push(attr('class', props.className))
   if (props.style) parts.push(attr('style', styleToCss(props.style)))
-  // #129 : 标识与 label/champ  association —— htmlFor 在 HTML 里叫 for，控件的 id 决定关联是否成立。
+  // #129 : association id ↔ label/champ — htmlFor s’écrit « for » en HTML ; c’est l’id du contrôle qui fait qu’elle existe.
   if (props.id !== undefined && props.id !== false) parts.push(attr('id', props.id))
   if (props.htmlFor !== undefined && props.htmlFor !== false) parts.push(attr('for', props.htmlFor))
   if (props.name !== undefined && props.name !== false) parts.push(attr('name', props.name))
-  // #129 : data-* / aria-* 是枚举属性，全部序列化 —— data-scope 标记会话上下文，
-  // aria-labelledby / aria-controls / aria-describedby / aria-live 等保留状态。
-  // 以前是固定白名单，没列到的属性（尤其 data-scope）被静默丢弃，
-  // 于是「会话右栏专属 CSS」在预览里永远不生效。
+  // #129 : data-* / aria-* sont des attributs énumérés, tous sérialisés — data-scope marque le contexte de session,
+  // aria-labelledby / aria-controls / aria-describedby / aria-live conservent l’état.
+  // auparavant, la liste blanche était fixe : les attributs non listés (surtout data-scope)
+  // étaient silencieusement perdus, si bien que le « CSS réservé au volet de session » ne prenait jamais dans l’aperçu.
   for (const key of Object.keys(props)) {
     if (/^(data-|aria-)/.test(key) && props[key] !== undefined && props[key] !== false) parts.push(attr(key, props[key]))
   }
-  // svg 的 width/height/viewBox 必须在白名单里：否则图标拿不到尺寸，量出来的按钮高 28px、内容 89px
-  // （T2 出图时发现的工装缺陷 —— 面板没问题，是预览工具把它画坏了）
+  // width/height/viewBox du svg doivent être dans la liste blanche : sinon les icônes restent sans dimension et le bouton mesuré fait 28px de haut,
+  // 89px de contenu (défaut de l’outillage découvert lors des captures T2 — le panneau va bien, c’est l’outil d’aperçu qui le dessinait mal)
   for (const key of ['role', 'title', 'type', 'placeholder', 'value', 'disabled', 'width', 'height', 'viewBox', 'fill', 'stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'd', 'x', 'y', 'rx', 'ry', 'cx', 'cy', 'r', 'points', 'transform', 'xmlns']) {
     if (props[key] !== undefined && props[key] !== false) parts.push(attr(key, props[key]))
   }
@@ -406,7 +406,7 @@ const ghMissingSnapshot = {
   }),
 }
 
-// hook 槽顺序必须与 client.js 里 SuperagentPage 的 useState 顺序完全一致：
+// L’ordre des slots de hooks doit correspondre exactement à l’ordre des useState de SuperagentPage dans client.js :
 // snap, tab, notice, form, token, goalDraft, goalTouched, [], editing, draft, search,
 // glossary, update, checking, settingsSection
 const blankForm = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, onlyNewComments: false, activeHours: '', isolated: false, workdir: '', createSessionId: 's1' }
@@ -425,7 +425,7 @@ const editingHooks = (dirty = false, snap = snapshot) => {
   return hooks
 }
 const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = sample('主理鱼', 'SuperAgent'), search = '' } = {}) => [
-  snap, tab, notice, blankForm, '', '', false, [], null, {}, search, glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // 末尾：ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
+  snap, tab, notice, blankForm, '', '', false, [], null, {}, search, glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // en fin : ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
   tabName,
   '',
 ]
@@ -461,8 +461,8 @@ const scenarios = [
   // résultat : état vide explicite + « Effacer la recherche ».
   { name: sample('模块化任务（搜索无结果）', 'Salles · Recherche sans résultat'), hooks: modularHooks({ search: 'introuvable' }) },
   { name: sample('触发', 'Déclencheurs'), hooks: deskHooks({ tab: 'trigger' }) },
-  // 页签名称：这一帧展示「已保存」的样子（输入框里就是生效中的名字；保存按钮因无改动而禁用、
-  // 恢复默认可点）。不注入 toast：成功提示走 useToast 的 toastView 槽，不能拿错误色的 notice 冒充。
+  // Nom de l’onglet : cette capture montre l’état « enregistré » (le champ contient le nom en vigueur ; le bouton d’enregistrement,
+  // désactivé faute de modification, et « rétablir » actif). Pas de toast injecté : la réussite passe par le slot toastView de useToast ; la notice aux couleurs d’erreur ne fait pas l’affaire.
   { name: sample('设置（来源）', 'Réglages · Sources'), hooks: deskHooks({ tab: 'settings', settingsSection: 'source', tabName: sample('夜猫', 'Chouette') }) },
   // 页签名称：改完之后的样子（字段里是自定义名 + 保存成功提示），深浅两套各出一张图
   { name: sample('设置（凭证）', 'Réglages · Identifiants'), hooks: deskHooks({ tab: 'settings', settingsSection: 'creds' }) },
@@ -475,7 +475,7 @@ const scenarios = [
   { name: sample('总览（已按异常筛选）', 'Vue d’ensemble filtrée sur les erreurs'), hooks: [{ loading: false, error: null, body: snapshot.body }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null, false, 'error'] },
   { name: sample('空态（一条都没有）', 'Vue d’ensemble sans suivi'), hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: sample('新会话', 'Nouvelle session'), credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] } }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
   { name: sample('空态（判定页）', 'Décisions sans suivi'), hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: sample('新会话', 'Nouvelle session'), credentials: {}, watchers: [] } }, 'judge', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
-  // 空态 / 错误态 / 暂停态：这三态以前没有出过图，各自出 shot-empty / shot-error / shot-paused
+  // États vide / erreur / suspendu : ces trois états n’avaient jamais été capturés ; chacun produit shot-empty / shot-error / shot-paused
   { name: sample('空态（无守）', 'Aucun suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
   { name: sample('错误态（守失败）', 'Suivi en erreur'), hooks: deskHooks({ snap: errorSnapshot }) },
   // Issue 148 : gh non connecté au premier poll — guidance vers les identifiants.
@@ -508,8 +508,8 @@ const sessionScenarios = [
 ]
 const sessionShown = ONLY_NAME ? sessionScenarios.filter((s) => matchesOnly(s.name)) : sessionScenarios
 
-// 兜底 token：**必须用真名**（旧版这里写的是 --dsw-alias-border-default / success-500 / accent-primary，
-// 宿主机上根本没有这些名字，所以预览一直是"没上色"的假象）。浅色/深色两套，供离线看布局用。
+// Jetons de repli : **ils doivent porter les vrais noms** (l’ancienne version écrivait ici --dsw-alias-border-default / success-500 / accent-primary,
+// des noms inexistants sur l’hôte, si bien que l’aperçu donnait l’illusion d’un rendu « sans couleur »). Deux jeux, clair et sombre, pour voir la mise en page hors ligne.
 const LIGHT = `--dsw-alias-label-primary:#1f2328;-webkit-...`
 const lightTokens = `
   --dsw-alias-label-primary:#1f2328; --dsw-alias-label-primary-foreground:#ffffff;
