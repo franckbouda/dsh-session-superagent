@@ -10,10 +10,10 @@ Consultez d’abord ce registre puis les instructions du dépôt. Actualisez l�
 | Projet amont | `MYCF711/dsh-session-superagent`, remote `upstream` |
 | Ancien dépôt expérimental | `MYCF711/dsh-session-superagent-refactor`, photographie du travail modulaire à `95b5a72` |
 | Paquet du fork | `dabou-dsh-superagent`. Le nom historique de l’amont est `dsh-session-superagent`. |
-| Version de référence | 0.0.27 pour ce registre (tag `v0.0.27` / Release `v0.0.27`). Publication npm : Trusted Publisher opérationnel (issue #86) — 0.0.26 publié, 0.0.27 suit le tag. La version effective du checkout se lit dans `package.json`. |
+| Version de référence | 0.0.28 pour ce registre (tag `v0.0.28` / Release `v0.0.28`). Publication npm : Trusted Publisher opérationnel (issue #86) — 0.0.27 publié, 0.0.28 suit le tag. La version effective du checkout se lit dans `package.json`. |
 | Origine de la lignée | L’amont 0.11.0 constitue le point de départ du fork. |
 | Distribution | Plugin DSH avec outils de session, routes HTTP, panneau et indicateur de barre d’état. |
-| Hôte | DeepSeek Harness `>=0.2.2-rc.1 <0.3.0-0`, Node.js 22.19 ou supérieur. GitHub peut utiliser le compte connecté à `gh`. |
+| Hôte | DeepSeek Harness `>=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0` (0.3.0-rc.1 vérifié), Node.js 22.19 ou supérieur. GitHub peut utiliser le compte connecté à `gh`. |
 
 ## 2. État de la refonte au 23 novembre 2026
 

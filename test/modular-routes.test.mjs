@@ -240,7 +240,7 @@ test('worker pause/resume-processing : persisté et reflété dans /state', asyn
 // Même contrat que la pause de watcher (#44) et la route draft : échec visible, puis
 // confirmation seulement après persistance.
 
-test('#93 : pause-processing sur état non inscriptible → échec visible, disque inchangé, puis persistance après rétablissement', async () => {
+test('#93 : pause-processing sur état non inscriptible → échec visible, disque inchangé, puis persistance après rétablissement', { skip: typeof process.getuid === 'function' && process.getuid() === 0 ? 'root ignore les bits de permission (conteneur du runner) : le chmod ne bloque pas les écritures — cas non représentatif' : false }, async () => {
   const diskBefore = fs.readFileSync(join(dir, 'watchers.json'), 'utf8')
   fs.chmodSync(dir, 0o500)
   let failed
@@ -268,7 +268,7 @@ test('#93 : pause-processing sur état non inscriptible → échec visible, disq
   assert.equal(resumed.json().paused, false)
 })
 
-test('#93 : resume-processing sur état non inscriptible → échec visible, pause conservée, puis reprise persistée', async () => {
+test('#93 : resume-processing sur état non inscriptible → échec visible, pause conservée, puis reprise persistée', { skip: typeof process.getuid === 'function' && process.getuid() === 0 ? 'root ignore les bits de permission (conteneur du runner) : le chmod ne bloque pas les écritures — cas non représentatif' : false }, async () => {
   // Départ : traitement suspendu et persisté (même branche de code que la pause).
   const setup = await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
   assert.equal(setup.status, 200, JSON.stringify(setup.json()))

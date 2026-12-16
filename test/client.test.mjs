@@ -5891,24 +5891,33 @@ test('Gate StrictMode double montage : après cleanup, la rejouaison de l’effe
   assert.deepEqual(panel.violations(), [])
 })
 
-test('Portée de gate : branché sur le SegmentedControl officiel, le repli sans export a aussi les flèches/Home/End/skip des disabled (Q2-F4)', () => {
+test('Portée des règles de validation : un segment à choix unique reste un groupe radio local (issue 157) ; flèches/Home/End et saut des éléments disabled conservés', () => {
   const options = [
     { value: 'default', label: '默认（只读）' },
     { value: 'user', label: '我的', disabled: true },
     { value: 'project', label: '项目' },
   ]
 
-  // Export officiel présent : délégation telle quelle, id/options/value/label/disabled tous transférés (le repli n’est autorisé que sans export).
+  // issue 157 : le SegmentedControl de l'hôte expose des onglets (role=tab) avec aria-controls
+  // vers un panneau absent du document. Un choix qui sélectionne une valeur de formulaire est
+  // un choix unique — la primitive appropriée est un groupe radio nommé. La délégation est
+  // donc supprimée : même avec primitives.SegmentedControl, la sémantique radio locale
+  // (radiogroup/radio, arrêt Tab roving, focus suivant la sélection) s'applique.
   const host = loadFallbackA11y({ primitives: { SegmentedControl: 'host-segmented' } })
-  const delegated = host.internals.SegmentedControl({
+  const hostMounted = host.mount(host.internals.SegmentedControl, {
     id: 'gate-scope', options, value: 'default', label: '门禁作用域', disabled: true, onChange() {},
   })
-  assert.equal(delegated.type, 'host-segmented', 'Quand primitives.SegmentedControl existe, le composant officiel doit être délégué')
-  assert.equal(delegated.props.id, 'gate-scope')
-  assert.equal(delegated.props.value, 'default')
-  assert.equal(delegated.props.label, '门禁作用域')
-  assert.equal(delegated.props.disabled, true)
-  assert.equal(delegated.props.options, options)
+  const hostNodes = hostMounted.render()
+  assert.ok(hostNodes.every((node) => node.type !== 'host-segmented'),
+    'issue 157 : la délégation au primitif hôte est supprimée')
+  const hostGroup = hostNodes.find((node) => node.props && node.props.role === 'radiogroup')
+  assert.ok(hostGroup, 'issue 157 : un choix unique de formulaire reste un groupe radio nommé')
+  assert.equal(hostGroup.props.id, 'gate-scope')
+  assert.equal(hostGroup.props['aria-label'], '门禁作用域')
+  const hostRadios = hostNodes.filter((node) => node.props && node.props.role === 'radio')
+  assert.deepEqual(hostRadios.map((node) => node.props['aria-checked']), [true, false, false])
+  assert.deepEqual(hostRadios.map((node) => node.props.tabIndex), [0, -1, -1],
+    'issue 157 : un seul arrêt Tab même avec un primitif hôte présent')
 
   // Sans export : le repli local doit avoir le même comportement clavier et la sémantique radios que l’officiel.
   const fallback = loadFallbackA11y()

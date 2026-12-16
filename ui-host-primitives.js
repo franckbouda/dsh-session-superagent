@@ -107,7 +107,9 @@ export function createHostUi({ React, primitives, localize = (source) => source 
     if (!React.isValidElement(trigger)) {
       throw new TypeError(localize('Tooltip children 必须是单个 React element', 'Le déclencheur de l’infobulle doit être un seul élément React'))
     }
-    const originalRef = trigger.ref
+    // React 19 : le ref est une prop ordinaire — lire element.ref n'est plus la source fiable
+    // (avertissement en dev). React 18 : le ref vit sur element.ref, pas dans props.
+    const originalRef = trigger.props && trigger.props.ref !== undefined ? trigger.props.ref : trigger.ref
     const setTriggerRef = React.useCallback((node) => {
       triggerNodeRef.current = node
       if (typeof originalRef === 'function') originalRef(node)
