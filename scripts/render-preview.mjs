@@ -247,8 +247,8 @@ function render(node) {
   const parts = []
   if (props.className) parts.push(attr('class', props.className))
   if (props.style) parts.push(attr('style', styleToCss(props.style)))
-  // svg 的 width/height/viewBox 必须在白名单里：否则图标拿不到尺寸，量出来的按钮高 28px、内容 89px
-  // （T2 出图时发现的工装缺陷 —— 面板没问题，是预览工具把它画坏了）
+  // width/height/viewBox du svg doivent être dans la liste blanche : sinon les icônes restent sans dimension et le bouton mesuré fait 28px de haut,
+  // 89px de contenu (défaut de l’outillage découvert lors des captures T2 — le panneau va bien, c’est l’outil d’aperçu qui le dessinait mal)
   // 'data-scope' est indispensable : PORTED_CSS masque toute une liste de classes dans
   // le périmètre session (.dt-page[data-scope='session'] …). Sans cet attribut sérialisé,
   // le preview montrait des éléments que l'hôte masque — faux positif qui a laissé passer
