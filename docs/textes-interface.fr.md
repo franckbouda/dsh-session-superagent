@@ -4,13 +4,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Vue d’ensemble
 
-58 libellés.
+57 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
 - Actualiser
-- Tout suspendre
-- Tout reprendre
 - Vue d’ensemble
 - Décisions
 - Déclencheurs
@@ -42,6 +40,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Voir la règle suggérée
 - Accès à acme/widgets en lecture seule : vous pouvez consulter le dépôt et recevoir les réveils, mais pas publier de commentaires ni d’étiquettes. Utilisez un jeton avec accès en écriture ou consignez le résultat localement ou dans la description de la PR.
 - Suivis
+- Tout suspendre
 - En erreur
 - En attente · Cette session a déjà reçu 12 réveils en une heure.
 - Lecture seule
@@ -67,13 +66,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Décisions
 
-19 libellés.
+17 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
 - Actualiser
-- Tout suspendre
-- Tout reprendre
 - Vue d’ensemble
 - Décisions
 - Déclencheurs
@@ -91,13 +88,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Déclencheurs
 
-48 libellés.
+52 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
 - Actualiser
-- Tout suspendre
-- Tout reprendre
 - Vue d’ensemble
 - Décisions
 - Déclencheurs
@@ -109,19 +104,25 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Session A · session-a
 - Ce choix concerne uniquement les nouveaux suivis. Il ne modifie ni la lecture globale ni les actions groupées.
 - Dépôt
+- owner/name, gitlab:groupe/projet ou gitee:owner/name
 - Type de suivi
 - Tickets et pull requests reçus
 - Pull requests envoyées
 - Intervalle (secondes)
 - Étiquettes à inclure
+- Séparez les étiquettes par des virgules. Laissez vide pour tout inclure.
 - Étiquettes à exclure
+- Séparez les étiquettes par des virgules. Laissez vide pour ne rien exclure.
 - Limiter le suivi à ces auteurs
+- Identifiants GitHub séparés par des virgules. Laissez vide pour accepter tous les auteurs.
 - Plages horaires
 - →
 - Laissez vide pour couvrir toute la journée.
 - Ajouter une plage horaire
 - Objectif ou règles
+- Facultatif. Ce texte sera joint au message de réveil.
 - Étiquette des éléments traités
+- traité
 - Éléments attribués uniquement
 - Nouveaux commentaires uniquement
 - Observation seule
@@ -144,13 +145,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Réglages
 
-30 libellés.
+28 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
 - Actualiser
-- Tout suspendre
-- Tout reprendre
 - Vue d’ensemble
 - Décisions
 - Déclencheurs

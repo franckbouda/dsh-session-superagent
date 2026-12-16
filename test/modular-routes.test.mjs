@@ -54,6 +54,71 @@ async function call(path, method = 'GET', body = null, origin = '') {
   return { status: res.statusCode, json: () => res.body ? JSON.parse(res.body) : null }
 }
 
+// Issue #149 : distinguer première utilisation et panne. Un profil neuf lu avec succès
+// dont les routes sont montées a des collections VIDES (zéro connu) + le marqueur
+// firstRun ; un état corrompu ou des routes en échec gardent des collections inconnues.
+test('#149 : profil neuf — /state présente des collections vides et firstRun, pas des inconnus', async () => {
+  const dir = tempDir('zhuli-state-neuf-')
+  const previous = process.env.DSH_SUPERAGENT_STATE
+  process.env.DSH_SUPERAGENT_STATE = dir
+  try {
+    const state = await call('/session-superagent/state')
+    assert.equal(state.status, 200)
+    const body = state.json()
+    assert.equal(body.stateSource, 'new')
+    assert.equal(body.modular.firstRun, true, 'profil neuf lu avec succès : première utilisation')
+    assert.deepEqual(body.modular.records.records, [], 'tickets : collection vide connue, pas null')
+    assert.equal(body.modular.records.total, 0)
+    assert.deepEqual(body.modular.records.counts, { open: 0, assigned: 0, waiting: 0, ended: 0 })
+    assert.deepEqual(body.modular.records.outbox.records, [], 'boîte d\'envoi : collection vide connue')
+    assert.equal(body.modular.execution.activeCount, 0, 'exécution : zéro connu')
+    assert.equal(body.modular.execution.running, 0)
+  } finally {
+    process.env.DSH_SUPERAGENT_STATE = previous
+  }
+})
+
+test('#149 : état corrompu — pas de première utilisation, collections inconnues', async () => {
+  const dir = tempDir('zhuli-state-corrompt-')
+  const previous = process.env.DSH_SUPERAGENT_STATE
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(join(dir, 'watchers.json'), '{ ceci est du JSON invalide')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  try {
+    const state = await call('/session-superagent/state')
+    assert.equal(state.status, 200)
+    const body = state.json()
+    assert.equal(body.stateSource, 'corrupt')
+    assert.ok(body.modular.firstRun !== true, 'un état corrompu ne doit pas passer pour une première utilisation')
+    assert.equal(body.modular.records.records, null, 'réponse incomplète : collections inconnues')
+  } finally {
+    process.env.DSH_SUPERAGENT_STATE = previous
+  }
+})
+
+test('#149 : arrivée du premier ticket — firstRun disparaît dès qu\'il existe un ticket', async () => {
+  const dir = tempDir('zhuli-state-premier-ticket-')
+  const previous = process.env.DSH_SUPERAGENT_STATE
+  process.env.DSH_SUPERAGENT_STATE = dir
+  try {
+    const before = await call('/session-superagent/state')
+    assert.equal(before.json().modular.firstRun, true, 'avant le premier ticket : première utilisation')
+    await mod.__test.recordRuntimeDelivery(
+      { provider: 'github', repo: 'o/premier', sessionId: 'session-a', workdir: '/tmp/work' },
+      { number: 1, key: 'issue:1', title: 'Premier ticket', updated_at: '2026-12-10T00:00:00Z' },
+    )
+    const after = await call('/session-superagent/state')
+    const body = after.json()
+    assert.ok(body.modular.firstRun !== true, 'un ticket existe : ce n\'est plus la première utilisation')
+    assert.equal(body.modular.records.total, 1)
+    const counted = body.modular.records.counts
+    assert.equal(counted.open + counted.assigned + counted.waiting + counted.ended, 1,
+      'le ticket est compté dans exactement un statut')
+  } finally {
+    process.env.DSH_SUPERAGENT_STATE = previous
+  }
+})
+
 test('Routage modulaire : stop/resume du Ticket et projection /state réellement connectés', async () => {
   await mod.__test.recordRuntimeDelivery(
     { provider: 'github', repo: 'o/r', sessionId: 'session-a', workdir: '/tmp/work' },
@@ -175,7 +240,7 @@ test('worker pause/resume-processing : persisté et reflété dans /state', asyn
 // Même contrat que la pause de watcher (#44) et la route draft : échec visible, puis
 // confirmation seulement après persistance.
 
-test('#93 : pause-processing sur état non inscriptible → échec visible, disque inchangé, puis persistance après rétablissement', async () => {
+test('#93 : pause-processing sur état non inscriptible → échec visible, disque inchangé, puis persistance après rétablissement', { skip: typeof process.getuid === 'function' && process.getuid() === 0 ? 'root ignore les bits de permission (conteneur du runner) : le chmod ne bloque pas les écritures — cas non représentatif' : false }, async () => {
   const diskBefore = fs.readFileSync(join(dir, 'watchers.json'), 'utf8')
   fs.chmodSync(dir, 0o500)
   let failed
@@ -203,7 +268,7 @@ test('#93 : pause-processing sur état non inscriptible → échec visible, disq
   assert.equal(resumed.json().paused, false)
 })
 
-test('#93 : resume-processing sur état non inscriptible → échec visible, pause conservée, puis reprise persistée', async () => {
+test('#93 : resume-processing sur état non inscriptible → échec visible, pause conservée, puis reprise persistée', { skip: typeof process.getuid === 'function' && process.getuid() === 0 ? 'root ignore les bits de permission (conteneur du runner) : le chmod ne bloque pas les écritures — cas non représentatif' : false }, async () => {
   // Départ : traitement suspendu et persisté (même branche de code que la pause).
   const setup = await call('/session-superagent/tickets', 'POST', { action: 'pause-processing' })
   assert.equal(setup.status, 200, JSON.stringify(setup.json()))

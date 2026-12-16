@@ -65,10 +65,15 @@ export function loadClient(options = {}) {
       head: { appendChild() {} },
       addEventListener() {},
       removeEventListener() {},
+      // Issue #152 : la restitution du focus compare document.activeElement au nœud du
+      // bouton. Le banc l'expose (options.document + client.document) pour que les cas
+      // puissent poser un activeElement factice ; par défaut il n'y a pas de focus.
+      activeElement: null,
+      ...(options.document || {}),
     },
     fetch: options.fetch || (() => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{}') })),
-    // 页签名称的本地覆盖存在 localStorage 里（本浏览器 profile 范围）。沙箱默认**没有**它 ——
-    // 等同于隐私模式/受限沙箱，用例要模拟「存得住」时显式传一个内存版实现。
+// Le remplacement local du nom d’onglet vit dans localStorage (portée du profil de ce navigateur). Le bac n’en a **pas** par défaut —
+// c’est l’équivalent du mode privé / d’un bac restreint ; pour simuler une « persistance qui tient », le cas de test passe explicitement une implémentation en mémoire.
     localStorage: options.localStorage,
     sessionStorage: options.sessionStorage,
     setInterval: () => 0,
@@ -280,8 +285,10 @@ export function loadClient(options = {}) {
     render,
     setViewport,
     context: ctx,
-    // 审核 T38：setter 以前是空函数，「点击 → 状态变化」零覆盖。
-    // 现在 setter 会把调用记进这里，用例可以断言「点了这个按钮，状态真的变了」。
+    // Issue #152 : le document du banc, pour poser un activeElement factice.
+    document: sandbox.document,
+// Audit T38 : le setter était autrefois une fonction vide — couverture nulle de « clic → changement d’état ».
+// Désormais le setter journalise les appels ici : le cas de test peut affirmer « ce bouton a bien changé l’état ».
     stateCalls: () => hooks.stateCalls,
     resetStateCalls: () => { hooks.stateCalls.length = 0 },
   }

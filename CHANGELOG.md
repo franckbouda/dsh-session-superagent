@@ -3,6 +3,16 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.28] - 2026-12-13
+
+Compatibilité DSH 0.3.0-rc.1 — la plage `engines.dsh` accepte enfin l'hôte en cours
+
+- **DSH 0.3.0-rc.1** : `engines.dsh` passe de `>=0.2.2-rc.1 <0.3.0-rc.1` (qui rejetait 0.3.0-rc.1 lui-même : la borne `<` est exclusive) à `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`. L'hôte 0.3.0-rc.1 est déclaré supporté dans les deux modes semver (défaut et `includePrerelease`) ; les 0.2.x déjà couverts le restent ; les 0.3.0-alpha.x antérieurs à rc.1 et les 0.4.x non vérifiés restent exclus. Reproduit avant correctif : `dsh plugin add` refusait le paquet avec « incompatible with dsh 0.3.0-rc.1 » et restaurait le profil ; après correctif, la composition accepte le bundle sur le runtime 0.3.0-rc.1.
+- **Porte semver** : `test/dsh-engines.test.mjs` aligné sur la nouvelle plage — 0.3.0-rc.1, 0.3.0 et 0.3.99 supportés ; 0.3.0-alpha.x et 0.4.x exclus ; la dernière assertion verrouille l'hôte courant (0.3.0-rc.1) en mode par défaut.
+- **React 19** : `ui-host-primitives.js` lit le ref du déclencheur depuis `props.ref` (contrat React 19, où le ref est une prop ordinaire) avec repli `element.ref` (React 18). La copie inline de `client.js` utilisait déjà le contrat `forwardRef` conforme et reste inchangée.
+- **`watch_doctor`** : la plage affichée et évaluée est lue sur place dans le `package.json` installé (plus de constante recopiée à la main — elle avait dérivé), et le contrôle accepte désormais les deux intervalles de la déclaration (`>=A <B || >=C <D`).
+- tests : 1907 inchangés — la porte engines, rouge avec la plage intermédiaire, repasse au vert ; aucun test ajouté ni supprimé.
+
 ## [0.0.27] - 2026-12-13
 
 Lot robustesse #35 (partiel) + traduction des tests (lots 1–7 du chantier #164)
