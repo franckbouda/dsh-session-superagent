@@ -4139,7 +4139,7 @@ test('Petit viewport Orbit : la Modal de confirmation de suppression est défila
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const marker = '    const PORTED_CSS = '
   const start = source.indexOf(marker) + marker.length
-  const end = source.indexOf(';\n\n    /** 把移植', start)
+  const end = source.indexOf(';\n\n    /** Accroche', start)
   assert.ok(start >= marker.length && end > start, 'Le vrai PORTED_CSS doit être lu')
   const rules = JSON.parse(source.slice(start, end)).split('\n')
   const modal = rules.find((rule) => rule.startsWith('.dt-modal {'))
