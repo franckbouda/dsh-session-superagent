@@ -181,7 +181,7 @@ for (const rel of presentTargets) {
     }
     continue
   }
-  const same = statSync(src).ino === statSync(dst).ino
+  const same = statSync(src).ino === statSync(dst).ino || fileDigestEqual(src, dst)
   if (same) continue
   drift.broken.push(rel)
   if (REPAIR && !CHECK && !REPO_BLOCKED) {
@@ -250,6 +250,12 @@ function listGateRuntimeFiles(root) {
 }
 
 /** 逐个文件的 sha256 + 相对路径汇总成一个目录指纹；目录不存在给 null（=没装）。 */
+function fileDigestEqual(a, b) {
+  try {
+    return createHash('sha256').update(readFileSync(a)).digest('hex') === createHash('sha256').update(readFileSync(b)).digest('hex')
+  } catch { return false }
+}
+
 function gateDigest(root) {
   if (!root || !existsSync(root)) return null
   const hash = createHash('sha256')

@@ -9,7 +9,6 @@ import { tempDir } from './fixtures/tmpdir.mjs'
 import { join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-const skipRoot = typeof process.getuid === 'function' && process.getuid() === 0 ? 'root ignore les bits de permission (conteneur du runner) : le chmod ne bloque pas les écritures — cas non représentatif' : false
 
 const STATE_DIR = tempDir('superagent-state-issues-')
 process.env.DSH_SUPERAGENT_STATE = STATE_DIR
@@ -124,7 +123,7 @@ test('#43 : POST /watch recrée un id supprimé (tombstone levé à la création
 
 // ---- #44 : échec d'écriture visible sur les mutations de watcher ----
 
-test('#44 : création avec état non inscriptible → échec visible, rien de planifié', { skip: skipRoot }, async () => {
+test('#44 : création avec état non inscriptible → échec visible, rien de planifié', { skip: typeof process.getuid === 'function' && process.getuid() === 0 ? 'root ignore les bits de permission (conteneur du runner) : le chmod ne bloque pas les écritures — cas non représentatif' : false }, async () => {
   cleanState()
   chmodSync(STATE_DIR, 0o500)
   try {
@@ -138,7 +137,7 @@ test('#44 : création avec état non inscriptible → échec visible, rien de pl
   assert.equal(timersMap()?.has('o/nowrite#s1') ?? false, false, 'aucun timer démarré')
 })
 
-test('#44 : pause et suppression avec état non inscriptible → échec visible, disque intact', { skip: skipRoot }, async () => {
+test('#44 : pause et suppression avec état non inscriptible → échec visible, disque intact', { skip: typeof process.getuid === 'function' && process.getuid() === 0 ? 'root ignore les bits de permission (conteneur du runner) : le chmod ne bloque pas les écritures — cas non représentatif' : false }, async () => {
   cleanState()
   const created = await call('POST', '/session-superagent/watch', { repo: 'o/frozen', sessionId: 's1' })
   assert.equal(created.statusCode, 200)
@@ -166,7 +165,7 @@ test('#44 : pause et suppression avec état non inscriptible → échec visible,
 
 // ---- #45 : échec de sauvegarde des identifiants ----
 
-test('#45 : POST /credentials — panne d\'écriture → non-2xx, anciennes valeurs préservées', { skip: skipRoot }, async () => {
+test('#45 : POST /credentials — panne d\'écriture → non-2xx, anciennes valeurs préservées', { skip: typeof process.getuid === 'function' && process.getuid() === 0 ? 'root ignore les bits de permission (conteneur du runner) : le chmod ne bloque pas les écritures — cas non représentatif' : false }, async () => {
   cleanState()
   const token1 = 'ghp_' + 'a1b2c3d4e5'.repeat(4)
   const ok1 = await call('POST', '/session-superagent/credentials', { token: token1 })
