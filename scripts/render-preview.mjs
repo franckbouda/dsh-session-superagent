@@ -439,14 +439,16 @@ const matchesOnly = (name) => (ONLY_NAME.startsWith('=') ? name === ONLY_NAME.sl
 const FRAME_WIDTH_ARG = process.argv.find((a) => a.startsWith('--width=')) || ''
 const FRAME_WIDTH = /^\d+$/.test(FRAME_WIDTH_ARG.slice('--width='.length)) ? FRAME_WIDTH_ARG.slice('--width='.length) : ''
 
-const modularHooks = ({ detail = false, confirm = false, snap = snapshot, search = '' } = {}) => {
-  const hooks = deskHooks({ tab: 'modular', snap, search })
-  // SuperagentPage consomme 25 états (0–24) ; les hooks de ModularView commencent donc
-  // à 25 (ticketFilter) puis 26 (selectedTicketId). L'ancien 24/25 désalignait la vue :
-  // le filtre lisait null et la liste Salles des aperçus affichait « Aucun ticket ».
+// Issue #97 : slots de ModularView corrigés — la racine occupe deskHooks().length
+// entrées (25) ; ModularView consomme ensuite ticketFilter (25), selectedTicketId
+// (26) puis returnFocusTicketId (27) ; le premier ConfirmButton (« Confirmation
+// de l'arrêt ») consomme le slot 28. La recherche (issue 146) passe par
+// deskHooks({ search }) côté SuperagentPage.
+const modularHooks = ({ detail = false, confirm = false, snap = snapshot, tab = 'modular', search = '' } = {}) => {
+  const hooks = deskHooks({ tab, snap, search })
   hooks[25] = 'all'
   hooks[26] = detail ? 'ticket:github:MYCF711/dsh-session-superagent#67' : null
-  if (confirm) hooks[27] = true
+  if (confirm) hooks[28] = true
   return hooks
 }
 const scenarios = [
@@ -506,7 +508,12 @@ const sessionSnapshot = {
   },
 }
 const sessionScenarios = [
+  // Issue #97 : le volet de session a désormais un point d'entrée compact vers le
+  // tableau de bord des tickets — une rubrique affichée, les autres montées mais
+  // masquées (saisie conservée entre rubriques, sans sessionStorage).
   { name: sample('会话右栏 · 模块化任务', 'Panneau de session · Salles'), hooks: modularHooks({ snap: sessionSnapshot }) },
+  { name: sample('会话右栏 · 工单（紧凑选择器）', 'Panneau de session · Tickets (sélecteur compact)'), hooks: modularHooks({ snap: sessionSnapshot, tab: 'modular:records' }) },
+  { name: sample('会话右栏 · 草稿（紧凑选择器）', 'Panneau de session · Brouillon (sélecteur compact)'), hooks: modularHooks({ snap: sessionSnapshot, tab: 'modular:draft' }) },
   { name: sample('会话右栏 · 行内编辑', 'Panneau de session · Édition sur place'), hooks: editingHooks(false, sessionSnapshot) },
   { name: sample('会话右栏 · 空态', 'Panneau de session sans suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
 ]

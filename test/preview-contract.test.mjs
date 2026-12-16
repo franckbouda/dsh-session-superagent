@@ -117,8 +117,8 @@ test('#129 : l’aperçu conserve le contexte de session (data-scope, ARIA, labe
 
   // Volet de session à sa largeur réelle : 520 px en bureau, 350 px en mode étroit (banc de session).
   const sessionFrames = (html) => (html.match(/class="preview-frame preview-frame--session"/g) || []).length
-  assert.equal(sessionFrames(desktop), 6, 'attendu 6 cadres du volet de session (3 scénarios × 2 thèmes)')
-  assert.equal(sessionFrames(mobile), 6, 'attendu 6 cadres du volet de session en mode étroit')
+  assert.equal(sessionFrames(desktop), 10, 'attendu 10 cadres du volet de session (5 scénarios × 2 thèmes)')
+  assert.equal(sessionFrames(mobile), 10, 'attendu 10 cadres du volet de session en mode étroit')
   assert.match(desktop, /\.preview-frame--session\s*\{[^}]*width:\s*520px/, 'le volet de session ne mesure pas 520 px en bureau')
   assert.match(mobile, /\.preview-frame--session\s*\{[^}]*width:\s*350px/, 'le volet de session ne mesure pas 350 px en mode étroit')
   // Le contexte survit aussi en mode étroit.

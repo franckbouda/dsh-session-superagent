@@ -1773,8 +1773,10 @@ test('Repli de Pill : sans export ou sans primitives entiers, l’interactif con
   }
 })
 
-test('Les 10 vrais points d’appel de Pill : badges/problèmes/pause/saut/filtres modularisés délèguent à l’officiel, active et aria-pressed synchronisés et un second clic annule', () => {
-  assert.equal([...SOURCE.matchAll(/h\(Pill,/g)].length, 10, 'L’adaptation partagée ne doit pas ajouter ni retirer les 10 points d’appel métier')
+test('Les 11 vrais points d’appel de Pill : badges/problèmes/pause/saut/filtres modularisés/sélecteur compact du volet de session délèguent à l’officiel, active et aria-pressed synchronisés et un second clic annule', () => {
+  // Issue #97 : le sélecteur compact du volet de session est le 11e point d'appel —
+  // même contrat (active + aria-pressed + onClick), délégué au Pill officiel.
+  assert.equal([...SOURCE.matchAll(/h\(Pill,/g)].length, 11, 'L’adaptation partagée ne doit pas ajouter ni retirer les points d’appel métier (#97 : 11 attendus)')
   const client = loadClient({ primitives: HOST })
   const state = pillState()
   const base = deskQueue(state)

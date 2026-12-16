@@ -19,6 +19,14 @@ export function loadClient(options = {}) {
   // Registre des setTimeout (les cas ne les exécutent vraiment qu’à flushTimers()) + file des microtasks
   const timers = []
   const micro = []
+  // Issue #114 : avec persistentRefs, les refs sont positionnelles et survivent aux
+  // rendus successifs (sémantique React réelle) — indispensable pour exercising les
+  // créations successives : la référence qui compare les valeurs à envoyer doit traverser
+  // le POST suivant. Désactivé par défaut : les tests existants gardent des refs neuves
+  // à chaque rendu (comportement inchangé).
+  const persistentRefs = options.persistentRefs === true
+  const refSlots = []
+  let refCursor = 0
   // #148 : simulation de focus optionnelle — loadClient({ dom: ['un-id', …] }) enregistre
   // des bouchons focalisables ; document.getElementById les renvoie et focus() y consigne
   // l'appel. Par défaut getElementById renvoie toujours null : les cas existants qui
@@ -65,6 +73,9 @@ export function loadClient(options = {}) {
       head: { appendChild() {} },
       addEventListener() {},
       removeEventListener() {},
+      // Issue #97 : le parcours « retour depuis un ticket » requiert querySelector ;
+      // surcharge optionnelle — sans elle, le sandbox n'en a toujours pas (inchangé).
+      querySelector: options.querySelector,
       // Issue #152 : la restitution du focus compare document.activeElement au nœud du
       // bouton. Le banc l'expose (options.document + client.document) pour que les cas
       // puissent poser un activeElement factice ; par défaut il n'y a pas de focus.
@@ -72,8 +83,8 @@ export function loadClient(options = {}) {
       ...(options.document || {}),
     },
     fetch: options.fetch || (() => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{}') })),
-// Le remplacement local du nom d’onglet vit dans localStorage (portée du profil de ce navigateur). Le bac n’en a **pas** par défaut —
-// c’est l’équivalent du mode privé / d’un bac restreint ; pour simuler une « persistance qui tient », le cas de test passe explicitement une implémentation en mémoire.
+    // Le remplacement local du nom de l’onglet vit dans localStorage (périmètre du profil de ce navigateur). Le sandbox n’en a par défaut **aucun** —
+    // équivalent du mode privé ou d’un sandbox restreinte ; les cas qui simulent une « écriture qui tient » passent explicitement une implémentation en mémoire.
     localStorage: options.localStorage,
     sessionStorage: options.sessionStorage,
     setInterval: () => 0,
@@ -124,14 +135,21 @@ export function loadClient(options = {}) {
       }
       return [value, setter]
     },
-    // effect 默认**不执行**（真跑起来会触发 /state 轮询，破坏既有静态用例）。
-    // 但「订阅 → 外部事件 → 改状态」这类行为必须能验：这里记下来，用例显式 runEffects() 才执行。
+    // L’effect n’est **pas exécuté** par défaut (le faire tourner déclencherait le polling /state et casserait les cas statiques existants).
+    // Mais les comportements « abonnement → événement externe → changement d’état » doivent rester vérifiables : ils sont enregistrés ici et les cas les exécutent explicitement via runEffects().
     useEffect(fn, deps) { if (typeof fn === 'function') effects.push({ fn, deps }) },
     useCallback: (fn) => fn,
-    useRef: (value) => ({ current: value }),
+    useRef: persistentRefs
+      ? (initial) => {
+          const index = refCursor
+          refCursor += 1
+          if (!refSlots[index]) refSlots[index] = { current: initial }
+          return refSlots[index]
+        }
+      : (value) => ({ current: value }),
   }
 
-  // 本 render 里登记的 effect（runEffects() 才执行），每次 render 清空
+  // Effects enregistrés pendant ce render (exécutés seulement par runEffects()), vidés à chaque render
   const effects = []
   const registrations = []
   const defaultSessionCatalog = { phase: 'ready', byId: { s1: { title: '当前项目会话' }, 'session-a': { title: '会话 A' } } }
@@ -201,10 +219,11 @@ export function loadClient(options = {}) {
     effects.length = 0
     hooks.queue = queue || []
     hooks.index = 0
+    refCursor = 0
     const tree = registration.Component(props)
-    // 审核 T38：位置化队列会**静默错位**。但校验不能在这里做 ——
-    // 此刻只跑完**根组件**，子组件（如 ConfirmBtn 自带 useState）要等 walk() 展开时才跑。
-    // 所以把「预期槽位数」记在树上，由 walk() 收尾时比对。
+    // Audit T38 : les files positionnelles se **désalignent en silence**. Mais la vérification ne peut pas se faire ici —
+    // à ce stade seul le **composant racine** a fini de tourner ; les sous-composants (ConfirmBtn avec son propre useState, par exemple) ne tournent qu’à l’expansion par walk().
+    // On note donc le « nombre de slots attendu » sur l’arbre, et walk() le compare en fin de parcours.
     Object.defineProperty(tree, '__panelVerify', {
       enumerable: false,
       value: () => {
