@@ -34,6 +34,7 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 |---|---|
 | `repo` | Stable |
 | `provider` | Stable |
+| `host` | Facultatif |
 | `executionMode` | Stable |
 | `sessionId` | Stable |
 | `enabled` | Stable |
