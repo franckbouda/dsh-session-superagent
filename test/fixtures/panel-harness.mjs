@@ -27,6 +27,20 @@ export function loadClient(options = {}) {
   const persistentRefs = options.persistentRefs === true
   const refSlots = []
   let refCursor = 0
+  // #148 : simulation de focus optionnelle — loadClient({ dom: ['un-id', …] }) enregistre
+  // des bouchons focalisables ; document.getElementById les renvoie et focus() y consigne
+  // l'appel. Par défaut getElementById renvoie toujours null : les cas existants qui
+  // comptent sur « pas de DOM » restent inchangés (fidélité du banc avant tout).
+  const domIds = new Set(options.dom || [])
+  const domElements = new Map()
+  const focusLog = []
+  const getDomElement = (id) => {
+    if (!domIds.has(id)) return null
+    if (!domElements.has(id)) {
+      domElements.set(id, { id, textContent: '', parentNode: null, focus() { focusLog.push(id) } })
+    }
+    return domElements.get(id)
+  }
   // Les écouteurs de niveau window doivent pouvoir être déclenchés par les cas (le nom de l’onglet suit les autres pages via l’événement « storage ») :
   // auparavant addEventListener était une fonction vide : un écouteur enregistré ne recevait jamais d’événement — un stub plus propre que le runtime masque les bugs.
   const windowListeners = new Map()
@@ -54,7 +68,7 @@ export function loadClient(options = {}) {
     // Sans option, le sandbox n'a toujours pas de navigator (comportement inchangé).
     navigator: options.navigator,
     document: {
-      getElementById: () => null,
+      getElementById: getDomElement,
       createElement: () => ({ id: '', textContent: '' }),
       head: { appendChild() {} },
       addEventListener() {},
@@ -62,6 +76,11 @@ export function loadClient(options = {}) {
       // Issue #97 : le parcours « retour depuis un ticket » requiert querySelector ;
       // surcharge optionnelle — sans elle, le sandbox n'en a toujours pas (inchangé).
       querySelector: options.querySelector,
+      // Issue #152 : la restitution du focus compare document.activeElement au nœud du
+      // bouton. Le banc l'expose (options.document + client.document) pour que les cas
+      // puissent poser un activeElement factice ; par défaut il n'y a pas de focus.
+      activeElement: null,
+      ...(options.document || {}),
     },
     fetch: options.fetch || (() => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{}') })),
     // Le remplacement local du nom de l’onglet vit dans localStorage (périmètre du profil de ce navigateur). Le sandbox n’en a par défaut **aucun** —
@@ -264,7 +283,16 @@ export function loadClient(options = {}) {
       }
       return cleanups
     },
-    // 触发 window 级事件（如 'storage'），返回真正被调用的监听数 —— 0 就说明代码没挂监听。
+    // #148 : setTimeout est enregistré mais jamais exécuté (voir plus haut) — les cas qui
+    // déclenchent un effet différé (transfert de focus après rendu) appellent ceci.
+    flushTimers: () => {
+      const due = timers.splice(0)
+      for (const timer of due) { try { timer.fn() } catch { /* le cas examine focusLog */ } }
+      return due.length
+    },
+    // #148 : ids réellement reçus par focus(), dans l'ordre — uniquement si options.dom.
+    focusLog: () => [...focusLog],
+    // Déclenche un événement de niveau window (comme « storage ») et renvoie le nombre d’écouteurs réellement appelés — 0 signifie que le code n’a enregistré aucun écouteur.
     dispatchWindowEvent: (type, event) => {
       const set = windowListeners.get(type)
       if (!set) return 0
@@ -276,8 +304,10 @@ export function loadClient(options = {}) {
     render,
     setViewport,
     context: ctx,
-    // 审核 T38：setter 以前是空函数，「点击 → 状态变化」零覆盖。
-    // 现在 setter 会把调用记进这里，用例可以断言「点了这个按钮，状态真的变了」。
+    // Issue #152 : le document du banc, pour poser un activeElement factice.
+    document: sandbox.document,
+// Audit T38 : le setter était autrefois une fonction vide — couverture nulle de « clic → changement d’état ».
+// Désormais le setter journalise les appels ici : le cas de test peut affirmer « ce bouton a bien changé l’état ».
     stateCalls: () => hooks.stateCalls,
     resetStateCalls: () => { hooks.stateCalls.length = 0 },
   }

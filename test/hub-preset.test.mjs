@@ -563,7 +563,7 @@ test('watch_doctor : doit dire clairement quand la version de l’hôte est illi
   assert.ok(line.includes('读不到'), 'Doit le dire clairement quand c’est illisible :' + line)
   assert.ok(line.includes('>=0.2.2-rc.1'), 'Doit donner la plage de compatibilité déclarée pour juger :' + line)
   // Inversement : aucun numéro de version inventé ne doit apparaître
-  assert.equal(/\d+\.\d+\.\d+/.test(line.replace('0.2.2-rc.1', '').replace('0.3.0', '')), false,
+  assert.equal(/\d+\.\d+\.\d+/.test(line.replace('0.2.2-rc.1', '').replace(/0\.3\.0/g, '').replace('0.4.0', '')), false,
     'La version de l’hôte ne doit pas être inventée :' + line)
 })
 // ── sat_presets peut désormais réellement lister les presets (mise en œuvre de l’axe ②) ──────

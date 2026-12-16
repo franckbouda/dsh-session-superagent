@@ -158,7 +158,9 @@ test('Panneau des suivis : la vue d’ensemble a les statistiques et les actions
     },
   }
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
-  const nodes = walk(render(desk, deskQueue(snapshot)))
+  // Issue #152 : «全部暂停» vit désormais dans l'en-tête de la liste des suivis,
+  // côté global uniquement — ce test vérifie la vue globale, pas le volet de session.
+  const nodes = walk(render(desk, deskQueue(snapshot), { scope: 'global' }))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   for (const needle of ['主理鱼', '总览', '触发', '设置', '条主理鱼', '主理中', '已暂停', '全部暂停']) {
     assert.ok(text.includes(needle), 'Le panneau n’a pas « ' + needle + ' » : ' + text.slice(0, 200))
@@ -225,22 +227,153 @@ test('Le panneau affiche l’état d’exécution isolée et la plage active', (
   assert.ok(titles.includes('dsh-zhuli/a-b-123'), 'Les détails au survol doivent contenir le dernier segment du worktree')
 })
 
-test('La console de veille a les boutons tout mettre en pause/tout reprendre', () => {
-  const { registrations, render } = loadClient()
-  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
-  const snapshot = {
+// Issue #152 : « Tout suspendre » / « Tout reprendre » n'appartiennent plus à la barre
+// d'outils globale — elle reste visible sur les onglets sans liste de suivis. Les deux
+// actions vivent dans l'en-tête de la liste des suivis, seulement quand cette liste
+// contient des cibles, et n'envoient que les identifiants visibles et éligibles.
+// L'ancien test «值守台有全部暂停/全部恢复按钮» encode l'emplacement toolbar + les deux
+// boutons avec un seul suivi actif : il est remplacé par la série ci-dessous.
+function bulkButtons(nodes) {
+  return nodes.filter((n) => n.type === 'button')
+    .filter((b) => {
+      const label = (b.props.children || []).filter((c) => typeof c === 'string').join('')
+      return label === '全部暂停' || label === '全部恢复'
+    })
+}
+
+function bulkSnapshot(watchers) {
+  return {
     loading: false, error: null,
     body: {
       sessionGoal: null, sessionTitle: '会话',
       credentials: { token: 'none', sshKeyPath: 'none' },
-      watchers: [watcher('a/b', { id: 'a/b#s1', enabled: true })],
+      watchers,
     },
   }
+}
+
+test('#152 : les actions groupées vivent dans l\'en-tête de la liste des suivis', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([
+    watcher('a/b', { id: 'a/b#s1', enabled: true }),
+    watcher('c/d', { id: 'c/d#s2', enabled: false }),
+  ])
+  const nodes = walk(render(desk, deskQueue(snapshot), { scope: 'global' }))
+  assert.equal(bulkButtons(nodes).length, 2, 'états mélangés : les deux actions sont présentées')
+  const toolbar = nodes.find((n) => n.props && String(n.props.className || '').includes('dt-toolbar'))
+  assert.ok(toolbar, 'la barre d\'outils existe toujours (recherche + actualiser)')
+  assert.equal(bulkButtons([toolbar]).length, 0, 'la barre d\'outils ne porte plus les actions groupées')
+  const title = nodes.find((n) => n.type === 'h2' && n.props && n.props.id === 'sa-followup-list')
+  assert.ok(title, 'la liste des suivis a un titre identifié (restitution du focus)')
+  assert.equal(bulkButtons(walk(title)).length, 2, 'les deux actions sont dans l\'en-tête de la liste')
+})
+
+test('#152 : les onglets sans liste des suivis n\'affichent aucune action groupée', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
+  for (const tab of ['judge', 'trigger', 'settings']) {
+    const nodes = walk(render(desk, deskQueue(snapshot, null, {}, tab), { scope: 'global' }))
+    assert.equal(bulkButtons(nodes).length, 0, tab + ' : aucune action groupée quand la liste est absente')
+  }
+})
+
+test('#152 : filtre vide = aucune cible = aucune action groupée', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
+  const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', 'zzz-introuvable'), { scope: 'global' }))
+  assert.equal(bulkButtons(nodes).length, 0, 'filtre sans résultat : pas d\'action groupée')
+})
+
+test('#152 : chaque action groupée n\'apparaît que si la liste contient sa cible', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const onlyActive = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
+  const onlyPaused = bulkSnapshot([watcher('c/d', { id: 'c/d#s2', enabled: false })])
+  const labelsOf = (snapshot) => {
+    const nodes = walk(render(desk, deskQueue(snapshot), { scope: 'global' }))
+    return bulkButtons(nodes).map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
+  }
+  assert.deepEqual(labelsOf(onlyActive), ['全部暂停'], 'tout actif : seule « Tout suspendre » a une cible')
+  assert.deepEqual(labelsOf(onlyPaused), ['全部恢复'], 'tout suspendu : seule « Tout reprendre » a une cible')
+})
+
+test('#152 : le volet de session ne gagne pas d\'actions groupées', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([
+    watcher('a/b', { id: 'a/b#s1', enabled: true }),
+    watcher('c/d', { id: 'c/d#s2', enabled: false }),
+  ])
+  // Le volet de session est une registration distincte (SuperagentSessionPage, scope codé
+  // en dur) ; la page principale (desk) est toujours globale.
+  const sessionDesk = registrations.find((r) => r.opts.name === 'sidebar.right.pane.tab'
+    && (r.opts.id || r.opts.key) === 'dsh-session-superagent/session')
+  assert.ok(sessionDesk, 'la registration du volet de session existe')
+  const nodes = walk(render(sessionDesk, deskQueue(snapshot), { sessionId: 'session-a' }))
+  assert.equal(bulkButtons(nodes).length, 0, 'volet de session : aucune action groupée (ni barre d\'outils, ni liste)')
+})
+
+test('#152 : l\'action groupée n\'envoie que les identifiants visibles et éligibles', async () => {
+  const requests = []
+  const { registrations, render } = loadClient({
+    fetch: async (url, options = {}) => {
+      requests.push({ url, options })
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) }
+    },
+  })
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([
+    watcher('a/b', { id: 'a/b#s1', enabled: true }),
+    watcher('c/d', { id: 'c/d#s2', enabled: false }),
+    watcher('e/f', { id: 'e/f#s3', enabled: true }),
+  ])
+  const clickBulk = async (scopeProps, search, label) => {
+    requests.length = 0
+    const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', search), scopeProps))
+    const button = bulkButtons(nodes).find((b) => (b.props.children || []).includes(label))
+    assert.ok(button, 'il faut le bouton « ' + label + ' » pour cliquer')
+    await button.props.onClick({ currentTarget: button })
+    return requests.filter((r) => String(r.url).endsWith('/watch') && r.options.method === 'POST')
+      .map((r) => JSON.parse(r.options.body))
+  }
+  // Tout visible : suspendre n'écrit que sur les actifs ; reprendre que sur les suspendus.
+  const paused = await clickBulk({ scope: 'global' }, '', '全部暂停')
+  assert.deepEqual(paused.map((body) => body.id).sort(), ['a/b#s1', 'e/f#s3'], 'pause : uniquement les suivis actifs visibles')
+  assert.ok(paused.every((body) => body.action === 'pause'))
+  const resumed = await clickBulk({ scope: 'global' }, '', '全部恢复')
+  assert.deepEqual(resumed.map((body) => body.id), ['c/d#s2'], 'reprise : uniquement le suivi suspendu visible')
+  assert.ok(resumed.every((body) => body.action === 'resume'))
+  // Filtre actif : e/f hors écran ne doit pas être touché même s'il est actif.
+  const filtered = await clickBulk({ scope: 'global' }, 'a/', '全部暂停')
+  assert.deepEqual(filtered.map((body) => body.id), ['a/b#s1'], 'pause filtrée : e/f hors écran n\'est pas envoyé')
+})
+
+test('#152 : focus rendu au titre de la liste quand le bouton groupé était focalisé', async () => {
+  const { registrations, render, document } = loadClient({
+    fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) }),
+  })
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snapshot = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
   const nodes = walk(render(desk, deskQueue(snapshot)))
-  const labels = nodes.filter((n) => n.type === 'button')
-    .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.includes('全部暂停'), labels.join('|'))
-  assert.ok(labels.includes('全部恢复'), labels.join('|'))
+  const suspend = bulkButtons(nodes).find((b) => (b.props.children || []).includes('全部暂停'))
+  assert.ok(suspend, 'cible unique active : « Tout suspendre » existe')
+  const title = nodes.find((n) => n.type === 'h2' && n.props && n.props.id === 'sa-followup-list')
+  assert.ok(title, 'le titre de la liste est identifié')
+  assert.equal(title.props.tabIndex, -1, 'le titre peut recevoir le focus programmatique')
+  // Le banc n'a pas de DOM : on branche le handle du titre à la main — même principe que
+  // les refs des onglets fallback dans update-ui.test.mjs.
+  let focused = 0
+  title.props.ref({ focus: () => { focused += 1 } })
+  document.activeElement = suspend
+  await suspend.props.onClick({ currentTarget: suspend })
+  assert.equal(focused, 1, 'bouton focalisé : le focus revient au titre de la liste')
+  // Bouton non focalisé : aucunevol de focus sur le titre.
+  document.activeElement = null
+  await suspend.props.onClick({ currentTarget: suspend })
+  assert.equal(focused, 1, 'bouton non focalisé : le titre n\'est pas dérobé le focus')
 })
 
 test('Le panneau affiche le résultat du dernier réveil', () => {
@@ -5942,24 +6075,33 @@ test('Gate StrictMode double montage : après cleanup, la rejouaison de l’effe
   assert.deepEqual(panel.violations(), [])
 })
 
-test('Portée de gate : branché sur le SegmentedControl officiel, le repli sans export a aussi les flèches/Home/End/skip des disabled (Q2-F4)', () => {
+test('Portée des règles de validation : un segment à choix unique reste un groupe radio local (issue 157) ; flèches/Home/End et saut des éléments disabled conservés', () => {
   const options = [
     { value: 'default', label: '默认（只读）' },
     { value: 'user', label: '我的', disabled: true },
     { value: 'project', label: '项目' },
   ]
 
-  // Export officiel présent : délégation telle quelle, id/options/value/label/disabled tous transférés (le repli n’est autorisé que sans export).
+  // issue 157 : le SegmentedControl de l'hôte expose des onglets (role=tab) avec aria-controls
+  // vers un panneau absent du document. Un choix qui sélectionne une valeur de formulaire est
+  // un choix unique — la primitive appropriée est un groupe radio nommé. La délégation est
+  // donc supprimée : même avec primitives.SegmentedControl, la sémantique radio locale
+  // (radiogroup/radio, arrêt Tab roving, focus suivant la sélection) s'applique.
   const host = loadFallbackA11y({ primitives: { SegmentedControl: 'host-segmented' } })
-  const delegated = host.internals.SegmentedControl({
+  const hostMounted = host.mount(host.internals.SegmentedControl, {
     id: 'gate-scope', options, value: 'default', label: '门禁作用域', disabled: true, onChange() {},
   })
-  assert.equal(delegated.type, 'host-segmented', 'Quand primitives.SegmentedControl existe, le composant officiel doit être délégué')
-  assert.equal(delegated.props.id, 'gate-scope')
-  assert.equal(delegated.props.value, 'default')
-  assert.equal(delegated.props.label, '门禁作用域')
-  assert.equal(delegated.props.disabled, true)
-  assert.equal(delegated.props.options, options)
+  const hostNodes = hostMounted.render()
+  assert.ok(hostNodes.every((node) => node.type !== 'host-segmented'),
+    'issue 157 : la délégation au primitif hôte est supprimée')
+  const hostGroup = hostNodes.find((node) => node.props && node.props.role === 'radiogroup')
+  assert.ok(hostGroup, 'issue 157 : un choix unique de formulaire reste un groupe radio nommé')
+  assert.equal(hostGroup.props.id, 'gate-scope')
+  assert.equal(hostGroup.props['aria-label'], '门禁作用域')
+  const hostRadios = hostNodes.filter((node) => node.props && node.props.role === 'radio')
+  assert.deepEqual(hostRadios.map((node) => node.props['aria-checked']), [true, false, false])
+  assert.deepEqual(hostRadios.map((node) => node.props.tabIndex), [0, -1, -1],
+    'issue 157 : un seul arrêt Tab même avec un primitif hôte présent')
 
   // Sans export : le repli local doit avoir le même comportement clavier et la sémantique radios que l’officiel.
   const fallback = loadFallbackA11y()
@@ -6006,6 +6148,55 @@ test('Portée de gate : branché sur le SegmentedControl officiel, le repli sans
   const clicked = render('default')
   clicked.radios[1].props.onClick()
   assert.deepEqual(clicked.changes, [], 'Cliquer un élément disabled ne rappelle pas')
+})
+
+// ── Issue 145 : faire tenir les deux types de suivi dans le formulaire français à 390 px ──
+//
+// Adaptation de la fusion : l'issue 157 (déjà sur main) a supprimé la délégation au
+// primitif hôte — le SegmentedControl de l'hôte expose des onglets (role=tab) avec
+// aria-controls vers un panneau absent, inadaptés à un choix de formulaire ; la
+// sémantique radio locale s'applique donc toujours (voir le test issue 157 plus haut).
+// Le repli local (seule implémentation depuis l'issue 157) gagne le clavier vertical
+// (haut/bas) et un focus qui ne fait pas défiler la page — à 390 px les deux libellés
+// passent à la ligne au lieu de déborder (voir preview-contract pour le conteneur
+// adaptable et la règle 430 px).
+test('Issue 145 : le repli SegmentedControl gère haut/bas sans faire défiler la page (délégation hôte supprimée par l’issue 157)', () => {
+  const options = [
+    { value: 'issue', label: 'Tickets et pull requests reçus' },
+    { value: 'pr', label: 'Pull requests envoyées' },
+  ]
+  // Repli : haut/bas naviguent comme gauche/droite ; le focus suit sans faire défiler la page.
+  const fallback = loadFallbackA11y()
+  const renderKind = (value) => {
+    const changes = []
+    const focused = []
+    const mounted = fallback.mount(fallback.internals.SegmentedControl, {
+      id: 'watcher-new-watchKind', options, value, label: 'Type de suivi',
+      onChange: (next) => changes.push(next),
+    })
+    const nodes = mounted.render()
+    const group = nodes.find((n) => n.props && n.props.role === 'radiogroup')
+    const radios = nodes.filter((n) => n.props && n.props.role === 'radio')
+    // Le nœud vient du sandbox vm : on normalise l'argument (deepStrictEqual
+    // comparerait sinon deux prototypages d'objet différents).
+    for (const radio of radios) radio.props.ref({ focus: (opts) => focused.push({ preventScroll: Boolean(opts && opts.preventScroll) }) })
+    return { changes, focused, group, radios }
+  }
+  const down = renderKind('issue')
+  down.group.props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+  assert.deepEqual(down.changes, ['pr'], 'la flèche bas doit avancer comme la flèche droite')
+  assert.deepEqual(down.focused, [{ preventScroll: true }], 'le focus suit sans faire défiler la page')
+  const up = renderKind('pr')
+  up.group.props.onKeyDown({ key: 'ArrowUp', preventDefault() {} })
+  assert.deepEqual(up.changes, ['issue'], 'la flèche haut doit reculer comme la flèche gauche')
+  assert.deepEqual(up.focused, [{ preventScroll: true }])
+  // Les flèches horizontales et Home/End sont conservées.
+  const right = renderKind('issue')
+  right.group.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+  assert.deepEqual(right.changes, ['pr'], 'les flèches horizontales sont conservées')
+  const home = renderKind('pr')
+  home.group.props.onKeyDown({ key: 'Home', preventDefault() {} })
+  assert.deepEqual(home.changes, ['issue'], 'Home reste disponible')
 })
 
 // ── Garde-fous d’entrée des preuves navigateur (v6 B1 ; réécriture structurée v6 Q2-2 ; finalisation v6 Q2R R1/R2) ──────

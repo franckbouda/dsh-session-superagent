@@ -242,14 +242,18 @@ function emptyModular(locale = 'zh') {
   }
 }
 
-function renderModular(modular, { actions, onAction, sessionStorage } = {}) {
-  const client = loadClient({ sessionStorage })
+function renderModular(modular, { actions, onAction, sessionStorage, watchers, fetch, document, navigator, error, body = undefined } = {}) {
+  // Issue #149 : le banc doit pouvoir rejouer « rendu successif » (profil neuf puis
+  // suivi créé puis premier ticket), intercepter les écritures et poser un activeElement.
+  const client = loadClient({ sessionStorage, fetch, document, navigator })
   const desk = client.registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
-  const snap = {
-    loading: false,
-    error: null,
-    body: { sessionGoal: null, sessionTitle: 'session', credentials: {}, watchers: [], modular },
-  }
+  const snap = body === null
+    ? { loading: false, error: error || 'HTTP 500', body: null }
+    : {
+      loading: false,
+      error: error || null,
+      body: body || { sessionGoal: null, sessionTitle: 'session', credentials: {}, watchers: watchers || [], modular },
+    }
   const queue = deskQueue(snap, null, {}, 'modular')
   const nodes = walk(client.render(desk, queue, {
     sessionId: 'session-a',
@@ -347,6 +351,88 @@ test('null inconnu affiche inconnu ; une collection explicitement vide affiche 0
   assert.ok(emptyText.includes('Outbox 为空'))
   const loadLabels = empty.nodes.filter((node) => node.props && node.props.className === 'dt-lv').map(nodeText)
   assert.deepEqual(loadLabels, ['运行中 0 / 0', '排队 0'])
+})
+
+// Issue #149 : première utilisation vs panne. Le serveur ne pose firstRun que pour un
+// profil neuf lu avec succès dont les routes sont montées ; le panneau distingue alors
+// « première utilisation » (vide sain + explication + « Ouvrir les déclencheurs » sans
+// requête d'écriture), « réponse incomplète » (collections null) et erreur de lecture.
+function firstRunModular(locale = 'fr') {
+  return { ...emptyModular(locale), firstRun: true, draft: null }
+}
+
+test('#149 : première utilisation (fr) — explication + « Ouvrir les déclencheurs », aucune écriture', async () => {
+  const writes = []
+  const focusTargets = []
+  const fakeTab = { id: 'sa-main-tab-trigger', focus: () => focusTargets.push('sa-main-tab-trigger') }
+  const { nodes, client } = renderModular(firstRunModular('fr'), {
+    fetch: async (url, options = {}) => {
+      writes.push({ url, options })
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => '{}' }
+    },
+    document: { getElementById: (id) => (id === 'sa-main-tab-trigger' ? fakeTab : null) },
+  })
+  const text = flatText(nodes)
+  assert.ok(text.includes('Aucun ticket pour l’instant'), 'explication de première utilisation attendue : ' + text.slice(0, 300))
+  assert.ok(text.includes('Les tickets arrivent'), 'le panneau explique quand arrivent les tickets')
+  assert.ok(!text.includes('Liste des tickets indisponible'), 'la première utilisation n’est pas une panne')
+  assert.ok(!text.includes('Boîte d’envoi indisponible'), 'boîte d’envoi vide connue, pas indisponible')
+  assert.ok(!text.includes('Brouillon indisponible'), 'brouillon : pas de panne supposée')
+  const open = button(nodes, 'Ouvrir les déclencheurs')
+  // Les notes client (télémétrie de rendu) ne sont pas des écritures de l'action :
+  // on repart de zéro pour ne compter que ce que le clic émet.
+  writes.length = 0
+  client.resetStateCalls()
+  await open.props.onClick()
+  assert.ok(client.stateCalls().some((call) => call.index === 1 && call.next === 'trigger'),
+    'le bouton bascule sur l’onglet Déclencheurs')
+  assert.deepEqual(focusTargets, ['sa-main-tab-trigger'], 'le focus va à l’onglet Déclencheurs')
+  assert.equal(writes.length, 0, '« Ouvrir les déclencheurs » n’émet aucune requête d’écriture')
+})
+
+test('#149 : réponse incomplète — l’indisponibilité est conservée, jamais confondue avec la première utilisation', () => {
+  const { nodes } = renderModular(unknownModular('fr'))
+  const text = flatText(nodes)
+  assert.ok(text.includes('Liste des tickets indisponible'), 'collections inconnues : indisponibilité conservée')
+  assert.ok(text.includes('Boîte d’envoi indisponible'), 'boîte d’envoi inconnue')
+  assert.ok(!text.includes('Ouvrir les déclencheurs'), 'pas de première utilisation quand la réponse est incomplète')
+  assert.ok(!text.includes('Aucun ticket pour l’instant'), 'pas d’explication de première utilisation')
+})
+
+test('#149 : erreur de lecture — indication distincte, pas de première utilisation', () => {
+  const { nodes } = renderModular(firstRunModular('fr'), { navigator: { language: 'fr' }, body: null, error: 'HTTP 500' })
+  const text = flatText(nodes)
+  assert.ok(text.includes('Impossible de lire les données du panneau'), 'carte d’erreur de lecture attendue : ' + text.slice(0, 200))
+  assert.ok(!text.includes('Aucun ticket pour l’instant'), 'une panne n’est pas présentée comme première utilisation')
+  assert.ok(!text.includes('Ouvrir les déclencheurs'), 'pas de première utilisation sur erreur de lecture')
+})
+
+test('#149 : rendu successif — vide sain après le premier suivi, puis arrivée du premier ticket', () => {
+  // 1) Profil neuf : première utilisation.
+  const fresh = renderModular(firstRunModular('fr'))
+  assert.ok(flatText(fresh.nodes).includes('Aucun ticket pour l’instant'), 'profil neuf : première utilisation')
+  // 2) Après la création effective du premier suivi, avant le premier ticket : l'état sain
+  //    reste vide et n'est plus présenté comme incomplet (firstRun tient à l'histoire
+  //    modulaire, pas à l'existence du fichier d'état).
+  const afterWatch = renderModular(firstRunModular('fr'), { watchers: [watcher('a/b', { id: 'a/b#s1' })] })
+  const afterText = flatText(afterWatch.nodes)
+  assert.ok(afterText.includes('Aucun ticket pour l’instant'), 'après le premier suivi : vide sain, pas incomplet')
+  assert.ok(!afterText.includes('indisponible'), 'aucune indisponibilité après le premier suivi')
+  // 3) Arrivée du premier ticket : la liste le montre, la première utilisation s'efface.
+  const withTicket = {
+    ...firstRunModular('fr'),
+    firstRun: false,
+    records: {
+      records: [ticket('ticket-9', 'open')],
+      total: 1,
+      counts: { open: 1, assigned: 0, waiting: 0, ended: 0 },
+      outbox: emptyModular('fr').records.outbox,
+    },
+  }
+  const arrived = renderModular(withTicket)
+  const arrivedText = flatText(arrived.nodes)
+  assert.ok(arrivedText.includes('ticket-9'), 'arrivée du premier ticket : la liste l’affiche')
+  assert.ok(!arrivedText.includes('Aucun ticket pour l’instant'), 'la première utilisation s’efface devant la liste')
 })
 
 test('La vue modulaire utilise les textes en et conserve les zéros et le draft structuré', () => {
@@ -807,6 +893,80 @@ test('L’en-tête de session s’abonne à sidebarRight.view ; après pressed, 
   for (const cleanup of cleanups) cleanup()
 })
 
+// Issue #153 : l’état annoncé (aria-pressed) de l’entrée d’en-tête suit le signal natif
+// de visibilité de l'onglet (useTabInfo().tab.visible), par session — ni la dernière
+// action, ni l'inventaire des onglets. Le banc ne re-rend pas sur changement d'état :
+// on publie le signal via le corps de l'onglet, puis on monte l'entrée d'en-tête (son
+// état initial dérive du signal).
+test('#153 : ouverture depuis l’hôte — le signal natif l’emporte sur l’inventaire', () => {
+  const { services, tabs } = navigationFixture()
+  // L'inventaire sidebarRight ne liste PAS encore l'onglet (commande hôte qui ouvre le
+  // volet) — le signal natif, lui, dit « visible ». L'annoncé doit suivre le signal.
+  const client = loadClient({ services })
+  const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
+  const rightTab = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const pressedOf = (sessionId) => {
+    const nodes = walk(client.render(header, [null], { sessionId }))
+    const button = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼')
+    assert.ok(button, 'entrée d\'en-tête présente')
+    return button.props['aria-pressed']
+  }
+  assert.equal(pressedOf('session-a'), false, 'avant ouverture : pas d\'annoncé')
+  const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [] } }
+  const renderBody = (visible) => {
+    walk(client.render(rightTab, deskQueue(snap), { sessionId: 'session-a', useTabInfo: () => ({ tab: { visible } }) }))
+    client.runEffects()
+  }
+  renderBody(true)
+  assert.equal(pressedOf('session-a'), true, 'ouverture depuis l\'hôte : le signal natif est annoncé')
+  assert.equal(tabs.some((tab) => tab.sessionId === 'session-a' && tab.kind === RIGHT_TAB_KIND), false,
+    'l\'inventaire sidebarRight ne liste toujours pas l\'onglet')
+})
+
+test('#153 : repli et réouverture — le signal natif suit chaque changement, l’inventaire périmé ne compte plus', () => {
+  const { services, tabs } = navigationFixture()
+  // Inventaire « visible » figé : c'est exactement le cas de la commande hôte qui replie
+  // le volet sans changer l'inventaire des onglets.
+  tabs.push({ id: 'session-tab', sessionId: 'session-a', kind: RIGHT_TAB_KIND, visible: true })
+  const client = loadClient({ services })
+  const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
+  const rightTab = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const pressedOf = (sessionId) => walk(client.render(header, [null], { sessionId }))
+    .find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼').props['aria-pressed']
+  const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [] } }
+  const renderBody = (visible) => {
+    walk(client.render(rightTab, deskQueue(snap), { sessionId: 'session-a', useTabInfo: () => ({ tab: { visible } }) }))
+    client.runEffects()
+  }
+  renderBody(true)
+  assert.equal(pressedOf('session-a'), true, 'onglet visible : annoncé ouvert')
+  renderBody(false)
+  assert.equal(pressedOf('session-a'), false, 'volet replié (inventaire périmé à visible:true) : annoncé fermé')
+  renderBody(true)
+  assert.equal(pressedOf('session-a'), true, 'réouverture : annoncé ouvert')
+})
+
+test('#153 : autre onglet et isolation des sessions — un signal ne fuite jamais dans une autre session', () => {
+  const { services } = navigationFixture()
+  const client = loadClient({ services })
+  const header = registered(client, 'conversation.session.header.utilities', 'session-superagent-current')
+  const rightTab = registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+  const pressedOf = (sessionId) => walk(client.render(header, [null], { sessionId }))
+    .find((node) => node.type === 'button' && node.props['aria-label'] === '本会话的主理鱼').props['aria-pressed']
+  const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [] } }
+  // Session A : l'utilisateur change d'onglet — celui de SuperAgent n'est plus visible.
+  walk(client.render(rightTab, deskQueue(snap), { sessionId: 'session-a', useTabInfo: () => ({ tab: { visible: false } }) }))
+  client.runEffects()
+  assert.equal(pressedOf('session-a'), false, 'autre onglet actif : SuperAgent annoncé fermé')
+  // Session B : jamais montée — aucun signal, aucun inventaire : fermé, sans fuite de A.
+  assert.equal(pressedOf('session-b'), false, 'isolation des sessions : pas de fuite du signal de A')
+  // La session A redevient visible : son propre signal revient, B reste fermé.
+  walk(client.render(rightTab, deskQueue(snap), { sessionId: 'session-a', useTabInfo: () => ({ tab: { visible: true } }) }))
+  client.runEffects()
+  assert.equal(pressedOf('session-a'), true, 'session A redevient visible')
+  assert.equal(pressedOf('session-b'), false, 'session B toujours fermée')
+})
+
 test('Quand les capacités sidebarRight.view/tabsIn/hide manquent, l’en-tête reste explicitement en open-only', async () => {
   const { calls, services } = navigationFixture()
   services.sidebarRight = { openTab: (...args) => { calls.openTab.push(args) } }
@@ -1216,6 +1376,219 @@ test('Quand la création globale n’a pas de catalog sessions, elle affiche la 
   assert.equal(submit.props.disabled, true)
   await submit.props.onClick({ preventDefault() {} })
   assert.equal(writes.includes('/session-superagent/watch'), false)
+})
+
+// ── Issue 146 : la recherche du panneau s'applique aux tickets de Salles ─────────
+//
+// Avant correctif, la boîte « Rechercher par dépôt, numéro ou titre » ne filtrait que
+// les suivis de Vue d'ensemble : sur l'onglet Salles, une recherche sans correspondance
+// laissait tous les tickets affichés. La recherche porte désormais sur le titre, le
+// dépôt et le numéro, combinée avec le statut ; le résultat vide est explicite et
+// « Effacer la recherche » ou Échap efface la saisie sans changer le statut.
+const SEARCH_SLOT = 10 // emplacement de la recherche dans deskQueue (voir panel-harness)
+const FILTER_SLOT = () => deskQueue().length // premier hook de ModularView : ticketFilter
+
+function sallesTickets() {
+  return [
+    ticket('ticket:github:acme/widgets#42', 'open', { title: 'Corriger le panneau étroit' }),
+    ticket('ticket:github:acme/widgets#7', 'assigned', { title: 'Beta' }),
+    ticket('ticket:gitlab:groupe/projet#12', 'assigned', { title: 'Revue de code du projet' }),
+  ]
+}
+
+// Texte de la première liste (celle des tickets) — les autres sections du panneau
+// (exécution, santé, outbox) affichent aussi des identifiants de tickets et ne
+// doivent pas polluer les assertions de filtrage.
+function ticketListText(nodes) {
+  const list = nodes.find((node) => String(node.props?.className || '').split(' ').includes('dt-list'))
+  assert.ok(list, 'la liste des tickets doit être rendue')
+  return flatText(walk(list))
+}
+
+function renderSalles(locale, search, { tickets, ticketFilter = 'all', pane = false, primitives } = {}) {
+  const client = loadClient({ primitives })
+  const modular = fullModular(locale)
+  if (tickets) {
+    modular.records.records = tickets
+    modular.records.total = tickets.length
+    modular.records.counts = { open: 0, assigned: 0, waiting: 0, ended: 0 }
+    for (const row of tickets) if (modular.records.counts[row.status] !== undefined) modular.records.counts[row.status] += 1
+    modular.execution.current = tickets.find((row) => row.status === 'assigned') || null
+    modular.execution.activeCount = tickets.filter((row) => row.status !== 'ended').length
+  }
+  const registration = pane
+    ? registered(client, 'sidebar.right.pane.tab', RIGHT_TAB_ID)
+    : registered(client, 'main', GLOBAL_PANEL_ID)
+  const snap = { loading: false, error: null, body: { sessionGoal: null, sessionTitle: 'session', credentials: {}, watchers: [], modular } }
+  const queue = deskQueue(snap, null, {}, 'modular')
+  queue[SEARCH_SLOT] = search
+  queue[FILTER_SLOT()] = ticketFilter
+  const nodes = walk(client.render(registration, queue, { sessionId: 'session-a' }))
+  return { client, nodes, queue }
+}
+
+test('Issue 146 : la recherche filtre les tickets de Salles par titre, dépôt et numéro', () => {
+  const tickets = sallesTickets()
+
+  // Par titre (insensible à la casse) : « panneau » ne figure dans aucun identifiant —
+  // seul le titre du premier ticket porte ce mot, sa ligne doit donc rester.
+  const byTitle = renderSalles('fr', 'PANNEAU', { tickets })
+  const titleText = ticketListText(byTitle.nodes)
+  assert.ok(titleText.includes('ticket:github:acme/widgets#42'), 'le ticket dont le titre correspond doit rester')
+  assert.ok(!titleText.includes('ticket:gitlab:groupe/projet#12'), 'les autres tickets doivent disparaître')
+  assert.ok(!titleText.includes('ticket:github:acme/widgets#7'), 'les autres tickets doivent disparaître')
+
+  // Par dépôt (extrait de l'identifiant interne ticket:forge:owner/repo#NN).
+  const byRepo = renderSalles('fr', 'groupe/projet', { tickets })
+  const repoText = ticketListText(byRepo.nodes)
+  assert.ok(repoText.includes('ticket:gitlab:groupe/projet#12'), 'le dépôt doit être cherché')
+  assert.ok(!repoText.includes('ticket:github:acme/widgets#42'), 'les autres tickets doivent disparaître')
+
+  // Par numéro, avec ou sans #.
+  const byNumber = renderSalles('fr', '#42', { tickets })
+  const numberText = ticketListText(byNumber.nodes)
+  assert.ok(numberText.includes('ticket:github:acme/widgets#42'), 'le numéro doit être cherché')
+  assert.ok(!numberText.includes('ticket:gitlab:groupe/projet#12'), 'les autres tickets doivent disparaître')
+  const byNumberAlone = renderSalles('fr', '7', { tickets })
+  assert.ok(ticketListText(byNumberAlone.nodes).includes('ticket:github:acme/widgets#7'), 'le numéro seul doit marcher aussi')
+})
+
+test('Issue 146 : la recherche se combine avec le statut des tickets', () => {
+  const tickets = sallesTickets()
+  // « widgets » + statut « En cours » : seul le ticket assigned de acme/widgets reste.
+  const combined = renderSalles('fr', 'widgets', { tickets, ticketFilter: 'assigned' })
+  const text = flatText(combined.nodes)
+  assert.ok(text.includes('ticket:github:acme/widgets#7'), 'le ticket assigné correspondant doit rester')
+  assert.ok(!text.includes('ticket:github:acme/widgets#42'), 'un ticket open ne doit pas passer le filtre statut')
+  assert.ok(!text.includes('ticket:gitlab:groupe/projet#12'), 'un autre dépôt ne doit pas passer la recherche')
+  // Recherche sans résultat + statut : l'état vide reste explicite.
+  const none = renderSalles('fr', 'impossible-zzz', { tickets, ticketFilter: 'ended' })
+  assert.ok(flatText(none.nodes).includes('Aucun ticket ne correspond'), "l'état vide doit être explicite")
+})
+
+test('Issue 146 : résultat vide explicite et « Effacer la recherche » sans changer le statut', () => {
+  const { client, nodes } = renderSalles('fr', 'zzz-impossible', { tickets: sallesTickets() })
+  const text = flatText(nodes)
+  assert.ok(text.includes('Aucun ticket ne correspond'), "l'état vide doit être explicite : " + text.slice(0, 300))
+  const clear = button(nodes, 'Effacer la recherche')
+  client.resetStateCalls()
+  clear.props.onClick()
+  const calls = client.stateCalls()
+  assert.ok(calls.some((call) => call.index === SEARCH_SLOT && call.next === ''), 'la saisie doit être effacée')
+  assert.ok(!calls.some((call) => call.index === FILTER_SLOT()), 'le filtre de statut ne doit pas changer')
+})
+
+test('Issue 146 : le volet de session a sa recherche visible, Échap efface la saisie', () => {
+  const { client, nodes } = renderSalles('fr', '', { tickets: sallesTickets(), pane: true })
+  // La barre d'outils globale est masquée dans le volet de session : la recherche de
+  // Salles doit exister dans la vue elle-même (avec le filtre d'état, déjà visible).
+  const input = nodes.find((node) => node.type === 'input'
+    && node.props['aria-label'] === 'Rechercher par dépôt, numéro ou titre')
+  assert.ok(input, 'la recherche de Salles doit être visible dans le volet de session')
+  client.resetStateCalls()
+  input.props.onChange({ target: { value: 'widgets' } })
+  assert.ok(client.stateCalls().some((call) => call.index === SEARCH_SLOT && call.next === 'widgets'), 'la saisie doit alimenter la recherche')
+  client.resetStateCalls()
+  input.props.onKeyDown({ key: 'Escape' })
+  const calls = client.stateCalls()
+  assert.ok(calls.some((call) => call.index === SEARCH_SLOT && call.next === ''), 'Échap doit effacer la saisie')
+  assert.ok(!calls.some((call) => call.index === FILTER_SLOT()), 'Échap ne doit pas changer le statut')
+  // Le filtre d'état de Salles reste visible dans le volet de session.
+  const pills = nodes.filter((node) => String(node.props?.className || '').split(' ').includes('dt-pill'))
+  assert.ok(pills.length >= 5, "les filtres d'état de Salles doivent rester visibles")
+})
+
+test('Issue 146 : recherche de Salles avec primitive DSH simulée puis en repli', () => {
+  const tickets = sallesTickets()
+  // Primitive Input simulée : la recherche de Salles doit déléguer au composant hôte.
+  // Le stub rend un nœud repérable — walk() expanded les composants en les appelant.
+  const HostInput = function HostInput(props) { return { type: 'host-input-stub', props } }
+  const delegated = renderSalles('fr', 'widgets', { tickets, pane: true, primitives: { Input: HostInput } })
+  const hostInputs = delegated.nodes.filter((node) => node.type === 'host-input-stub')
+  assert.ok(hostInputs.some((node) => node.props?.['aria-label'] === 'Rechercher par dépôt, numéro ou titre'), 'la recherche doit déléguer à la primitive Input hôte')
+  // Repli (pas de primitive) : même filtrage, même contrôle.
+  const fallback = renderSalles('fr', 'widgets', { tickets, pane: true })
+  assert.ok(flatText(fallback.nodes).includes('ticket:github:acme/widgets#7'), 'le repli doit filtrer pareillement')
+  assert.ok(!flatText(fallback.nodes).includes('ticket:gitlab:groupe/projet#12'))
+})
+
+test('Issue 146 : un rafraîchissement des données ne ferme pas la fiche ouverte', () => {
+  const tickets = sallesTickets()
+  const { client, nodes } = renderSalles('fr', '', { tickets })
+  // Ouvrir la fiche du ticket #42 (clic sur son bouton). Issue 147 : le texte du bouton
+  // est le titre — l'identifiant interne reste disponible via l'attribut title (diagnostic).
+  const open = nodes.find((node) => node.type === 'button' && String(node.props?.className || '').split(' ').includes('dt-open')
+    && String(node.props?.title || '').includes('acme/widgets#42'))
+  assert.ok(open, "le bouton d'ouverture du ticket doit exister")
+  open.props.onClick()
+  // La sélection est suivie par id interne — pas par le titre ni par la position.
+  const selection = client.stateCalls().find((call) => call.index === FILTER_SLOT() + 1)
+  assert.ok(selection && selection.next === tickets[0].id, 'la fiche ouverte doit être suivie par id')
+  // Rejeu avec des données rafraîchies (titre changé) et la même sélection : la fiche reste ouverte.
+  const renamed = tickets.map((row) => (row.id === tickets[0].id ? { ...row, title: 'Nouveau titre' } : row))
+  const refreshed = renderSalles('fr', '', { tickets: renamed })
+  refreshed.queue[FILTER_SLOT() + 1] = tickets[0].id
+  const refreshNodes = walk(refreshed.client.render(registered(refreshed.client, 'main', GLOBAL_PANEL_ID), refreshed.queue, { sessionId: 'session-a' }))
+  const refreshText = flatText(refreshNodes)
+  assert.ok(refreshText.includes('Retour à la liste des tickets'), 'la fiche ouverte doit rester affichée après rafraîchissement')
+  assert.ok(refreshText.includes('ticket:github:acme/widgets#42'), "l'identifiant interne reste disponible dans la fiche (diagnostic)")
+})
+
+// ── Issue 147 : le titre de la forge est le libellé principal d'un ticket ─────────
+//
+// Les boutons exposaient l'identifiant technique ticket:github:…#NN comme texte et
+// comme nom accessible. Le titre de la forge (masqué côté serveur) s'affiche d'abord,
+// accompagné du dépôt et du numéro ; l'identifiant interne reste disponible pour le
+// diagnostic ; les anciens tickets sans titre gardent un repère lisible.
+test('Issue 147 : le titre de la forge est le libellé principal dans la liste', () => {
+  const tickets = [
+    ticket('ticket:github:acme/widgets#42', 'open', { title: 'Corriger le panneau étroit' }),
+    ticket('ticket:gitlab:groupe/projet#12', 'assigned', { title: 'Revue de code' }),
+  ]
+  const { nodes } = renderSalles('fr', '', { tickets })
+  const list = ticketListText(nodes)
+  assert.ok(list.includes('Corriger le panneau étroit'), 'le titre doit être affiché')
+  assert.ok(list.includes('Revue de code'), 'le titre doit être affiché')
+  assert.ok(list.includes('acme/widgets#42'), 'le dépôt + numéro doivent accompagner le titre')
+  assert.ok(list.includes('groupe/projet#12'), 'le dépôt + numéro doivent accompagner le titre')
+  // Le texte du bouton n'est plus l'identifiant technique ; celui-ci reste en title.
+  const openButtons = nodes.filter((n) => n.type === 'button' && String(n.props?.className || '').split(' ').includes('dt-open'))
+  assert.equal(openButtons.length, 2)
+  assert.ok(!openButtons.some((n) => nodeText(n).startsWith('ticket:')), 'le texte du bouton doit être le titre, pas l’identifiant technique')
+  assert.ok(openButtons.every((n) => String(n.props.title || '').startsWith('ticket:')), 'l’identifiant interne reste disponible pour le diagnostic')
+  // Nom accessible : titre + référence — les homonymes restent distinguables.
+  const names = openButtons.map((n) => n.props['aria-label'])
+  assert.ok(names.some((name) => name.includes('Corriger le panneau étroit') && name.includes('acme/widgets#42')), 'le nom accessible associe titre et référence')
+})
+
+test('Issue 147 : les anciens tickets sans titre gardent un repère lisible', () => {
+  // Référence exploitable dans l'identifiant → repère dépôt#numéro.
+  const parseable = [ticket('ticket:github:acme/widgets#7', 'open')]
+  const listA = ticketListText(renderSalles('fr', '', { tickets: parseable }).nodes)
+  assert.ok(listA.includes('acme/widgets#7'), 'repère dépôt#numéro pour les anciens tickets')
+  // Ni titre ni référence exploitable → repère ordinal dans la liste.
+  const opaque = [ticket('legacy-ticket-x', 'open'), ticket('legacy-ticket-y', 'open')]
+  const listB = ticketListText(renderSalles('fr', '', { tickets: opaque }).nodes)
+  assert.ok(listB.includes('Ticket 1'), 'repère ordinal 1')
+  assert.ok(listB.includes('Ticket 2'), 'repère ordinal 2')
+})
+
+test('Issue 147 : le détail affiche le titre, le dépôt, le numéro et l’identifiant interne', () => {
+  const tickets = [ticket('ticket:github:acme/widgets#42', 'open', { title: 'Corriger le panneau étroit' })]
+  const { client, nodes } = renderSalles('fr', '', { tickets })
+  const open = nodes.find((n) => n.type === 'button' && String(n.props?.className || '').split(' ').includes('dt-open'))
+  assert.ok(open, 'le bouton d’ouverture doit exister')
+  open.props.onClick()
+  const selection = client.stateCalls().find((call) => call.index === FILTER_SLOT() + 1)
+  assert.ok(selection, 'la sélection doit être enregistrée')
+  const refreshed = renderSalles('fr', '', { tickets })
+  refreshed.queue[FILTER_SLOT() + 1] = selection.next
+  const detailNodes = walk(refreshed.client.render(registered(refreshed.client, 'main', GLOBAL_PANEL_ID), refreshed.queue, { sessionId: 'session-a' }))
+  const text = flatText(detailNodes)
+  assert.ok(text.includes('Corriger le panneau étroit'), 'le titre d’abord dans le détail')
+  assert.ok(text.includes('Dépôt') && text.includes('acme/widgets'), 'le dépôt dans le détail')
+  assert.ok(text.includes('Numéro'), 'le numéro dans le détail')
+  assert.ok(text.includes('Identifiant interne') && text.includes('ticket:github:acme/widgets#42'), 'l’identifiant interne reste disponible (diagnostic)')
 })
 
 // ── Ce que le serveur calcule, le front doit vraiment l’utiliser ─────────────────────────

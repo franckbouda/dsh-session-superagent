@@ -240,3 +240,12 @@ test('Ticket isolé : distinguer le compteur d’un historique absent de celui d
   assert.equal(empty.historyCount, 0)
   assert.equal(empty.resumeCount, 0)
 })
+
+// Issue 147 : le titre de la forge est projeté — null pour les tickets antérieurs.
+test('Issue 147 : la projection transmet le titre de la forge (null si absent)', () => {
+  const titled = projectTicketRecord(ticket('t1', 'open', { title: 'Corriger le panneau' }))
+  assert.equal(titled.title, 'Corriger le panneau')
+  assert.equal(projectTicketRecord(ticket('t2', 'open')).title, null)
+  const view = projectRecords({ tickets: [ticket('t9', 'open', { title: 'Titre forgé' })] })
+  assert.equal(view.records[0].title, 'Titre forgé')
+})
