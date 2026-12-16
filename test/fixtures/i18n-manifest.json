@@ -1,19 +1,9 @@
 {
-  "generatedAt": "2026-12-13T06:11:53.517Z",
-  "sources": 4,
+  "generatedAt": "2026-12-16T16:08:07.535Z",
+  "sources": 2,
   "targets": 2,
-  "coverage": 50,
+  "coverage": 100,
   "entries": {
-    "CHANGELOG.md": {
-      "fp": "272c645610a002d8",
-      "target": null,
-      "targetFp": null
-    },
-    "HANDOFF.md": {
-      "fp": "f0efe6d1b6b1d1ce",
-      "target": null,
-      "targetFp": null
-    },
     "packages/dsh-gate/README.md": {
       "fp": "a0724d043490ec69",
       "target": "packages/dsh-gate/README.fr.md",

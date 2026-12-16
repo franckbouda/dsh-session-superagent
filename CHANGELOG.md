@@ -3,6 +3,17 @@
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 
+## [0.0.29] - 2026-12-16
+
+Lot UI : 19 issues reprises (#88–#159, #191) + francisation des lignes signalées par l'opérateur
+
+- **#182** (merge `1cf4f39`) : #156–#159 + #191 — formulaire de suivi, groupe radio visible en périmètre session (classe dédiée `dt-choice-segment` hors de la liste masquée, état sélectionné `aria-checked`), aide étroite, état « gh non connecté » ; régressions dédiées (visibilité en périmètre session, style de sélection, source pinnée).
+- **#184** (merge `c83bd9c`) : #149–#155 — onglets étroits (arène `.dt-tabs-arena` 480 px), état annoncé du volet, confirmation des actions destructrices (nomme dépôt/type/session), routage modulaire stop/resume.
+- **#188** (merge `d158b03`) : #129–#148 — titres de forge, recherche « Salles », 390 px, gh non connecté, sérialisation d'aperçus honnête (`data-scope`, `id`, `aria-*`), largeur réelle des cadres de session.
+- **#190** (merge `38ca0cd`) : #88–#116 — conflit brouillon local/serveur avec choix explicite, focus de retour dans le volet de session, édition champ par champ des filtres, sélecteur compact du volet de session (`.dt-session-nav`).
+- **Francisation des lignes signalées par l'opérateur** (290 commentaires de ligne du 12 décembre) : commentaires chinois et libellés de banc traduits sur les quatre branches ; côtés zh des paires bilingues et données comparées au rendu zh conservés avec raison documentée ; marqueurs du test de garde PORTED_CSS réalignés sur le français.
+- Deux conflits sémantiques invisibles à git, détectés par la suite puis résolus et documentés : test #145 adapté à la suppression de la délégation SegmentedControl (issue 157) ; compteur de cadres du volet de session #129 porté de 6 à 10 (scénarios fusionnés).
+- compteur de tests : **1970** (1968 réussis, 2 ignorés).
 ## [0.0.28] - 2026-12-13
 
 Compatibilité DSH 0.3.0-rc.1 — la plage `engines.dsh` accepte enfin l'hôte en cours
