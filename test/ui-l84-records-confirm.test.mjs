@@ -264,7 +264,7 @@ test('L84 Modal : Escape et restauration du focus utilisent le close ref officie
 // même dépôt venant de deux sessions se distinguent. Annuler n'écrit rien ; Confirmer
 // ne retire que la cible affichée.
 function modalDescription(node) {
-  return one(node, (item) => item.props?.className === 'dt-modal-description', '缺说明')
+  return one(node, (item) => item.props?.className === 'dt-modal-description', 'description manquante')
 }
 
 test('#151 : la confirmation nomme le dépôt, le type et la session (panneau principal)', () => {
