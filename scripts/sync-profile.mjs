@@ -154,6 +154,7 @@ if (!existsSync(DEST)) {
 
 const drift = { missing: [], broken: [], stale: [], gate: [] }
 let linked = 0
+let copied = 0
 // #120 : on suit les échecs de réparation pour faire échouer --repair (sinon un élément non
 // rétabli passait inaperçu : --repair sortait 0 puis --check détectait la dérive en 1).
 let repairFailed = 0
@@ -166,8 +167,16 @@ for (const rel of presentTargets) {
     if (!CHECK && !REPO_BLOCKED) {
       mkdirSync(dirname(dst), { recursive: true })
       try { linkSync(src, dst); linked += 1; console.log('linked   ' + rel) } catch (error) {
-        repairFailed += 1
-        console.log('link 失败：' + rel + ' — ' + (error && error.message))
+        // EXDEV/ENOTSUP : liens croisés entre volumes interdits (runner GitLab, DSH_HOME
+        // sur un autre volume) — la copie est le repli correct, pas une erreur.
+        if (error && (error.code === 'EXDEV' || error.code === 'ENOTSUP')) {
+          cpSync(src, dst)
+          copied += 1
+          console.log('copied   ' + rel + '（volumes croisés）')
+        } else {
+          repairFailed += 1
+          console.log('link 失败：' + rel + ' — ' + (error && error.message))
+        }
       }
     }
     continue
@@ -181,7 +190,12 @@ for (const rel of presentTargets) {
     // n'est pas détruit et l'échec est compté (--repair sortira 1).
     const tmp = dst + '.repair-tmp'
     try {
-      linkSync(src, tmp)
+      try {
+        linkSync(src, tmp)
+      } catch (linkError) {
+        if (linkError && (linkError.code === 'EXDEV' || linkError.code === 'ENOTSUP')) cpSync(src, tmp)
+        else throw linkError
+      }
       try { unlinkSync(dst) } catch {}
       renameSync(tmp, dst)
       linked += 1
@@ -349,7 +363,7 @@ if (missingSources.length > 0) summary += ` / TARGETS 缺源 ${missingSources.le
 if (libDirMissing) summary += ' / lib 目录缺失 1（lib）'
 if (gateDirMissing) summary += ' / 门禁子包源缺失 1（packages/dsh-gate）'
 if (missingImports.length > 0) summary += ` / 相对 import 缺失 ${missingImports.length}（${missingImports.join(', ')}）`
-console.log(summary + (linked ? `，本次处理 ${linked} 个` : ''))
+console.log(summary + (linked ? `，本次处理 ${linked} 个` : '') + (copied ? `（dont ${copied} copié(s) — volumes croisés）` : ''))
 console.log('（只证明 profile 磁盘副本一致；宿主运行时是否生效要在重载后另验）')
 
 // 仓库侧缺源是**仓库侧**问题：--repair 变不出文件/目录来，必须红（退出码 2），并且点名。
