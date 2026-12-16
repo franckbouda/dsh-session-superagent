@@ -221,8 +221,8 @@ try {
     const title = window.__registrations['sidebar.right.pane.tab.title#dsh-session-superagent/session'];
     if (!global || !globalNav || !header || !right || !title) throw new Error('目标 slot 注册不完整');
     return React.createElement('div',{className:'harness' + (nav.right ? ' has-right':'')},
-      React.createElement('nav',{className:'harness-nav','aria-label':'验收导航'},
-        React.createElement('button',{id:'nav-conversation',onClick:() => services.layout.selectPanel(null)},'当前会话'),
+      React.createElement('nav',{className:'harness-nav','aria-label':'Navigation de recette'},
+        React.createElement('button',{id:'nav-conversation',onClick:() => services.layout.selectPanel(null)},'Session courante'),
         React.createElement('button',{id:'nav-global',onClick:() => services.layout.selectPanel(${JSON.stringify(GLOBAL_PANEL)})},
           React.createElement(globalNav.Component),globalNav.options.label()),
         // Issue #153 : commande hôte — replie/déploie le volet SANS toucher à l'inventaire
@@ -235,7 +235,7 @@ try {
           React.createElement('header',{className:'harness-header'},React.createElement('strong',null,'当前项目会话 · ' + nav.sessionId),React.createElement(header.Component,{sessionId:nav.sessionId})),
           React.createElement('div',{className:'harness-conversation'},'Conversation fixture'))),
       nav.right ? React.createElement('aside',{id:'right-panel',className:'harness-right','data-session-id':nav.sessionId},
-        React.createElement('div',{className:'harness-right-title'},React.createElement(title.Component),React.createElement('button',{id:'right-hide',onClick:() => services.sidebarRight.hide('session-tab')},'收起')),
+        React.createElement('div',{className:'harness-right-title'},React.createElement(title.Component),React.createElement('button',{id:'right-hide',onClick:() => services.sidebarRight.hide('session-tab')},'Replier')),
         React.createElement('div',{className:'harness-right-body'},React.createElement(right.Component,{sessionId:nav.sessionId,
           // Issue #153 : l'hôte lie useTabInfo au corps de l'onglet — le signal natif de
           // visibilité suit ici l'état du volet (nav.right), comme dans le vrai hôte.
