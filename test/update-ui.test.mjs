@@ -1534,6 +1534,33 @@ test('Le volet droit de session ne rend pas les onglets de section (à masquer m
     'Le hub global doit conserver son SegmentedTabs officiel unique')
 })
 
+test('#155 : le panneau global garde la primitive native dans l\'arène étroite ; le volet de session n\'est pas modifié', () => {
+  // Issue #155 : à 480 px de conteneur ou moins, les cinq onglets du panneau global
+  // doivent pouvoir se répartir sur plusieurs lignes. La primitive native SegmentedTabs
+  // est conservée (aucun prop de plus ne lui est passé) ; l'arène .dt-tabs-arena est le
+  // conteneur de requête (container-type: inline-size) qui porte la règle étroite.
+  const client = loadClient({ primitives: HOST })
+  const global = nodesOf(client, deskQueue(snapshot()))
+  const tabs = global.filter((node) => node.type === HOST.SegmentedTabs)
+  assert.equal(tabs.length, 1, 'la primitive native SegmentedTabs est toujours utilisée')
+  assert.equal(tabs[0].props.className, undefined, 'l\'arène n\'ajoute aucun className à la primitive native')
+  const arenas = global.filter((node) => node.props && String(node.props.className || '').split(/\s+/).includes('dt-tabs-arena'))
+  assert.equal(arenas.length, 1, 'la barre globale est enveloppée dans l\'arène étroite')
+  assert.equal(arenas[0].props.children.length, 1, 'l\'arène ne contient que la barre d\'onglets')
+  assert.equal(arenas[0].props.children[0].type, HOST.SegmentedTabs, 'l\'arène contient la primitive native')
+  // Le volet de session ne passe jamais par l'arène (ses onglets sont masqués).
+  const session = nodesOf(client, deskQueue(snapshot()), { sessionId: 'session-a' })
+  assert.equal(session.filter((node) => node.type === HOST.SegmentedTabs).length, 0, 'volet de session : pas d\'onglets')
+  assert.equal(session.filter((node) => node.props && String(node.props.className || '').includes('dt-tabs-arena')).length, 0,
+    'volet de session : pas modifié par l\'arène étroite')
+  // Le repli local (pas de primitive hôte) est aussi enveloppé — l'aperçu statique s'appuie dessus.
+  const fallback = loadClient({ primitives: { ...HOST, SegmentedTabs: undefined } })
+  const fallbackNodes = nodesOf(fallback, deskQueue(snapshot()))
+  const fallbackArenas = fallbackNodes.filter((node) => node.props && String(node.props.className || '').split(/\s+/).includes('dt-tabs-arena'))
+  assert.equal(fallbackArenas.length, 1, 'le repli local est aussi dans l\'arène')
+  assert.ok(fallbackNodes.some((node) => node.props?.role === 'tablist'), 'le repli conserve son tablist')
+})
+
 test('Délégation officielle de SegTabs : quatre items avec id/panelId stables, panel courant unique et liaison inverse', () => {
   const client = loadClient({ primitives: HOST })
   for (const [value] of MAIN_TABS) {

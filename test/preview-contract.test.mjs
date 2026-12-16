@@ -7,9 +7,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs, { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './fixtures/tmpdir.mjs'
 
 import { deskQueue, loadClient, walk } from './fixtures/panel-harness.mjs'
 
@@ -33,6 +35,28 @@ test('Les champs de l’instantané d’aperçu = les champs body lus par client
   const have = snapshotFields()
   const missing = wanted.filter((name) => !have.has(name))
   assert.deepEqual(missing, [], 'L’instantané d’aperçu manque ces champs (la page s’affichera vide) : ' + missing.join(', '))
+})
+
+// Issue #155 : l'aperçu français (les deux thèmes) porte les cinq libellés du panneau
+// global — y compris « Salles » — et la règle étroite de l'arène .dt-tabs-arena, pour
+// que l'opérateur valide le repli multi-lignes à 480 px sans ouvrir DSH.
+test('#155 : cinq libellés français dans les deux thèmes + règle étroite 480 px', () => {
+  const dir = tempDir('sa-preview-155-')
+  const out = join(dir, 'preview-fr.html')
+  const res = spawnSync(process.execPath, [join(root, 'scripts', 'render-preview.mjs'), out, '--locale=fr'], { encoding: 'utf8' })
+  assert.equal(res.status, 0, 'render-preview.mjs a échoué : ' + String(res.stderr || res.error || ''))
+  const html = readFileSync(out, 'utf8')
+  const labels = ['Vue d’ensemble', 'Décisions', 'Déclencheurs', 'Réglages', 'Salles']
+  // Le fichier empile un bloc par thème (Thème clair puis Thème sombre).
+  const sections = html.split('class="theme-name"')
+  assert.ok(sections.length >= 3, 'deux blocs de thème attendus, trouvé ' + (sections.length - 1))
+  for (const [index, theme] of [[1, 'clair'], [2, 'sombre']]) {
+    for (const label of labels) {
+      assert.ok(sections[index].includes(label), 'thème ' + theme + ' : libellé manquant « ' + label + ' »')
+    }
+  }
+  assert.ok(html.includes('dt-tabs-arena'), 'l\'aperçu doit contenir l\'arène étroite')
+  assert.ok(html.includes('@container (max-width: 480px)'), 'l\'aperçu doit contenir la règle étroite à 480 px')
 })
 
 test('Les champs imbriqués doivent aussi correspondre : occupation d’isolation / utilisation de session / valeurs par défaut / stratégie de reprise / périmètre des autorisations', () => {
