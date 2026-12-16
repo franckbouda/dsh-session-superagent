@@ -45,3 +45,20 @@ test:node22:
 
 test:node24:
   extends: .test-node24
+
+
+# Diagnostic ponctuel (runner root) : rejoue la construction du profil jetable de
+# makeDisposableProfile en affichant l'identité et les codes de sortie bruts. allow_failure :
+# le job sert au diagnostic, pas à la porte. À retirer une fois #61/#120 élucidés.
+diagnostic-root:
+  stage: test
+  image: node:22
+  allow_failure: true
+  script:
+    - id
+    - export DSH_HOME=$(mktemp -d)
+    - mkdir -p "$DSH_HOME/profiles/desktop/node_modules/dabou-dsh-superagent"
+    - node -e "require('fs').writeFileSync(process.env.DSH_HOME+'/profiles/desktop/package.json', JSON.stringify({name:'profile-desktop',dependencies:{'dabou-dsh-superagent':'file:'+process.cwd()}}))"
+    - node scripts/sync-profile.mjs --repair ; echo REPAIR_EXIT=$?
+    - node scripts/sync-profile.mjs --check ; echo CHECK_EXIT=$?
+    - ls -la "$DSH_HOME/profiles/desktop/node_modules/" || true
