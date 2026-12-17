@@ -6,6 +6,10 @@ Le panneau SuperAgent réutilise la feuille de style officielle intégrée à `c
 
 Ouvrez d’abord `$DSH_HOME/DSH-UI-official.md` et les ressources `$DSH_HOME/dsh-ui-official/`. Cherchez le composant officiel, puis vérifiez les adaptateurs existants. Pour chaque adaptation, consignez la source, la version ou l’empreinte, la raison et la vérification restante.
 
+### Formulaire de surveillance, DSH 0.3.0-rc.3
+
+La 1.0.4 reprend les champs, sélecteurs, pastilles et fenêtres de confirmation de DSH. La pastille d’un dépôt dont tous les suivis sont suspendus utilise l’état neutre `idle`. Le conflit de modification propose de recharger les données, puis rend le focus au modèle. Dans `.dt-form`, le titre `.dt-section-name` accepte les retours à la ligne. Le titre de la fréquence dépassait la largeur du formulaire à 314 px. Vérifier ce cas dans les deux thèmes, au zoom normal et à 200 %, ainsi que la lecture avec VoiceOver.
+
 ## 1. Couleurs et variables du thème
 
 Les variables `--dsw-alias-*` et `--dsw-elevation-*` sont fournies par l’hôte. Le tableau regroupe les suffixes et leurs usages.

@@ -253,6 +253,8 @@ export function migrateProfiles({ home, gitlabHosts = [], apply = false, restore
   })
 }
 
+export { checkPath, read, write, lock }
+
 // pnpm expose le paquet par un lien. Sans import.meta.main, comparer les chemins réels.
 const isMain = import.meta.main ?? (process.argv[1] && existsSync(process.argv[1])
   && realpathSync(process.argv[1]) === import.meta.filename)

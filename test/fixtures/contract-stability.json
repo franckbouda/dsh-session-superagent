@@ -54,6 +54,17 @@
       "kind": "optional",
       "repositoryRule": "optional",
       "repositoryStatus": "optional"
+    },
+    "repositoryRule": {
+      "trustedBots": "optional",
+      "priorities": "optional",
+      "jobNames": "optional",
+      "stages": "optional",
+      "pushKinds": "optional"
+    },
+    "repositoryStatus.decisions[]": {
+      "pushKind": "optional",
+      "commits": "optional"
     }
   },
   "watch_doctor": {

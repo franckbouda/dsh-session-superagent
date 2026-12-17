@@ -17,6 +17,20 @@ Dans `watch_start`, le champ `repositoryRule` accepte notamment cette sélection
 
 Le préréglage conserve les échecs de pipeline et le retour au vert sur la branche principale. Un succès isolé, une tâche du même pipeline et la branche de développement sont exclus. Le mode `observe` permet d’examiner les décisions. Avec `notify`, les événements retenus attendent la disponibilité de la session. Ces réglages n’autorisent aucune écriture sur la forge.
 
+### Affiner une règle
+
+Ouvrez **Autres filtres**. Chaque critère supplémentaire réduit la sélection. Vérifiez le résultat avec un événement admis et un événement exclu.
+
+| Réglage | Champ de la règle | Exemple et limite |
+|---|---|---|
+| Robots autorisés | `trustedBots` | Décochez **Inclure les robots** puis indiquez les identifiants exacts, par exemple `build[bot]`. Un auteur explicitement exclu reste exclu. Seuls les comptes identifiables comme robots sont concernés. |
+| Priorités | `priorities` | `P1` accepte les étiquettes `P1`, `priorité::P1` et `priority:P1`. Une mention dans le titre ne suffit pas. |
+| Noms de tâches | `jobNames` | `tests*` sélectionne les tâches dont le nom commence par « tests ». Les pipelines et les autres ressources sont exclus. |
+| Étapes de CI | `stages` | `deploy` retient une tâche de l’étape GitLab correspondante. GitHub Actions n’indique pas cette étape. |
+| Types d’envoi Git | `pushKinds` | `forced` ou `normal`. Le relais doit recevoir une indication explicite de la forge. Une référence vue uniquement dans le journal REST ne suffit pas. |
+
+En l’absence d’un filtre, sa clé facultative peut être omise. Les choix relatifs aux tâches et aux envois Git ne peuvent pas être satisfaits par un même événement. Utilisez des règles distinctes dans ce cas. Une nouvelle règle du même type pour le même dépôt requiert une destination différente.
+
 ### Choisir une réaction
 
 Les modèles disponibles sont `all` pour toutes les familles, `conversations` pour les tickets et commentaires, `reviews` pour les contributions et revues, `ci-incidents` pour les échecs et rétablissements, `deliveries` pour les versions et déploiements et `custom` pour choisir les familles. Un filtre qui exige une information absente exclut l’événement. Les exclusions sont prioritaires. Le caractère `*` remplace une suite de caractères.
@@ -41,7 +55,7 @@ Définir `timeZone` sur un fuseau tel que `Europe/Paris` pour les heures actives
 
 ### Modifier une surveillance existante
 
-Le type de suivi reste fixe. Créez une autre veille pour passer des tickets aux contributions ou à l’activité du dépôt. Si une autre fenêtre a modifié la règle entre son ouverture et son enregistrement, le panneau refuse de remplacer la version plus récente. Rouvrez la veille pour comparer les réglages.
+Le type de suivi reste fixe. Créez une autre veille pour passer des tickets aux contributions ou à l’activité du dépôt. Si une autre fenêtre a modifié la règle entre son ouverture et son enregistrement, le panneau refuse de remplacer la version plus récente. **Actualiser la règle** permet de reprendre les valeurs du serveur après confirmation. Annulez pour conserver la saisie.
 
 Le plafond d’une veille limite ses propres notifications. Le plafond de session tient aussi compte des réveils des autres veilles de cette session pendant la dernière heure. Une notification réservée à l'envoi occupe déjà une place. Une session occupée ou un plafond atteint laisse les changements dans la file. Le prochain passage affiché reste une estimation. Une coupure, la suspension du Mac ou un délai demandé par la forge peuvent le décaler.
 
@@ -66,6 +80,8 @@ Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour
 | `git` | [Journal du dépôt](https://docs.github.com/en/rest/activity/events) | [Journal du projet](https://docs.gitlab.com/api/events/) | Les envois groupés peuvent omettre des références. Le filtre de chemins s’appuie sur les fichiers nommés dans la notification d’envoi. |
 | `releases` | Versions, déploiements et statuts | Versions, déploiements et paquets | L’accès aux registres peut nécessiter un droit supplémentaire. |
 | `activity` | Autres événements du dépôt | Autres événements du projet | Les journaux d’audit privés, les réglages et certaines alertes requièrent des intégrations supplémentaires. |
+
+Les flux spécialisés restent responsables des tickets, contributions, commentaires, livraisons et tâches de CI. Le journal d’activité général écarte leurs copies même si le flux spécialisé est décoché ou inaccessible. Une note de commit GitLab peut être lue dans le journal si le projet, le commentaire, le commit et le texte de la note sont vérifiables. Les notes internes, confidentielles ou système n’empruntent pas ce chemin. Le relais d’envoi conserve au plus cent identifiants de commits valides transmis par la forge. Le journal de décision en affiche au plus trois sous forme abrégée.
 
 Consulter les droits de lecture du compte sur chaque ressource. La visibilité des métadonnées du projet ne suffit pas à garantir l’accès aux tâches, aux approbations ou aux notes. Le premier relevé établit une référence silencieuse. Les lectures suivantes comparent les versions et enregistrent les changements sans déduire une suppression de l’absence d’un résultat.
 

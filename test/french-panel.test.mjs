@@ -26,7 +26,8 @@ test('Le panneau utilise la locale du serveur pour ses onglets, ses noms accessi
     assert.ok(textNodes(overview).includes('Ajouter mon premier suivi'))
     const form = renderPanel(client, locale, 'trigger')
     assert.equal(form.find((node) => node.props?.id === 'watcher-new-repo').props.placeholder,
-      'owner/name, gitlab:groupe/projet ou gitee:owner/name')
+      'Adresse du dépôt')
+    assert.ok(textNodes(form).some(text => text.includes('gitee:owner/name')))
     assert.equal(form.find((node) => node.props?.id === 'watcher-new-ackLabel').props.placeholder, 'SuperAgent:traité')
     assert.ok(textNodes(form).includes('Éléments attribués uniquement'))
   }

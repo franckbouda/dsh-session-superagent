@@ -74,7 +74,7 @@ function fakeTransport(forge, source, slot) {
     let data
     if (route === '/issues') data = [source.ticket]
     else if (route === (gl ? '/issues/17/notes' : '/issues/comments')) data = source.note ? [source.note] : []
-    else if (['/merge_requests', '/pulls/comments', '/comments'].includes(route)) data = []
+    else if (['/merge_requests', '/pulls/comments', '/comments'].includes(route) || (gl && route === '/events')) data = []
     else if (route === (gl ? '/pipelines' : '/actions/runs')) data = gl ? list : { workflow_runs: list }
     else if (pipeline && route === (gl ? '/pipelines/' : '/actions/runs/') + pipeline.id + '/jobs') {
       const jobs = [{ id: pipeline.id + 100_000, name: 'Validation', status: pipeline.status, updated_at: pipeline.updated_at }]
@@ -190,6 +190,7 @@ async function cycle(run, minute, startTime, directory) {
     assert.equal(result.coverage.issues.status, 'active')
     assert.equal(result.coverage.ci.status, 'active')
     assert.equal(result.coverage.comments.status, 'partial')
+    assert.doesNotMatch(result.coverage.comments.reason, /indisponible|invalide|HTTP/)
   }
   const replay = result.events.map(event => ({ ...event, id: 'copie-' + event.id }))
   if ([8, 12, 18].includes(slot)) assert.ok(result.events.some(event => event.type === 'job'))

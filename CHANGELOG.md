@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.4] - 2026-12-17
+
+Version en préparation, non publiée.
+
+- Les événements de tickets, de commentaires et de contributions ne reviennent plus comme activité générale après exclusion. Les notes de commit publiques fournies par le journal GitLab sont rapprochées du relais.
+- Le formulaire distingue les projets homonymes de GitLab.com et des instances privées. Après un conflit, il permet de recharger la règle en confirmant le remplacement de la saisie.
+- Le suivi accepte les priorités, les noms de tâches, les étapes de CI et les exceptions nominatives pour les robots. Il distingue les envois forcés lorsque la forge l’indique.
+- Une commande locale permet de rapprocher un envoi interrompu après vérification de son reçu. Elle simule le résultat avant toute écriture.
+
 ## [1.0.3] - 2026-12-17
 
 Version en préparation, non publiée.

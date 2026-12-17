@@ -42,3 +42,28 @@ node scripts/migrer-etat.mjs --home "$DSH_HOME" --restore "$BACKUP_ID" --apply
 ```
 
 La restauration vérifie l’empreinte de l’archive et l’état des fichiers. Elle refuse d’effacer des modifications ultérieures. Un état Web initialement absent est retiré uniquement s’il est toujours vierge. Si un profil a déjà évolué ou si l’archive ne correspond plus, conserver toutes les versions et comparer des copies isolées. Les sauvegardes ne sont pas supprimées automatiquement.
+
+## Vérifier une notification de dépôt interrompue
+
+SuperAgent réserve les changements avant de prévenir la session. Si DSH s’arrête entre cette réservation et l’enregistrement du reçu, la veille attend votre décision. La commande [rapprocher-envoi.mjs](../scripts/rapprocher-envoi.mjs) concerne uniquement ces notifications de dépôt. Elle ne modifie ni les commentaires sur les forges ni les autres envois.
+
+1. Dans le profil concerné, relevez les champs `id` et `sessionId` de la veille avec `watch_status` au format JSON. Vérifiez que `repositoryStatus.uncertain` vaut `true`. Comparez le dernier message SuperAgent de la session au journal de la veille.
+2. Arrêtez le profil et tous les processus susceptibles d’écrire dans cet état. Conservez une copie privée de `watchers.json` et de sa sauvegarde. La commande ne détecte pas les agents en cours. Elle accepte uniquement les emplacements habituels de Desktop et Web sous la racine DSH indiquée, indépendamment de `DSH_SUPERAGENT_STATE`.
+3. Renseignez `VEILLE` et `SESSION` avec les identifiants complets, sans raccourcir le préfixe de forge. Remplacez `web` par `desktop` si nécessaire. Simulez `recu` si la session a reçu le lot entier, ou `rejouer` si vous avez établi qu’elle ne l’a pas reçu. **En cas de doute, gardez la réservation.**
+
+```sh
+node scripts/rapprocher-envoi.mjs --home "$DSH_HOME" --profil web \
+  --veille "$VEILLE" --session "$SESSION" --decision recu
+```
+
+Cette simulation n’écrit rien. Vérifiez l’heure UTC de réservation, le nombre de changements, le jour du résumé éventuel et le nombre qui restera en attente. Pour les anciennes réservations sans jour enregistré ni fuseau explicite, utilisez le fuseau du Mac au moment de la remise. Recopiez les valeurs `creation` et `lot` du résultat dans `CREATION` et `LOT`. Conservez exactement le profil et la décision simulés.
+
+```sh
+node scripts/rapprocher-envoi.mjs --home "$DSH_HOME" --profil web \
+  --veille "$VEILLE" --session "$SESSION" --decision recu \
+  --creation "$CREATION" --lot "$LOT" --appliquer-hors-ligne
+```
+
+La commande vérifie l’empreinte sous verrou et refuse un état modifié depuis la simulation. Elle sauvegarde l’état précédent dans `watchers.json.bak` avant de remplacer le fichier principal. Avec `recu`, elle enregistre le reçu à l’heure de la réservation, comptabilise un seul réveil et retire uniquement le lot confirmé. Avec `rejouer`, elle conserve la file intacte pour la prochaine remise autorisée. Elle laisse les veilles suspendues en pause.
+
+Au redémarrage, contrôlez que `repositoryStatus.uncertain` vaut `false`, puis vérifiez la file et le dernier message. Une commande déjà appliquée est refusée si vous la répétez. En cas d’interruption, relisez l’état et recommencez par une simulation avant toute autre intervention.

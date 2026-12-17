@@ -490,7 +490,7 @@ test('Vraie surface d’appel d’Input : recherche, repo/goal/nombre, édition 
   const interval = one(createInputs.filter((node) => node.props.value === '90'), 'Le formulaire de suivi n’a pas d’Input interval')
   assert.equal(repo.props.required, true)
   assert.equal(repo.props.disabled, false)
-  assert.equal(repo.props.placeholder, 'owner/name, gitlab:groupe/projet ou gitee:owner/name')
+  assert.equal(repo.props.placeholder, 'Adresse du dépôt')
   assert.equal(goal.props.type, 'text')
   assert.equal(interval.props.type, 'number')
   assert.equal(interval.props.min, 30)

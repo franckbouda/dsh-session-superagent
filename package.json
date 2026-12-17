@@ -1,6 +1,6 @@
 {
   "name": "dabou-dsh-superagent",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "workspaces": [
     "packages/*"
   ],
@@ -107,6 +107,7 @@
     "docs/migration-etat.fr.md",
     "scripts/webhooks.mjs",
     "scripts/migrer-etat.mjs",
+    "scripts/rapprocher-envoi.mjs",
     "docs/architecture.fr.md",
     "docs/design-system.fr.md",
     "docs/textes-interface.fr.md",

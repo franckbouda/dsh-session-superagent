@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { collectRepositoryEvents, REPOSITORY_EVENT_FAMILIES } from '../lib/repository-events.js'
+import { collectRepositoryEvents, normalizeRepositoryHook, REPOSITORY_EVENT_FAMILIES } from '../lib/repository-events.js'
 
 function harness(provider, families, initial = {}) {
   const gitlab = provider === 'gitlab'
@@ -85,6 +85,27 @@ for (const provider of ['github', 'gitlab']) {
     assert.deepEqual((await h.poll()).events, [], 'la disparition d’un résultat ne prouve pas une suppression')
   })
 
+  test(provider + ' distingue un quota épuisé du refus de lecture du projet et de ses flux', async () => {
+    const h = harness(provider, ['issues'])
+    const capped = { status: 403, headers: { 'Retry-After': '67' } }
+    const initial = h.replies.get('')
+    h.replies.set('', capped)
+    const limited = await h.poll()
+    assert.equal(limited.coverage.issues.status, 'partial')
+    assert.match(limited.coverage.issues.reason, /quota/i)
+    assert.equal(limited.retryAfterSec, 67)
+    h.replies.set('', { status: 403 })
+    assert.equal((await h.poll()).coverage.issues.status, 'forbidden')
+    h.replies.set('', initial)
+    h.replies.set('/issues', capped)
+    const deferred = await h.poll()
+    assert.equal(deferred.coverage.issues.status, 'partial')
+    assert.match(deferred.coverage.issues.reason, /quota/i)
+    assert.equal(deferred.retryAfterSec, 67)
+    h.replies.set('/issues', [])
+    assert.equal((await h.poll()).coverage.issues.status, 'active')
+  })
+
   test(provider + ' reprend une page non acquise et n’envoie rien après remplacement du projet', async () => {
     const h = harness(provider, ['issues'])
     const row = id => ({ id, iid: id, number: id, title: 'Ticket ' + id })
@@ -141,6 +162,101 @@ test('Un échec de transport, une réponse mal formée ou un état futur ne vali
 
 const instant = n => new Date(Date.UTC(2026, 2, 1, 0, 0, n)).toISOString()
 const ticket = id => ({ id, iid: id, number: id, title: 'Ticket ' + id, created_at: instant(id), updated_at: instant(id) })
+
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const echoes = gl
+    ? ['Issue', 'MergeRequest', 'Note', 'DiffNote', 'DiscussionNote', 'Release', 'Pipeline', 'Deployment']
+      .map((target_type, i) => ({ id: i + 1, target_type, action_name: 'created', target_title: 'Copie du journal' }))
+    : ['IssuesEvent', 'IssueCommentEvent', 'PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent',
+      'CommitCommentEvent', 'ReleaseEvent', 'DeploymentEvent'].map((type, i) => ({ id: i + 1, type }))
+  const activity = gl ? { id: 21, target_type: 'WikiPage', action_name: 'updated' } : { id: 21, type: 'ForkEvent' }
+  const push = gl ? { id: 22, push_data: { ref: 'main', commit_to: 'abc' } }
+    : { id: 22, type: 'PushEvent', payload: { ref: 'refs/heads/main', head: 'abc' } }
+  test(provider + ' ne réannonce pas les changements des flux spécialisés dans l’activité générale', async () => {
+    const h = harness(provider, REPOSITORY_EVENT_FAMILIES, { '/actions/runs': { workflow_runs: [] } })
+    await h.poll({ maxRequests: 30 })
+    h.replies.set('/events', [...echoes, activity, push])
+    h.replies.set('/issues', [{ ...ticket(1), labels: ['exclue'] }])
+    h.replies.set(gl ? '/merge_requests' : '/pulls', [ticket(2)])
+    h.replies.set('/merge_requests/2/approvals', { approved_by: [] })
+    h.replies.set(gl ? '/issues/1/notes' : '/issues/comments', [{ id: 3, body: 'Réponse' }])
+    h.replies.set(gl ? '/merge_requests/2/notes' : '/pulls/comments', [{ id: 4, body: 'Revue' }])
+    h.replies.set('/releases', [{ id: 5, tag_name: 'v1' }])
+    const { events } = await h.poll({ maxRequests: 30 })
+    assert.deepEqual(events.map(e => e.family + '/' + e.resourceId).sort(),
+      ['activity/21', 'comments/3', 'comments/4', 'git/22', 'issues/1', 'releases/5', 'reviews/2'])
+    assert.deepEqual(events.find(e => e.family === 'issues').labels, ['exclue'])
+    assert.deepEqual((await h.poll({ maxRequests: 30 })).events, [])
+  })
+
+  test(provider + ' avec seulement l’activité cochée ignore aussi les copies sans détails', async () => {
+    const h = harness(provider, ['activity'], { '/events': [...echoes, activity, push] })
+    const result = await h.poll({ includeInitial: true })
+    assert.deepEqual(result.events.map(e => e.resourceId), ['21'])
+    assert.equal(result.coverage.activity.status, 'partial')
+    assert.equal(result.requests, 2)
+  })
+
+  test(provider + ' ne récupère pas le titre d’un ticket refusé par le détour du journal', async () => {
+    const h = harness(provider, ['activity', 'issues'], {
+      '/issues': { status: 403 }, '/events': [echoes[0], activity],
+    })
+    const result = await h.poll({ includeInitial: true })
+    assert.deepEqual(result.events.map(e => e.resourceId), ['21'])
+    assert.equal(result.coverage.issues.status, 'forbidden')
+  })
+}
+
+const commitNote = { id: 123, noteable_type: 'Commit', commit_id: 'a'.repeat(40), body: 'Message privé @alice',
+  project_id: 12, author: { username: 'bob' }, created_at: instant(2), updated_at: instant(2) }
+const noteItem = { id: 77, target_type: 'Note', target_id: 123, action_name: 'commented on', project_id: 12,
+  created_at: instant(2), note: commitNote }
+
+test('GitLab lit une note de commit dans le journal du projet même avec les seuls commentaires', async () => {
+  const h = harness('gitlab', ['comments'])
+  await h.poll({ now: Date.parse(instant(1)) })
+  h.replies.set('/events', [noteItem])
+  const result = await h.poll({ now: Date.parse(instant(3)) })
+  assert.equal(result.events.length, 1)
+  const [event] = result.events
+  assert.deepEqual([event.type, event.channel, event.resourceId, event.actor, event.sha, event.action, event.mentions],
+    ['comment', 'commitNote', '123', 'bob', commitNote.commit_id, 'created', ['alice']])
+  assert.equal(event.url, 'https://gitlab.example.org/demo/sub/app/-/commit/' + commitNote.commit_id + '#note_123')
+  const target = { provider: 'gitlab', host: 'gitlab.example.org', repo: 'demo/sub/app', projectId: '12' }
+  const hook = normalizeRepositoryHook({ target, key: 'commitNote', row: commitNote, delivery: 'exemple', receivedAt: instant(3) })
+  assert.equal(event.correlationKey, hook.correlationKey)
+  assert.equal(event.commentAt, hook.commentAt)
+  assert.ok(!JSON.stringify(result).includes('Message privé'))
+  assert.deepEqual((await h.poll()).events, [])
+  h.replies.set('/events', [{ ...noteItem, note: { ...commitNote, body: 'Modifié', updated_at: instant(4) } }])
+  assert.deepEqual((await h.poll()).events.map(e => e.action), ['edited'])
+})
+
+test('GitLab ne divulgue pas de note incomplète, privée ou d’un autre projet via le journal', async () => {
+  const hidden = [{ note: undefined }, { project_id: 17 }, { target_id: 567 }, { internal: true }, { confidential: true },
+    ...[{ project_id: 17 }, { confidential: true }, { internal: true }, { system: true }, { commit_id: null },
+      { body: undefined }, { noteable_type: 'MergeRequest' }].map(patch => ({ note: { ...commitNote, ...patch } }))]
+    .map((patch, i) => ({ ...noteItem, id: i + 1, target_title: 'Texte masqué', ...patch }))
+  const h = harness('gitlab', ['activity', 'comments'], { '/events': hidden })
+  const result = await h.poll({ includeInitial: true })
+  assert.deepEqual(result.events, [])
+  assert.equal(result.coverage.comments.status, 'partial')
+  assert.ok(!JSON.stringify(result).includes('Texte masqué'))
+})
+
+test('GitLab ne réannonce pas une note de commit déjà vue en tant qu’activité avant la mise à jour', async () => {
+  // L’ancienne empreinte portait sur la ligne générale sans analyser le détail de la note.
+  const legacy = { id: noteItem.id, created_at: instant(3), action_name: 'created' }
+  const h = harness('gitlab', ['activity', 'comments'], { '/events': [legacy] })
+  const initial = await h.poll({ includeInitial: true })
+  assert.deepEqual(initial.events.map(e => e.family), ['activity'])
+  h.replies.set('/events', [noteItem])
+  assert.deepEqual((await h.poll()).events, [])
+  assert.deepEqual((await h.poll({ state: initial.state, includeInitial: true })).events, [])
+  h.replies.set('/events', [{ ...noteItem, note: { ...commitNote, body: 'Après mise à jour', updated_at: instant(8) } }])
+  assert.deepEqual((await h.poll()).events.map(e => e.action), ['edited'])
+})
 
 function delayedGitlabJobs() {
   const pipelines = Array.from({ length: 6 }, (_, index) => ({

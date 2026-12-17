@@ -106,6 +106,26 @@ test('Simulation, cumul et exclusions prioritaires, aucun élargissement silenci
   for (const input of [{ families: [] }, { families: ['absent'] }, { delivery: 'write' }, { extraneous: true }]) assert.throws(() => repositoryRule(input))
 })
 
+test('Exceptions pour les robots, priorités et tâches sont des filtres explicites', () => {
+  const robots = repositoryRule({ bots: false, trustedBots: ['build[bot]', 'robot'], excludeActors: ['robot'] })
+  for (const [actor, bot, matched] of [['build[bot]', false, true], ['robot', true, false], ['inconnu', true, false], ['alice', false, true]]) {
+    assert.equal(decideRepositoryEvent(robots, { ...event, actor, bot }).matched, matched)
+  }
+  for (const [key, good, bad] of [
+    ['priorities', { labels: ['priorité::P1'] }, { labels: ['priorité::P2'] }],
+    ['priorities', { priority: 'P1' }, { labels: ['P11'] }],
+    ['jobNames', { type: 'job', title: 'P1 Linux' }, { type: 'pipeline', title: 'P1 Linux' }],
+    ['stages', { type: 'job', stage: 'P1' }, { type: 'job', stage: 'P2' }],
+    ['pushKinds', { type: 'branch', pushKind: 'forced' }, { type: 'branch', pushKind: 'normal' }],
+  ]) {
+    const rule = repositoryRule({ [key]: [key === 'jobNames' ? 'P1 *' : key === 'pushKinds' ? 'forced' : 'P1'] })
+    assert.equal(decideRepositoryEvent(rule, { ...event, ...good }).matched, true, key)
+    assert.equal(decideRepositoryEvent(rule, { ...event, ...bad }).matched, false, key)
+    assert.equal(decideRepositoryEvent(rule, { family: 'ci' }).matched, false)
+  }
+  assert.throws(() => repositoryRule({ trustedBots: ['*'] }))
+})
+
 test('Corrélation entre livraisons, préservation des tentatives et saturation explicite', () => {
   const result = { events: [{...event, correlationKey: 'essai1'}, { ...event, id: '2', correlationKey: 'essai1' },
     { ...event, id: '3', correlationKey: 'essai2' }], state: {}, coverage: {} }

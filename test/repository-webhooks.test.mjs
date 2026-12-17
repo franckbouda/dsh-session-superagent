@@ -46,6 +46,21 @@ function send(relay, data = githubPayload(), delivery = 'abcd-1234', headers = {
   }, body)
 }
 
+test('Les envois forcés gardent le détail disponible des commits sans publier leur contenu', async () => {
+  const { relay, client } = setup()
+  for (const [index, forced] of [true, false, undefined].entries()) {
+    const payload = { repository: githubPayload().repository, ref: 'refs/heads/main', forced,
+      commits: [{ id: 'a'.repeat(40), message: 'détail confidentiel' }, { id: 'invalide' }],
+      after: String(index + 1).repeat(40), before: 'b'.repeat(40) }
+    assert.equal(send(relay, payload, 'envoi-' + index, { 'x-github-event': 'push' }).status, 202)
+  }
+  const { events } = await collectRepositoryHooks(client)
+  assert.deepEqual(events.map(e => e.pushKind), ['forced', 'normal', undefined])
+  assert.deepEqual(events[0].commits, ['a'.repeat(40)])
+  assert.equal(events[0].action, 'pushed')
+  assert.doesNotMatch(JSON.stringify(events), /détail confidentiel|invalide/)
+})
+
 test('Le relais signale une configuration absente à travers un lien de paquet pnpm', () => {
   const home = tempDir('superagent-relais-')
   const link = join(home, 'dabou-dsh-superagent')

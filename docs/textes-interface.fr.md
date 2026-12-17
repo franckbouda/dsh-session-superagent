@@ -91,7 +91,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Déclencheurs
 
-100 libellés.
+101 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -107,7 +107,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Session A · session-a
 - Ce choix concerne uniquement le nouveau suivi.
 - Dépôt
-- Sur GitHub, indiquez owner/name. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés.
+- Sur GitHub, indiquez owner/name. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés. Sur Gitee, indiquez gitee:owner/name.
 - Type de suivi
 - Tickets et pull requests reçus
 - Pull requests envoyées
@@ -169,6 +169,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Consigner dans le journal uniquement
 - Prévenir la session
 - Résumé quotidien
+- Réaction choisie · Consigner dans le journal uniquement
 - Collecte continue sans réveil. Vos horaires de notification sont conservés.
 - Des vérifications fréquentes risquent d’épuiser le quota de la forge.
 - Intervalle entre les vérifications (secondes)

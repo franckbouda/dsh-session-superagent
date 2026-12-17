@@ -68,6 +68,7 @@ test('Surveillance complète du dépôt · le modèle par défaut journalise et 
   ])
   for (const id of ['labels', 'goal', 'isolated', 'audit']) assert.ok(!nodes.some(n => n.props?.id === 'watcher-new-' + id))
   assert.equal(ui.item('delivery').props.value, 'observe')
+  assert.ok(nodes.some(n => n.type === 'p' && label(n) === 'Réaction choisie · Consigner dans le journal uniquement'))
   await ui.save()
   assert.equal(ui.posts.length, 1)
   const { repositoryRule: rule, ...body } = ui.posts[0]
@@ -79,6 +80,7 @@ test('Surveillance CI · la simulation ne transmet ni identifiant ni session et 
   const ui = panel({ draft: { repo: 'gitlab:groupe/sous-groupe/projet', watchKind: 'repository' } })
   ui.change('preset', 'ci-incidents')
   ui.change('delivery', 'notify')
+  assert.ok(ui.render().some(n => n.type === 'p' && label(n) === 'Réaction choisie · Prévenir la session'))
   assert.equal(ui.item('rule-branches').props.value, 'main')
   await ui.button('Simuler cet événement').props.onClick()
   assert.equal(ui.posts.length, 1)
@@ -186,6 +188,42 @@ test('Édition GitLab · préserver la cible, la date de création, les exclusio
     id: entry.id, createdAt: entry.createdAt, watchKind: 'repository', sessionId: 's1',
     repo: 'gitlab:' + repo, expectedRepositoryRule: rule, repositoryRule: { ...rule, delivery: 'notify' },
   }])
+})
+
+test('Les réglages avancés sont identiques dans la simulation et dans la règle transmise', async () => {
+  const ui = panel({ draft: { watchKind: 'repository' } })
+  await ui.interact(() => ui.render().find(n => n.props?.role === 'button' && label(n) === 'Autres filtres').props.onClick())
+  for (const [k, value] of Object.entries({ trustedBots: 'robot-ci', priorities: 'P1', jobNames: 'test*', stages: 'test', pushKinds: 'forced' })) {
+    ui.change('rule-' + k, value)
+  }
+  await ui.button('Simuler cet événement').props.onClick()
+  await ui.save()
+  const rule = ui.posts[1].repositoryRule
+  assert.deepEqual(rule, ui.posts[0].repositoryRule)
+  assert.deepEqual(rule.trustedBots, ['robot-ci'])
+  assert.deepEqual(rule.priorities, ['P1'])
+  assert.deepEqual(rule.jobNames, ['test*'])
+  assert.deepEqual(rule.stages, ['test'])
+  assert.deepEqual(rule.pushKinds, ['forced'])
+})
+
+test('Un sous-groupe de GitLab.com homonyme de l’instance privée reste éditable séparément', async () => {
+  const host = 'un.example.org'
+  const common = { provider: 'gitlab', kind: 'repository', sessionId: 's1', createdAt: '2026-03-01T10:00:00Z' }
+  const a = watcher(host + '/equipe/demo', { ...common, id: 'repo:gitlab://gitlab.com/' + host + '/equipe/demo#s1',
+    repositoryRule: repositoryRule({ preset: 'reviews' }) })
+  const b = watcher('equipe/demo', { ...common, host, id: 'repo:gitlab:' + host + '/equipe/demo#s1',
+    repositoryRule: repositoryRule({ preset: 'conversations' }) })
+  for (const [entry, other, repo] of [[a, b, 'gitlab://gitlab.com/' + a.repo], [b, a, 'gitlab:' + host + '/' + b.repo]]) {
+    const ui = panel({ entry, others: [other] })
+    assert.equal(ui.render().filter(n => n.type === 'form' && n.props['data-mode'] === 'edit').length, 1)
+    assert.equal(ui.item('preset').props.value, entry.repositoryRule.preset)
+    ui.change('delivery', 'notify')
+    await ui.save()
+    assert.equal(ui.posts.length, 1)
+    assert.equal(ui.posts[0].repo, repo)
+    assert.equal(ui.posts[0].id, entry.id)
+  }
 })
 
 test('La règle est relue après création et la simulation du préréglage CI accepte main et écarte develop', async () => {

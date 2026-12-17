@@ -71,6 +71,23 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 | `repositoryRule` | Facultatif |
 | `repositoryStatus` | Facultatif |
 
+**`repositoryRule`**
+
+| Champ | Stabilité |
+|---|---|
+| `trustedBots` | Facultatif |
+| `priorities` | Facultatif |
+| `jobNames` | Facultatif |
+| `stages` | Facultatif |
+| `pushKinds` | Facultatif |
+
+**`repositoryStatus.decisions[]`**
+
+| Champ | Stabilité |
+|---|---|
+| `pushKind` | Facultatif |
+| `commits` | Facultatif |
+
 ## watch_doctor
 
 **Racine**

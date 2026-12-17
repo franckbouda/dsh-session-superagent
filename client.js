@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.3'
+    const CLIENT_VERSION = '1.0.4'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -902,6 +902,7 @@ window.__ModuleLoader__.load({
       try { body = text ? JSON.parse(text) : null } catch { body = { raw: text }; decoded = false }
       if (!res.ok) {
         const error = new Error(displayedError(body) || ('HTTP ' + res.status))
+        if (res.status === 409 && body?.code === 'watcher_changed') error.code = 'watcher_changed'
         if (updatePost && res.status === 404) throw unknownUpdateError(error)
         throw error
       }
@@ -975,6 +976,7 @@ window.__ModuleLoader__.load({
 /* Le formulaire utilise sa propre classe pour rester visible dans le volet de session. */
 .sa-fit-segmented .dt-choice-segment { display: flex; flex-wrap: wrap; max-width: 640px; overflow-x: visible; }
 .sa-fit-segmented .dt-choice-segment > .dt-segment { flex: 1 1 auto; height: auto; min-height: 28px; padding: 4px 10px; white-space: normal; }
+.dt-page .dt-form .dt-section-name { white-space: normal; overflow-wrap: anywhere; }
 /* Plages horaires alignées sur les lignes et boutons DSH. */
 .sa-hours-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 /* À 200 %, une fenêtre de 314 px ne laisse que 157 px CSS. Garder si possible
@@ -1458,6 +1460,11 @@ window.__ModuleLoader__.load({
       ['types', 'Ressources', 'pipeline, job, issue', 'Pipeline, tâche et ticket.'],
       ['statuses', 'États', 'failed, success', 'Échec et réussite.'],
       ['tags', 'Tags', 'v1.*'], ['assignees', 'Responsables', 'alice, marc'], ['mentions', 'Mentions', 'alice, marc'],
+      ['trustedBots', 'Robots autorisés', 'build[bot], robot-ci', 'Noms exacts acceptés quand les autres robots sont exclus.'],
+      ['priorities', 'Priorités', 'P0, P1', 'Accepte aussi les étiquettes de la forme priorité::P1.'],
+      ['jobNames', 'Noms de tâches', 'tests*, compilation', 'Limite la sélection aux tâches de CI.'],
+      ['stages', 'Étapes de CI', 'test, deploy', 'Selon les étapes fournies par GitLab.'],
+      ['pushKinds', 'Types d’envoi Git'],
     ]
     const repositoryPreset = (preset) => ({
       preset, delivery: 'observe', bots: true, drafts: true,
@@ -1471,7 +1478,10 @@ window.__ModuleLoader__.load({
       if (rule.delivery !== 'digest') delete payload.digestAt
       if (rule.delivery !== 'notify') delete payload.delaySec
       else if (rule.delaySec !== undefined) payload.delaySec = /^\d+$/.test(String(rule.delaySec || 0)) ? Number(rule.delaySec || 0) : -1
-      for (const [key] of REPOSITORY_FILTERS) payload[key] = repositoryList(rule[key])
+      for (const [key] of REPOSITORY_FILTERS) {
+        payload[key] = repositoryList(rule[key])
+        if (!payload[key].length && ['trustedBots', 'priorities', 'jobNames', 'stages', 'pushKinds'].includes(key)) delete payload[key]
+      }
       return payload
     }
     // Comparer la saisie et la relecture indépendamment de l’ordre des clés JSON.
@@ -1561,7 +1571,7 @@ window.__ModuleLoader__.load({
       ['modular:draft', 'Brouillon'],
     ]))
     const WATCHER_FIELD_SCHEMA = localizedDefinition(() => ([
-      { key: 'repo', label: 'Dépôt', kind: 'text', modes: ['create'], required: true, placeholder: 'owner/name, gitlab:groupe/projet ou gitee:owner/name' },
+      { key: 'repo', label: 'Dépôt', kind: 'text', modes: ['create'], required: true, placeholder: 'Adresse du dépôt' },
       // Surveillance des réponses PR (task 6) : le type suit le dépôt, donc pas « advanced » ; les trois derniers champs n’apparaissent que pour le type PR.
       { key: 'watchKind', label: 'Type de suivi', kind: 'segmented', options: [
         { value: 'issue', label: 'Tickets et pull requests reçus' },
@@ -1631,14 +1641,14 @@ window.__ModuleLoader__.load({
     }
 
     /** Rassembler les actions du formulaire dans la barre d’enregistrement de DSH. */
-    function SaveBar({ dirty, busy, error, disabled, onDiscard, onSave, saveLabel = 'Enregistrer', discardLabel = 'Abandonner', status, busyLabel = 'Enregistrement…' }) {
+    function SaveBar({ dirty, busy, error, disabled, onDiscard, onSave, saveLabel = 'Enregistrer', discardLabel = 'Abandonner', status, busyLabel = 'Enregistrement…', recovery }) {
       if (!dirty && !busy && !error) return null
       return h('div', { className: 'dt-savebar' },
         error
           ? h('p', { className: 'dt-error', role: 'alert' }, error)
           : h('p', { className: 'dt-hint', 'aria-live': 'polite' }, status || (busy ? busyLabel : 'Modifications non enregistrées')),
         h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': discardLabel, disabled: !dirty || !!busy || !!disabled, onClick: onDiscard }, discardLabel),
-        h(Btn, { size: 'sm', variant: 'primary', type: 'submit', 'aria-label': busy ? busyLabel : saveLabel, disabled: !dirty || !!busy || !!disabled, onClick: onSave }, busy ? busyLabel : saveLabel))
+        recovery || h(Btn, { size: 'sm', variant: 'primary', type: 'submit', 'aria-label': busy ? busyLabel : saveLabel, disabled: !dirty || !!busy || !!disabled, onClick: onSave }, busy ? busyLabel : saveLabel))
     }
 
     /** Restituer le focus après la disparition de la barre uniquement si celle-ci le détenait encore. */
@@ -1765,7 +1775,7 @@ window.__ModuleLoader__.load({
         updated: 'modification', edited: 'modification', submitted: 'envoi', published: 'publication',
         canceled: 'annulation', running: 'en cours', manual: 'intervention manuelle', resolved: 'résolution',
         approved: 'approbation', withdrawn: 'retrait d’approbation', pending: 'en attente', skipped: 'ignoré',
-        reopened: 'réouverture', closed: 'fermeture', merged: 'fusion', deleted: 'suppression',
+        reopened: 'réouverture', closed: 'fermeture', merged: 'fusion', deleted: 'suppression', pushed: 'envoi de commits',
       }[event.action] || event.action
       const subject = event.family === 'ci' && event.type === 'pipeline' ? 'Pipeline'
         : event.family === 'ci' && event.type === 'job' ? 'Tâche' : REPOSITORY_FAMILIES[event.family]
@@ -1848,8 +1858,16 @@ window.__ModuleLoader__.load({
         setExample({ ...repositoryExample('ci'), type: type || 'pipeline' })
         update({ preset: 'custom', types: type ? [type] : [] })
       }
-      const filterField = ([key, label, example, explanation]) => namedField('rule-' + key, label, rule[key], next =>
-        update({ preset: 'custom', [key]: next }), 'Exemple · ' + example + (explanation ? ' — ' + explanation : ''))
+      const pushChoices = { forced: 'Envoi forcé', normal: 'Envoi ordinaire' }
+      const reactions = { observe: 'Consigner dans le journal uniquement', notify: 'Prévenir la session', digest: 'Résumé quotidien' }
+      const filterField = ([key, label, example, explanation]) => {
+        if (key === 'pushKinds') return h('div', { key },
+          choice('rule-pushKinds', label, { '': 'Sans restriction', ...pushChoices, 'forced,normal': 'Type connu uniquement' },
+            [...repositoryList(rule[key])].sort().join(','), next => update({ preset: 'custom', pushKinds: repositoryList(next) })),
+          h(Hint, null, 'La forge doit indiquer si l’envoi est forcé. Sans cette information, seul « Sans restriction » accepte le changement.'))
+        return namedField('rule-' + key, label, rule[key], next =>
+          update({ preset: 'custom', [key]: next }), 'Exemple · ' + example + (explanation ? ' — ' + explanation : ''))
+      }
       const enabledFilters = REPOSITORY_FILTERS.filter(([key]) => repositoryList(rule[key]).length).map(([, label]) => label)
       const sample = { ...example }
       for (const key of ['labels', 'paths', 'assignees', 'mentions']) sample[key] = repositoryList(example[key])
@@ -1917,9 +1935,8 @@ window.__ModuleLoader__.load({
           extra('filters', 'Autres filtres', filtersOpen, setFiltersOpen, REPOSITORY_FILTERS.slice(1).map(filterField)),
           enabledFilters.length ? h(Hint, null, 'Filtres actifs · ' + enabledFilters.join(' · ') + '. Les exclusions priment. Les critères se cumulent. Une seule valeur par liste suffit. Une donnée absente peut écarter un événement.') : null),
         h(Section, { title: '3. Choisir la réaction et la fréquence' },
-          choice('delivery', 'Pour chaque événement retenu', {
-            observe: 'Consigner dans le journal uniquement', notify: 'Prévenir la session', digest: 'Résumé quotidien',
-          }, rule.delivery, delivery => update({ delivery })),
+          choice('delivery', 'Pour chaque événement retenu', reactions, rule.delivery, delivery => update({ delivery })),
+          h(Hint, null, 'Réaction choisie · ' + reactions[rule.delivery]),
           rule.delivery === 'digest'
             ? namedField('digest-at', 'Heure du résumé', rule.digestAt ?? '09:00', digestAt => update({ digestAt }), 'HH:MM · Un seul résumé par jour, s’il y a des changements.')
             : rule.delivery === 'notify'
@@ -1945,6 +1962,9 @@ window.__ModuleLoader__.load({
           extra('event', 'Détails de l’événement', detailsOpen, setDetailsOpen, [
             ...[['type', 'Ressource'], ['status', 'État'], ['actor', 'Auteur'], ['labels', 'Étiquettes'],
               ['paths', 'Chemins'], ['tag', 'Tag'], ['assignees', 'Responsables'], ['mentions', 'Mentions']].map(eventField),
+            ...(example.family === 'ci' && example.type === 'job' ? [['title', 'Nom de tâche'], ['stage', 'Étape de CI']].map(eventField) : []),
+            example.family === 'git' ? choice('event-pushKind', 'Type d’envoi à tester', { '': 'Non précisé', ...pushChoices },
+              example.pushKind || '', next => setExample({ ...example, pushKind: next, action: 'pushed' })) : null,
             toggle('event-bot', 'Émis par un robot', example.bot, next => changeExample('bot', next)),
             toggle('event-draft', 'Brouillon', example.draft, next => changeExample('draft', next)),
           ]),
@@ -1958,7 +1978,7 @@ window.__ModuleLoader__.load({
     }
 
     function WatcherForm({ mode = 'edit', idPrefix = 'watcher', value, snapshot, defaults = {}, disabled = false,
-      onChange, onSave, onDiscard, submitLabel = 'Enregistrer', sessionId, targetControl = null, repositoryTarget }) {
+      onChange, onSave, onDiscard, onReload, submitLabel = 'Enregistrer', sessionId, targetControl = null, repositoryTarget }) {
       const [advancedOpen, setAdvancedOpen] = useState(false)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
@@ -2008,7 +2028,7 @@ window.__ModuleLoader__.load({
           restoreSaveBarFocus(focus)
           return result
         } catch (failure) {
-          setError(String((failure && failure.message) || failure || SAVE_FAILURE))
+          setError(failure?.code === 'watcher_changed' ? failure : String((failure && failure.message) || failure || SAVE_FAILURE))
           return false
         } finally {
           busyRef.current = false
@@ -2074,7 +2094,7 @@ window.__ModuleLoader__.load({
         // attendu) devient une aide permanente, reliée au contrôle par aria-describedby.
         // Les champs hours ont leurs propres libellés internes — pas de placeholder dédié.
         return h(Field, { key: spec.key, id, label: spec.label, hint: spec.hint, note: spec.note,
-          help: spec.key === 'repo' ? 'Sur GitHub, indiquez owner/name. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés.'
+          help: spec.key === 'repo' ? 'Sur GitHub, indiquez owner/name. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés. Sur Gitee, indiquez gitee:owner/name.'
             : spec.kind === 'hours' ? undefined : spec.kind === 'number' && placeholderText
             ? 'Valeur par défaut · ' + placeholderText : placeholderText }, control)
       }
@@ -2117,7 +2137,27 @@ window.__ModuleLoader__.load({
             onToggle: () => { if (!busyRef.current && !busy && !disabled) setAdvancedOpen((current) => !current) },
             collapsedContent: collapsedAdvanced, bodyId: idPrefix + '-advanced-body',
           }, h('div', { className: 'dt-disclosure-body' }, advanced))),
-        h(SaveBar, { dirty, busy, error, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel: submitLabel }),
+        h(SaveBar, { dirty, busy, error: error?.message || error, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel: submitLabel,
+          recovery: error?.code === 'watcher_changed' && onReload ? h(ConfirmButton, {
+            label: 'Actualiser la règle', variant: 'outline', size: 'sm', danger: false,
+            confirmLabel: 'Charger la dernière version', title: 'Remplacer votre saisie ?',
+            message: (repositoryTarget?.label ? repositoryTarget.label + '\n' : '') +
+              'Les modifications non enregistrées de ce formulaire seront remplacées par les réglages actuels du serveur.',
+            disabled: disabled || busy, preventDismissOnBusy: true, busyLabel: 'Actualisation…',
+            busyHint: 'Lecture de la dernière règle enregistrée.', error: error.reloadError,
+            onConfirm: async () => {
+              try {
+                await onReload()
+                setError(null)
+                // La commande qui ouvrait le dialogue disparaît après la relecture.
+                setTimeout(() => formRef.current?.querySelector('select')?.focus(), 0)
+                return true
+              } catch (failure) {
+                setError({ code: error.code, message: error.message,
+                  reloadError: failure?.message || 'Relecture impossible. Votre saisie reste ouverte.' })
+                return false
+              }
+            } }) : null }),
         mode === 'create' && !dirty && !busy && !error
           ? h('div', { className: 'dt-actions' }, h(Btn, {
             variant: 'primary', icon: h(Icon, { name: 'plus' }), type: 'submit', onClick: submitFromClick,
@@ -2854,11 +2894,15 @@ window.__ModuleLoader__.load({
 
     const watcherRepoSpec = (watcher) => {
       const prefix = watcher?.provider === 'gitee' || watcher?.provider === 'gitlab' ? watcher.provider + ':' : ''
+      // Un groupe public peut porter exactement le nom d’une instance configurée.
+      if (prefix === 'gitlab:' && (!watcher.host || watcher.host === 'gitlab.com') && watcher.repo?.split('/').length > 2) {
+        return 'gitlab://gitlab.com/' + watcher.repo
+      }
       const host = watcher?.provider === 'gitlab' && watcher?.host ? watcher.host + '/' : ''
       return prefix + host + (watcher?.repo || '')
     }
-    const watcherKeyOf = (watcher) => (watcher?.kind === 'repository' ? 'repo:' : watcher?.kind === 'pr' ? 'pr:' : '') + watcherRepoSpec(watcher) + '#' + (watcher?.sessionId || '')
-    const watcherId = (watcher) => watcher?.id || watcherKeyOf(watcher)
+    const watcherKeyOf = (watcher) => watcher?.id || (watcher?.kind === 'repository' ? 'repo:' : watcher?.kind === 'pr' ? 'pr:' : '') + watcherRepoSpec(watcher) + '#' + (watcher?.sessionId || '')
+    const watcherId = watcherKeyOf
     // Rappeler la destination sans recopier une URL contenant des identifiants.
     function repositoryTarget(input, sessionId, watchers, current) {
       const raw = String(input || '').trim().replace(/\/+$/, '').replace(/\.git$/i, '')
@@ -4969,7 +5013,9 @@ window.__ModuleLoader__.load({
         const scope = rule.preset === 'ci-incidents' ? 'Échecs et retours au vert' : repositoryScope(rule)
         const limited = rule.families.filter(f => coverage[f]?.status !== 'active')
         const recent = status.decisions?.[0]
-        const latest = recent && [recent.title, recent.branch, recent.reason].filter(Boolean).join(' · ')
+        const detail = d => [d.pushKind === 'forced' ? 'Envoi forcé' : '', d.title,
+          d.title === d.branch ? '' : d.branch, d.commits?.join(', '), d.reason].filter(Boolean).join(' · ')
+        const latest = recent && detail(recent)
         return h('div', { className: 'dt-ticket-note' },
           h('div', null, [scope, rule.branches?.join(', '), rule.delivery === 'digest' ? 'Résumé à ' + rule.digestAt : rule.delivery === 'notify' ? 'Prévenir la session' : 'Journal uniquement', rule.timeZone].filter(Boolean).join(' · ')),
           status.uncertain ? h('div', { role: 'alert' }, 'Envoi interrompu. Consultez le dernier message de la session.') : null,
@@ -4989,7 +5035,7 @@ window.__ModuleLoader__.load({
                 onClick: () => exportRepository(w) }, 'Copier la règle en JSON')),
             ...rule.families.map(f => h('div', { key: f },
               [REPOSITORY_FAMILIES[f], stateNames[coverage[f]?.status] || 'À vérifier', coverage[f]?.reason].filter(Boolean).join(' · '))),
-            ...(status.decisions || []).map(d => h('div', { key: d.id }, [ageText(d.at), REPOSITORY_FAMILIES[d.family], d.title, d.reason].filter(Boolean).join(' · ')))))
+            ...(status.decisions || []).map(d => h('div', { key: d.id }, [ageText(d.at), REPOSITORY_FAMILIES[d.family], detail(d)].filter(Boolean).join(' · ')))))
       }
       const row = (watcher) => {
         // Dans React, key identifie le composant et ne fait pas partie de ses propriétés.
@@ -5130,6 +5176,16 @@ window.__ModuleLoader__.load({
             submitLabel: 'Enregistrer',
             onChange: (name, next) => setField({ ...draft, [name]: next }),
             onSave: () => saveEdit(watcher),
+            onReload: async () => {
+              const refreshed = await load(true)
+              const current = refreshed?.watchers?.find(w => watcherKeyOf(w) === key)
+              if (!current || current.createdAt !== (editSnapshotRef.current?.createdAt || watcher.createdAt)) {
+                throw new Error('Cette veille a changé ou n’est plus disponible. Votre saisie reste ouverte.')
+              }
+              applyWatcherEditor(current, key)
+              setNotice(null)
+              clearToast()
+            },
             onDiscard: (snapshot) => {
               setDraft({ ...snapshot })
               touchedRef.current = new Set()
@@ -5698,7 +5754,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dt-rows' }, ...summarizeByRepo(visible).map((group) => h('div', { key: 'repo-' + group.repo, className: 'dt-row' },
           h('div', { className: 'dt-row-main' },
             h('div', { className: 'dt-row-title' },
-              h(StateDot, { state: group.errors > 0 ? 'error' : group.silentWakes >= 2 ? 'warning' : 'done' }),
+              h(StateDot, { state: group.errors > 0 ? 'error' : !group.enabled ? 'idle' : group.silentWakes >= 2 ? 'warning' : 'done' }),
               h('button', {
                 className: 'dt-textlink dt-row-name',
                 type: 'button',

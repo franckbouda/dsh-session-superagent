@@ -39,7 +39,7 @@ if (hasPnpm && packed.status !== 0 && /(?:unknown|unexpected|unsupported).*(?:--
 }
 
 // Seules ces deux commandes documentées font partie de la livraison.
-const commands = new Set(['scripts/migrer-etat.mjs', 'scripts/webhooks.mjs'])
+const commands = new Set(['scripts/migrer-etat.mjs', 'scripts/rapprocher-envoi.mjs', 'scripts/webhooks.mjs'])
 const required = [
   ...commands,
   'lib/index.js', 'lib/watch.js', 'lib/gh-format.js', 'lib/gitee.js', 'lib/redact.js', 'lib/body.js',

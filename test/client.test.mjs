@@ -433,7 +433,7 @@ test('Panneau des suivis : chaque rangée a un bouton « Modifier » (après ouv
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
   assert.ok(labels.includes('Vérifier maintenant') && labels.includes('Suspendre'), 'Les actions en ligne sont toujours là : ' + labels.join('|'))
   // Ouverture de l’édition : sauvegarder/abandonner apparaissent quand editing === id
-  const editing = walk(render(desk, deskQueue(snapshot, 'a/b#session-a/b', { intervalSec: '60', labels: '', activeHours: '', isolated: false })))
+  const editing = walk(render(desk, deskQueue(snapshot, snapshot.body.watchers[0].id, { intervalSec: '60', labels: '', activeHours: '', isolated: false })))
   const editingLabels = editing.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
   assert.ok(editingLabels.includes('Enregistrer'), 'En édition, sauvegarder doit être là : ' + editingLabels.join('|'))
@@ -2172,7 +2172,7 @@ test('Le repo du corps de sauvegarde doit être résolu tel quel par parseRepoSp
     // doit être envoyé inconditionnellement ; or il ne se rend pas en état d’édition, touchedRef ne le contient jamais.
     assert.deepEqual(body, {
       id,
-      repo: (provider === 'github' ? '' : provider + ':') + repo,
+      repo: (provider === 'github' ? '' : provider === 'gitlab' ? 'gitlab://gitlab.com/' : 'gitee:') + repo,
       sessionId,
       watchKind: 'issue',
       intervalSec: 600,
@@ -3898,7 +3898,7 @@ test('Panneau PR : à l’ouverture d’un watcher de type PR existant, les quat
   const { registrations, render } = loadClient()
   const desk = registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
   const item = watcher('a/b', {
-    id: 'a/b#session-a/b', kind: 'pr', audit: true, adversarialAudit: false, auditMode: 'inline',
+    id: 'pr:a/b#session-a/b', kind: 'pr', audit: true, adversarialAudit: false, auditMode: 'inline',
   })
   const snapshot = {
     loading: false, error: null,
