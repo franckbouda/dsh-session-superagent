@@ -62,10 +62,13 @@ test('modular-outbox-host : commit adapté à true/{ok:true}/merged et false/{ok
   const expected = createOutboxState({ revision: 4 })
   const next = createOutboxState({ revision: 5, outbox: [record('one')] })
   const successes = [true, { ok: true }, { modularVersion: 5 }]
-  const conflicts = [false, { ok: false }, {
-    modularVersion: 6,
-    writeError: { code: 'MODULAR_CAS_CONFLICT', message: 'modular state CAS conflict' },
-  }]
+  const conflicts = [
+    false, { ok: false },
+    { modularVersion: 6, writeError: { code: 'MODULAR_CAS_CONFLICT', message: 'modular state CAS conflict' } },
+    { writeError: { code: 'MODULAR_CAS_CONFLICT' } },
+    { writeError: { message: 'modular state CAS conflict' } },
+    { writeError: { message: 'Conflit CAS dans la boîte d’envoi à la révision 4.' } },
+  ]
 
   for (const receipt of [...successes, ...conflicts]) {
     let expectedVersion = null
@@ -156,7 +159,7 @@ test('modular-outbox-host : le backoff d’échec de flush préserve le FIFO du 
   assert.equal(first.sent, 1)
   assert.equal(first.failed, 1)
   assert.deepEqual(sentCalls, ['a1', 'b1'], 'Le backoff de a1 bloque a2, mais pas b1')
-  assert.match(first.results[0].error, /not acknowledged/)
+  assert.equal(first.results[0].error, 'L’envoi n’a pas été confirmé.')
   assert.equal(first.results[1].receipt.cursor, 'post:b1')
   assert.equal(first.results[1].receipt.executor.receipt, 'executor:b1')
   assert.equal(first.nextAt, later(1000))

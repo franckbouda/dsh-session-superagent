@@ -7015,9 +7015,9 @@ test('Hub trois colonnes : pas dans le volet droit de session (314 px ne suffise
 // Affirmation directement sur le texte CSS dans le source, sans dépendre du rendu.
 test('Hub trois colonnes : trois colonnes par défaut, deux à 900 px, une à 560 px (container query, pas de JS)', () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'client.js'), 'utf8')
-  const start = src.indexOf('/* Hub three-column layout')
+  const start = src.indexOf('/* Hub à trois colonnes')
   assert.ok(start > 0, 'Le segment CSS des trois colonnes est introuvable')
-  const end = src.indexOf('/* Panel layout and local UI controls', start)
+  const end = src.indexOf('/* Mise en page du panneau et commandes locales', start)
   const css = src.slice(start, end === -1 ? src.length : end)
 
   // Trois colonnes par défaut

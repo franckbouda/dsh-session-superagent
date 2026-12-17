@@ -102,8 +102,8 @@ test('Ticket : open peut passer directement à end ; waiting peut être réaffec
 
 test('Ticket : seul un resume humain explicite peut rouvrir ended, en vidant l’affectation et en conservant tout l’historique', () => {
   const ended = end(wait(assignedTicket(), { at: T2 }), { at: T3, reason: 'done' })
-  assert.throws(() => resume(ended, { at: T4 }), /human/)
-  assert.throws(() => resume(ended, { actor: 'system', at: T4 }), /human/)
+  assert.throws(() => resume(ended, { at: T4 }), /actor soit explicitement défini sur human/)
+  assert.throws(() => resume(ended, { actor: 'system', at: T4 }), /actor soit explicitement défini sur human/)
 
   const resumed = resume(ended, { actor: 'human', at: T4, detail: 'continue manually' })
   assert.equal(resumed.status, 'open')
@@ -118,15 +118,15 @@ test('Ticket : seul un resume humain explicite peut rouvrir ended, en vidant l�
   assert.deepEqual(resumed.history.at(-1), { at: T4, type: 'resumed', detail: 'continue manually' })
   assert.equal(ended.status, 'ended')
   assert.equal(ended.history.length, 4)
-  assert.throws(() => resume(resumed, { actor: 'human' }), /ended status/)
+  assert.throws(() => resume(resumed, { actor: 'human' }), /La reprise exige le statut ended\. Le ticket a le statut open/)
 })
 
 test('Ticket : les transitions invalides sont refusées ; un état terminal ne peut pas être rouvert en douce par assign/wait', () => {
   const open = openTicket()
-  assert.throws(() => wait(open, { at: T1 }), /assigned status/)
+  assert.throws(() => wait(open, { at: T1 }), /La mise en attente exige le statut assigned\. Le ticket a le statut open/)
   const ended = end(assignedTicket(), { at: T2 })
-  assert.throws(() => assign(ended, { ...ASSIGNMENT, at: T3 }), /human resume/)
-  assert.throws(() => wait(ended, { at: T3 }), /assigned status/)
+  assert.throws(() => assign(ended, { ...ASSIGNMENT, at: T3 }), /Une reprise manuelle est nécessaire/)
+  assert.throws(() => wait(ended, { at: T3 }), /La mise en attente exige le statut assigned\. Le ticket a le statut ended/)
 })
 
 test('Ticket : la rejouaison d’un eventId n’ajoute pas deux fois l’historique ; un ancien événement tardif n’écrase pas le nouvel état', () => {
@@ -138,7 +138,7 @@ test('Ticket : la rejouaison d’un eventId n’ajoute pas deux fois l’histori
   assert.equal(replayedAssign.history.length, 3)
   assert.equal(wait(waiting, { at: T3, eventId: 'wait-1' }), waiting)
   assert.deepEqual(history(waiting).map((event) => event.eventId), ['create-1', 'assign-1', 'wait-1'])
-  assert.throws(() => end(waiting, { at: T3, eventId: 'wait-1' }), /already consumed as waiting/)
+  assert.throws(() => end(waiting, { at: T3, eventId: 'wait-1' }), /eventId « wait-1 » a déjà servi pour un événement de type waiting/)
 })
 
 test('Ticket : les commandes à contenu identique sans eventId et le end répété sont aussi idempotents', () => {
@@ -242,12 +242,12 @@ test('resume : tout actor système est refusé ; seul human peut rouvrir un Tick
   for (const actor of ['system', 'agent', 'executor', 'worker', 'automation', '']) {
     assert.throws(
       () => resume(ended, { actor, at: '2026-12-04T01:00:00Z' }),
-      /explicit actor: human/,
+      /actor soit explicitement défini sur human/,
       'L’actor non humain « ' + actor + ' » doit être refusé, sinon le système peut rouvrir un Ticket tout seul',
     )
   }
   // Cas négatif : un actor manquant doit aussi être refusé (pas de passage par défaut)
-  assert.throws(() => resume(ended, { at: '2026-12-04T01:00:00Z' }), /explicit actor: human/,
+  assert.throws(() => resume(ended, { at: '2026-12-04T01:00:00Z' }), /actor soit explicitement défini sur human/,
     'Un actor manquant doit être refusé, on ne peut pas le prendre pour human par défaut')
   // Cas positif : human peut
   const back = resume(ended, { actor: 'human', at: '2026-12-04T01:00:00Z' })
@@ -259,12 +259,12 @@ test('resume : un état non ended ne peut pas être repris (pas de saut par-dess
   const { create, end, resume } = await import('../lib/rooms/ticket-state.js')
   const base = create({ id: 't2', source: 'github', threadKey: 'o/r#2', title: 'y' })
   assert.throws(() => resume(base, { actor: 'human', at: '2026-12-04T01:00:00Z' }),
-    /ended status is required/, 'Seul ended peut être repris')
+    /La reprise exige le statut ended\. Le ticket a le statut open/, 'Seul ended peut être repris')
   const ended = end(base, { actor: 'human', at: '2026-12-04T00:00:00Z', reason: 'done' })
   const back = resume(ended, { actor: 'human', at: '2026-12-04T01:00:00Z' })
   // Après la réouverture, un resume devrait encore exiger ended — pas deux réouvertures d’affilée
   assert.throws(() => resume(back, { actor: 'human', at: '2026-12-04T02:00:00Z' }),
-    /ended status is required/, 'Un Ticket déjà rouvert ne peut pas être repris une seconde fois')
+    /La reprise exige le statut ended\. Le ticket a le statut open/, 'Un Ticket déjà rouvert ne peut pas être repris une seconde fois')
 })
 
 // Issue 147 : le titre de la forge voyage avec le ticket — transmis à la création,

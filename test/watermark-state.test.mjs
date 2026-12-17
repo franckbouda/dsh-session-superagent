@@ -44,7 +44,7 @@ test('Salle d’état : deliver n’écrit que la ligne cible, préserve les aut
   assert.deepEqual(state.obs['issue:7'].delivered, { cursor: 'a', round: 3, at: AT })
   assert.equal(state.obs['issue:7'].retries, 1)
   assert.equal(state.round, 3)
-  assert.throws(() => deliver(state, 'issue:7', 'a', { round: 3 }), /round/)
+  assert.throws(() => deliver(state, 'issue:7', 'a', { round: 3 }), /round doit être strictement supérieur à 3/)
 })
 
 test('Salle d’état : les repassements du même cursor additionnent les essais ; un nouveau contenu recommence le compte', () => {
@@ -136,7 +136,10 @@ test('Salle d’état : la migration v1 seen/pending/acked préserve le sens, es
   assert.equal(migrated.obs['issue:7'].retries, 2)
   assert.equal(legacy.watermarkVersion, undefined)
   assert.equal(migrateV1Watermark(migrated), migrated)
-  assert.throws(() => migrateV1Watermark({ watermarkVersion: WATERMARK_V2 + 1 }), /newer/)
+  const future = { watermarkVersion: WATERMARK_V2 + 1 }
+  const message = `La version watermarkVersion ${future.watermarkVersion} est incompatible avec la version prise en charge (${WATERMARK_V2}).`
+  assert.throws(() => migrateV1Watermark(future), { message })
+  assert.throws(() => observe(future, 'issue:7', 'a'), { message })
 })
 
 test('Salle d’état : le premier observe v2 d’une ligne legacy aligne le cursor courant, sans perdre l’ancien pending', () => {

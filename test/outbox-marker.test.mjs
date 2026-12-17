@@ -17,7 +17,7 @@ test('Outbox marker : dédoublonnage récupérable sans polluer le corps visible
   assert.ok(body.startsWith('Traitement terminé\n\n<!--'))
   assert.equal(mod.__test.hasOutboxMarker(body, 'outbox:abc_1-2'), true)
   assert.equal(mod.__test.hasOutboxMarker('Autre commentaire', 'outbox:abc_1-2'), false)
-  assert.throws(() => mod.__test.outboxMarker('///'), /required/)
+  assert.throws(() => mod.__test.outboxMarker('///'), /Identifiant du marqueur d’envoi requis/)
 })
 
 test('Outbox marker distant : le dédoublonnage renvoie found ; l’échec de lecture échoue explicitement', async () => {

@@ -47,11 +47,11 @@ test('i18n : paramètres manquants, null/undefined et propriétés héritées l�
     assert.deepEqual(error.missing, ['repo', 'goal', 'extra'])
     assert.equal(error.key, 'wake')
     assert.equal(error.language, 'zh')
-    assert.match(error.message, /repo, goal, extra/)
+    assert.equal(error.message, 'Variables manquantes dans le modèle « wake » (repo, goal, extra).')
     return true
   })
   assert.throws(() => interpolate('{value}', { value: null }), MissingTemplateVariableError)
-  assert.throws(() => interpolate('{value}', []), /object/)
+  assert.throws(() => interpolate('{value}', []), /valeurs du modèle doivent être fournies dans un objet/)
 })
 
 test('i18n : les quatre modèles par défaut résolvent toutes les variables et l’ancien code zh donne le français', () => {
@@ -105,6 +105,7 @@ test('i18n : normalisation des étiquettes de langue (fr compris), requête inco
   assert.throws(() => strict.t('hello', {}, 'en'), (error) => {
     assert.ok(error instanceof TemplateNotFoundError)
     assert.deepEqual(error.languages, ['en'])
+    assert.equal(error.message, 'Modèle « hello » introuvable après vérification (en).')
     return true
   })
 })
@@ -129,6 +130,7 @@ test('i18n : les modèles remplacés subissent aussi la vérification stricte de
   assert.throws(() => translator.t('wake', { repo: 'o/r', items: '#1' }), (error) => {
     assert.ok(error instanceof MissingTemplateVariableError)
     assert.deepEqual(error.missing, ['goal'])
+    assert.equal(error.message, 'Variable manquante dans le modèle « wake » (goal).')
     assert.equal(error.key, 'wake')
     assert.equal(error.language, 'fr')
     return true
@@ -158,16 +160,17 @@ test('i18n : fr avec clé manquante retombe sur en ; un modèle fr avec paramèt
   assert.throws(() => translator.t('absent', {}, 'fr'), (error) => {
     assert.ok(error instanceof TemplateNotFoundError)
     assert.deepEqual(error.languages, ['fr', 'en'])
+    assert.equal(error.message, 'Modèle « absent » introuvable après vérification (fr, en).')
     return true
   })
 })
 
 test('i18n : catalogue invalide, texte vide et langue inconnue du catalogue sont tous refusés', () => {
-  assert.throws(() => createI18n([]), /object/)
-  assert.throws(() => createI18n({ de: { hello: 'Hallo' } }), /language/)
+  assert.throws(() => createI18n([]), /catalogues de traduction doivent être fournis dans un objet/)
+  assert.throws(() => createI18n({ de: { hello: 'Hallo' } }), /langue « de » n’est pas prise en charge pour le catalogue\. Choisissez parmi zh, en, fr/)
   assert.equal(createI18n({ fr: { hello: 'bonjour' } }).t('hello', {}, 'fr'), 'bonjour')
-  assert.throws(() => createI18n({ zh: [] }), /object/)
-  assert.throws(() => createI18n({ zh: { hello: '' } }), /non-empty/)
-  assert.throws(() => createI18n({ zh: { '': 'bad' } }), /key/)
-  assert.throws(() => createI18n({ fr: { hello: 'Bonjour' } }).t('hello', null), /object/)
+  assert.throws(() => createI18n({ zh: [] }), /catalogs\.zh doit être un objet/)
+  assert.throws(() => createI18n({ zh: { hello: '' } }), /modèle zh\.hello doit être une chaîne de caractères non vide/)
+  assert.throws(() => createI18n({ zh: { '': 'bad' } }), /clé du modèle doit être une chaîne de caractères non vide/)
+  assert.throws(() => createI18n({ fr: { hello: 'Bonjour' } }).t('hello', null), /valeurs du modèle doivent être fournies dans un objet/)
 })

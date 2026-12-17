@@ -55,10 +55,10 @@ test('Salle d’abonnement : un Thread actif ne doit pas être détourné en sil
   const state = subscribed()
   assert.throws(() => subscribe(state, {
     threadKey: THREAD, ticketId: 'ticket:other', sessionId: SESSION,
-  }), /unsubscribe before rebinding/)
+  }), /Annulez cet abonnement avant de réaffecter le fil/)
   assert.throws(() => subscribe(state, {
     threadKey: THREAD, ticketId: TICKET, sessionId: 'session-b',
-  }), /unsubscribe before rebinding/)
+  }), /Annulez cet abonnement avant de réaffecter le fil/)
   assert.equal(state.subscriptions[THREAD].ticketId, TICKET)
   assert.equal(state.subscriptions[THREAD].sessionId, SESSION)
 })
@@ -112,9 +112,9 @@ test('Salle d’abonnement : syncTicketState synchronise ended/endReason ; idemp
   assert.equal(resumed.subscriptions[THREAD].ticketStatus, 'assigned')
   assert.equal(resumed.subscriptions[THREAD].endReason, null)
   assert.equal(open.subscriptions[THREAD].ticketStatus, 'open', 'L’instantané historique ne doit pas être modifié par les synchronisations suivantes')
-  assert.throws(() => syncTicketState(open, 'missing', { status: 'ended' }), /unknown thread/)
-  assert.throws(() => syncTicketState(open, THREAD, {}), /status is required/)
-  assert.throws(() => syncTicketState(open, THREAD, { status: 'deleted' }), /unsupported ticketStatus/)
+  assert.throws(() => syncTicketState(open, 'missing', { status: 'ended' }), /fil inconnu « missing »/)
+  assert.throws(() => syncTicketState(open, THREAD, {}), /status est obligatoire/)
+  assert.throws(() => syncTicketState(open, THREAD, { status: 'deleted' }), /Valeur « deleted » non prise en charge pour ticketStatus/)
 })
 
 test('Salle d’abonnement : les événements suivants en open/assigned/waiting sont livrés au Ticket/session d’origine', () => {
@@ -290,14 +290,17 @@ test('Salle d’abonnement : les branches de routage parallèles ne modifient pa
 })
 
 test('Salle d’abonnement : champs requis, statuts invalides et statuts de Ticket invalides lègent explicitement', () => {
-  assert.throws(() => subscribe(createThreadSubscriptionState(), {}), /threadKey is required/)
+  assert.throws(() => subscribe(createThreadSubscriptionState(), {}), /threadKey est obligatoire/)
   assert.throws(() => subscribe(createThreadSubscriptionState(), {
     threadKey: THREAD, ticketId: TICKET,
-  }), /sessionId is required/)
-  assert.throws(() => subscribed({ ticketStatus: 'closed' }), /unsupported ticketStatus/)
-  assert.throws(() => subscribed({ ticketStatus: 'ended', endReason: '' }), /endReason is required/)
-  assert.throws(() => routeThreadEvent(subscribed(), event('')), /event.id is required/)
-  assert.throws(() => routeThreadEvent(subscribed(), { id: 'missing-thread' }), /event.threadKey is required/)
-  assert.throws(() => routeThreadEvent(subscribed(), null), /event must be an object/)
-  assert.throws(() => createThreadSubscriptionState({ threadSubscriptionVersion: 2 }), /newer than supported/)
+  }), /sessionId est obligatoire/)
+  assert.throws(() => subscribed({ ticketStatus: 'closed' }), /Valeur « closed » non prise en charge pour ticketStatus/)
+  assert.throws(() => subscribed({ ticketStatus: 'ended', endReason: '' }), /endReason est obligatoire/)
+  assert.throws(() => routeThreadEvent(subscribed(), event('')), /event\.id est obligatoire/)
+  assert.throws(() => routeThreadEvent(subscribed(), { id: 'missing-thread' }), /event\.threadKey est obligatoire/)
+  assert.throws(() => routeThreadEvent(subscribed(), null), /L’événement \(event\) doit être un objet/)
+  const version = THREAD_SUBSCRIPTION_VERSION + 1
+  assert.throws(() => createThreadSubscriptionState({ threadSubscriptionVersion: version }), {
+    message: `La version threadSubscriptionVersion ${version} est incompatible avec la version prise en charge (${THREAD_SUBSCRIPTION_VERSION}).`,
+  })
 })

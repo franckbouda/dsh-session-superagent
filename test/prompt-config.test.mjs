@@ -81,14 +81,15 @@ test('Salle des consignes : l’objet par défaut est gelé ; une action de reco
 })
 
 test('Salle des consignes : clés inconnues, langues inconnues, modèles vides et entrées non-objets sont tous explicitement refusés', () => {
-  assert.throws(() => createPromptConfig({ de: { wake: 'bonjour' } }), /language/)
-  assert.throws(() => createPromptConfig({ zh: { orchestrator: 'bad' } }), /unknown prompt/)
-  assert.throws(() => createPromptConfig({ zh: { wake: '  ' } }), /non-empty/)
-  assert.throws(() => createPromptConfig([]), /object/)
-  assert.throws(() => createPromptConfig({ zh: [] }), /object/)
-  assert.throws(() => setPromptOverride(createPromptConfig(), 'worker', 'zh', 'bad'), /unknown prompt/)
-  assert.throws(() => setPromptOverride(createPromptConfig(), 'wake', 'de', 'bad'), /language/)
-  assert.throws(() => clearPromptOverride(createPromptConfig(), 'wake', 'de'), /language/)
+  const langueInconnue = /langue « de » n’est pas prise en charge pour les instructions\. Choisissez parmi zh, en, fr/
+  assert.throws(() => createPromptConfig({ de: { wake: 'bonjour' } }), langueInconnue)
+  assert.throws(() => createPromptConfig({ zh: { orchestrator: 'bad' } }), /Modèle d’instructions inconnu « orchestrator »/)
+  assert.throws(() => createPromptConfig({ zh: { wake: '  ' } }), /modèle d’instructions zh\.wake doit être une chaîne de caractères non vide/)
+  assert.throws(() => createPromptConfig([]), /modèles d’instructions personnalisés doivent être fournis dans un objet/)
+  assert.throws(() => createPromptConfig({ zh: [] }), /overrides\.zh des modèles d’instructions doit être un objet/)
+  assert.throws(() => setPromptOverride(createPromptConfig(), 'worker', 'zh', 'bad'), /Modèle d’instructions inconnu « worker »/)
+  assert.throws(() => setPromptOverride(createPromptConfig(), 'wake', 'de', 'bad'), langueInconnue)
+  assert.throws(() => clearPromptOverride(createPromptConfig(), 'wake', 'de'), langueInconnue)
 })
 
 test('Salle des consignes : le répertoire fr est complet, avec recouvrement partiel, pose et suppression', () => {

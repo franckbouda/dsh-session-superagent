@@ -102,7 +102,7 @@ test('Fournisseur de données : la liste GitHub réutilise --include/ETag, analy
   assert.equal(checks.every((check) => check.ok), true)
 })
 
-test('Fournisseur de données : les échecs GitHub sont débarrassés des secrets, aucun identifiant ne remonte au modèle', async () => {
+test('Fournisseur de données : les erreurs GitHub masquent les secrets et signalent les réponses invalides en français', async () => {
   const token = 'ghp_12345678901234567890'
   const provider = createGithubProvider({
     run: async () => ({ code: 1, stdout: '', stderr: `Authorization: token ${token}` }),
@@ -111,6 +111,15 @@ test('Fournisseur de données : les échecs GitHub sont débarrassés des secret
   assert.equal(out.ok, false)
   assert.equal(out.error.includes(token), false)
   assert.ok(out.error.includes('***'))
+
+  const invalid = createGithubProvider({ run: async () => ({ code: 0, stdout: '{' }) })
+  assert.equal((await invalid.list({ repo: 'o/r' })).error, 'La réponse ne contient pas de JSON valide.')
+  const readback = await invalid.acknowledge({ repo: 'o/r', number: 1, readOnly: true })
+  assert.deepEqual(readback, {
+    ok: false, stage: 'readback', error: 'La relecture du ticket après acquittement a renvoyé un JSON invalide.',
+  })
+  const malformed = createGithubProvider({ run: async () => ({ code: 0, stdout: '{}' }) })
+  assert.equal((await malformed.list({ repo: 'o/r' })).error, 'La réponse de GitHub doit être un tableau JSON.')
 })
 
 test('Fournisseur de données : la liste Gitee réutilise la normalisation existante et préserve les numéros d’issue en chaîne', async () => {

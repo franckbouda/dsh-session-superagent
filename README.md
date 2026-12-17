@@ -214,7 +214,7 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 ## Vérification
 
-La suite du projet comporte 2248 tests unitaires.
+La suite du projet comporte 2249 tests unitaires.
 
 <a name="controle-dattribution-des-contributions"></a>
 

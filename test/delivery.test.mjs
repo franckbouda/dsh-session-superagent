@@ -42,6 +42,7 @@ test('Salle de livraison : ok:false / busy / throw ne confirment jamais delivere
     assert.equal(out.state, state)
     assert.equal(out.state.obs['issue:1'].delivered, null)
     assert.equal(out.status, reply && reply.busy ? 'busy' : 'failed')
+    assert.equal(out.error, reply instanceof Error ? 'send failed' : 'La livraison n’a pas été confirmée.')
   }
 })
 
@@ -78,7 +79,7 @@ test('Salle de livraison : un ack sans post-cursor est un échec ; il ne faut pa
     state, items: [rec('issue:7', 'old')], acknowledge: async () => ({ ok: true }),
   })
   assert.equal(out.results[0].ok, false)
-  assert.match(out.results[0].error, /cursor/)
+  assert.equal(out.results[0].error, 'Le reçu doit indiquer la valeur de cursor après traitement.')
   assert.equal(out.state, state)
   assert.equal(out.state.obs['issue:7'].handled, null)
 })
@@ -96,4 +97,5 @@ test('Salle de livraison : chaque ack se règle indépendamment ; un échec n’
   assert.equal(out.state.obs['issue:7'].handled.cursor, 'acked-a')
   assert.equal(out.state.obs['issue:8'].handled, null)
   assert.deepEqual(out.results.map((result) => result.ok), [true, false])
+  assert.equal(out.results[1].error, 'network')
 })

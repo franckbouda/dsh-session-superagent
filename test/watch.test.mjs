@@ -1668,6 +1668,22 @@ test('id=__proto__ ne doit pas polluer le prototype (T19 : une seule requête mo
   assert.equal(state.watchers['a#b'].enabled, true, 'les entrées normales ne doivent pas être touchées')
 })
 
+test('Un réveil différé par une session dédiée occupée conserve ses repères dans les deux langues', async () => {
+  const { planWakeSettlement } = await import('../lib/watch.js')
+  const entry = { history: [], cursor: 'v1' }
+  for (const reason of ['Session dédiée occupée · thinking', 'worker busy: thinking']) {
+    const report = planWakeSettlement(entry, { ok: false, reason, fresh: [{ number: 42 }] })
+    assert.equal(report.bumpBackoff, false)
+    assert.equal(report.commitEtag, false)
+    assert.equal(report.advanceWatermark, false)
+    assert.match(report.lastDeferred, /occupée/)
+    assert.equal(report.error, null)
+  }
+  const failure = planWakeSettlement(entry, { ok: false, reason: 'Session dédiée introuvable' })
+  assert.equal(failure.bumpBackoff, true)
+  assert.match(failure.error, /introuvable/)
+})
+
 test('quand la session est occupée, **ne pas** avancer le watermark (T20 : sinon le 304 du cycle suivant ferait taire ce commentaire pour toujours)', async () => {
   const { planWakeSettlement } = await import('./fixtures/legacy-plan.mjs')
   const entry = { seen: { 1: 'x' }, wakeTimes: [], history: [], silentWakes: 0, cursor: 'c0' }
@@ -3944,7 +3960,7 @@ test('writeState : writeError ne doit pas être sérialisé dans le fichier d’
 // pendant que toute la boucle d’événements de l’hôte est entièrement gelée.
 //
 // budget total ramené à 3 s : largement suffisant pour la concurrence normale (millisecondes) ; si vraiment on ne l’obtient pas, échec rapide,
-// et le catch de writeState journalise `state write lock timed out` dans writeError, pour que le niveau supérieur le voie.
+// et le catch de writeState journalise le dépassement du délai de verrouillage dans writeError, pour que le niveau supérieur le voie.
 test('verrou d’écriture d’état : en verrou vivant (live-lock), échec rapide et rapport honnête ; pas de demi-minute de gel', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync, mkdirSync } = await import('node:fs')
@@ -3966,7 +3982,7 @@ test('verrou d’écriture d’état : en verrou vivant (live-lock), échec rapi
   assert.ok(ms < 8000, 'le verrou vivant doit échouer rapidement ; temps réel ' + ms + 'ms (l’ancienne version ~35600 ms)')
   // l’échec doit être visible : writeError doit être dans la valeur de retour ; pas de fausse réussite
   assert.ok(merged && merged.writeError, 'le timeout du verrou doit être journalisé dans writeError, sinon le niveau supérieur croit que l’écriture a réussi')
-  assert.ok(String(merged.writeError.message).includes('lock timed out'),
+  assert.ok(String(merged.writeError.message).includes('verrou d’écriture dépassé'),
     'le message d’erreur doit dire clairement qu’il s’agit d’un timeout de verrou : ' + String(merged.writeError.message))
 })
 

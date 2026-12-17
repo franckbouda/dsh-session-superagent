@@ -4,6 +4,8 @@
 
 Version en préparation, non publiée.
 
+- Les diagnostics de session et d’envoi sont en français. Le traitement des écritures concurrentes utilise le code du conflit, indépendamment du message affiché. Une seule alerte signale la modification concurrente dans le formulaire.
+
 - Les événements de tickets, de commentaires et de contributions ne reviennent plus comme activité générale après exclusion. Les notes de commit publiques fournies par le journal GitLab sont rapprochées du relais.
 - Le formulaire distingue les projets homonymes de GitLab.com et des instances privées. Après un conflit, il permet de recharger la règle en confirmant le remplacement de la saisie.
 - Le suivi accepte les priorités, les noms de tâches, les étapes de CI et les exceptions nominatives pour les robots. Il distingue les envois forcés lorsque la forge l’indique.

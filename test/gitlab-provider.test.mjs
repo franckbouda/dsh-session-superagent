@@ -845,7 +845,7 @@ test('watch_pr_ack distingue le diagnostic français d’une erreur brute renvoy
   }
 })
 
-// Real tool and adapters, with an isolated state directory and an in-memory HTTP transport.
+// Utiliser l’outil et les adaptateurs réels avec un répertoire d’état isolé et un transport HTTP en mémoire.
 const sentinelGitlab = 'fixture-gitlab-only'
 const sentinelGitee = 'fixture-gitee-only'
 const bothForgeTokens = { gitlabToken: sentinelGitlab, giteeToken: sentinelGitee }

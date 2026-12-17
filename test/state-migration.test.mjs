@@ -21,8 +21,8 @@ test('La version courante n’est pas migrée deux fois ; les versions futures e
   const result = migrateState(current)
   assert.equal(result.changed, false)
   assert.equal(result.state, current)
-  assert.throws(() => migrateState({ schemaVersion: CURRENT_STATE_SCHEMA + 1 }), /newer than supported/)
-  assert.throws(() => migrateState({ schemaVersion: 'abc' }), /invalid state schemaVersion/)
+  assert.throws(() => migrateState({ schemaVersion: CURRENT_STATE_SCHEMA + 1 }), /plus récente que la version prise en charge/)
+  assert.throws(() => migrateState({ schemaVersion: 'abc' }), /Version du schéma d’état invalide · abc/)
 })
 
 test('La version courante complète aussi les champs des watchers (chemin principal après une modification manuelle de watchers.json)', () => {

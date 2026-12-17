@@ -47,7 +47,9 @@ test('executor-host : crée une session worker indépendante et réutilise le pr
   await executor.prompt({ ticket, prompt: 'continue', messageId: 'outbox:abc' })
   assert.equal(calls.at(-1)[0], 'followup')
   assert.equal(calls.at(-1)[1].id, 'outbox:abc')
-  assert.equal((await executor.prompt({ ticket, prompt: 'busy probe' })).busy, true)
+  const busy = await executor.prompt({ ticket, prompt: 'busy probe' })
+  assert.equal(busy.busy, true)
+  assert.equal(busy.error, 'Session dédiée occupée · running')
   assert.deepEqual(await executor.status({ ticket }), { sessionId: started.sessionId, status: 'assigned', hostStatus: 'running' })
   await executor.stop({ ticket, reason: 'done' })
   assert.equal(calls.at(-1)[0], 'cancel')
@@ -57,8 +59,11 @@ test('executor-host : capacités manquantes et workdir relatif échouent explici
   await assert.rejects(createDshExecutor({}).start({ ticket: { id: 't' }, assignment: { workdir: '/tmp/t' } }), /sessionController/)
   await assert.rejects(
     createDshExecutor({ sessionController: {}, workspaceRegistry: {} }).start({ ticket: { id: 't' }, assignment: { workdir: 'relative/t' } }),
-    /absolute/,
+    /workdir\) doit être un chemin absolu/,
   )
+  const executor = createDshExecutor({ sessionController: { resolveAgent: async () => ({ agent: { status: 'idle' } }) } })
+  await assert.rejects(executor.prompt({ ticket: { id: 't' }, prompt: 'Suite' }), /Aucune méthode d’envoi vers la session dédiée n’est disponible \(followup, steer, inbox\)/)
+  await assert.rejects(executor.stop({ ticket: { id: 't' } }), /La session dédiée ne propose pas de méthode d’annulation \(cancel\)/)
   assert.equal(workerSessionId('ticket:x'), 'worker-ticket:x')
 })
 

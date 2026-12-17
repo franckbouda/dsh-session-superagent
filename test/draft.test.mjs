@@ -71,7 +71,7 @@ test('Brouillon : un patch superficiel préserve les autres champs et remplace l
   assert.equal(edited.value.goal, 'Traiter seulement les issues')
   assert.deepEqual(edited.value.filters, { labels: ['issue'] })
   assert.equal(edited.base.filters.skipDrafts, true)
-  assert.throws(() => editDraft(createDraft([]), {}, { merge: true }), /merge editing/)
+  assert.throws(() => editDraft(createDraft([]), {}, { merge: true }), /La fusion exige que le contenu du brouillon et les modifications soient des objets/)
 })
 
 test('Brouillon : après reprise d’une saisie non enregistrée, clearDraft l’abandonne sans changer la révision de référence', () => {

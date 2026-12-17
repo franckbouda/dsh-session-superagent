@@ -510,7 +510,7 @@ test('worker #110 : les lignes héritées à génération ambiguë ne sont pas a
   assert.match(prompts[1], /replacement prompt/)
   const discarded = mod.__test.readState().outbox.find((message) => message.id === 'legacy:' + ticket.id)
   assert.equal(discarded.status, 'gone')
-  assert.match(discarded.lastError, /no provable assignment/)
+  assert.match(discarded.lastError, /Impossible de confirmer la destination de cet ancien message/)
 })
 
 for (const stop of [false, true]) {
