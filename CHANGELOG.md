@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.5] - 2026-12-17
+
+Version en préparation, non publiée.
+
+- Si le chemin d’un projet GitHub ou GitLab est réattribué, la veille refuse de suivre le nouveau projet dès le premier sondage. Les veilles de tickets et de contributions vérifient également leur cible avant chaque lecture de contenu.
+- Un échec de pipeline exclu par la règle, observé sans notification ou repris discrètement ne déclenche plus de notification de rétablissement isolée. Un incident déjà signalé conserve son retour au vert.
+
 ## [1.0.4] - 2026-12-17
 
 Version en préparation, non publiée.

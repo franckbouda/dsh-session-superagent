@@ -29,12 +29,12 @@ for (const provider of ['github', 'gitlab']) {
   })
   const hook = row => normalizeRepositoryHook({ row, key: 'pipeline', target, receivedAt: instant(row.id),
     incidents: {}, delivery: 'exécution-' + row.id })
-  const poll = async (journal, runs, hooks) => {
+  const poll = async (journal, runs, hooks, config = rule) => {
     const request = async path => ({ status: 200, data: path.includes('/jobs?') ? gl ? [] : { jobs: [] }
       : path.includes('/pipelines?') ? runs : path.includes('/actions/runs?') ? { workflow_runs: runs } : { id: 23 } })
     const result = await collectRepositoryEvents({ ...target, request, families: ['ci'], state: journal.state, now: Date.parse(instant(20)) })
     result.events.unshift(...hooks)
-    return JSON.parse(JSON.stringify(repositoryBatch(journal, result, rule, instant(20))))
+    return JSON.parse(JSON.stringify(repositoryBatch(journal, result, config, instant(20))))
   }
   test(provider + ' · l’incident et son retour au vert partagent une chronologie entre les deux sources', async () => {
     const red = run(2, 'failed'), green = run(5, 'success')
@@ -67,6 +67,50 @@ for (const provider of ['github', 'gitlab']) {
     const current = await poll(past, [], [{ ...hook(run(3, 'success')), action: 'recovered' }])
     assert.deepEqual(current.pending, [])
     assert.deepEqual((await poll(current, [], [hook(run(4, 'failed'))])).pending.map(e => e.action), ['failed'])
+  })
+
+  test(provider + ' · un échec exclu ne crée pas d’alerte et ne ferme pas un incident en cours', async () => {
+    const config = repositoryRule({ preset: 'ci-incidents', delivery: 'notify', excludeActors: ['robot'] })
+    const baseline = await poll({}, [run(1, 'success')], [], config)
+    const ignored = { ...hook(run(3, 'failed')), actor: 'robot' }
+    const replay = async journal => {
+      const failed = await poll(journal, [], [ignored], config)
+      assert.equal(failed.decisions[0].reason, 'Auteur exclu.')
+      return poll(failed, [run(4, 'success')], [], config)
+    }
+    const isolated = await replay(baseline)
+    assert.deepEqual(isolated.pending, [])
+    assert.equal(isolated.decisions[0].action, 'success')
+    const open = await poll(baseline, [run(2, 'failed')], [], config)
+    assert.deepEqual((await replay(open)).pending.map(e => e.action), ['failed', 'recovered'])
+  })
+
+  test(provider + ' · un échec journalisé sans notification ne provoque pas de réveil au retour au vert', async () => {
+    const baseline = await poll({}, [run(1, 'success')], [])
+    const quiet = await poll({ ...baseline, quietBefore: instant(4) }, [run(2, 'failed')], [])
+    assert.equal(quiet.decisions[0].delivery, 'observe')
+    assert.deepEqual((await poll(quiet, [], [hook(run(5, 'success'))])).pending, [])
+    const active = await poll(quiet, [], [hook(run(4, 'failed'))])
+    assert.deepEqual((await poll(active, [run(5, 'success')], [])).pending.map(e => e.action), ['failed', 'recovered'])
+    const observe = repositoryRule({ preset: 'ci-incidents', delivery: 'observe' })
+    const observed = await poll(baseline, [run(2, 'failed')], [], observe)
+    assert.equal((await poll(observed, [run(5, 'success')], [], observe)).decisions[0].action, 'recovered')
+    assert.deepEqual((await poll(observed, [run(5, 'success')], [])).pending, [])
+  })
+
+  test(provider + ' · un échec retenu grâce à la seconde source ouvre un seul incident', async () => {
+    const config = repositoryRule({ preset: 'ci-incidents', delivery: 'notify', actors: ['alice'] })
+    const baseline = await poll({}, [run(1, 'success')], [], config)
+    const red = run(2, 'failed')
+    const partial = await poll(baseline, [red], [], config)
+    assert.deepEqual(partial.pending, [])
+    const enriched = { ...hook(red), actor: 'alice' }
+    const green = { ...hook(run(3, 'success')), actor: 'alice' }
+    assert.deepEqual((await poll(partial, [], [green], config)).pending, [])
+    const replay = await poll(partial, [red], [enriched, enriched, green], config)
+    assert.deepEqual(replay.pending.map(e => e.action), ['failed', 'recovered'])
+    assert.ok(replay.pending[0].incidentKey)
+    assert.equal(replay.pending[0].incidentKey, replay.pending[1].incidentKey)
   })
 
   test(provider + ' · un envoi enrichi par le relais complète les chemins sans double notification', () => {

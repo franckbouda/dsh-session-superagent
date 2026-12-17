@@ -85,6 +85,10 @@ Les flux spécialisés restent responsables des tickets, contributions, commenta
 
 Consulter les droits de lecture du compte sur chaque ressource. La visibilité des métadonnées du projet ne suffit pas à garantir l’accès aux tâches, aux approbations ou aux notes. Le premier relevé établit une référence silencieuse. Les lectures suivantes comparent les versions et enregistrent les changements sans déduire une suppression de l’absence d’un résultat.
 
+À la création, le panneau et les outils enregistrent l’identifiant numérique renvoyé par GitHub ou GitLab. Une adresse réattribuée ne doit pas permettre au nouveau projet de devenir la référence du premier sondage. Avant de suivre une nouvelle adresse, vérifiez l’identité du projet et créez une veille distincte. Si l’identité n’était pas disponible à la création, la première vérification réussie sert de référence. Elle ne permet pas de reconstituer les changements d’identité antérieurs.
+
+Les veilles de tickets, de PR et de MR effectuent une lecture supplémentaire du projet par sondage actif, y compris lors d’un contrôle manuel. Une erreur ou une identité différente empêche la lecture du contenu. En cas de quota, le serveur reporte la vérification. Pour appliquer ce changement au planificateur et au panneau, rechargez le serveur et le client ensemble.
+
 Le collecteur utilise au plus douze requêtes par défaut, dont une pour vérifier l’identifiant natif et la cible du dépôt. Une page contient au plus cent lignes. Chaque source conserve sa position, y compris si une autre source est en erreur. Une réponse de limitation reporte la suite selon la durée ou la date annoncée. La rétention est bornée à 2 000 références récentes par source et 500 lectures de détail en attente. Un dépassement apparaît en couverture partielle. Les transitions annulées entre deux lectures, les éléments trop anciens et certaines révisions simultanées peuvent manquer. Le mode « Tout surveiller » doit être interprété en tenant compte des flux indiqués comme partiels, refusés ou indisponibles.
 
 ### Quand le premier relevé dure plusieurs cycles
@@ -98,6 +102,8 @@ Après la première passe, une lecture supplémentaire des éléments récents e
 Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
 
 Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
+
+Une notification de retour au vert nécessite un incident retenu pour notification ou résumé. Un échec exclu, antérieur à la veille, enregistré en observation seule ou repris discrètement ne suffit pas. Le journal d’observation permet de suivre le rétablissement sans réveil.
 
 Un échec de pipeline signalé par le relais et une réussite relevée par sondage peuvent former le même incident, et inversement. Le journal rapproche la forge, l’instance, le projet, la référence native et le processus de CI. Il traite les pipelines datés du lot dans l’ordre chronologique. Une réussite sur une autre branche ou pour un autre processus ne clôt pas l’incident. Si les deux sources ne fournissent pas les mêmes identifiants, le rapprochement reste incertain.
 

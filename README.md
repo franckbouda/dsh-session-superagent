@@ -12,7 +12,7 @@
 Le plugin s’ouvre en français. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.md) · [Dépôt d’origine](https://github.com/MYCF711/dsh-session-superagent)
 
 <p align="center">
-  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-1.0.4-green.svg" alt="Version du fork"></a>
+  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-1.0.5-green.svg" alt="Version du fork"></a>
   <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="Version publiée sur npm"></a>
   <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="Licence MIT">
 </p>
@@ -214,7 +214,7 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 ## Vérification
 
-La suite du projet comporte 2249 tests unitaires.
+La suite du projet comporte 2264 tests unitaires.
 
 <a name="controle-dattribution-des-contributions"></a>
 

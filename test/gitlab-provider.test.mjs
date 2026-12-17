@@ -236,6 +236,41 @@ test('watch_start : création d’une veille gitlab:owner/name + pré-vérificat
   }
 })
 
+test('Le panneau et les outils conservent le projet GitLab avant le premier sondage, même en édition', async t => {
+  const restore = useTempState('identite-gitlab-', '0')
+  let project = 42
+  t.mock.method(globalThis, 'fetch', async input => {
+    assert.equal(new URL(input).pathname, '/api/v4/projects/acme%2Fdemo')
+    return Response.json(gitlabProject({ id: project }))
+  })
+  const route = '/session-superagent/watch'
+  const repo = 'gitlab:acme/demo'
+  const repositoryRule = { preset: 'ci-incidents', delivery: 'observe' }
+  const entries = () => Object.values(mod.__test.readState().watchers)
+  const clean = async () => {
+    for (const { id } of entries()) await call('POST', route, { action: 'delete', id, sessionId })
+  }
+  try {
+    writeGitlabSecret()
+    for (const watchKind of ['issue', 'pr', 'repository']) {
+      const res = await call('POST', route, { repo, sessionId, watchKind, enabled: false,
+        ...(watchKind === 'repository' && { repositoryRule }) })
+      assert.equal(res.statusCode, 200, res.body)
+    }
+    assert.deepEqual(entries().map(w => w.projectId), [42, 42, 42])
+    await clean()
+    assert.equal(entries().length, 0)
+    for (project of [42, 43]) {
+      await start.execute({ repo })
+      await start.execute({ repo, repositoryRule })
+      await prStart.execute({ repo })
+      assert.deepEqual(entries().map(w => w.projectId), [42, 42, 42])
+    }
+  } finally {
+    try { await clean() } finally { restore() }
+  }
+})
+
 test('watch_pr_start : le dépôt GitLab est accepté (le suivi des MR est implémenté, issue #9), veille créée', async () => {
   const restore = useTempState('zhuli-gitlab-pr-', '1')
   try {
