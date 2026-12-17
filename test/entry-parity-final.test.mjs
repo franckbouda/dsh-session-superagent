@@ -79,7 +79,7 @@ test('W9 : Gitee — nouvelle veille avec vraie pré-vérification, les warnings
     requested.push(url)
     const pathname = new URL(url).pathname
     // mapGiteeRepoAccess mappe explicitement has_issues:false en hasIssues:false ;
-    // repoStructureNote produit pour autant l’avertissement « 关闭了 Issues ». permissions utilise la vraie forme imbriquée de Gitee.
+    // repoStructureNote produit pour autant l’avertissement « Issues désactivées ». permissions utilise la vraie forme imbriquée de Gitee.
     const data = pathname === '/api/v5/repos/acme/demo'
       ? {
           full_name: 'acme/demo',
@@ -107,7 +107,7 @@ test('W9 : Gitee — nouvelle veille avec vraie pré-vérification, les warnings
     assert.equal(result.ok, true)
     assert.equal(result.repo, 'acme/demo')
     assert.ok(Array.isArray(result.warnings) && result.warnings.length > 0, 'Le JSON de premier niveau doit porter les warnings de la pré-vérification')
-    assert.ok(result.warnings.some((warning) => warning.includes('acme/demo 关闭了 Issues')), JSON.stringify(result.warnings))
+    assert.ok(result.warnings.some((warning) => warning.includes('Les issues sont désactivées dans acme/demo')), JSON.stringify(result.warnings))
     assert.deepEqual(result.repos[0].warnings, result.warnings, 'Les warnings de chaque dépôt concordent avec le récapitulatif')
     assert.ok(requested.includes('https://gitee.com/api/v5/repos/acme/demo'), 'La pré-vérification doit réellement requêter l’endpoint du dépôt')
 
@@ -134,7 +134,7 @@ test('W10 : isolated=true sans workdir fourni, l’entrée outil retombe sur pro
     } finally {
       await stop.execute({ repo: 'acme/iso' })
     }
-    assert.match(String(raw), /^watching acme\/iso /)
+    assert.match(String(raw), /^Veille de acme\/iso /)
 
     const id = 'acme/iso#' + sessionId
     const entry = mod.__test.readState().watchers[id]
@@ -168,10 +168,10 @@ test('W11 : les textes normaux, anormaux/absorbés et sans trace sont identiques
             43: '2026-11-05T08:03:00.000Z',
           },
           filteredLog: [
-            { number: '42', at: '2026-11-05T08:04:00.000Z', reason: '作者不在白名单', title: '异常样例' },
+            { number: '42', at: '2026-11-05T08:04:00.000Z', reason: 'auteur hors sélection', title: 'Exemple d’erreur' },
           ],
           absorbedLog: [
-            { number: '42', at: '2026-11-05T08:05:00.000Z', title: '异常样例' },
+            { number: '42', at: '2026-11-05T08:05:00.000Z', title: 'Exemple d’erreur' },
           ],
           history: [
             { numbers: [42], at: '2026-11-05T08:06:00.000Z', ok: false, reason: 'agent busy' },
@@ -194,18 +194,18 @@ test('W11 : les textes normaux, anormaux/absorbés et sans trace sont identiques
     }
 
     const abnormal = await parity(42)
-    assert.match(abnormal, /水位 seen：2026-11-05T08:00:00\.000Z/)
-    assert.match(abnormal, /上次上报：2026-11-05T08:02:00\.000Z/)
-    assert.match(abnormal, /被过滤（作者不在白名单）/)
-    assert.match(abnormal, /被冷却期吸收：2026-11-05T08:05:00\.000Z/)
-    assert.match(abnormal, /唤醒尝试：2026-11-05T08:06:00\.000Z　失败（agent busy）/)
+    assert.match(abnormal, /Dernière version observée : 2026-11-05T08:00:00\.000Z/)
+    assert.match(abnormal, /Dernier signalement : 2026-11-05T08:02:00\.000Z/)
+    assert.match(abnormal, /Filtré \(auteur hors sélection\)/)
+    assert.match(abnormal, /Ignoré pendant le délai entre deux réveils le 2026-11-05T08:05:00\.000Z/)
+    assert.match(abnormal, /Tentative de réveil le 2026-11-05T08:06:00\.000Z : échec \(agent busy\)/)
 
     const normal = await parity(43)
-    assert.match(normal, /最近一次唤醒：2026-11-05T08:07:00\.000Z（成功）/)
-    assert.doesNotMatch(normal, /水位 seen：/, 'La branche normale quiet=true doit aussi passer par le même formatter')
+    assert.match(normal, /Dernier réveil réussi le 2026-11-05T08:07:00\.000Z/)
+    assert.doesNotMatch(normal, /Dernière version observée : /, 'La branche normale quiet=true doit aussi passer par le même formatter')
 
     const noTrace = await parity(999)
-    assert.equal(noTrace, '#999 在 acme/trace 里都没有痕迹 —— 可能还没被轮询到，或者编号写错了。')
+    assert.equal(noTrace, 'Aucune trace de #999 dans acme/trace. Vérifiez le numéro ou attendez la prochaine interrogation.')
   } finally {
     restore()
   }

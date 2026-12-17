@@ -1,9 +1,9 @@
-// L84e：StatusOrbit 的宿主弹层薄适配器。
-// 定位与外点交给 DSH primitives；portal 交给宿主 react-dom 注入的 createPortal。
-// 这里不包含 watcher 轮询、行数据、删除请求、确认 Modal 或另一套定位实现。
+// L84e. Adaptation du menu de StatusOrbit aux composants DSH.
+// DSH fournit l’ancrage et le clic extérieur, react-dom fournit createPortal.
+// Le parent gère les veilles, les requêtes et la fenêtre de confirmation.
 
 const DEFAULT_ORBIT_Z_INDEX = 1100
-// confirm 由父组件的 useOrbitConfirm 直接关闭 orbit，不经过 OrbitPopover.close；按 ref 关联原因，避免新增公开参数。
+// La confirmation ferme Orbit via le parent. Associer le motif à la référence du déclencheur.
 const orbitCloseReasons = new WeakMap()
 
 function focusIfConnected(node) {
@@ -18,39 +18,78 @@ function focusIfConnected(node) {
 }
 
 function closeReason(detail) {
-  // DSH useDismissOnOutsidePointer 固定调用 close(false)。
+  // Le gestionnaire useDismissOnOutsidePointer de DSH appelle close(false).
   if (detail === false) return { reason: 'outside-pointer' }
   if (typeof detail === 'string') return { reason: detail }
   if (detail && typeof detail === 'object' && typeof detail.reason === 'string') return detail
   return { reason: 'dismiss' }
 }
 
+// DSH 0.3 place MenuSurface dans un portail. useAnchoredMaxHeight contraint la hauteur,
+// mais le placement au-dessus du bouton incombe désormais à l’appelant.
+function anchorOrbit(primitives, React) {
+  if (!primitives || typeof primitives.useAnchoredPosition === 'function') return primitives
+  if (typeof primitives.useAnchoredMaxHeight !== 'function' || typeof React.useLayoutEffect !== 'function') return primitives
+  function useAnchoredPosition({ open, anchorRef, panelRef, gap, margin }) {
+    const [position, setPosition] = React.useState(null)
+    const maxHeight = primitives.useAnchoredMaxHeight(panelRef, window.innerHeight, open && position, margin)
+    React.useLayoutEffect(() => {
+      if (!open) {
+        setPosition(null)
+        return undefined
+      }
+      const fit = () => {
+        if (!anchorRef.current || !panelRef.current) return
+        const anchor = anchorRef.current.getBoundingClientRect()
+        const { width, height } = panelRef.current.getBoundingClientRect()
+        const left = Math.max(margin, Math.min(anchor.right - width, window.innerWidth - width - margin))
+        const bottom = Math.max(margin, Math.min(window.innerHeight - anchor.top + gap, window.innerHeight - margin - height))
+        setPosition(old => old && old.left === left && old.bottom === bottom ? old : { left, bottom })
+      }
+      fit()
+      const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null
+      if (resize && panelRef.current) resize.observe(panelRef.current)
+      if (resize && anchorRef.current) resize.observe(anchorRef.current)
+      window.addEventListener('resize', fit)
+      window.addEventListener('scroll', fit, true)
+      return () => {
+        if (resize) resize.disconnect()
+        window.removeEventListener('resize', fit)
+        window.removeEventListener('scroll', fit, true)
+      }
+    }, [open, anchorRef, panelRef, gap, margin])
+    return open && position ? { ...position, maxHeight } : null
+  }
+  return { ...primitives, useAnchoredPosition }
+}
+
 /**
- * 用宿主注入的 React 与 @deepseek-ai/dsh-client-ui-primitives 创建 Orbit 弹层。
+ * Assemble le menu avec React et @deepseek-ai/dsh-client-ui-primitives fournis par DSH.
  *
- * React.createPortal 必须由调用方从宿主 react-dom 注入；普通 React export 没有它。
- * 缺少任何必需能力都会显式报错，由调用方决定是否完整保留旧实现。
+ * Le fournisseur doit ajouter createPortal à partir de react-dom.
+ * En cas de primitive manquante, le fournisseur décide de la solution de repli.
  */
-export function createOrbitPopover({ React, primitives, localize = (source) => source } = {}) {
+export function createOrbitPopover({ React, primitives } = {}) {
   if (!React || typeof React.createElement !== 'function') {
-    throw new TypeError(localize('createOrbitPopover 需要宿主 React.createElement', 'createOrbitPopover requiert React.createElement'))
+    throw new TypeError('createOrbitPopover requiert React.createElement')
   }
   for (const hook of ['useRef', 'useCallback', 'useEffect']) {
     if (typeof React[hook] !== 'function') {
-      throw new TypeError(localize(`createOrbitPopover 需要宿主 React.${hook}`, `createOrbitPopover requiert React.${hook}`))
+      throw new TypeError(`createOrbitPopover requiert React.${hook}`)
     }
   }
   if (typeof React.createPortal !== 'function') {
-    throw new TypeError(localize('createOrbitPopover 需要宿主 React.createPortal（从 react-dom 注入）', 'createOrbitPopover requiert React.createPortal fourni par react-dom'))
+    throw new TypeError('createOrbitPopover requiert React.createPortal fourni par react-dom')
   }
   if (!primitives || (typeof primitives !== 'object' && typeof primitives !== 'function')) {
-    throw new TypeError(localize('createOrbitPopover 需要 DSH primitives', 'createOrbitPopover requiert les composants DSH'))
+    throw new TypeError('createOrbitPopover requiert les composants DSH')
   }
 
+  primitives = anchorOrbit(primitives, React)
   const primitive = (name, kind) => {
     const value = primitives[name]
     if (kind === 'function' ? typeof value !== 'function' : !value) {
-      throw new Error(localize(`DSH primitives.${name} 不可用；OrbitPopover 不会创建替代弹层`, `Le composant DSH ${name} requis par le menu Orbit est indisponible`))
+      throw new Error(`Le composant DSH ${name} requis par le menu Orbit est indisponible`)
     }
     return value
   }
@@ -61,8 +100,8 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
   const createPortal = React.createPortal
 
   /**
-   * 非 Modal 的 orbit 主 surface。width 必须由调用方按业务内容给出（例如 252/368）。
-   * side/align 不开放成 props，避免误传宿主未实现的 center 或虚构自动 flip。
+   * Le parent fixe la largeur du menu selon le contenu (252 ou 368 px).
+   * Le côté et l’alignement restent ceux que DSH prend en charge.
    */
   function OrbitPopover({
     open,
@@ -86,7 +125,7 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
     const didFocusRef = React.useRef(false)
     const closeReasonRef = React.useRef(null)
 
-    // stable close：父级轮询重渲染只更新 ref，不重建外点 effect 或焦点 effect。
+    // Conserver close entre deux interrogations pour ne pas recréer les effets du menu.
     const close = React.useCallback((detail) => {
       const reason = closeReason(detail)
       closeReasonRef.current = reason.reason
@@ -94,7 +133,7 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
       if (typeof callback === 'function') callback(reason)
     }, [])
 
-    // 两个宿主 hooks 与本地 effect 都在 if (!open) return 之前无条件调用。
+    // Appeler les hooks dans le même ordre, y compris si le menu est fermé.
     const position = useAnchoredPosition({
       open: Boolean(open),
       anchorRef,
@@ -113,7 +152,7 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
       ? portalTarget.ownerDocument
       : (typeof document !== 'undefined' ? document : null)
 
-    // effect 在 portal mount 后运行；非 Modal dialog 自身接收初始焦点，不做焦点陷阱。
+    // Après montage dans le portail, donner le focus au menu sans l’y confiner.
     React.useEffect(() => {
       if (!open) {
         didFocusRef.current = false
@@ -121,7 +160,7 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
         orbitCloseReasons.delete(returnFocusRef)
         return undefined
       }
-      // 首帧 position=null 时 surface 是 hidden，focus() 会被浏览器拒绝；等可见后只尝试一次。
+      // Attendre le premier placement visible pour effectuer une seule tentative de focus.
       if (position && !didFocusRef.current) {
         didFocusRef.current = true
         focusIfConnected(panelRef.current)
@@ -137,7 +176,7 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
       return () => {
         ownerDocument.removeEventListener('keydown', onKeyDown, true)
         closeReasonRef.current = closeReasonRef.current || orbitCloseReasons.get(returnFocusRef) || null
-        // 外点要把焦点留给用户点击的目标；确认要让 Modal 持有焦点。只有 Escape 显式回圆环。
+        // Seul Échap restitue le focus à l’anneau. Un clic extérieur ou la confirmation le conserve.
         if (closeReasonRef.current === 'escape') focusIfConnected(returnFocusRef && returnFocusRef.current)
         closeReasonRef.current = null
       }
@@ -145,15 +184,15 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
 
     if (!open) return null
     if (!anchorRef || typeof anchorRef !== 'object') {
-      throw new TypeError(localize('OrbitPopover 需要调用方传入 anchorRef', 'OrbitPopover requiert une référence anchorRef'))
+      throw new TypeError('OrbitPopover requiert une référence anchorRef')
     }
     if (!Number.isFinite(width) || width <= 0) {
-      throw new TypeError(localize('OrbitPopover 需要调用方传入正数 width；适配器不推导业务宽度', 'OrbitPopover requiert une largeur positive'))
+      throw new TypeError('OrbitPopover requiert une largeur positive')
     }
     if (!portalTarget) {
-      throw new Error(localize('OrbitPopover portal target 不可用；不会退化为非 portal surface', 'Le portail du menu Orbit est indisponible'))
+      throw new Error('Le portail du menu Orbit est indisponible')
     }
-    // DSH 只 clamp 坐标，不会替你缩宽；368px 在 320/360px 视口会把 left 挤成负数。
+    // DSH borne les coordonnées. Réduire aussi la largeur lorsque le menu dépasse la fenêtre.
     const viewportWidth = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : width + 16
     const effectiveWidth = Math.min(width, Math.max(1, viewportWidth - 16))
 
@@ -168,9 +207,10 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
         position: 'fixed',
         left: position ? position.left : 0,
         top: position ? position.top : 0,
+        ...(position && position.bottom !== undefined ? { bottom: position.bottom, maxHeight: position.maxHeight } : {}),
         width: effectiveWidth,
         zIndex,
-        // useAnchoredPosition 首帧尚未测量时不在 0,0 闪现；不自行计算另一套坐标。
+        // Masquer le menu avant la première mesure pour éviter un bref affichage en haut à gauche.
         visibility: position ? 'visible' : 'hidden',
       },
     }, children)
@@ -178,8 +218,8 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
   }
 
   /**
-   * 删除确认的调用方策略。此 hook 不创建 Modal，也不保存 watcher/请求状态。
-   * requestConfirm 永远先关闭 orbit，再调用可选 onRequestConfirm 打开调用方的确认层。
+   * Politique de confirmation de la suppression. Le parent gère la fenêtre, la veille et la requête.
+   * Fermer Orbit avant d’appeler onRequestConfirm pour ouvrir la confirmation.
    */
   function useOrbitConfirm({ orbitRef, onCloseOrbit, onRequestConfirm } = {}) {
     const orbitRefRef = React.useRef(orbitRef)
@@ -211,7 +251,7 @@ export function createOrbitPopover({ React, primitives, localize = (source) => s
       if (restoreFocusRef.current !== 'orbit') return false
       restoreFocusRef.current = null
       const ref = orbitRefRef.current
-      // 特意只读取圆环 ref；requestConfirm 的删除按钮/opener 不参与焦点归还。
+      // Restituer le focus à l’anneau et non au bouton de suppression démonté.
       return focusIfConnected(ref && ref.current)
     }, [])
 

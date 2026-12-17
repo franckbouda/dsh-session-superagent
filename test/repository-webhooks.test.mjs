@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHmac, randomBytes } from 'node:crypto'
+import { readFileSync, statSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { tempDir } from './fixtures/tmpdir.mjs'
+import { collectRepositoryEvents } from '../lib/repository-events.js'
+import { collectRepositoryHooks, createRepositoryHookRelay } from '../lib/repository-webhooks.js'
+import { createHookServer } from '../scripts/webhooks.mjs'
+
+const now = Date.parse('2026-03-01T10:00:00Z')
+const token = randomBytes(32).toString('hex')
+const secret = randomBytes(32).toString('hex')
+const github = { provider: 'github', host: 'github.com', repo: 'demo/app', projectId: '23' }
+const gitlab = { ...github, provider: 'gitlab', host: 'gitlab.example.org' }
+const setup = (target = github, options = {}) => {
+  const file = join(tempDir('superagent-relais-'), 'events.json')
+  const config = { ...target, token, secret, file, now: () => now, ...options }
+  const relay = createRepositoryHookRelay(config)
+  const client = {
+    ...target, token, endpoint: 'https://relais.example.org',
+    fetchImpl: async (url, init) => {
+      assert.equal(init.redirect, 'error')
+      assert.equal(new URL(url).pathname, '/events')
+      const result = relay.get(new URL(url).searchParams, init.headers.authorization)
+      return Response.json(result.data, { status: result.status })
+    },
+  }
+  return { config, relay, client }
+}
+
+function githubPayload(id = 1, conclusion = 'failure') {
+  return {
+    repository: { id: 23, full_name: 'demo/app', html_url: 'https://github.com/demo/app' },
+    workflow_run: { id, head_branch: 'main', head_sha: 'abc', workflow_id: 7, run_attempt: 1, status: 'completed', conclusion },
+  }
+}
+
+function send(relay, data = githubPayload(), delivery = 'abcd-1234', headers = {}) {
+  const body = Buffer.from(JSON.stringify(data))
+  return relay.post({
+    'x-github-event': 'workflow_run', 'x-github-delivery': delivery,
+    'x-hub-signature-256': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex'),
+    ...headers,
+  }, body)
+}
+
+test('Le relais signale une configuration absente à travers un lien de paquet pnpm', () => {
+  const home = tempDir('superagent-relais-')
+  const link = join(home, 'dabou-dsh-superagent')
+  symlinkSync(new URL('../', import.meta.url), link, 'junction')
+  // Ne transmettre aucun secret de la machine. Une configuration absente doit échouer avant toute écoute.
+  const run = spawnSync(process.execPath, [join(link, 'scripts', 'webhooks.mjs')], {
+    encoding: 'utf8', env: { HOME: home, DSH_HOME: home }, timeout: 10000,
+  })
+  assert.equal(run.status, 1, run.error?.message || 'Le relais sans configuration doit échouer.')
+  assert.match(run.stderr, /Configuration du relais invalide/)
+  assert.equal(run.stdout, '')
+})
+
+test('GitHub authentifie le corps brut, persiste avant réponse, reprend sans doublon et rapproche le sondage', async () => {
+  const { config, relay, client } = setup()
+  assert.equal(send(relay).status, 202)
+  const stored = readFileSync(config.file, 'utf8')
+  assert.ok(!stored.includes(secret) && !stored.includes(token))
+  if (process.platform !== 'win32') assert.equal(statSync(config.file).mode & 0o077, 0)
+  const restored = createRepositoryHookRelay(config)
+  assert.equal(send(restored).status, 200)
+  const first = await collectRepositoryHooks(client)
+  assert.equal(first.ok, true)
+  assert.equal(first.events.length, 1)
+  assert.equal(first.events[0].action, 'failed')
+  const snapshot = await collectRepositoryEvents({
+    ...github, families: ['ci'], includeInitial: true,
+    request: async path => ({ status: 200, data: path.includes('/runs?')
+      ? { workflow_runs: [githubPayload().workflow_run] } : path.includes('/jobs?') ? { jobs: [] } : githubPayload().repository }),
+  })
+  assert.equal(first.events[0].correlationKey, snapshot.events[0].correlationKey)
+  assert.equal(send(restored, githubPayload(2, 'success'), 'delivery-2').status, 202)
+  const second = await collectRepositoryHooks({ ...client, after: first.after })
+  assert.equal(second.events[0].action, 'recovered')
+  assert.equal(second.after, 2)
+  assert.deepEqual((await collectRepositoryHooks({ ...client, after: 2 })).events, [])
+})
+
+test('Un échec de signature, de cible ou de jeton ne donne aucun accès', async () => {
+  const { relay, client } = setup()
+  assert.equal(send(relay, githubPayload(), 'test', { 'x-hub-signature-256': 'sha256=1234' }).status, 401)
+  const data = githubPayload()
+  data.repository.id = 99
+  assert.equal(send(relay, data).status, 403)
+  data.repository.id = 23
+  data.repository.html_url = 'https://autre.example.org/demo/app'
+  assert.equal(send(relay, data).status, 403)
+  assert.equal((await collectRepositoryHooks({ ...client, token: 'wrong' })).ok, false)
+  assert.equal((await collectRepositoryHooks({ ...client, projectId: '12' })).ok, false)
+  assert.deepEqual((await collectRepositoryHooks(client)).events, [])
+})
+
+test('GitLab vérifie la signature horodatée et refuse le repli implicite sur un jeton', async () => {
+  const key = randomBytes(32)
+  const { relay, client } = setup(gitlab, { secret: 'whsec_' + key.toString('base64') })
+  const data = {
+    object_kind: 'note', project: { id: 23, path_with_namespace: 'demo/app', web_url: 'https://gitlab.example.org/demo/app' },
+    issue: { iid: 10 }, object_attributes: { id: 56, noteable_type: 'Issue', note: 'texte privé', action: 'update' },
+  }
+  const body = Buffer.from(JSON.stringify(data))
+  function signed(at) {
+    const id = 'hook-42'
+    const mac = createHmac('sha256', key).update(id + '.' + at + '.').update(body).digest('base64')
+    return { 'webhook-id': id, 'webhook-timestamp': String(at), 'webhook-signature': 'v1,' + mac }
+  }
+  assert.equal(relay.post(signed(now / 1000 - 310), body).status, 401)
+  assert.equal(relay.post({ 'x-gitlab-token': secret }, body).status, 401)
+  assert.equal(relay.post(signed(now / 1000), body).status, 202)
+  const result = await collectRepositoryHooks(client)
+  assert.equal(result.events[0].action, 'edited')
+  assert.equal(result.events[0].number, 10)
+  assert.ok(!JSON.stringify(result).includes('texte privé'))
+})
+
+test('GitLab historique refuse un autre jeton et accepte une livraison identifiée', async () => {
+  const { relay, client } = setup(gitlab)
+  const body = Buffer.from(JSON.stringify({
+    object_kind: 'pipeline', project: { id: 23, path_with_namespace: 'demo/app', web_url: 'https://gitlab.example.org/demo/app' },
+    object_attributes: { id: 7, ref: 'main', status: 'failed', source: 'push' },
+  }))
+  const headers = { 'idempotency-key': 'd-1', 'x-gitlab-token': 'wrong' }
+  assert.equal(relay.post(headers, body).status, 401)
+  headers['x-gitlab-token'] = secret
+  assert.equal(relay.post(headers, body).status, 202)
+  assert.equal((await collectRepositoryHooks(client)).events[0].status, 'failed')
+})
+
+test('Le relais signale une lacune de rétention sans faire avancer le lecteur', async () => {
+  const { relay, client } = setup(github, { maxEvents: 2 })
+  for (let id = 1; id <= 3; id++) assert.equal(send(relay, githubPayload(id), 'id-' + id).status, 202)
+  const result = await collectRepositoryHooks(client)
+  assert.equal(result.ok, false)
+  assert.equal(result.after, 0)
+  assert.match(result.error, /rétention/)
+  assert.equal((await collectRepositoryHooks({ ...client, after: 1 })).events.length, 2)
+})
+
+test('Un relais non sécurisé ou un lot d’une autre cible ne peut valider la position', async () => {
+  const { client } = setup()
+  let calls = 0
+  const fetchImpl = async () => {
+    calls++
+    return Response.json({ after: 12, events: [{ ...github, repo: 'other/app', id: 'foreign' }] })
+  }
+  assert.equal((await collectRepositoryHooks({ ...client, fetchImpl, endpoint: 'http://relais.example.org' })).ok, false)
+  assert.equal(calls, 0)
+  const rejected = await collectRepositoryHooks({ ...client, fetchImpl, after: 11 })
+  assert.equal(calls, 1)
+  assert.equal(rejected.after, 11)
+  assert.equal(rejected.ok, false)
+  assert.deepEqual(rejected.events, [])
+})
+
+test('Le serveur autonome reçoit et relit un événement uniquement sur une adresse de bouclage', async t => {
+  const { config } = setup()
+  const server = createHookServer(config)
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const endpoint = 'http://127.0.0.1:' + server.address().port
+  const content = JSON.stringify(githubPayload())
+  const response = await fetch(endpoint + '/hooks', {
+    method: 'POST', body: content, headers: {
+      'content-type': 'application/json', 'x-github-delivery': 'id-loopback', 'x-github-event': 'workflow_run',
+      'x-hub-signature-256': 'sha256=' + createHmac('sha256', secret).update(content).digest('hex'),
+    },
+  })
+  assert.equal(response.status, 202)
+  const read = await collectRepositoryHooks({ ...github, token, endpoint })
+  assert.equal(read.events[0].action, 'failed')
+  assert.equal(read.after, 1)
+  assert.equal((await fetch(endpoint + '/events')).status, 401)
+  assert.equal((await fetch(endpoint + '/session-superagent/state')).status, 404)
+})
+
+const gitlabProject = { id: 23, path_with_namespace: 'demo/app', web_url: 'https://gitlab.example.org/demo/app' }
+
+function gitlabJob(overrides = {}) {
+  return {
+    object_kind: 'build', project_id: 23, project_name: 'demo/app',
+    repository: { homepage: gitlabProject.web_url, git_http_url: gitlabProject.web_url + '.git' },
+    build_id: 1977, pipeline_id: 2366, build_name: 'Tests', build_stage: 'test', build_status: 'failed',
+    build_created_at: '2026-03-01T09:00:00Z', build_finished_at: '2026-03-01T09:01:00Z',
+    build_status_changed_at_iso: '2026-03-01T09:01:02Z', retries_count: 2,
+    ref: 'main', sha: 'abc123', commit: { id: 2366, sha: 'abc123', message: 'information confidentielle' },
+    ...overrides,
+  }
+}
+
+function sendGitlab(relay, data, id) {
+  return relay.post({ 'idempotency-key': id, 'x-gitlab-token': secret }, Buffer.from(JSON.stringify(data)))
+}
+
+test('GitLab rapproche une tâche build du sondage et distingue les transitions et nouvelles tentatives', async () => {
+  const { relay, client, config } = setup(gitlab)
+  assert.equal(sendGitlab(relay, gitlabJob(), 'job-1').status, 202)
+  assert.equal(sendGitlab(relay, gitlabJob(), 'job-replay').status, 200)
+  assert.equal(sendGitlab(relay, gitlabJob({ build_status: 'running' }), 'job-running').status, 202)
+  assert.equal(sendGitlab(relay, gitlabJob({ build_id: 1999 }), 'job-retry').status, 202)
+  const pipeline = { id: 2366, ref: 'main', source: 'push', sha: 'abc123', status: 'failed' }
+  assert.equal(sendGitlab(relay, { object_kind: 'pipeline', project: gitlabProject,
+    object_attributes: pipeline, builds: [{ id: 1999, status: 'failed' }] }, 'pipeline-1').status, 202)
+  const result = await collectRepositoryHooks(client)
+  const [failed, running, retried, failedPipeline] = result.events
+  assert.deepEqual([failed.type, failed.status, failed.title, failed.branch, failed.sha, failed.pipelineId],
+    ['job', 'failed', 'Tests', 'main', 'abc123', '2366'])
+  assert.equal(failed.at, '2026-03-01T09:01:02.000Z')
+  assert.equal(failed.url, gitlabProject.web_url + '/-/jobs/1977')
+  assert.equal(failedPipeline.jobUrl, retried.url)
+  assert.notEqual(failed.correlationKey, running.correlationKey)
+  assert.notEqual(failed.correlationKey, retried.correlationKey)
+  assert.ok(!readFileSync(config.file, 'utf8').includes('information confidentielle'))
+  const collected = await collectRepositoryEvents({
+    ...gitlab, families: ['ci'], includeInitial: true, request: async path => ({ status: 200, data:
+      path.includes('/jobs?') ? [{ id: 1977, status: 'failed', pipeline: { id: 2366 }, name: 'Tests', commit: { id: 'abc123' } }]
+        : path.includes('source=parent_pipeline') ? [] : path.includes('/pipelines?') ? [pipeline] : gitlabProject }),
+  })
+  assert.equal(collected.events.find(e => e.type === 'job')?.correlationKey, failed.correlationKey)
+  assert.equal(collected.events.find(e => e.type === 'pipeline')?.jobUrl, failed.url)
+})
+
+test('Un job GitLab sans bloc project doit prouver l’identité, le chemin et l’hôte dans les champs dédiés', async () => {
+  const { relay, client } = setup(gitlab)
+  for (const change of [
+    { project_id: 24 }, { project_id: undefined }, { repository: {} },
+    { repository: { homepage: 'https://gitlab.example.org/demo/other' } },
+    { repository: { homepage: 'https://gitlab.example.org.evil.invalid/demo/app' } },
+    { repository: { homepage: 'https://intrus@gitlab.example.org/demo/app' } },
+    { project: { ...gitlabProject, id: 71 } },
+  ]) assert.equal(sendGitlab(relay, gitlabJob(change), 'bad-target').status, 403)
+  for (const change of [{ build_id: undefined }, { pipeline_id: '../other' }, { build_status: '' }]) {
+    assert.equal(sendGitlab(relay, gitlabJob(change), 'bad-job').status, 422)
+  }
+  assert.deepEqual((await collectRepositoryHooks(client)).events, [])
+  const legacy = gitlabJob({ pipeline_id: undefined, sha: undefined, build_status_changed_at_iso: undefined })
+  assert.equal(sendGitlab(relay, legacy, 'older-job').status, 202)
+  const [event] = (await collectRepositoryHooks(client)).events
+  assert.equal(event.pipelineId, '2366')
+  assert.equal(event.sha, 'abc123')
+  assert.equal(event.at, '2026-03-01T09:01:00.000Z')
+})
+
+test('Les fils de revue, les paquets et les alertes pris en charge ne copient aucun secret du corps reçu', async () => {
+  const { relay, client } = setup()
+  const sendKind = (kind, body) => send(relay, { repository: githubPayload().repository, ...body }, kind, { 'x-github-event': kind })
+  assert.equal(sendKind('pull_request_review_thread', {
+    action: 'resolved', thread: { id: 'thread-21' }, pull_request: { number: 7 },
+  }).status, 202)
+  assert.equal(sendKind('registry_package', { action: 'published', registry_package: { id: 2, name: 'app' } }).status, 202)
+  assert.equal(sendKind('secret_scanning_alert', { action: 'created', alert: { secret: 'ne pas conserver' } }).status, 202)
+  const result = await collectRepositoryHooks(client)
+  assert.deepEqual(result.events.map(event => [event.family, event.action]), [
+    ['comments', 'resolved'], ['releases', 'published'], ['activity', 'created'],
+  ])
+  assert.equal(result.events[0].number, 7)
+  assert.ok(!JSON.stringify(result).includes('ne pas conserver'))
+  const gl = setup(gitlab)
+  for (const object_kind of ['milestone', 'feature_flag', 'vulnerability', 'access_token']) {
+    assert.equal(sendGitlab(gl.relay, { object_kind, project: gitlabProject,
+      object_attributes: { id: 12, action: 'update', name: 'information privée' } }, object_kind).status, 202)
+  }
+  const received = await collectRepositoryHooks(gl.client)
+  assert.deepEqual(received.events.map(e => e.family), ['issues', 'activity', 'activity', 'activity'])
+  assert.ok(!JSON.stringify(received).includes('information privée'))
+})

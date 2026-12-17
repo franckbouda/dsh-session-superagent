@@ -15,7 +15,7 @@ Le preflight déclare **45** contrôles. Chaque ligne précise le défaut visé 
 | 9 | Syntaxe JavaScript | Détecter une erreur de syntaxe avant de charger le plugin. | CHANGELOG 0.9.44 | ✅ |
 | 10 | Cohérence du profil | Repérer une copie de développement manquante ou obsolète. | [limits-must-track-code.md](kb/limits-must-track-code.md) | ✅ |
 | 11 | Cohérence des versions | Détecter les écarts entre le paquet, le client, le badge et le journal. | [version-drift-inside.md](kb/version-drift-inside.md) | ✅ |
-| 12 | Routes HTTP | Comparer les routes enregistrées à la surface attendue. | CHANGELOG 0.9.31 | — |
+| 12 | Routes HTTP | Comparer les routes enregistrées à la surface attendue. | CHANGELOG 0.9.31 | ✅ |
 | 13 | Contenu du paquet | Détecter un fichier requis absent ou un artefact de développement publié. | README.md | ✅ |
 | 14 | Montage hors ligne | Détecter un échec de chargement ou d’enregistrement des routes. | [offline-mount-smoke.md](kb/offline-mount-smoke.md) | ✅ |
 | 15 | Liens internes | Détecter les liens rompus et les écarts dans l’index de la base. | [identifier-drift.md](kb/identifier-drift.md) | ✅ |
@@ -45,13 +45,13 @@ Le preflight déclare **45** contrôles. Chaque ligne précise le défaut visé 
 | 39 | Règles des outils | Détecter un écart entre les descriptions d’outils et les règles documentées. | [tool-panel-parity.md](kb/tool-panel-parity.md) | — |
 | 40 | Glossaire | Repérer les termes visibles qui manquent d’explication. | [jargon-audit.md](kb/jargon-audit.md) | — |
 | 41 | Audit de l’interface | Repérer les couleurs fixes et les contrôles sans nom accessible. | [information-density.md](kb/information-density.md) | ✅ |
-| 42 | Observation dans DSH | Vérifier que le mode observation fonctionne dans l’hôte ciblé. | README.md | ⛔ |
+| 42 | Observation dans DSH | Vérifier le filtrage et le réveil sur GitHub avec un hôte DSH simulé. | README.md | ⛔ |
 | 43 | Attribution des contributions | Détecter l’intégration d’un travail repris sans l’attribution attendue. | PR nº 49 et nº 43 | ⛔ |
 | 44 | Cohérence de la livraison | Vérifier la version, le journal, le badge et le tag attendus. | MAINTENANCE.md | — |
 | 45 | Nombre de contrôles publié | Détecter un écart entre le nombre annoncé et les contrôles exécutés. | CHANGELOG 2.0.84 | — |
 
 ✅ Le défaut est injecté par le contrôle automatique. — Injection absente. ⚠️ Le résultat ne réagit pas à l’injection. ⛔ La raison de l’exemption figure dans `test/fixtures/gate-coverage.json`.
-Les injections couvrent **19/45** contrôles.
+Les injections couvrent **20/45** contrôles.
 
 ---
 

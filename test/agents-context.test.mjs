@@ -41,7 +41,7 @@ test('Quand l’hôte refuse la lecture de ctx.agents dans un contexte inactif, 
 
   const start = tools.find((t) => t.name === 'watch_start')
   const result = await start.execute({ repo: 'o/inactive', intervalSec: 60 })
-  assert.match(String(result), /watching o\/inactive/)
+  assert.match(String(result), /Veille de o\/inactive/)
 
   const raw = JSON.parse(readFileSync(join(STATE_DIR, 'watchers.json'), 'utf8'))
   const entry = Object.values(raw.watchers).find((w) => w.repo === 'o/inactive')

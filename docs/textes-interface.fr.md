@@ -4,7 +4,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Vue d’ensemble
 
-57 libellés.
+59 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -42,6 +42,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Suivis
 - Tout suspendre
 - En erreur
+- github.com · Tickets
 - En attente · Cette session a déjà reçu 12 réveils en une heure.
 - Lecture seule
 - Étiquette de traitement : traité
@@ -59,6 +60,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 1 suivi suspendu par la limite horaire
 - Sur 3 jours : 9 réveils (moyenne par jour : 3)
 - L’activité du jour dépasse la normale. La limite risque d’être insuffisante.
+- github.com/acme/widgets
 - 1 suivi (actif : 1)
 - Dernier réveil : 47 h plus tôt
 - Sans réponse : 2 fois
@@ -88,7 +90,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Déclencheurs
 
-52 libellés.
+96 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -108,6 +110,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Type de suivi
 - Tickets et pull requests reçus
 - Pull requests envoyées
+- Activité du dépôt
 - Intervalle (secondes)
 - Étiquettes à inclure
 - Séparez les étiquettes par des virgules. Laissez vide pour tout inclure.
@@ -142,6 +145,49 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Limites et priorités
 - Modifications non enregistrées
 - Abandonner
+- 1. Choisir les événements
+- Disponible pour GitHub et GitLab, selon les droits d’accès au dépôt.
+- Modèle de surveillance
+- Toutes les familles
+- Tickets et commentaires
+- Demandes de fusion et revues
+- Versions et déploiements
+- Incidents des pipelines sur main
+- Sélection personnalisée
+- Tickets · Commentaires · Demandes de fusion et revues · Commits, branches et tags · Pipelines et tâches · Versions publiées · Autres activités du dépôt
+- 2. Affiner la sélection
+- Séparez les valeurs par des virgules. * remplace une suite de caractères. Laissez vide pour accepter toutes les valeurs.
+- Branches
+- Exemple · main, version/*
+- Inclure les robots
+- Inclure les brouillons
+- Autres filtres
+- 3. Choisir la réaction et la fréquence
+- Pour chaque événement retenu
+- Consigner dans le journal uniquement
+- Prévenir la session
+- Résumé quotidien
+- La session ne sera pas réveillée.
+- Intervalle entre les vérifications (secondes)
+- 4. Tester la règle
+- Exemple fictif, sans enregistrement ni réveil de la session.
+- Famille à tester
+- Tickets
+- Commentaires
+- Commits, branches et tags
+- Pipelines et tâches
+- Versions publiées
+- Autres activités du dépôt
+- Branche à tester
+- Action à tester
+- Échec
+- Retour au vert
+- Réussite
+- Annulation
+- En cours
+- Intervention manuelle
+- Détails de l’événement
+- Simuler cet événement
 
 ## Réglages
 

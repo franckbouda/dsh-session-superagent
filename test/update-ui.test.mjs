@@ -21,26 +21,26 @@ const HOST = Object.freeze({
   IconWarningOutlineMedium: 'dsh-host-warning-icon',
 })
 const MAIN_TABS = Object.freeze([
-  ['overview', '总览'],
-  ['judge', '判定'],
-  ['trigger', '触发'],
-  ['settings', '设置'],
+  ['overview', 'Vue d’ensemble'],
+  ['judge', 'Décisions'],
+  ['trigger', 'Déclencheurs'],
+  ['settings', 'Réglages'],
 ])
 const UPDATE = Object.freeze({
   current: '0.9.270',
   latest: '0.9.271',
   hasUpdate: true,
-  command: 'dsh plugin --profile <你的 profile> add dsh-session-superagent@0.9.271',
+  command: 'dsh plugin --profile <profil> add dsh-session-superagent@0.9.271',
 })
 const RECEIPT = Object.freeze({
   installedVersion: '0.9.271',
   runningVersion: '0.9.270',
   needsReload: true,
 })
-const UNKNOWN_HINT = '请求结果未知，请先重新检查 installed/running，再手动确认'
+const UNKNOWN_HINT = 'Résultat inconnu. Vérifiez à nouveau la version installée et celle en cours d’exécution (installed/running), puis confirmez manuellement'
 const UNKNOWN_RECEIPT = Object.freeze({
-  installedVersion: '未知',
-  runningVersion: '未知',
+  installedVersion: 'Inconnu',
+  runningVersion: 'Inconnu',
   needsReload: null,
   resultUnknown: true,
 })
@@ -124,7 +124,7 @@ function loadClient(options = {}) {
   }
   if (options.captureCollapsibleList) {
     const before = source
-    source = source.replace('    /** DSH Pill', '    window.__CollapsibleListForTest = CollapsibleList\n    /** DSH Pill')
+    source = source.replace('    function CollapsibleList(', '    window.__CollapsibleListForTest = CollapsibleList\n    function CollapsibleList(')
     assert.notEqual(source, before, 'Doit capturer le vrai CollapsibleList, pas une copie manuscrite en test')
   }
   vm.runInContext(source, sandbox)
@@ -168,7 +168,7 @@ function loadClient(options = {}) {
     layout: { selectPanel() {} },
     sidebarRight: { openTab() {} },
     sidebarRightTabs: { register() { return () => {} } },
-    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: '当前项目会话' } } }) }, refresh: async () => {} },
+    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: 'Session du projet' } } }) }, refresh: async () => {} },
   }
   const ctx = {
     effect: (fn) => fn(),
@@ -318,9 +318,9 @@ test('Les variants officiels de Btn : primary/ghost/outline/toolbar tous délég
   const icon = { type: 'svg', props: { children: [] } }
   for (const variant of ['primary', 'ghost', 'outline', 'toolbar']) {
     const node = client.Btn({
-      variant, size: 'sm', icon, children: '保存 goal',
+      variant, size: 'sm', icon, children: 'Enregistrer l’objectif',
       className: 'dt-btn-busy dt-danger business', type: 'submit', ref, key: variant + '-save',
-      disabled: true, 'aria-label': '保存 goal', 'aria-busy': 'true', onClick,
+      disabled: true, 'aria-label': 'Enregistrer l’objectif', 'aria-busy': 'true', onClick,
     })
     assert.equal(node.type, HOST.Button, variant + ' doit déléguer au DSH Button')
     assert.equal(node.props.variant, variant)
@@ -332,21 +332,21 @@ test('Les variants officiels de Btn : primary/ghost/outline/toolbar tous délég
     assert.strictEqual(node.props.icon, icon)
     assert.strictEqual(node.props.onClick, onClick)
     assert.equal(node.props.disabled, true)
-    assert.equal(node.props['aria-label'], '保存 goal')
+    assert.equal(node.props['aria-label'], 'Enregistrer l’objectif')
     assert.equal(node.props['aria-busy'], 'true')
     assert.equal(node.props.className, 'dt-btn-busy dt-danger business')
     assert.ok(!hasClass(node, 'dt-btn') && !hasClass(node, 'dt-btn-' + variant) && !hasClass(node, 'dt-btn-sm'),
       variant + ' : le chemin hôte ne doit pas réintroduire l’ancien CSS variant/size')
-    assert.deepEqual(node.props.children, ['保存 goal'], variant + ' : l’icon est confiée à l’hôte, ne pas dupliquer l’ancienne structure de span')
+    assert.deepEqual(node.props.children, ['Enregistrer l’objectif'], variant + ' : l’icon est confiée à l’hôte, ne pas dupliquer l’ancienne structure de span')
   }
 
-  const defaults = client.Btn({ children: '默认按钮' })
+  const defaults = client.Btn({ children: 'Bouton par défaut' })
   assert.equal(defaults.type, HOST.Button)
   assert.equal(defaults.props.variant, 'ghost', 'Le variant par défaut doit s’aligner sur le ghost officiel')
   assert.equal(defaults.props.size, 'md', 'La taille par défaut doit s’aligner sur le md officiel')
   assert.equal(defaults.props.type, 'button')
 
-  const link = client.Btn({ variant: 'link', size: 'sm', icon, children: '看建议规则', className: 'business' })
+  const link = client.Btn({ variant: 'link', size: 'sm', icon, children: 'Voir la règle suggérée', className: 'business' })
   assert.equal(link.type, 'button', 'L’officiel n’a pas de link : doit conserver l’ancien DOM au lieu d’être mappé en toolbar/ghost')
   assert.equal(link.props.type, 'button')
   assert.ok(hasClass(link, 'dt-btn') && hasClass(link, 'dt-btn-link') && hasClass(link, 'dt-btn-sm'))
@@ -362,9 +362,9 @@ test('Btn tous variants : sur un ancien hôte sans Button ou sans primitives ent
     const icon = { type: 'svg', props: { children: [] } }
     for (const variant of ['primary', 'ghost', 'outline', 'toolbar', 'link']) {
       const node = client.Btn({
-        variant, size: 'sm', icon, children: '确认删除',
+        variant, size: 'sm', icon, children: 'Confirmer la suppression',
         className: 'dt-btn-busy dt-danger', type: 'submit', ref, key: variant + '-confirm',
-        disabled: true, 'aria-label': '确认删除', 'aria-busy': 'true', onClick,
+        disabled: true, 'aria-label': 'Confirmer la suppression', 'aria-busy': 'true', onClick,
       })
       assert.equal(node.type, 'button', variant + ' : sans Button, doit revenir au button natif')
       assert.equal(node.props.type, 'submit')
@@ -373,14 +373,14 @@ test('Btn tous variants : sur un ancien hôte sans Button ou sans primitives ent
       assert.equal(node.props.key, undefined)
       assert.strictEqual(node.props.onClick, onClick)
       assert.equal(node.props.disabled, true)
-      assert.equal(node.props['aria-label'], '确认删除')
+      assert.equal(node.props['aria-label'], 'Confirmer la suppression')
       assert.equal(node.props['aria-busy'], 'true')
       for (const name of ['dt-btn', 'dt-btn-' + variant, 'dt-btn-sm', 'dt-btn-busy', 'dt-danger']) {
         assert.ok(hasClass(node, name), variant + ' : class manquante en repli : ' + name)
       }
       assert.equal(node.props.children[0].props.className, 'dt-btn-icon')
       assert.strictEqual(node.props.children[0].props.children[0], icon)
-      assert.equal(node.props.children[1], '确认删除')
+      assert.equal(node.props.children[1], 'Confirmer la suppression')
     }
   }
 })
@@ -396,15 +396,15 @@ test('Délégation officielle d’Input : password/search/number, édition contr
     const numeric = type === 'number' ? { min: 30, max: 3600, step: 1 } : {}
     const node = client.Input({
       type, value, onChange, ...numeric, icon, ref, key: type + '-input', className: 'business',
-      placeholder: type + ' 占位', 'aria-label': type + ' 字段', 'aria-describedby': type + '-hint',
+      placeholder: type + ' exemple', 'aria-label': type + ' champ', 'aria-describedby': type + '-hint',
       disabled: type === 'password', required: true,
     })
     assert.equal(node.type, HOST.Input, type + ' doit déléguer directement au DSH Input')
     assert.equal(node.props.type, type)
     assert.equal(node.props.value, value, type + ' doit conserver une value contrôlée')
     assert.strictEqual(node.props.onChange, onChange)
-    assert.equal(node.props.placeholder, type + ' 占位')
-    assert.equal(node.props['aria-label'], type + ' 字段')
+    assert.equal(node.props.placeholder, type + ' exemple')
+    assert.equal(node.props['aria-label'], type + ' champ')
     assert.equal(node.props['aria-describedby'], type + '-hint')
     assert.equal(node.props.disabled, type === 'password')
     assert.equal(node.props.required, true)
@@ -434,7 +434,7 @@ test('Repli d’Input : sans export ou sans primitives entiers, conserve span.dt
       const numeric = type === 'number' ? { min: 30, max: 3600, step: 1 } : {}
       const wrapper = client.Input({
         type, value, onChange, ...numeric, icon, ref, key: type + '-fallback', className: 'business',
-        placeholder: type + ' 占位', 'aria-label': type + ' 字段', disabled: true, required: true,
+        placeholder: type + ' exemple', 'aria-label': type + ' champ', disabled: true, required: true,
       })
       assert.equal(wrapper.type, 'span')
       assert.equal(wrapper.props.className, 'dt-input')
@@ -447,8 +447,8 @@ test('Repli d’Input : sans export ou sans primitives entiers, conserve span.dt
       assert.equal(input.props.type, type)
       assert.equal(input.props.value, value)
       assert.strictEqual(input.props.onChange, onChange)
-      assert.equal(input.props.placeholder, type + ' 占位')
-      assert.equal(input.props['aria-label'], type + ' 字段')
+      assert.equal(input.props.placeholder, type + ' exemple')
+      assert.equal(input.props['aria-label'], type + ' champ')
       assert.equal(input.props.disabled, true)
       assert.equal(input.props.required, true)
       assert.equal(input.props.className, 'business', 'En repli, la className métier reste posée sur l’input selon le contrat d’origine')
@@ -474,23 +474,23 @@ test('Vraie surface d’appel d’Input : recherche, repo/goal/nombre, édition 
   const searchNodes = nodesOf(client, searchQueue)
   const search = one(searchNodes.filter((node) => node.type === HOST.Input), 'La vue d’ensemble n’a pas d’Input de recherche officiel unique')
   assert.equal(search.props.value, 'alice')
-  assert.equal(search.props.placeholder, '搜索仓库 / 编号 / 标题')
-  assert.equal(search.props['aria-label'], '搜索')
+  assert.equal(search.props.placeholder, 'Rechercher')
+  assert.equal(search.props['aria-label'], 'Rechercher par dépôt, numéro ou titre')
   assert.ok(hasClass(search, 'dt-input'), 'La mise en page de la recherche repose toujours sur le wrapper.dt-input')
   client.resetStateCalls()
   search.props.onChange({ target: { value: 'bob' } })
   assert.deepEqual(client.stateCalls().filter((call) => call.index === 10).map((call) => call.next), ['bob'])
 
   const createQueue = deskQueue(empty, null, {}, 'trigger')
-  createQueue[3] = { ...createQueue[3], repo: 'acme/widgets', goal: '修复 issue', intervalSec: '90' }
+  createQueue[3] = { ...createQueue[3], repo: 'acme/widgets', goal: 'Corriger le ticket', intervalSec: '90' }
   const createNodes = nodesOf(client, createQueue, { sessionId: 's1' })
   const createInputs = createNodes.filter((node) => node.type === HOST.Input)
   const repo = one(createInputs.filter((node) => node.props.value === 'acme/widgets'), 'Le formulaire de suivi n’a pas d’Input repo')
-  const goal = one(createInputs.filter((node) => node.props.value === '修复 issue'), 'Le formulaire de suivi n’a pas d’Input goal')
+  const goal = one(createInputs.filter((node) => node.props.value === 'Corriger le ticket'), 'Le formulaire de suivi n’a pas d’Input goal')
   const interval = one(createInputs.filter((node) => node.props.value === '90'), 'Le formulaire de suivi n’a pas d’Input interval')
   assert.equal(repo.props.required, true)
   assert.equal(repo.props.disabled, false)
-  assert.equal(repo.props.placeholder, 'owner/name，或 gitee:owner/name')
+  assert.equal(repo.props.placeholder, 'owner/name, gitlab:groupe/projet ou gitee:owner/name')
   assert.equal(goal.props.type, 'text')
   assert.equal(interval.props.type, 'number')
   assert.equal(interval.props.min, 30)
@@ -520,7 +520,7 @@ test('Vraie surface d’appel d’Input : recherche, repo/goal/nombre, édition 
   credsQueue[19] = 'D:/gh-config'
   credsQueue[20] = 'gitee-secret'
   const credsNodes = nodesOf(client, credsQueue)
-  const credsInputs = credsNodes.filter((node) => node.type === HOST.Input && node.props['aria-label'] !== '搜索')
+  const credsInputs = credsNodes.filter((node) => node.type === HOST.Input && node.props['aria-label'] !== 'Rechercher par dépôt, numéro ou titre')
   assert.equal(credsInputs.length, 4, 'Hors la recherche en haut, les quatre champs Token/Gitee/GitLab/ghDir doivent tous être délégués (#29 ajoute GitLab)')
   for (const value of ['github-secret', 'gitee-secret']) {
     const password = one(credsInputs.filter((node) => node.props.value === value), 'Input mot de passe manquant ' + value)
@@ -528,16 +528,16 @@ test('Vraie surface d’appel d’Input : recherche, repo/goal/nombre, édition 
     assert.equal(typeof password.props.onChange, 'function')
   }
   const ghDir = one(credsInputs.filter((node) => node.props.value === 'D:/gh-config'), 'Input ghDir manquant')
-  assert.equal(ghDir.props.placeholder, '绝对路径（留空 = 用宿主账号）')
+  assert.equal(ghDir.props.placeholder, 'Chemin absolu (laisser vide pour conserver le compte actuel ; par défaut, celui de l’hôte)')
   assert.equal(typeof ghDir.props.onChange, 'function')
 
   const goalQueue = deskQueue(empty, null, {}, 'settings')
   goalQueue[14] = 'goal'
-  goalQueue[5] = '会话 goal 原文'
+  goalQueue[5] = 'Objectif initial'
   const goalNodes = nodesOf(client, goalQueue, { sessionId: 's1' })
   const textarea = one(goalNodes.filter((node) => node.type === 'textarea'), 'Le goal de session doit conserver sa textarea')
-  assert.equal(textarea.props.value, '会话 goal 原文')
-  assert.equal(goalNodes.filter((node) => node.type === HOST.Input && node.props['aria-label'] !== '搜索').length, 0,
+  assert.equal(textarea.props.value, 'Objectif initial')
+  assert.equal(goalNodes.filter((node) => node.type === HOST.Input && node.props['aria-label'] !== 'Rechercher par dépôt, numéro ou titre').length, 0,
     'Hors la recherche en haut, la textarea du goal de session ne doit pas être remplacée par un Input')
 })
 
@@ -548,7 +548,7 @@ test('Délégation officielle de Toggle : props contrôlées/title transmises di
   const onChange = (next) => changes.push(next)
   const wrapper = client.Toggle({
     id: 'watcher-new-observe', checked: true, onChange,
-    label: '仅观察', disabled: true, title: '保存中',
+    label: 'Observation seule', disabled: true, title: 'Enregistrement',
   })
   assert.equal(wrapper.type, 'span', 'Quand l’officiel ne prend pas l’id, seul un wrapper minimal peut être ajouté')
   assert.equal(wrapper.props.id, 'watcher-new-observe')
@@ -559,16 +559,16 @@ test('Délégation officielle de Toggle : props contrôlées/title transmises di
   assert.equal(control.type, HOST.Switch, 'Avec un export officiel, doit déléguer directement au DSH Switch')
   assert.equal(control.props.checked, true)
   assert.strictEqual(control.props.onChange, onChange, 'Le rappel onChange(next) ne doit pas être remplacé par la couche d’adaptation d’événements')
-  assert.equal(control.props.label, '仅观察')
+  assert.equal(control.props.label, 'Observation seule')
   assert.equal(control.props.disabled, true)
-  assert.equal(control.props.title, '保存中')
+  assert.equal(control.props.title, 'Enregistrement')
   assert.equal(control.props.id, undefined, 'Le Switch officiel n’a pas d’API id : ne pas feindre une transmission')
   assert.equal(control.props.className, undefined, 'Ne doit pas recoller dt-switch au thème officiel')
   assert.equal(control.props.onClick, undefined, 'Le clic et le calcul de next appartiennent au composant officiel')
   control.props.onChange(false)
   assert.deepEqual(changes, [false])
 
-  const direct = client.Toggle({ checked: false, onChange, label: '重开优先' })
+  const direct = client.Toggle({ checked: false, onChange, label: 'Priorité aux éléments rouverts' })
   assert.equal(direct.type, HOST.Switch, 'Sans id, aucun wrapper n’est nécessaire')
   assert.equal(direct.props.checked, false)
   assert.equal(direct.props.disabled, undefined)
@@ -582,16 +582,16 @@ test('Repli de Toggle : sans export ou sans primitives entiers, conserve button+
       const changes = []
       const node = client.Toggle({
         id: 'watcher-edit-isolated', checked, onChange: (next) => changes.push(next),
-        label: '隔离执行', disabled: checked, title: '隔离说明',
+        label: 'Exécution isolée', disabled: checked, title: 'Détails sur l’isolation',
       })
       assert.equal(node.type, 'button')
       assert.equal(node.props.id, 'watcher-edit-isolated')
       assert.equal(node.props.type, 'button')
       assert.equal(node.props.role, 'switch')
       assert.equal(node.props['aria-checked'], checked)
-      assert.equal(node.props['aria-label'], '隔离执行')
+      assert.equal(node.props['aria-label'], 'Exécution isolée')
       assert.equal(node.props.disabled, checked)
-      assert.equal(node.props.title, '隔离说明')
+      assert.equal(node.props.title, 'Détails sur l’isolation')
       assert.ok(hasClass(node, 'dt-switch'))
       assert.equal(node.props.children.length, 1)
       assert.equal(node.props.children[0].type, 'span')
@@ -619,10 +619,10 @@ test('Vraie surface d’appel de Toggle : tous les interrupteurs ordinaires et d
   for (const [name, queue, stateIndex, idPrefix] of scenarios) {
     const nodes = nodesOf(client, queue, { sessionId: 's1' })
     const normals = [
-      ['onlyAssigned', '只看已指派', false],
-      ['onlyNewComments', '只看新评论', false],
-      ['observe', '仅观察', true],
-      ['isolated', '隔离执行', false],
+      ['onlyAssigned', 'Éléments attribués uniquement', false],
+      ['onlyNewComments', 'Nouveaux commentaires uniquement', false],
+      ['observe', 'Observation seule', true],
+      ['isolated', 'Exécution isolée', false],
     ]
     for (const [key, label, checked] of normals) {
       const control = one(nodes.filter((node) => node.type === HOST.Switch && node.props.label === label),
@@ -639,24 +639,24 @@ test('Vraie surface d’appel de Toggle : tous les interrupteurs ordinaires et d
       name + ' : le chemin officiel ne doit plus rendre de button.dt-switch local')
 
     client.resetStateCalls()
-    one(nodes.filter((node) => node.type === HOST.Switch && node.props.label === '只看已指派'),
-      name + ' : le « 只看已指派 » unique est manquant').props.onChange(true)
+    one(nodes.filter((node) => node.type === HOST.Switch && node.props.label === 'Éléments attribués uniquement'),
+      name + ' : le « Éléments attribués uniquement » unique est manquant').props.onChange(true)
     assert.ok(client.stateCalls().some((call) => call.index === stateIndex && call.next?.onlyAssigned === true),
       name + ' : le next d’un Switch ordinaire doit réécrire l’emplacement de formulaire existant')
 
-    const advanced = one(nodes.filter((node) => hasClass(node, 'dt-disclosure-row') && nodeText(node).includes('高级设置')),
-      name + ' : déclencheur « 高级设置 » manquant')
+    const advanced = one(nodes.filter((node) => hasClass(node, 'dt-disclosure-row') && nodeText(node).includes('Réglages avancés')),
+      name + ' : déclencheur « Réglages avancés » manquant')
     client.resetStateCalls()
     advanced.props.onClick()
     const openedQueue = [...queue]
     for (const call of client.stateCalls()) openedQueue[call.index] = call.next
     const opened = nodesOf(client, openedQueue, { sessionId: 's1' })
     const priorities = [
-      ['priorityReopened', '重开优先', true],
-      ['priorityComments', '评论优先', true],
-      ['priorityLabels', '标签优先', true],
-      ['priorityUnassigned', '未认领优先', false],
-      ['priorityStale', '积压优先', false],
+      ['priorityReopened', 'Priorité aux éléments rouverts', true],
+      ['priorityComments', 'Priorité aux commentaires', true],
+      ['priorityLabels', 'Priorité aux éléments étiquetés', true],
+      ['priorityUnassigned', 'Priorité aux éléments non attribués', false],
+      ['priorityStale', 'Priorité aux éléments en attente', false],
     ]
     for (const [key, label, checked] of priorities) {
       const control = one(opened.filter((node) => node.type === HOST.Switch && node.props.label === label),
@@ -673,8 +673,8 @@ test('Vraie surface d’appel de Toggle : tous les interrupteurs ordinaires et d
       .map((node) => node.props.id)).size, 9, name + ' : les 9 ids d’interrupteurs doivent être uniques')
 
     client.resetStateCalls()
-    one(opened.filter((node) => node.type === HOST.Switch && node.props.label === '重开优先'),
-      name + ' : le « 重开优先 » unique est manquant').props.onChange(false)
+    one(opened.filter((node) => node.type === HOST.Switch && node.props.label === 'Priorité aux éléments rouverts'),
+      name + ' : le « Priorité aux éléments rouverts » unique est manquant').props.onChange(false)
     assert.ok(client.stateCalls().some((call) => call.index === stateIndex && call.next?.priorityReopened === false),
       name + ' : le Switch de priorité doit toujours réécrire l’état métier existant par key,next')
   }
@@ -684,42 +684,42 @@ test('Délégation officielle de Tag : tone/children/className transmis directem
   const client = loadClient({ primitives: HOST, captureTag: true })
   assert.equal(typeof client.Tag, 'function')
   for (const tone of ['outline', 'solid', 'neutral', 'quiet', 'success', 'info', 'warning', 'danger']) {
-    const node = client.Tag({ tone, className: 'business', children: '标签 ' + tone })
+    const node = client.Tag({ tone, className: 'business', children: 'Étiquette ' + tone })
     assert.equal(node.type, HOST.Tag, tone + ' doit déléguer au DSH Tag')
     assert.equal(node.props.tone, tone)
     assert.equal(node.props.className, 'business')
     assert.equal(node.props.title, undefined, tone + ' : l’officiel ne prend pas title, ne pas feindre la transmission')
     assert.equal(node.props['data-tone'], undefined, tone + ' : data-tone appartient au composant officiel lui-même')
-    assert.deepEqual(node.props.children, ['标签 ' + tone])
+    assert.deepEqual(node.props.children, ['Étiquette ' + tone])
     assert.ok(!hasClass(node, 'dt-tag'), tone + ' : le chemin officiel ne doit pas réinjecter l’ancien thème dt-tag')
   }
-  const defaults = client.Tag({ children: '默认标签' })
+  const defaults = client.Tag({ children: 'Étiquette par défaut' })
   assert.equal(defaults.type, HOST.Tag)
   assert.equal(defaults.props.tone, 'outline')
 
-  const titled = client.Tag({ tone: 'outline', title: '不在活跃时段：只攒条目，不唤醒', children: '时段外' })
+  const titled = client.Tag({ tone: 'outline', title: 'Hors plage active : les éléments sont conservés sans réveiller la session', children: 'hors plage active' })
   assert.equal(titled.type, 'span', 'Avec title, seul un wrapper minimal est ajouté')
-  assert.equal(titled.props.title, '不在活跃时段：只攒条目，不唤醒')
+  assert.equal(titled.props.title, 'Hors plage active : les éléments sont conservés sans réveiller la session')
   assert.equal(titled.props.className, undefined, 'Le wrapper de title ne doit pas introduire de nouveau visuel')
   assert.equal(titled.props.children.length, 1)
   const official = titled.props.children[0]
   assert.equal(official.type, HOST.Tag)
   assert.equal(official.props.tone, 'outline')
   assert.equal(official.props.title, undefined)
-  assert.deepEqual(official.props.children, ['时段外'])
+  assert.deepEqual(official.props.children, ['hors plage active'])
 })
 
 test('Repli de Tag : sans export ou sans primitives entiers, conserve dt-tag, title/tone/children et la className métier', () => {
   for (const primitives of [undefined, {}, { ...HOST, Tag: undefined }]) {
     const client = loadClient({ primitives, captureTag: true })
     for (const tone of ['outline', 'quiet', 'success', 'warning', 'danger']) {
-      const node = client.Tag({ tone, title: '提示 ' + tone, className: 'business', children: '标签 ' + tone })
+      const node = client.Tag({ tone, title: 'Conseil ' + tone, className: 'business', children: 'Étiquette ' + tone })
       assert.equal(node.type, 'span')
       assert.ok(hasClass(node, 'dt-tag'))
       assert.ok(hasClass(node, 'business'))
       assert.equal(node.props['data-tone'], tone)
-      assert.equal(node.props.title, '提示 ' + tone)
-      assert.deepEqual(node.props.children, ['标签 ' + tone])
+      assert.equal(node.props.title, 'Conseil ' + tone)
+      assert.deepEqual(node.props.children, ['Étiquette ' + tone])
     }
   }
 })
@@ -766,11 +766,11 @@ test('Repli de StateDot : sans export ou sans primitives entiers, conserve les q
 
 test('Tag et StateDot sans export ne se gênent pas mutuellement : chacun replie, l’autre délègue toujours à l’officiel', () => {
   const withoutTag = loadClient({ primitives: { ...HOST, Tag: undefined }, captureTag: true, captureStateDot: true })
-  assert.equal(withoutTag.Tag({ children: '本地标签' }).type, 'span')
+  assert.equal(withoutTag.Tag({ children: 'Étiquette locale' }).type, 'span')
   assert.equal(withoutTag.StateDot({ state: 'done', className: 'dt-dot' }).type, HOST.StateDot)
 
   const withoutDot = loadClient({ primitives: { ...HOST, StateDot: undefined }, captureTag: true, captureStateDot: true })
-  assert.equal(withoutDot.Tag({ tone: 'success', children: '官方标签' }).type, HOST.Tag)
+  assert.equal(withoutDot.Tag({ tone: 'success', children: 'Étiquette DSH' }).type, HOST.Tag)
   const fallbackDot = withoutDot.StateDot({ state: 'idle', className: 'dt-dot' })
   assert.equal(fallbackDot.type, 'span')
   assert.equal(fallbackDot.props['data-state'], 'idle')
@@ -778,15 +778,15 @@ test('Tag et StateDot sans export ne se gênent pas mutuellement : chacun replie
 })
 
 const COLLAPSIBLE_ITEMS = Object.freeze([
-  '#7 机器人提的依赖升级 — 机器人：0123456789abcdefghijklmnopqrstuvwxyz',
-  '#8 草稿 — 草稿 PR',
+  '#7 Mise à jour des dépendances — Robot : 0123456789abcdefghijklmnopqrstuvwxyz',
+  '#8 Brouillon — Brouillon PR',
 ])
 
 function renderCollapsible(client, open) {
   return client.render({
     Component: client.CollapsibleList,
     opts: { id: 'collapsible-list-test' },
-  }, [open], { title: '看被过滤的条目', items: COLLAPSIBLE_ITEMS })
+  }, [open], { title: 'Voir les éléments filtrés', items: COLLAPSIBLE_ITEMS })
 }
 
 function collapsibleRow(nodes) {
@@ -798,7 +798,7 @@ test('Délégation officielle de CollapsibleList : ligne entière dépliable, co
   assert.equal(typeof client.CollapsibleList, 'function')
   const closed = renderCollapsible(client, false)
   assert.equal(closed.type, HOST.DisclosureRow, 'Avec un export officiel, doit déléguer directement, sans rendre d’abord le DisclosureRow local')
-  assert.equal(closed.props.title, '看被过滤的条目（2）')
+  assert.equal(closed.props.title, 'Voir les éléments filtrés (2)')
   assert.equal(closed.props.open, false)
   assert.equal(closed.props.expandable, true)
   assert.equal(closed.props.expandOnRowClick, true)
@@ -812,8 +812,8 @@ test('Délégation officielle de CollapsibleList : ligne entière dépliable, co
   const summary = closed.props.collapsedContent
   assert.equal(summary.type, 'span')
   assert.ok(hasClass(summary, 'dt-hint'))
-  assert.equal(nodeText(summary), COLLAPSIBLE_ITEMS[0].slice(0, 40))
-  assert.equal(nodeText(summary).length, 40, 'Le résumé reste strictement tronqué à 40 caractères')
+  assert.equal(nodeText(summary), ' · ' + COLLAPSIBLE_ITEMS[0].slice(0, 39) + '…')
+  assert.equal(nodeText(summary).slice(3).length, 40, 'Le résumé, hors séparateur, conserve 40 caractères y compris les points de suspension')
   const list = one(closed.props.children.filter((node) => node.type === 'ul'), 'Pas d’ul unique dans les children officiels')
   assert.ok(hasClass(list, 'dt-plain-list'))
   assert.deepEqual(list.props.children.map((node) => node.type), ['li', 'li'])
@@ -841,15 +841,15 @@ test('Repli de CollapsibleList : sans export ou sans primitives entiers, conserv
     assert.equal(closedRow.props.tabIndex, 0, 'La ligne en repli doit rester dans l’ordre Tab du clavier')
     assert.equal(closedRow.props['aria-expanded'], false)
     assert.equal(closedRow.props['aria-controls'], undefined, 'La liste de filtre ordinaire ne fabrique pas de liaison body')
-    assert.ok(nodeText(closedRow).includes('看被过滤的条目（2）'))
-    assert.ok(nodeText(closedRow).includes(COLLAPSIBLE_ITEMS[0].slice(0, 40)))
+    assert.ok(nodeText(closedRow).includes('Voir les éléments filtrés (2)'))
+    assert.ok(nodeText(closedRow).includes('(2) · ' + COLLAPSIBLE_ITEMS[0].slice(0, 39) + '…'))
     assert.equal(closed.filter((node) => node.type === 'ul' && hasClass(node, 'dt-plain-list')).length, 0,
       'Repliée, l’ul n’est pas monté')
 
     const opened = walk(renderCollapsible(client, true))
     const openedRow = collapsibleRow(opened)
     assert.equal(openedRow.props['aria-expanded'], true)
-    assert.ok(!nodeText(openedRow).includes(COLLAPSIBLE_ITEMS[0].slice(0, 40)), 'Après ouverture, le résumé doit être déchargé')
+    assert.ok(!nodeText(openedRow).includes(COLLAPSIBLE_ITEMS[0].slice(0, 39)), 'Après ouverture, le résumé doit être déchargé')
     const list = one(opened.filter((node) => node.type === 'ul' && hasClass(node, 'dt-plain-list')), 'Ouverte, pas d’ul unique')
     assert.deepEqual(list.props.children.map((node) => node.type), ['li', 'li'])
     assert.deepEqual(list.props.children.map(nodeText), COLLAPSIBLE_ITEMS)
@@ -881,31 +881,31 @@ test('Repli de CollapsibleList clavier et clic : click/Enter/Space ouvrent et fe
   }
 })
 
-test('Le seul point d’appel métier de CollapsibleList délègue à l’officiel, la zone avancée de WatcherForm reste le seul DisclosureRow local explicite', () => {
+test('Le seul point d’appel métier de CollapsibleList délègue à l’officiel, les sections extensibles des formulaires utilisent DisclosureRow', () => {
   assert.equal([...SOURCE.matchAll(/h\(CollapsibleList,/g)].length, 1, 'Le point d’appel métier de la liste de filtre ne doit pas être ajouté ni retiré')
   // 0.10.5 G3 : l’« avancé » de la carte de règle « gate » de la page réglages a aussi besoin d’aria-controls (le CollapsibleRow officiel ne le prend pas),
-  // donc l’appel local explicite existe en deux endroits. Seulement ces deux endroits — interdit, par facilité, de ré migrer le CollapsibleList ci-dessus vers l’implémentation locale.
-  assert.equal([...SOURCE.matchAll(/h\(DisclosureRow,/g)].length, 2,
-    'Les DisclosureRow locaux explicites sont limités à deux endroits : la zone avancée de WatcherForm + la carte de règle de gate de la page réglages (tous deux ont besoin de aria-controls)')
+  // Le formulaire de surveillance du dépôt ajoute les filtres détaillés et la simulation.
+  assert.equal([...SOURCE.matchAll(/h\(DisclosureRow,/g)].length, 4,
+    'Les deux formulaires de suivi, les règles de validation et l’objectif de session utilisent DisclosureRow avec aria-controls')
 
   const client = loadClient({ primitives: HOST })
   const state = snapshot()
   state.body.watchers = [watcher('a/b', {
     id: 'a/b#s1', sessionId: 's1', filteredLog: [
-      { number: 7, title: '机器人提的依赖升级', reason: '机器人' },
-      { number: 8, title: '草稿', reason: '草稿 PR' },
+      { number: 7, title: 'Mise à jour des dépendances', reason: 'Robot' },
+      { number: 8, title: 'Brouillon', reason: 'Brouillon PR' },
     ],
   })]
   const overview = nodesOf(client, deskQueue(state))
   const official = one(overview.filter((node) => node.type === HOST.DisclosureRow), 'La vue d’ensemble n’a pas de CollapsibleList officiel unique')
-  assert.equal(official.props.title, '看被过滤的条目（2）')
+  assert.equal(official.props.title, 'Voir les éléments filtrés (2)')
   assert.equal(official.props.expandable, true)
   assert.equal(official.props.expandOnRowClick, true)
 
   const trigger = nodesOf(client, deskQueue(state, null, {}, 'trigger'), { sessionId: 's1' })
   assert.equal(trigger.filter((node) => node.type === HOST.DisclosureRow).length, 0,
     'La zone avancée de WatcherForm ne doit pas emprunter par erreur le composant officiel qui ne prend pas en charge aria-controls')
-  const advanced = one(trigger.filter((node) => hasClass(node, 'dt-disclosure-row') && nodeText(node).includes('高级设置')),
+  const advanced = one(trigger.filter((node) => hasClass(node, 'dt-disclosure-row') && nodeText(node).includes('Réglages avancés')),
     'Le formulaire de suivi n’a pas de zone avancée locale')
   assert.equal(advanced.props['aria-controls'], 'watcher-new-advanced-body')
   assert.equal(advanced.props['aria-expanded'], false)
@@ -922,8 +922,8 @@ test('Zone avancée de WatcherForm : bodyId unique en création/édition, liaiso
   const expandedBodyIds = []
   for (const [name, queue, draftIndex, idPrefix] of scenarios) {
     const bodyId = idPrefix + '-advanced-body'
-    const advancedOf = (nodes) => one(nodes.filter((node) => hasClass(node, 'dt-disclosure-row') && nodeText(node).includes('高级设置')),
-      name + ' : déclencheur « 高级设置 » manquant')
+    const advancedOf = (nodes) => one(nodes.filter((node) => hasClass(node, 'dt-disclosure-row') && nodeText(node).includes('Réglages avancés')),
+      name + ' : déclencheur « Réglages avancés » manquant')
     const applyStateCalls = (base) => {
       const next = [...base]
       const calls = client.stateCalls()
@@ -938,7 +938,7 @@ test('Zone avancée de WatcherForm : bodyId unique en création/édition, liaiso
     assert.equal(closedRow.props['aria-expanded'], false, name + ' : repliée par défaut')
     assert.equal(closedRow.props['aria-controls'], bodyId, name + ' : repliée, le trigger doit aussi déclarer l’id du body contrôlé')
     assert.equal(closed.filter((node) => node.props?.id === bodyId).length, 0, name + ' : repliée, le body n’est pas monté')
-    assert.ok(nodeText(closedRow).includes('限额、优先级与隔离保留策略'), name + ' : le résumé replié doit être conservé')
+    assert.ok(nodeText(closedRow).includes('Limites, priorités et conservation des espaces isolés'), name + ' : le résumé replié doit être conservé')
 
     client.resetStateCalls()
     let prevented = 0
@@ -952,7 +952,7 @@ test('Zone avancée de WatcherForm : bodyId unique en création/édition, liaiso
     assert.equal(openedRow.props['aria-controls'], bodyId, name + ' : après ouverture, aria-controls doit rester stable')
     const body = one(opened.filter((node) => node.props?.id === bodyId), name + ' : le body ouvert doit porter l’id visé par aria-controls')
     assert.ok(hasClass(body, 'dt-disclosure-body'), name + ' : l’id doit se poser sur le vrai body de zone avancée, pas sur un conteneur supplémentaire')
-    assert.ok(!nodeText(openedRow).includes('限额、优先级与隔离保留策略'), name + ' : après ouverture, le résumé replié doit être déchargé')
+    assert.ok(!nodeText(openedRow).includes('Limites, priorités et conservation des espaces isolés'), name + ' : après ouverture, le résumé replié doit être déchargé')
     expandedBodyIds.push(body.props.id)
 
     client.resetStateCalls()
@@ -965,7 +965,7 @@ test('Zone avancée de WatcherForm : bodyId unique en création/édition, liaiso
     assert.equal(restoredRow.props['aria-expanded'], false, name + ' : après fermeture, aria-expanded revient à false')
     assert.equal(restoredRow.props['aria-controls'], bodyId, name + ' : après fermeture, la déclaration de liaison est conservée')
     assert.equal(restored.filter((node) => node.props?.id === bodyId).length, 0, name + ' : après fermeture, le body est déchargé')
-    assert.ok(nodeText(restoredRow).includes('限额、优先级与隔离保留策略'), name + ' : après fermeture, le résumé revient')
+    assert.ok(nodeText(restoredRow).includes('Limites, priorités et conservation des espaces isolés'), name + ' : après fermeture, le résumé revient')
   }
   assert.equal(new Set(expandedBodyIds).size, scenarios.length, 'Les bodyId de la création et de l’édition ouvertes sur la même page ne doivent pas entrer en collision')
 })
@@ -984,28 +984,28 @@ test('Les 8 scénarios Btn primary directs existants sont tous délégués ; le 
     return node
   }
 
-  const onboarding = primary('去添加第一条', deskQueue(empty))
+  const onboarding = primary('Ajouter mon premier suivi', deskQueue(empty))
   assert.equal(onboarding.props.type, 'button')
   assert.equal(onboarding.props.size, 'md')
   assert.ok(onboarding.props.icon)
   assert.equal(typeof onboarding.props.onClick, 'function')
 
-  const judgeEmpty = primary('去添加第一条', deskQueue(empty, null, {}, 'judge'))
+  const judgeEmpty = primary('Ajouter le premier suivi', deskQueue(empty, null, {}, 'judge'))
   assert.equal(judgeEmpty.props.size, 'sm')
 
-  const blankCreate = primary('添加到当前会话', deskQueue(empty, null, {}, 'trigger'), { sessionId: 's1' })
+  const blankCreate = primary('Ajouter à la session actuelle', deskQueue(empty, null, {}, 'trigger'), { sessionId: 's1' })
   assert.equal(blankCreate.props.type, 'submit')
   assert.equal(blankCreate.props.disabled, true)
-  assert.equal(blankCreate.props['aria-label'], '添加到当前会话')
+  assert.equal(blankCreate.props['aria-label'], 'Ajouter à la session actuelle')
   assert.ok(blankCreate.props.icon)
 
   const dirty = deskQueue(empty, null, {}, 'trigger')
   dirty[3] = { ...dirty[3], repo: 'acme/widgets' }
-  const save = primary('添加到当前会话', dirty, { sessionId: 's1' })
+  const save = primary('Ajouter à la session actuelle', dirty, { sessionId: 's1' })
   assert.equal(save.props.type, 'submit')
   assert.equal(save.props.size, 'sm')
   assert.equal(save.props.disabled, false)
-  const discard = control(nodesOf(client, dirty, { sessionId: 's1' }), '放弃')
+  const discard = control(nodesOf(client, dirty, { sessionId: 's1' }), 'Abandonner')
   assert.equal(discard.type, HOST.Button, 'Le ghost du SaveBar doit déléguer au DSH Button')
   assert.equal(discard.props.variant, 'ghost')
   assert.equal(discard.props.size, 'sm')
@@ -1014,24 +1014,24 @@ test('Les 8 scénarios Btn primary directs existants sont tous délégués ; le 
 
   const creds = deskQueue(empty, null, {}, 'settings')
   creds[14] = 'creds'
-  const saveCredentials = primary('保存凭证', creds)
+  const saveCredentials = primary('Enregistrer les identifiants', creds)
   assert.equal(saveCredentials.props.type, 'button')
   assert.equal(typeof saveCredentials.props.onClick, 'function')
 
   const goal = deskQueue(empty, null, {}, 'settings')
   goal[14] = 'goal'
-  const saveGoal = primary('保存 goal', goal, { sessionId: 's1' })
+  const saveGoal = primary('Enregistrer l’objectif', goal, { sessionId: 's1' })
   assert.equal(saveGoal.props.disabled, false)
   assert.equal(typeof saveGoal.props.onClick, 'function')
 
   const failed = deskQueue({ ...empty, error: 'Failed to fetch' })
-  assert.equal(typeof primary('重试', failed).props.onClick, 'function')
+  assert.equal(typeof primary('Réessayer', failed).props.onClick, 'function')
 
   const rules = snapshot()
   rules.body.watchers = [watcher('a/b', { silentWakes: 3 })]
   const rulesQueue = deskQueue(rules)
   rulesQueue[11] = 'rules:a/b'
-  const copyRules = primary('复制这段规则', rulesQueue)
+  const copyRules = primary('Copier la règle', rulesQueue)
   assert.equal(copyRules.props.size, 'sm')
   assert.equal(typeof copyRules.props.onClick, 'function')
   assert.equal(delegated, 8, 'Doit réellement rendre et valider les 8 scénarios primary directs')
@@ -1042,43 +1042,43 @@ test('Les scénarios ghost/outline ordinaires sont tous délégués ; le link m�
   const state = snapshot()
   state.body.watchers = [watcher('a/b', {
     id: 'a/b#s1',
-    lastError: 'GitHub API 请求: EOF（网络抖动：已按退避自动重试）',
+    lastError: 'API GitHub, EOF (nouvel essai automatique après interruption)',
     lastErrorKind: 'network',
   })]
   const overview = nodesOf(client, deskQueue(state))
-  for (const [label, variant] of [['立刻', 'outline'], ['暂停', 'ghost'], ['删除', 'ghost'], ['立刻重试', 'outline']]) {
+  for (const [label, variant] of [['Vérifier maintenant', 'outline'], ['Suspendre', 'ghost'], ['Supprimer', 'ghost'], ['Réessayer maintenant', 'outline']]) {
     const node = control(overview, label)
     assert.equal(node.type, HOST.Button, label + ' doit déléguer au DSH Button')
     assert.equal(node.props.variant, variant)
     assert.equal(node.props.size, 'sm')
     assert.equal(node.props.type, 'button')
     assert.equal(node.props.disabled, undefined)
-    assert.equal(node.props['aria-label'], label === '立刻重试' || label === '删除' ? label : undefined)
+    assert.equal(node.props['aria-label'], label === 'Réessayer maintenant' || label === 'Supprimer' ? label : undefined)
     assert.equal(typeof node.props.onClick, 'function')
     assert.ok(!hasClass(node, 'dt-btn') && !hasClass(node, 'dt-btn-' + variant) && !hasClass(node, 'dt-btn-sm'),
       label + ' ne doit pas porter l’ancien CSS variant/size')
   }
-  assert.ok(control(overview, '立刻').props.icon, 'L’interrogation en ligne outline doit conserver son icon')
-  assert.ok(control(overview, '暂停').props.icon, 'La pause ghost doit conserver son icon')
-  assert.ok(control(overview, '删除').props.icon, 'Le déclencheur de suppression ghost doit conserver son icon')
-  assert.equal(control(overview, '删除').props['aria-haspopup'], 'dialog')
+  assert.ok(control(overview, 'Vérifier maintenant').props.icon, 'L’interrogation en ligne outline doit conserver son icon')
+  assert.ok(control(overview, 'Suspendre').props.icon, 'La pause ghost doit conserver son icon')
+  assert.ok(control(overview, 'Supprimer').props.icon, 'Le déclencheur de suppression ghost doit conserver son icon')
+  assert.equal(control(overview, 'Supprimer').props['aria-haspopup'], 'dialog')
 
   const update = nodesOf(client, updateQueue())
-  for (const [label, variant] of [['复制命令', 'ghost'], ['重新检查', 'ghost'], ['复制诊断信息', 'outline']]) {
+  for (const [label, variant] of [['Copier la commande', 'ghost'], ['Relancer la vérification', 'ghost'], ['Copier le diagnostic', 'outline']]) {
     const node = control(update, label)
     assert.equal(node.type, HOST.Button, label + ' doit déléguer au DSH Button')
     assert.equal(node.props.variant, variant)
     assert.equal(node.props.size, 'sm')
-    assert.equal(node.props.disabled, label === '重新检查' ? false : undefined)
+    assert.equal(node.props.disabled, label === 'Relancer la vérification' ? false : undefined)
     assert.equal(typeof node.props.onClick, 'function')
   }
 
   const rules = snapshot()
   rules.body.watchers = [watcher('a/b', { silentWakes: 3 })]
-  const link = control(nodesOf(client, deskQueue(rules)), '看建议规则')
+  const link = control(nodesOf(client, deskQueue(rules)), 'Voir la règle suggérée')
   assert.equal(link.type, 'button', 'Le Button officiel n’a pas de link : ne pas inventer de mapping de variant')
   assert.equal(link.props.type, 'button')
-  assert.equal(link.props['aria-label'], '看建议规则')
+  assert.equal(link.props['aria-label'], 'Voir la règle suggérée')
   assert.equal(typeof link.props.onClick, 'function')
   for (const name of ['dt-btn', 'dt-btn-link', 'dt-btn-sm']) assert.ok(hasClass(link, name), 'Au link, il manque l’ancienne class : ' + name)
 })
@@ -1090,25 +1090,25 @@ test('La confirmation de suppression partagée conserve danger/busy/disabled/ari
   const base = deskQueue(state)
   const opened = nodesOf(client, [...base, true, false])
   const footer = walk(hostModal(opened).props.footer)
-  const cancel = control(footer, '取消')
+  const cancel = control(footer, 'Annuler')
   assert.equal(cancel.type, HOST.Button)
   assert.equal(cancel.props.variant, 'ghost')
   assert.equal(cancel.props.size, 'md')
   assert.equal(typeof cancel.props.onClick, 'function')
   assert.ok(!hasClass(cancel, 'dt-btn') && !hasClass(cancel, 'dt-btn-ghost'))
-  const confirm = control(footer, '确认删除')
+  const confirm = control(footer, 'Confirmer la suppression')
   assert.equal(confirm.type, HOST.Button)
   assert.equal(confirm.props.type, 'button')
   assert.equal(confirm.props.size, 'md')
   assert.equal(confirm.props.disabled, false)
-  assert.equal(confirm.props['aria-label'], '确认删除')
+  assert.equal(confirm.props['aria-label'], 'Confirmer la suppression')
   assert.equal(confirm.props['aria-busy'], undefined)
   assert.equal(typeof confirm.props.onClick, 'function')
   assert.ok(hasClass(confirm, 'dt-danger'))
   assert.ok(!hasClass(confirm, 'dt-btn-busy'))
 
   const busyFooter = walk(hostModal(nodesOf(client, [...base, true, true])).props.footer)
-  const busy = control(busyFooter, '确认删除')
+  const busy = control(busyFooter, 'Confirmer la suppression')
   assert.equal(busy.type, HOST.Button)
   assert.equal(busy.props.disabled, true)
   assert.equal(busy.props['aria-busy'], 'true')
@@ -1126,7 +1126,7 @@ test('hasUpdate affiche le bouton d’installation primary officiel ; le clic ne
   const base = updateQueue()
   const hooks = hookIndexes(base)
   const closed = nodesOf(client, base)
-  const trigger = control(closed, '安装更新')
+  const trigger = control(closed, 'Installer la mise à jour')
   assert.equal(trigger.type, HOST.Button)
   assert.equal(trigger.props.variant, 'primary')
   assert.equal(trigger.props.size, 'sm')
@@ -1142,16 +1142,16 @@ test('hasUpdate affiche le bouton d’installation primary officiel ; le clic ne
   const opened = nodesOf(client, [...base, null, null, '', true, false])
   const modal = hostModal(opened)
   assert.equal(modal.props.open, true)
-  assert.equal(modal.props.title, '安装更新')
-  for (const expected of ['0.9.270', '0.9.271', '修改安装副本', '需要重载宿主才生效', '不会自动重启']) {
+  assert.equal(modal.props.title, 'Installer la mise à jour')
+  for (const expected of ['0.9.270', '0.9.271', 'modifie la copie installée', 'la recharger pour activer la mise à jour', 'ne redémarrera pas automatiquement']) {
     assert.ok(modal.props.description.includes(expected), 'Description de confirmation manquante : ' + expected)
   }
   const footer = walk(modal.props.footer)
-  control(footer, '取消').props.onClick()
+  control(footer, 'Annuler').props.onClick()
   modal.props.onClose()
   assert.equal(postsOf(calls).length, 0, 'L’annulation et onClose ne doivent pas émettre de POST')
 
-  await control(closed, '复制命令').props.onClick()
+  await control(closed, 'Copier la commande').props.onClick()
   assert.deepEqual(clipboard, [UPDATE.command])
   assert.equal(postsOf(calls).length, 0, 'La copie de commande ne doit pas se faire passer pour une installation')
 })
@@ -1174,8 +1174,8 @@ test('POST différé occupé : l’annulation/onClose/les clics rapprochés ne f
   const opened = nodesOf(client, [...base, null, null, '', true, false])
   const openedModal = hostModal(opened)
   const openedFooter = walk(openedModal.props.footer)
-  const confirm = control(openedFooter, '确认安装')
-  const pendingCancel = control(openedFooter, '取消')
+  const confirm = control(openedFooter, 'Confirmer l’installation')
+  const pendingCancel = control(openedFooter, 'Annuler')
 
   client.resetStateCalls()
   const first = confirm.props.onClick()
@@ -1191,13 +1191,13 @@ test('POST différé occupé : l’annulation/onClose/les clics rapprochés ne f
   const busyTree = nodesOf(client, [...base, null, null, '', true, true])
   const busyModal = hostModal(busyTree)
   const busyFooter = walk(busyModal.props.footer)
-  const cancel = control(busyFooter, '取消')
-  const busy = control(busyFooter, '确认安装')
+  const cancel = control(busyFooter, 'Annuler')
+  const busy = control(busyFooter, 'Confirmer l’installation')
   assert.equal(cancel.props.disabled, true, 'Pendant l’installation occupée, le bouton d’annulation doit être disabled')
   assert.equal(busy.props.disabled, true)
   assert.equal(busy.props['aria-busy'], 'true')
   assert.ok(hasClass(busy, 'dt-btn-busy'))
-  assert.ok(textOf(busyTree).includes('安装进行中，完成后才能关闭'), 'La Modal doit afficher en permanence l’invite busy ; obtenu : ' + textOf(busyTree))
+  assert.ok(textOf(busyTree).includes('Installation en cours. Vous pourrez fermer cette fenêtre une fois l’installation terminée.'), 'La Modal doit afficher en permanence l’invite busy ; obtenu : ' + textOf(busyTree))
   assert.equal(cancel.props.onClick(), false, 'L’annulation pendant le rendu busy reste gardée')
   assert.equal(busyModal.props.onClose(), false, 'onClose pendant le rendu busy reste gardé')
   assert.equal(postsOf(calls).length, 1)
@@ -1217,7 +1217,7 @@ test('POST différé occupé : l’annulation/onClose/les clics rapprochés ne f
   const finalQueue = updateQueue()
   finalQueue[12] = { ...UPDATE, hasUpdate: false }
   const finalText = textOf(nodesOf(client, [...finalQueue, RECEIPT]))
-  for (const expected of ['已安装，等待重载', 'installedVersion', '0.9.271', 'runningVersion', '0.9.270']) {
+  for (const expected of ['Mise à jour installée, en attente du rechargement', 'installedVersion', '0.9.271', 'runningVersion', '0.9.270']) {
     assert.ok(finalText.includes(expected), 'Reçu de succès manquant : ' + expected)
   }
 })
@@ -1237,7 +1237,7 @@ test('Le reçu de succès remplace le vrai GET hasUpdate:true : en attente de re
   const hooks = hookIndexes(base)
   const opened = nodesOf(client, [...base, null, null, '', true, false])
   client.resetStateCalls()
-  assert.equal(await control(walk(hostModal(opened).props.footer), '确认安装').props.onClick(), true)
+  assert.equal(await control(walk(hostModal(opened).props.footer), 'Confirmer l’installation').props.onClick(), true)
 
   const receiptCall = one(client.stateCalls().filter((call) => call.index === hooks.result), 'State de reçu d’installation manquant')
   assert.deepEqual({ ...receiptCall.next }, RECEIPT)
@@ -1247,9 +1247,9 @@ test('Le reçu de succès remplace le vrai GET hasUpdate:true : en attente de re
   assert.deepEqual({ ...updateCall.next }, refreshed)
   const toastCall = client.stateCalls().filter((call) => call.index === 7 && call.next?.tone === 'success').at(-1)
   assert.ok(toastCall, 'Le succès doit passer par le Toast')
-  assert.ok(toastCall.next.text.includes('installedVersion 0.9.271'))
+  assert.ok(toastCall.next.text.includes('(installedVersion) : 0.9.271'))
   assert.ok(toastCall.next.text.includes('runningVersion 0.9.270'))
-  assert.ok(toastCall.next.text.includes('需要重载才生效'))
+  assert.ok(toastCall.next.text.includes('Rechargez l’application hôte pour activer la mise à jour'))
   assert.equal(calls.filter(([url]) => url.endsWith('/update?refresh=1')).length, 1)
   const actionCalls = calls.filter(([url]) => !url.startsWith('/session-superagent/client-note'))
   assert.ok(actionCalls.every(([url]) => url.startsWith('/session-superagent/update')), 'Hors sonde de chargement, aucun appel de redémarrage ni d’autre interface d’exécution : ' + actionCalls.map(([url]) => url).join(', '))
@@ -1258,27 +1258,27 @@ test('Le reçu de succès remplace le vrai GET hasUpdate:true : en attente de re
   finalQueue[12] = refreshed
   const finalNodes = nodesOf(client, [...finalQueue, RECEIPT])
   const finalText = textOf(finalNodes)
-  for (const expected of ['已安装，等待重载', 'installedVersion', '0.9.271', 'runningVersion', '0.9.270', 'needsReload', 'true · 需要重载才生效']) {
+  for (const expected of ['Mise à jour installée, en attente du rechargement', 'installedVersion', '0.9.271', 'runningVersion', '0.9.270', 'needsReload', 'true · Rechargez l’application hôte pour activer la mise à jour']) {
     assert.ok(finalText.includes(expected), 'Section de succès manquante : ' + expected)
   }
-  assert.equal(controls(finalNodes, '安装更新').length, 0, 'Quand la latest est installée et le rechargement attendu, le bouton de réinstallation doit être masqué')
-  assert.ok(control(finalNodes, '复制命令'), 'Le repli de commande manuelle ne doit pas être masqué avec le bouton d’installation')
-  assert.ok(!finalText.includes('已运行新版'), 'Tant que runningVersion n’a pas changé, ne pas prétendre que la nouvelle version tourne')
+  assert.equal(controls(finalNodes, 'Installer la mise à jour').length, 0, 'Quand la latest est installée et le rechargement attendu, le bouton de réinstallation doit être masqué')
+  assert.ok(control(finalNodes, 'Copier la commande'), 'Le repli de commande manuelle ne doit pas être masqué avec le bouton d’installation')
+  assert.ok(!finalText.includes('La nouvelle version est en cours d’exécution'), 'Tant que runningVersion n’a pas changé, ne pas prétendre que la nouvelle version tourne')
 
   const installedOverview = updateQueue()
   installedOverview[1] = 'overview'
   installedOverview[12] = refreshed
   const overviewNodes = nodesOf(client, [...installedOverview, RECEIPT])
-  assert.equal(controls(overviewNodes, '去更新').length, 0, 'En attente de rechargement, le haut ne donne plus d’entrée de réinstallation')
-  assert.ok(!textOf(overviewNodes).includes('有新版本'), 'En attente de rechargement, le haut ne signale plus à tort une nouvelle version')
+  assert.equal(controls(overviewNodes, 'Voir la mise à jour').length, 0, 'En attente de rechargement, le haut ne donne plus d’entrée de réinstallation')
+  assert.ok(!textOf(overviewNodes).includes('Nouvelle version :'), 'En attente de rechargement, le haut ne signale plus à tort une nouvelle version')
 
   const noReload = { ...RECEIPT, runningVersion: '0.9.271', needsReload: false }
   const noReloadQueue = updateQueue()
   noReloadQueue[12] = refreshed
   const noReloadText = textOf(nodesOf(client, [...noReloadQueue, noReload]))
-  assert.ok(noReloadText.includes('false · 当前无需重载'))
+  assert.ok(noReloadText.includes('false · Aucun rechargement nécessaire pour le moment'))
   assert.ok(noReloadText.includes('runningVersion') && noReloadText.includes('0.9.271'))
-  assert.ok(!noReloadText.includes('已运行新版'), 'L’interface n’infère pas d’état d’exécution supplémentaire sur la simple égalité des versions')
+  assert.ok(!noReloadText.includes('La nouvelle version est en cours d’exécution'), 'L’interface n’infère pas d’état d’exécution supplémentaire sur la simple égalité des versions')
 })
 
 test('Non installé, autre version installée ou needsReload=false : le bouton d’installation et l’invite en haut restent affichés selon le GET', () => {
@@ -1290,18 +1290,18 @@ test('Non installé, autre version installée ou needsReload=false : le bouton d
   ]
   for (const [name, receipt] of scenarios) {
     const settings = nodesOf(client, [...updateQueue(), receipt])
-    assert.ok(control(settings, '安装更新'), name + ' : ne doit pas masquer le bouton d’installation')
-    assert.ok(!textOf(settings).includes('已安装，等待重载'), name + ' : ne doit pas feindre l’attente de rechargement')
+    assert.ok(control(settings, 'Installer la mise à jour'), name + ' : ne doit pas masquer le bouton d’installation')
+    assert.ok(!textOf(settings).includes('Mise à jour installée, en attente du rechargement'), name + ' : ne doit pas feindre l’attente de rechargement')
 
     const overviewQueue = updateQueue()
     overviewQueue[1] = 'overview'
     const overview = nodesOf(client, [...overviewQueue, receipt])
-    assert.ok(control(overview, '去更新'), name + ' : ne doit pas masquer l’entrée en haut')
-    assert.ok(textOf(overview).includes('有新版本 0.9.271'), name + ' : le haut informe toujours selon le GET')
+    assert.ok(control(overview, 'Voir la mise à jour'), name + ' : ne doit pas masquer l’entrée en haut')
+    assert.ok(textOf(overview).includes('Nouvelle version : 0.9.271'), name + ' : le haut informe toujours selon le GET')
   }
 })
 
-test('La revérification manuelle efface l’ancien reçu d’installation ; l’entrée en haut s’appelle directement « 去更新 »', async () => {
+test('La revérification manuelle efface l’ancien reçu d’installation ; l’entrée en haut s’appelle directement « Voir la mise à jour »', async () => {
   const client = loadClient({
     primitives: HOST,
     fetch: async () => response(UPDATE),
@@ -1311,13 +1311,13 @@ test('La revérification manuelle efface l’ancien reçu d’installation ; l�
   base[resultIndex] = RECEIPT
   const nodes = nodesOf(client, base)
   client.resetStateCalls()
-  await control(nodes, '重新检查').props.onClick()
+  await control(nodes, 'Relancer la vérification').props.onClick()
   assert.ok(client.stateCalls().some((call) => call.index === resultIndex && call.next === null),
     'La vérification manuelle doit effacer l’ancien reçu, sans masquer le nouvel état hasUpdate')
 
   const overview = updateQueue()
   overview[1] = 'overview'
-  const banner = control(nodesOf(client, overview), '去更新')
+  const banner = control(nodesOf(client, overview), 'Voir la mise à jour')
   banner.props.onClick()
   assert.ok(client.stateCalls().some((call) => call.index === 14 && call.next === 'update'))
   assert.ok(client.stateCalls().some((call) => call.index === 1 && call.next === 'settings'))
@@ -1329,7 +1329,7 @@ test('Premier fetch reject du POST de mise à jour émis une seule fois : pas de
     primitives: HOST,
     fetch: async (url, init) => {
       calls.push([url, init])
-      if (init?.method === 'POST') throw new Error('响应丢失')
+      if (init?.method === 'POST') throw new Error('Réponse perdue')
       return response(UPDATE)
     },
   })
@@ -1337,7 +1337,7 @@ test('Premier fetch reject du POST de mise à jour émis une seule fois : pas de
   const hooks = hookIndexes(base)
   const opened = nodesOf(client, [...base, null, null, '', true, false])
   client.resetStateCalls()
-  assert.equal(await control(walk(hostModal(opened).props.footer), '确认安装').props.onClick(), false)
+  assert.equal(await control(walk(hostModal(opened).props.footer), 'Confirmer l’installation').props.onClick(), false)
   assert.equal(postsOf(calls).length, 1, 'Un rejet de fetch ne doit pas rejouer le POST de mise à jour')
   assert.equal(calls.filter(([url]) => isStateUrl(url)).length, 0, 'Un échec du POST de mise à jour ne doit pas déclencher discoverBase')
   assert.equal(calls.filter(([url]) => url.endsWith('/update?refresh=1')).length, 0, 'Un résultat inconnu ne doit pas feindre un succès puis rafraîchir')
@@ -1345,7 +1345,7 @@ test('Premier fetch reject du POST de mise à jour émis une seule fois : pas de
   const resultCall = one(client.stateCalls().filter((call) => call.index === hooks.result), 'Reçu de résultat inconnu manquant')
   assert.deepEqual({ ...resultCall.next }, UNKNOWN_RECEIPT)
 
-  const errorText = '安装更新' + UNKNOWN_HINT + '：响应丢失'
+  const errorText = 'Installation de la mise à jour — ' + UNKNOWN_HINT + ' : Réponse perdue'
   assert.ok(client.stateCalls().some((call) => call.index === 2 && call.next?.text === errorText), 'Notice de Section « résultat inconnu » manquante')
   assert.ok(client.stateCalls().some((call) => call.index === 7 && call.next?.text === errorText && call.next?.tone === 'error'), 'Toast « résultat inconnu » manquant')
   assert.ok(!client.stateCalls().some((call) => call.index === hooks.open && call.next === false), 'Le résultat inconnu conserve la couche de confirmation')
@@ -1357,9 +1357,9 @@ test('Premier fetch reject du POST de mise à jour émis une seule fois : pas de
   const text = textOf(visible)
   assert.ok(text.includes('0.9.270') && text.includes(UPDATE.command), 'Après un résultat inconnu, la version courante ou la commande de repli est perdue')
   assert.ok(text.includes(UNKNOWN_HINT), 'La Section doit afficher en permanence l’invite à revérifier installed/running')
-  assert.ok(text.includes('安装副本（installedVersion）') && text.includes('运行版本（runningVersion）'))
-  assert.ok(!text.includes('安装完成') && !text.includes('未安装'), 'Un résultat inconnu ne doit pas s’écrire comme installation terminée ou non installée')
-  assert.ok(control(visible, '复制命令'))
+  assert.ok(text.includes('Version installée (installedVersion)') && text.includes('Version en cours d’exécution (runningVersion)'))
+  assert.ok(!text.includes('Installation terminée') && !text.includes('Non installée'), 'Un résultat inconnu ne doit pas s’écrire comme installation terminée ou non installée')
+  assert.ok(control(visible, 'Copier la commande'))
   assert.equal(hostModal(visible).props.open, true)
 })
 
@@ -1371,7 +1371,7 @@ test('POST de mise à jour en 404 émis une seule fois : même si discoverBase p
       calls.push([url, init])
       if (init?.method === 'POST') {
         return calls.filter(([, options]) => options?.method === 'POST').length === 1
-          ? response({ error: '旧前缀不存在' }, false, 404)
+          ? response({ error: 'Ancien préfixe introuvable' }, false, 404)
           : response({ ok: true, ...RECEIPT })
       }
       if (isStateUrl(url)) {
@@ -1385,13 +1385,13 @@ test('POST de mise à jour en 404 émis une seule fois : même si discoverBase p
   const hooks = hookIndexes(base)
   const opened = nodesOf(client, [...base, null, null, '', true, false])
   client.resetStateCalls()
-  assert.equal(await control(walk(hostModal(opened).props.footer), '确认安装').props.onClick(), false)
+  assert.equal(await control(walk(hostModal(opened).props.footer), 'Confirmer l’installation').props.onClick(), false)
   assert.equal(postsOf(calls).length, 1, 'Un 404 ne doit pas rejouer le POST de mise à jour via discoverBase')
   assert.equal(calls.filter(([url]) => isStateUrl(url)).length, 0, 'Un 404 du POST de mise à jour ne doit pas déclencher discoverBase')
   assert.equal(calls.filter(([url]) => url.endsWith('/update?refresh=1')).length, 0)
   const resultCall = one(client.stateCalls().filter((call) => call.index === hooks.result), 'Reçu de résultat inconnu manquant sur 404')
   assert.deepEqual({ ...resultCall.next }, UNKNOWN_RECEIPT)
-  const errorText = '安装更新' + UNKNOWN_HINT + '：旧前缀不存在'
+  const errorText = 'Installation de la mise à jour — ' + UNKNOWN_HINT + ' : Ancien préfixe introuvable'
   assert.ok(client.stateCalls().some((call) => call.index === 2 && call.next?.text === errorText))
   assert.ok(client.stateCalls().some((call) => call.index === 7 && call.next?.text === errorText && call.next?.tone === 'error'))
 })
@@ -1407,7 +1407,7 @@ test('Le rejet de fetch et le 404 du GET réessaient quand même après discover
           const attempts = calls.filter(([seen]) => seen.endsWith('/update?refresh=1')).length
           if (attempts === 1) {
             if (failure === 'reject') throw new Error('Coupure réseau initiale du GET')
-            return response({ error: '旧前缀不存在' }, false, 404)
+            return response({ error: 'Ancien préfixe introuvable' }, false, 404)
           }
           return response(UPDATE)
         }
@@ -1419,7 +1419,7 @@ test('Le rejet de fetch et le 404 du GET réessaient quand même après discover
       },
     })
     const nodes = nodesOf(client, updateQueue())
-    assert.equal(await control(nodes, '重新检查').props.onClick(), true, failure + ' : le GET doit réussir à réessayer')
+    assert.equal(await control(nodes, 'Relancer la vérification').props.onClick(), true, failure + ' : le GET doit réussir à réessayer')
     const updateCalls = calls.filter(([url]) => url.endsWith('/update?refresh=1'))
     assert.equal(updateCalls.length, 2, failure + ' : le GET doit réessayer une fois tel quel')
     assert.equal(updateCalls[0][0], '/session-superagent/update?refresh=1')
@@ -1439,7 +1439,7 @@ test('Un POST différé en échec conserve la version, la commande et l’erreur
     fetch: (url, init) => {
       calls.push([url, init])
       if (init?.method === 'POST') {
-        return new Promise((resolve) => { release = () => resolve(response({ error: '磁盘只读' }, false, 500)) })
+        return new Promise((resolve) => { release = () => resolve(response({ error: 'Disque en lecture seule' }, false, 500)) })
       }
       return Promise.resolve(response(UPDATE))
     },
@@ -1448,7 +1448,7 @@ test('Un POST différé en échec conserve la version, la commande et l’erreur
   const hooks = hookIndexes(base)
   const opened = nodesOf(client, [...base, null, null, '', true, false])
   client.resetStateCalls()
-  const pending = control(walk(hostModal(opened).props.footer), '确认安装').props.onClick()
+  const pending = control(walk(hostModal(opened).props.footer), 'Confirmer l’installation').props.onClick()
   assert.equal(postsOf(calls).length, 1)
   assert.equal(client.stateCalls().some((call) => call.index === hooks.open && call.next === false), false,
     'Le différé ne doit pas se fermer avant la fin de l’échec')
@@ -1461,7 +1461,7 @@ test('Un POST différé en échec conserve la version, la commande et l’erreur
   assert.ok(!client.stateCalls().some((call) => call.index === hooks.open && call.next === false), 'L’échec conserve la couche de confirmation')
   assert.ok(client.stateCalls().some((call) => call.index === hooks.busy && call.next === false), 'Après l’échec, le busy doit être levé')
 
-  const errorText = '安装更新失败：磁盘只读'
+  const errorText = 'Échec de l’installation de la mise à jour : Disque en lecture seule'
   assert.ok(client.stateCalls().some((call) => call.index === 2 && call.next?.text === errorText), 'Notice de Section manquante')
   assert.ok(client.stateCalls().some((call) => call.index === 7 && call.next?.text === errorText && call.next?.tone === 'error'), 'Toast d’erreur manquant')
 
@@ -1472,14 +1472,14 @@ test('Un POST différé en échec conserve la version, la commande et l’erreur
   const text = textOf(visible)
   assert.ok(text.includes('0.9.270') && text.includes(UPDATE.command), 'Après l’échec, la version courante ou la commande de repli est perdue')
   assert.ok(text.includes(errorText), 'La Section doit conserver l’erreur')
-  assert.ok(control(visible, '复制命令'))
+  assert.ok(control(visible, 'Copier la commande'))
   const visibleModal = hostModal(visible)
   assert.equal(visibleModal.props.open, true)
   assert.equal(one(visible.filter((node) => node.type === HOST.Toast), 'Toast hôte visible manquant').props.text, errorText)
-  assert.ok(!text.includes('已运行新版'))
+  assert.ok(!text.includes('La nouvelle version est en cours d’exécution'))
 
   client.resetStateCalls()
-  const cancel = control(walk(visibleModal.props.footer), '取消')
+  const cancel = control(walk(visibleModal.props.footer), 'Annuler')
   assert.equal(cancel.props.disabled, false, 'Après l’échec, l’annulation doit redevenir disponible')
   assert.equal(cancel.props.onClick(), true)
   assert.equal(visibleModal.props.onClose(), true)
@@ -1499,18 +1499,18 @@ test('Sur un ancien hôte sans Button/Modal/Toast, le fallback local complet est
     })
     const base = updateQueue()
     const closed = nodesOf(client, base)
-    const trigger = control(closed, '安装更新')
+    const trigger = control(closed, 'Installer la mise à jour')
     assert.equal(trigger.type, 'button')
     assert.ok(hasClass(trigger, 'dt-btn-primary'))
-    assert.ok(control(closed, '复制命令'))
+    assert.ok(control(closed, 'Copier la commande'))
     assert.equal(closed.filter((node) => node.type === HOST.Button || node.type === HOST.Modal).length, 0)
 
     trigger.props.onClick()
     const opened = nodesOf(client, [...base, null, null, '', true, false])
     const modal = localModal(opened)
     assert.equal(modal.props.role, 'dialog')
-    assert.ok(textOf(opened).includes('修改安装副本'))
-    assert.equal(await control(opened, '确认安装').props.onClick(), true)
+    assert.ok(textOf(opened).includes('modifie la copie installée'))
+    assert.equal(await control(opened, 'Confirmer l’installation').props.onClick(), true)
     assert.equal(postsOf(calls).length, 1)
     assert.deepEqual(JSON.parse(postsOf(calls)[0][1].body), { version: '0.9.271' })
     assert.equal(calls.filter(([url]) => url.endsWith('/update?refresh=1')).length, 1)
@@ -1567,7 +1567,7 @@ test('Délégation officielle de SegTabs : quatre items avec id/panelId stables,
     const nodes = nodesOf(client, deskQueue(snapshot(), null, {}, value))
     const tabs = one(nodes.filter((node) => node.type === HOST.SegmentedTabs), value + ' : SegmentedTabs officiel unique manquant')
     assert.equal(tabs.props.value, value)
-    assert.equal(tabs.props.label, '主理鱼分区')
+    assert.equal(tabs.props.label, 'Rubriques de SuperAgent')
     assert.equal(tabs.props.items.length, 4)
     assert.equal(tabs.props.className, undefined, 'Le chemin officiel ne doit pas réinjecter l’ancien apparence dt-tabs')
     assert.equal(tabs.props.onKeyDown, undefined, 'Le chemin officiel ne doit pas accrocher de gestion clavier maison')
@@ -1594,7 +1594,7 @@ test('Repli de SegTabs : sans export ou sans primitives, conserve l’ancien tab
     assert.equal(nodes.filter((node) => node.type === HOST.SegmentedTabs).length, 0)
     const tablist = one(nodes.filter((node) => node.props?.role === 'tablist'), 'Pas de tablist unique en repli')
     assert.ok(hasClass(tablist, 'dt-tabs'))
-    assert.equal(tablist.props['aria-label'], '主理鱼分区')
+    assert.equal(tablist.props['aria-label'], 'Rubriques de SuperAgent')
     assert.equal(tablist.props.style.gridTemplateColumns, 'repeat(4, minmax(0, 1fr))')
     assert.equal(typeof tablist.props.onKeyDown, 'function')
     const tabs = nodes.filter((node) => node.type === 'button' && node.props?.role === 'tab')
@@ -1686,9 +1686,9 @@ function pillState() {
     watcher('ro/two', {
       id: 'ro/two#s2', sessionId: 's2', lastError: 'boom',
       repoAccess: { repo: 'ro/two', push: false, hasIssues: true },
-      deferReason: 'cap-session', lastDeferred: '这条会话一小时内已被唤醒 12 次',
-      filterCounts: { 机器人: 1 },
-      filteredLog: [{ at: '2026-11-06T08:00:00.000Z', number: 40, title: '固定过滤条目', reason: '机器人' }],
+      deferReason: 'cap-session', lastDeferred: 'La session a été réveillée en une heure 12 fois',
+      filterCounts: { Robot: 1 },
+      filteredLog: [{ at: '2026-11-06T08:00:00.000Z', number: 40, title: 'Élément filtré', reason: 'Robot' }],
     }),
   ]
   return state
@@ -1705,18 +1705,18 @@ test('Délégation officielle de Pill : active/className/children/onClick/rest c
     const clicks = []
     const onClick = () => clicks.push(active)
     const node = client.Pill({
-      active, className: 'business', onClick, children: '只看失败',
-      id: 'filter-failed', title: '切换失败过滤', 'data-reason': 'failed', key: 'failed-' + active,
+      active, className: 'business', onClick, children: 'Échecs uniquement',
+      id: 'filter-failed', title: 'Filtrer les échecs', 'data-reason': 'failed', key: 'failed-' + active,
     })
     assert.equal(node.type, HOST.Pill, 'Avec un export officiel, doit déléguer directement, sans rendre d’abord le button local')
     assert.equal(node.props.active, active)
     assert.equal(node.props.className, 'business')
     assert.ok(!hasClass(node, 'dt-pill') && !hasClass(node, 'dt-pill-active'), 'Le chemin officiel ne doit pas réinjecter les anciennes classes de thème')
     assert.strictEqual(node.props.onClick, onClick)
-    assert.deepEqual(node.props.children, ['只看失败'])
+    assert.deepEqual(node.props.children, ['Échecs uniquement'])
     assert.equal(node.props['aria-pressed'], active, 'L’aria-pressed absent de l’officiel est complété au minimum par l’appelant selon active')
     assert.equal(node.props.id, 'filter-failed')
-    assert.equal(node.props.title, '切换失败过滤')
+    assert.equal(node.props.title, 'Filtrer les échecs')
     assert.equal(node.props['data-reason'], 'failed', 'Le rest ButtonHTMLAttributes doit être transmis tel quel')
     assert.equal(node.key, 'failed-' + active)
     node.props.onClick()
@@ -1724,18 +1724,18 @@ test('Délégation officielle de Pill : active/className/children/onClick/rest c
   }
 
   const staticNode = client.Pill({
-    active: true, className: 'business', children: '静态只读', id: 'readonly-badge', title: '只读状态',
+    active: true, className: 'business', children: 'Lecture seule', id: 'readonly-badge', title: 'État en lecture seule',
   })
   assert.equal(staticNode.type, HOST.Pill, 'Sans onClick, doit aussi déléguer directement à la branche statique officielle')
   assert.equal(staticNode.props.active, true)
   assert.equal(staticNode.props.className, 'business')
-  assert.deepEqual(staticNode.props.children, ['静态只读'])
+  assert.deepEqual(staticNode.props.children, ['Lecture seule'])
   assert.equal(staticNode.props.id, 'readonly-badge', 'Le rest reste transmis selon le contrat officiel ; l’officiel décide si la branche statique le consomme')
   assert.equal(staticNode.props.onClick, undefined)
   assert.equal(staticNode.props.type, undefined, 'La couche d’adaptation ne doit pas inventer de button type pour le badge statique')
   assert.equal(staticNode.props['aria-pressed'], undefined, 'Le badge statique ne doit pas se faire passer pour un bouton de bascule')
 
-  const clearNode = client.Pill({ onClick: () => {}, children: '清除筛选' })
+  const clearNode = client.Pill({ onClick: () => {}, children: 'Effacer le filtre' })
   assert.equal(clearNode.props.active, undefined, 'L’action d’effacement n’a pas d’état de bascule : ne pas compléter active=false')
   assert.equal(clearNode.props['aria-pressed'], undefined, 'L’action d’effacement n’est pas une bascule : ne pas émettre aria-pressed=false')
 })
@@ -1747,8 +1747,8 @@ test('Repli de Pill : sans export ou sans primitives entiers, l’interactif con
     for (const active of [false, true]) {
       const onClick = () => {}
       const node = client.Pill({
-        active, className: 'business', onClick, children: '清除筛选',
-        id: 'clear-filter', title: '清除', key: 'clear-' + active,
+        active, className: 'business', onClick, children: 'Effacer le filtre',
+        id: 'clear-filter', title: 'Effacer', key: 'clear-' + active,
       })
       assert.equal(node.type, 'button', 'Le repli interactif doit conserver l’original button.dt-pill')
       assert.equal(node.props.type, 'button')
@@ -1756,20 +1756,20 @@ test('Repli de Pill : sans export ou sans primitives entiers, l’interactif con
       assert.equal(hasClass(node, 'dt-pill-active'), active)
       assert.equal(node.props['aria-pressed'], active)
       assert.strictEqual(node.props.onClick, onClick)
-      assert.deepEqual(node.props.children, ['清除筛选'])
+      assert.deepEqual(node.props.children, ['Effacer le filtre'])
       assert.equal(node.props.id, 'clear-filter')
-      assert.equal(node.props.title, '清除')
+      assert.equal(node.props.title, 'Effacer')
       assert.equal(node.key, 'clear-' + active)
     }
-    const clearNode = client.Pill({ onClick: () => {}, children: '清除' })
+    const clearNode = client.Pill({ onClick: () => {}, children: 'Effacer' })
     assert.equal(clearNode.props['aria-pressed'], undefined, 'Une action d’effacement sans active défini n’est pas une bascule non plus en chemin de repli')
-    const staticNode = client.Pill({ active: true, className: 'business', children: '只读' })
+    const staticNode = client.Pill({ active: true, className: 'business', children: 'Lecture seule' })
     assert.equal(staticNode.type, 'span', 'Sans onClick, même le repli ne doit pas transformer le badge lecture seule en bouton de force')
     assert.ok(hasClass(staticNode, 'dt-pill') && hasClass(staticNode, 'dt-pill-active') && hasClass(staticNode, 'business'))
     assert.equal(staticNode.props.type, undefined)
     assert.equal(staticNode.props.onClick, undefined)
     assert.equal(staticNode.props['aria-pressed'], undefined)
-    assert.deepEqual(staticNode.props.children, ['只读'])
+    assert.deepEqual(staticNode.props.children, ['Lecture seule'])
   }
 })
 
@@ -1781,21 +1781,21 @@ test('Les 11 vrais points d’appel de Pill : badges/problèmes/pause/saut/filtr
   const state = pillState()
   const base = deskQueue(state)
   const overview = nodesOf(client, base)
-  const readOnly = officialPill(overview, '只读')
+  const readOnly = officialPill(overview, 'Lecture seule')
   assert.equal(readOnly.props.active, false)
   assert.equal(readOnly.props['aria-pressed'], false)
-  const problems = officialPill(overview, '只看有问题的 (1)')
+  const problems = officialPill(overview, 'Avec incidents uniquement (1)')
   assert.equal(problems.props.active, false)
   assert.equal(overview.filter((node) => node.type === 'button' && hasClass(node, 'dt-pill')).length, 0,
     'Le chemin officiel ne doit plus contenir de button.dt-pill maison')
 
   client.resetStateCalls()
   readOnly.props.onClick()
-  assert.deepEqual(client.stateCalls().filter((call) => call.index === 16).map((call) => call.next), ['只读'])
+  assert.deepEqual(client.stateCalls().filter((call) => call.index === 16).map((call) => call.next), ['Lecture seule'])
   const badgeQueue = [...base]
-  badgeQueue[16] = '只读'
+  badgeQueue[16] = 'Lecture seule'
   const badgeNodes = nodesOf(client, badgeQueue)
-  const activeBadge = officialPill(badgeNodes, '只读')
+  const activeBadge = officialPill(badgeNodes, 'Lecture seule')
   assert.equal(activeBadge.props.active, true)
   assert.equal(activeBadge.props['aria-pressed'], true)
   assert.deepEqual(badgeNodes.filter((node) => hasClass(node, 'dt-open')).map(nodeText), ['ro/two'], 'Le filtre par badge doit toujours ne laisser que le dépôt en lecture seule')
@@ -1809,18 +1809,18 @@ test('Les 11 vrais points d’appel de Pill : badges/problèmes/pause/saut/filtr
   const problemQueue = [...base]
   problemQueue[17] = true
   const problemNodes = nodesOf(client, problemQueue)
-  const activeProblems = officialPill(problemNodes, '只看有问题的 (1)')
+  const activeProblems = officialPill(problemNodes, 'Avec incidents uniquement (1)')
   assert.equal(activeProblems.props.active, true)
   assert.equal(activeProblems.props['aria-pressed'], true)
   assert.deepEqual(problemNodes.filter((node) => hasClass(node, 'dt-open')).map(nodeText), ['ro/two'])
   client.resetStateCalls()
-  officialPill(problemNodes, '全部').props.onClick()
-  assert.deepEqual(client.stateCalls().filter((call) => call.index === 17).map((call) => call.next), [false], 'Le « 全部 » doit effacer le filtre de problèmes')
+  officialPill(problemNodes, 'Tous').props.onClick()
+  assert.deepEqual(client.stateCalls().filter((call) => call.index === 17).map((call) => call.next), [false], 'Le « Tous » doit effacer le filtre de problèmes')
 
   const judgeBase = deskQueue(state, null, {}, 'judge')
   const judge = nodesOf(client, judgeBase)
-  const defer = officialPill(judge, '撞会话上限 × 1')
-  const reason = officialPill(judge, '机器人 × 1')
+  const defer = officialPill(judge, 'Limite de la session atteinte × 1')
+  const reason = officialPill(judge, 'Robot × 1')
   assert.equal(defer.props.active, false)
   assert.equal(reason.props.active, false)
   client.resetStateCalls()
@@ -1829,39 +1829,39 @@ test('Les 11 vrais points d’appel de Pill : badges/problèmes/pause/saut/filtr
   const deferQueue = [...judgeBase]
   deferQueue[15] = 'defer:cap-session'
   const deferNodes = nodesOf(client, deferQueue)
-  const activeDefer = officialPill(deferNodes, '撞会话上限 × 1')
+  const activeDefer = officialPill(deferNodes, 'Limite de la session atteinte × 1')
   assert.equal(activeDefer.props.active, true)
   assert.equal(activeDefer.props['aria-pressed'], true)
   client.resetStateCalls()
-  officialPill(deferNodes, '清除').props.onClick()
+  officialPill(deferNodes, 'Effacer').props.onClick()
   assert.deepEqual(client.stateCalls().filter((call) => call.index === 15).map((call) => call.next), [null])
 
   client.resetStateCalls()
   reason.props.onClick()
-  assert.deepEqual(client.stateCalls().filter((call) => call.index === 15).map((call) => call.next), ['机器人'])
+  assert.deepEqual(client.stateCalls().filter((call) => call.index === 15).map((call) => call.next), ['Robot'])
   const reasonQueue = [...judgeBase]
-  reasonQueue[15] = '机器人'
+  reasonQueue[15] = 'Robot'
   const reasonNodes = nodesOf(client, reasonQueue)
-  const activeReason = officialPill(reasonNodes, '机器人 × 1')
+  const activeReason = officialPill(reasonNodes, 'Robot × 1')
   assert.equal(activeReason.props.active, true)
   assert.equal(activeReason.props['aria-pressed'], true)
   assert.ok(textOf(reasonNodes).includes('#40'), 'Les vraies entrées doivent être conservées après le filtre par cause de saut')
   client.resetStateCalls()
-  officialPill(reasonNodes, '清除筛选').props.onClick()
+  officialPill(reasonNodes, 'Effacer le filtre').props.onClick()
   assert.deepEqual(client.stateCalls().filter((call) => call.index === 15).map((call) => call.next), [null])
 })
 
 test('Résumé des filtres de Pill : l’effacement unitaire et l’effacement total réécrivent toujours les emplacements d’état d’origine, la capsule d’effacement sans active ne signale pas à tort « pressé »', () => {
   const client = loadClient({ primitives: HOST })
   const queue = deskQueue(pillState())
-  queue[16] = '只读'
+  queue[16] = 'Lecture seule'
   queue[18] = 'error'
   queue[10] = 'ro'
   queue[17] = true
   queue[15] = 'defer:cap-session'
   const nodes = nodesOf(client, queue)
-  const clearBadge = officialPill(nodes, '只读 ✕')
-  const clearAll = officialPill(nodes, '全部清除')
+  const clearBadge = officialPill(nodes, 'Lecture seule ✕')
+  const clearAll = officialPill(nodes, 'Effacer tous les filtres')
   assert.equal(clearBadge.props.active, undefined)
   assert.equal(clearBadge.props['aria-pressed'], undefined)
   assert.equal(clearAll.props.active, undefined)
@@ -1891,7 +1891,7 @@ test('Le premier /state en échec d’Orbit garde watchers=null et écrit l’er
   const calls = client.stateCalls()
   assert.equal(calls.some((call) => call.index === 0 && Array.isArray(call.next)), false,
     'Le premier échec ne doit pas écrire [] pour des watchers inconnus : ' + JSON.stringify(calls))
-  assert.ok(calls.some((call) => call.index === 1 && String(call.next).includes('读取失败：offline')),
+  assert.ok(calls.some((call) => call.index === 1 && String(call.next).includes('Échec de la lecture : offline')),
     'Le premier échec doit écrire une erreur de lecture visible : ' + JSON.stringify(calls))
   if (typeof cleanup === 'function') cleanup()
 })
@@ -1910,7 +1910,7 @@ test('L’échec de validation de WatcherForm fait reportValidity et focus le co
     })
     const queue = deskQueue(snapshot(), null, {}, 'trigger')
     queue[3] = { ...queue[3], repo: scenario.repo, intervalSec: scenario.intervalSec }
-    const save = control(nodesOf(client, queue, { sessionId: 's1' }), '添加到当前会话')
+    const save = control(nodesOf(client, queue, { sessionId: 's1' }), 'Ajouter à la session actuelle')
     const events = { prevented: 0, checked: 0, reported: 0, queried: 0, focused: 0 }
     const invalid = { focus() { events.focused += 1 } }
     const form = {
@@ -1940,7 +1940,7 @@ test('L’échec de validation de WatcherForm fait reportValidity et focus le co
   })
   const queue = deskQueue(snapshot(), null, {}, 'trigger')
   queue[3] = { ...queue[3], repo: 'acme/widgets', intervalSec: '90' }
-  const save = control(nodesOf(client, queue, { sessionId: 's1' }), '添加到当前会话')
+  const save = control(nodesOf(client, queue, { sessionId: 's1' }), 'Ajouter à la session actuelle')
   const events = { prevented: 0, checked: 0, reported: 0, queried: 0, focused: 0 }
   const form = {
     checkValidity() { events.checked += 1; return true },
@@ -1984,7 +1984,7 @@ function goalSyncEffect(client) {
 
 function pendingSaveState(section) {
   const state = snapshot()
-  state.body.sessionGoal = { objective: '服务端旧 goal', phase: 'active', revision: 1 }
+  state.body.sessionGoal = { objective: 'Objectif du serveur', phase: 'active', revision: 1 }
   const queue = deskQueue(state, null, {}, 'settings')
   queue[14] = section
   return queue
@@ -2000,16 +2000,60 @@ test('Un brouillon d’identifiants vide désactive la sauvegarde ; même appel�
     },
   })
   const nodes = nodesOf(client, pendingSaveState('creds'))
-  const save = control(nodes, '保存凭证')
+  const save = control(nodes, 'Enregistrer les identifiants')
   const result = await save.props.onClick()
   assert.equal(postsOf(requests).length, 0, 'Sans changement de token/giteeToken/ghDir, aucun POST vide ne doit être émis : ' + JSON.stringify(requests))
   assert.equal(result, false, 'La sauvegarde d’identifiants vides ne doit pas renvoyer le succès')
-  assert.equal(toastCalls(client).some((call) => call.next.text === '凭证已保存'), false,
+  assert.equal(toastCalls(client).some((call) => call.next.text === 'Identifiants enregistrés'), false,
     'Des identifiants vides ne doivent pas Toast le succès : ' + JSON.stringify(toastCalls(client)))
   assert.equal(save.props.disabled, true, 'Le bouton de sauvegarde d’identifiants vides doit être désactivé')
 })
 
-test('Le goal a un AX name contenant le libellé visible ; sans session, la raison est expliquée et l’édition/sauvegarde interdites', async () => {
+test('Le volet de session permet de relire, de modifier et d’enregistrer son objectif depuis la vue d’ensemble', async () => {
+  const requests = []
+  const state = snapshot()
+  state.body.sessionGoal = { objective: 'Vérifier les tickets' }
+  const client = loadClient({
+    primitives: HOST,
+    fetch: async (url, init) => {
+      requests.push([url, init])
+      return response(init?.method === 'POST' ? { ok: true } : state.body)
+    },
+  })
+  const queue = deskQueue(state)
+  const props = { sessionId: 'session-a' }
+  const render = () => {
+    for (const { index, next } of client.stateCalls()) queue[index] = next
+    client.resetStateCalls()
+    return nodesOf(client, queue, props)
+  }
+  const disclosure = nodes => one(nodes.filter(node => hasClass(node, 'dt-disclosure-row')
+    && nodeText(node).includes('Objectif de la session')), 'Accès à l’objectif absent')
+  const closed = disclosure(render())
+  assert.equal(closed.props['aria-expanded'], false)
+  goalSyncEffect(client).create()
+  closed.props.onKeyDown({ key: 'Enter', preventDefault() {} })
+  const opened = render()
+  const entry = disclosure(opened)
+  assert.equal(entry.props['aria-expanded'], true)
+  assert.ok(opened.some(node => node.props?.id === entry.props['aria-controls']))
+  const field = one(opened.filter(node => node.props?.['aria-label'] === 'Objectif de la session'), 'Champ objectif absent')
+  assert.equal(field.props.value, 'Vérifier les tickets')
+  assert.equal(field.props.disabled, false)
+  field.props.onChange({ target: { value: 'Vérifier les fusions' } })
+  entry.props.onKeyDown({ key: ' ', preventDefault() {} })
+  assert.equal(disclosure(render()).props['aria-expanded'], false)
+  assert.equal(postsOf(requests).length, 0)
+  disclosure(render()).props.onClick()
+  const save = control(render(), 'Enregistrer l’objectif')
+  assert.equal(save.props.disabled, false)
+  await save.props.onClick()
+  const [url, init] = one(postsOf(requests), 'Une seule écriture attendue')
+  assert.match(url, /\/goal$/)
+  assert.deepEqual(JSON.parse(init.body), { sessionId: 'session-a', objective: 'Vérifier les fusions' })
+})
+
+test('Sans session, le champ Objectif reste identifié et le panneau explique pourquoi l’enregistrement est désactivé', async () => {
   const requests = []
   const client = loadClient({
     primitives: HOST,
@@ -2019,20 +2063,20 @@ test('Le goal a un AX name contenant le libellé visible ; sans session, la rais
     },
   })
   const queue = pendingSaveState('goal')
-  queue[5] = '无会话时不应提交的 goal'
+  queue[5] = 'Objectif sans session'
   queue[6] = true
   const nodes = nodesOf(client, queue)
   const textarea = one(nodes.filter((node) => node.type === 'textarea'), 'Textarea goal unique manquante')
-  assert.equal(textarea.props['aria-label'], '会话 goal', 'L’AX name doit contenir le libellé visible « 会话 goal »')
+  assert.equal(textarea.props['aria-label'], 'Objectif de la session', 'L’AX name doit contenir le libellé visible « Session goal »')
   assert.equal(textarea.props.disabled, true, 'Sans sessionId, l’édition du goal doit être désactivée')
-  assert.ok(textOf(nodes).includes('没有会话上下文，无法编辑或保存 goal'), 'La raison de la désactivation doit être expliquée dans la section goal : ' + textOf(nodes))
+  assert.ok(textOf(nodes).includes('Aucune session associée : impossible de modifier ou d’enregistrer l’objectif'), 'La raison de la désactivation doit être expliquée dans la section goal : ' + textOf(nodes))
 
-  const save = control(nodes, '保存 goal')
+  const save = control(nodes, 'Enregistrer l’objectif')
   assert.equal(save.props.disabled, true, 'Sans sessionId, la sauvegarde doit être désactivée')
   const result = await save.props.onClick()
   assert.equal(postsOf(requests).length, 0, 'Sans sessionId, même un appel direct de la sauvegarde ne doit pas émettre de POST : ' + JSON.stringify(requests))
   assert.equal(result, false, 'Une sauvegarde sans sessionId ne doit pas renvoyer le succès')
-  assert.equal(toastCalls(client).some((call) => call.next.text === 'goal 已保存'), false,
+  assert.equal(toastCalls(client).some((call) => call.next.text === 'Objectif de la session enregistré'), false,
     'Sans sessionId, ne doit pas Toast le succès : ' + JSON.stringify(toastCalls(client)))
 })
 
@@ -2051,7 +2095,7 @@ test('Identifiants en attente avec nouvelle saisie et clics répétés : l’anc
   queue[19] = 'D:/old-gh'
   queue[20] = 'old-gitee'
   const nodes = nodesOf(client, queue)
-  const save = control(nodes, '保存凭证')
+  const save = control(nodes, 'Enregistrer les identifiants')
   const pending = save.props.onClick()
   assert.equal(await save.props.onClick(), false, 'Un clic répété en attente doit être refusé par le busyRef')
   assert.equal(postsOf(requests).length, 1, 'Un clic répété ne doit pas produire de second POST')
@@ -2077,7 +2121,7 @@ test('Goal en attente avec nouvelle saisie et clics répétés : l’ancienne r�
   const post = deferred()
   const requests = []
   const state = snapshot()
-  state.body.sessionGoal = { objective: '点击时 goal', phase: 'active', revision: 2 }
+  state.body.sessionGoal = { objective: 'Objectif au clic', phase: 'active', revision: 2 }
   const client = loadClient({
     fetch: (url, init) => {
       requests.push([url, init])
@@ -2086,15 +2130,15 @@ test('Goal en attente avec nouvelle saisie et clics répétés : l’ancienne r�
     },
   })
   const queue = pendingSaveState('goal')
-  queue[5] = '点击时 goal'
+  queue[5] = 'Objectif au clic'
   queue[6] = true
   const nodes = nodesOf(client, queue, { sessionId: 's1' })
-  const save = control(nodes, '保存 goal')
+  const save = control(nodes, 'Enregistrer l’objectif')
   const pending = save.props.onClick()
   assert.equal(await save.props.onClick(), false, 'Un clic répété en attente doit être refusé par le busyRef')
   assert.equal(postsOf(requests).length, 1, 'Un clic répété ne doit pas produire de second POST')
   one(nodes.filter((node) => node.type === 'textarea'), 'Textarea goal manquante')
-    .props.onChange({ target: { value: 'pending 中的新 goal' } })
+    .props.onChange({ target: { value: 'Nouvel objectif en attente' } })
   client.resetStateCalls()
   post.resolve(response({ ok: true }))
   assert.equal(await pending, true)
@@ -2102,7 +2146,7 @@ test('Goal en attente avec nouvelle saisie et clics répétés : l’ancienne r�
     'En présence d’une nouvelle saisie après l’attente, dirty ne doit pas être remis à false : ' + JSON.stringify(client.stateCalls()))
   assert.equal(client.stateCalls().some((call) => call.index === 5), false,
     'L’ancienne réponse de sauvegarde ne doit pas réécrire directement le nouveau brouillon de goal')
-  assert.equal(JSON.parse(postsOf(requests)[0][1].body).objective, '点击时 goal')
+  assert.equal(JSON.parse(postsOf(requests)[0][1].body).objective, 'Objectif au clic')
 })
 
 test('Identifiants POST200+GET500 : ni Toast de succès ni effacement du brouillon, une erreur de relecture retentable s’affiche', async () => {
@@ -2118,11 +2162,11 @@ test('Identifiants POST200+GET500 : ni Toast de succès ni effacement du brouill
   queue[4] = 'github-secret'
   queue[19] = 'D:/gh'
   queue[20] = 'gitee-secret'
-  const save = control(nodesOf(client, queue), '保存凭证')
+  const save = control(nodesOf(client, queue), 'Enregistrer les identifiants')
   assert.equal(await save.props.onClick(), false, 'Un échec de relecture ne doit pas renvoyer le succès de sauvegarde')
-  assert.equal(toastCalls(client).some((call) => call.next.text === '凭证已保存'), false,
+  assert.equal(toastCalls(client).some((call) => call.next.text === 'Identifiants enregistrés'), false,
     'POST200+GET500 ne doit pas Toast le succès : ' + JSON.stringify(toastCalls(client)))
-  assert.ok(toastCalls(client).some((call) => call.next.tone === 'error' && /回读失败.*重试/.test(call.next.text)),
+  assert.ok(toastCalls(client).some((call) => call.next.tone === 'error' && /relecture a échoué.*Réessayez/.test(call.next.text)),
     'Une erreur de relecture retentable doit s’afficher : ' + JSON.stringify(toastCalls(client)))
   for (const index of [4, 19, 20]) {
     assert.equal(client.stateCalls().some((call) => call.index === index && call.next === ''), false,
@@ -2132,20 +2176,20 @@ test('Identifiants POST200+GET500 : ni Toast de succès ni effacement du brouill
 
 test('Goal POST200+GET500 : ni Toast de succès, ni marquage clean, ni écrasement du brouillon dirty par l’ancienne valeur serveur', async () => {
   const state = snapshot()
-  state.body.sessionGoal = { objective: '服务端旧 goal', phase: 'active', revision: 1 }
+  state.body.sessionGoal = { objective: 'Objectif du serveur', phase: 'active', revision: 1 }
   const client = loadClient({
     fetch: async (url, init) => init?.method === 'POST'
       ? response({ ok: true })
       : response({ error: 'state offline' }, false, 500),
   })
   const queue = pendingSaveState('goal')
-  queue[5] = '待保存的新 goal'
+  queue[5] = 'Nouvel objectif à enregistrer'
   queue[6] = true
-  const save = control(nodesOf(client, queue, { sessionId: 's1' }), '保存 goal')
+  const save = control(nodesOf(client, queue, { sessionId: 's1' }), 'Enregistrer l’objectif')
   assert.equal(await save.props.onClick(), false, 'Un échec de relecture ne doit pas renvoyer le succès de sauvegarde')
-  assert.equal(toastCalls(client).some((call) => call.next.text === 'goal 已保存'), false,
+  assert.equal(toastCalls(client).some((call) => call.next.text === 'Objectif de la session enregistré'), false,
     'POST200+GET500 ne doit pas Toast le succès : ' + JSON.stringify(toastCalls(client)))
-  assert.ok(toastCalls(client).some((call) => call.next.tone === 'error' && /回读失败.*重试/.test(call.next.text)),
+  assert.ok(toastCalls(client).some((call) => call.next.tone === 'error' && /relecture a échoué.*Réessayez/.test(call.next.text)),
     'Une erreur de relecture retentable doit s’afficher : ' + JSON.stringify(toastCalls(client)))
   assert.equal(client.stateCalls().some((call) => call.index === 6 && call.next === false), false,
     'Un échec de relecture ne doit pas remettre dirty à false')
@@ -2155,7 +2199,7 @@ test('Goal POST200+GET500 : ni Toast de succès, ni marquage clean, ni écraseme
   client.resetStateCalls()
   nodesOf(client, rerendered, { sessionId: 's1' })
   goalSyncEffect(client).create()
-  assert.equal(client.stateCalls().some((call) => call.index === 5 && call.next === '服务端旧 goal'), false,
+  assert.equal(client.stateCalls().some((call) => call.index === 5 && call.next === 'Objectif du serveur'), false,
     'Après un échec de relecture, ne doit pas réécrire l’ancien goal : ' + JSON.stringify(client.stateCalls()))
 })
 
@@ -2163,7 +2207,7 @@ test('sessionGoal:null vide le brouillon propre sans effacer par erreur le broui
   const client = loadClient()
   const clean = pendingSaveState('goal')
   clean[0] = { ...clean[0], body: { ...clean[0].body, sessionGoal: null } }
-  clean[5] = '此前已保存 goal'
+  clean[5] = 'Objectif déjà enregistré'
   clean[6] = false
   nodesOf(client, clean)
   client.resetStateCalls()
@@ -2173,7 +2217,7 @@ test('sessionGoal:null vide le brouillon propre sans effacer par erreur le broui
 
   const dirty = pendingSaveState('goal')
   dirty[0] = { ...dirty[0], body: { ...dirty[0].body, sessionGoal: null } }
-  dirty[5] = '尚未保存的输入'
+  dirty[5] = 'Saisie non enregistrée'
   dirty[6] = true
   nodesOf(client, dirty)
   client.resetStateCalls()
@@ -2196,24 +2240,24 @@ test('Réponses /state en désordre : une ancienne réponse en retard ne doit pa
     },
   })
   const queue = pendingSaveState('goal')
-  queue[5] = 'dirty 输入'
+  queue[5] = 'Saisie modifiée'
   queue[6] = true
   const nodes = nodesOf(client, queue, { sessionId: 's1' })
-  const refresh = control(nodes, '刷新')
+  const refresh = control(nodes, 'Actualiser')
   const first = refresh.props.onClick()
   const second = refresh.props.onClick()
   assert.deepEqual(requests.filter(isStateUrl), ['/session-superagent/state?sessionId=s1', '/session-superagent/state?sessionId=s1'],
     'Le fixture doit voir et conserver la query sessionId complète, sans la masquer via endsWith')
-  const newBody = { ...snapshot().body, sessionGoal: { objective: '新服务端 goal', phase: 'active', revision: 3 } }
-  const oldBody = { ...snapshot().body, sessionGoal: { objective: '旧服务端 goal', phase: 'active', revision: 1 } }
+  const newBody = { ...snapshot().body, sessionGoal: { objective: 'Nouvel objectif du serveur', phase: 'active', revision: 3 } }
+  const oldBody = { ...snapshot().body, sessionGoal: { objective: 'Ancien objectif du serveur', phase: 'active', revision: 1 } }
   newer.resolve(response(newBody))
   await new Promise((resolve) => setImmediate(resolve))
   older.resolve(response(oldBody))
   await Promise.all([first, second])
   const snaps = client.stateCalls().filter((call) => call.index === 0 && call.next && call.next.body)
-  assert.ok(snaps.some((call) => call.next.body.sessionGoal?.objective === '新服务端 goal'),
+  assert.ok(snaps.some((call) => call.next.body.sessionGoal?.objective === 'Nouvel objectif du serveur'),
     'La réponse plus récente doit être reçue : ' + JSON.stringify(client.stateCalls()))
-  assert.equal(snaps.some((call) => call.next.body.sessionGoal?.objective === '旧服务端 goal'), false,
+  assert.equal(snaps.some((call) => call.next.body.sessionGoal?.objective === 'Ancien objectif du serveur'), false,
     'L’ancienne réponse en retard doit être rejetée par loadSeqRef : ' + JSON.stringify(snaps))
   assert.equal(client.stateCalls().some((call) => call.index === 5), false, 'Une réponse en désordre ne doit pas réécrire directement le goal dirty')
 })
@@ -2230,25 +2274,25 @@ test('Une sauvegarde réussie sans nouvelle saisie en attente vide toujours les 
   creds[4] = 'github-secret'
   creds[19] = 'D:/gh'
   creds[20] = 'gitee-secret'
-  await control(nodesOf(client, creds), '保存凭证').props.onClick()
+  await control(nodesOf(client, creds), 'Enregistrer les identifiants').props.onClick()
   for (const index of [4, 19, 20]) {
     assert.ok(client.stateCalls().some((call) => call.index === index && call.next === ''), 'Après succès, les champs soumis doivent être nettoyés ' + index)
   }
 
   const goal = pendingSaveState('goal')
-  goal[5] = '新 goal'
+  goal[5] = 'Nouvel objectif'
   goal[6] = true
-  await control(nodesOf(client, goal, { sessionId: 's1' }), '保存 goal').props.onClick()
+  await control(nodesOf(client, goal, { sessionId: 's1' }), 'Enregistrer l’objectif').props.onClick()
   assert.ok(client.stateCalls().some((call) => call.index === 6 && call.next === false), 'Après relecture réussie, le goal doit être marqué clean')
 })
 
 function draftGuardQueue() {
   const state = snapshot()
   state.body.watchers = [
-    watcher('a/b', { id: 'a/b#s1', sessionId: 's1', intervalSec: 60, note: '已经保存的规则' }),
-    watcher('c/d', { id: 'c/d#s2', sessionId: 's2', intervalSec: 120, note: '另一条已保存规则' }),
+    watcher('a/b', { id: 'a/b#s1', sessionId: 's1', intervalSec: 60, note: 'Règle enregistrée' }),
+    watcher('c/d', { id: 'c/d#s2', sessionId: 's2', intervalSec: 120, note: 'Autre règle enregistrée' }),
   ]
-  return deskQueue(state, 'a/b#s1', { intervalSec: '90', goal: '尚未保存的草稿' })
+  return deskQueue(state, 'a/b#s1', { intervalSec: '90', goal: 'Brouillon en attente' })
 }
 
 function watcherTitle(nodes, repo) {
@@ -2279,10 +2323,10 @@ test('Repli dirty : l’annulation et Escape conservent le brouillon et le formu
     'Pendant la confirmation, le formulaire dirty d’origine doit rester monté')
   const modal = hostModal(opened)
   assert.equal(modal.props.open, true)
-  assert.equal(modal.props.title, '放弃未保存的修改？')
-  assert.ok(modal.props.description.includes('收起'), 'La confirmation de repli doit expliquer l’action réelle')
+  assert.equal(modal.props.title, 'Abandonner les modifications non enregistrées ?')
+  assert.ok(modal.props.description.includes('Replier'), 'La confirmation de repli doit expliquer l’action réelle')
   const footer = walk(modal.props.footer)
-  control(footer, '放弃并收起')
+  control(footer, 'Abandonner et replier')
   assert.equal(postsOf(requests).length, 0, 'L’ouverture de la confirmation dirty ne doit pas émettre de POST')
 
   client.resetStateCalls()
@@ -2293,7 +2337,7 @@ test('Repli dirty : l’annulation et Escape conservent le brouillon et le formu
   assert.equal(escaped[11], false)
   assert.equal(one(nodesOf(client, escaped).filter((node) => node.type === HOST.Input
     && node.props.type === 'number' && node.props.value === '90'), 'Après Escape, le formulaire dirty doit toujours afficher la valeur non sauvegardée').props.value, '90')
-  assert.ok(textOf(nodesOf(client, escaped)).includes('未保存'), 'Après Escape, le SaveBar touched/dirty ne doit pas disparaître')
+  assert.ok(textOf(nodesOf(client, escaped)).includes('Modifications non enregistrées'), 'Après Escape, le SaveBar touched/dirty ne doit pas disparaître')
 
   client.resetStateCalls()
   watcherTitle(nodesOf(client, escaped), 'a/b').props.onClick()
@@ -2308,7 +2352,7 @@ test('Repli dirty : l’annulation et Escape conservent le brouillon et le formu
   watcherTitle(nodesOf(client, cancelled), 'a/b').props.onClick()
   const discardQueue = applyRootCalls(cancelled, client)
   const discardModal = hostModal(nodesOf(client, discardQueue))
-  const confirm = control(walk(discardModal.props.footer), '放弃并收起')
+  const confirm = control(walk(discardModal.props.footer), 'Abandonner et replier')
   client.resetStateCalls()
   const first = confirm.props.onClick()
   assert.equal(await confirm.props.onClick(), false, 'Les clics rapprochés de confirmation doivent être bloqués par le même verrou busy')
@@ -2336,7 +2380,7 @@ test('Switch dirty : l’annulation reste sur le formulaire dirty d’origine ; 
   const confirming = applyRootCalls(queue, client)
   const modal = hostModal(nodesOf(client, confirming))
   assert.ok(modal.props.description.includes('c/d'), 'La confirmation de switch doit nommer le watcher cible')
-  const cancel = control(walk(modal.props.footer), '取消')
+  const cancel = control(walk(modal.props.footer), 'Annuler')
   client.resetStateCalls()
   cancel.props.onClick()
   const cancelled = applyRootCalls(confirming, client)
@@ -2344,24 +2388,24 @@ test('Switch dirty : l’annulation reste sur le formulaire dirty d’origine ; 
   assert.strictEqual(cancelled[9], confirming[9], 'L’annulation du switch doit conserver le dirty draft d’origine')
   const cancelledNodes = nodesOf(client, cancelled)
   assert.ok(one(cancelledNodes.filter((node) => node.type === HOST.Input
-    && node.props.value === '尚未保存的草稿'), 'Après annulation, le brouillon de goal d’origine doit toujours être là'))
-  assert.ok(textOf(cancelledNodes).includes('未保存'), 'Après annulation, les états touched/dirty doivent être cohéremment conservés')
+    && node.props.value === 'Brouillon en attente'), 'Après annulation, le brouillon de goal d’origine doit toujours être là'))
+  assert.ok(textOf(cancelledNodes).includes('Modifications non enregistrées'), 'Après annulation, les états touched/dirty doivent être cohéremment conservés')
 
   client.resetStateCalls()
   watcherTitle(cancelledNodes, 'c/d').props.onClick()
   const retryQueue = applyRootCalls(cancelled, client)
   const retryModal = hostModal(nodesOf(client, retryQueue))
   client.resetStateCalls()
-  assert.equal(await control(walk(retryModal.props.footer), '放弃并切换').props.onClick(), true)
+  assert.equal(await control(walk(retryModal.props.footer), 'Abandonner et changer').props.onClick(), true)
   const switched = applyRootCalls(retryQueue, client)
   assert.equal(switched[8], 'c/d#s2', 'Ce n’est qu’après confirmation que le switch vers le watcher cible a lieu')
   assert.equal(switched[9].intervalSec, '120', 'Après le switch vers la cible, ses valeurs d’origine doivent être chargées, sans ancien nombre dirty')
-  assert.equal(switched[9].goal, '另一条已保存规则', 'Le texte après switch retour/switch doit provenir du snapshot cible')
+  assert.equal(switched[9].goal, 'Autre règle enregistrée', 'Le texte après switch retour/switch doit provenir du snapshot cible')
   assert.equal(switched[11], false)
   const switchedNodes = nodesOf(client, switched)
   assert.ok(one(switchedNodes.filter((node) => node.type === HOST.Input
-    && node.props.value === '另一条已保存规则'), 'Le texte sauvegardé du watcher cible doit s’afficher'))
-  assert.equal(switchedNodes.filter((node) => node.type === HOST.Input && node.props.value === '尚未保存的草稿').length, 0,
+    && node.props.value === 'Autre règle enregistrée'), 'Le texte sauvegardé du watcher cible doit s’afficher'))
+  assert.equal(switchedNodes.filter((node) => node.type === HOST.Input && node.props.value === 'Brouillon en attente').length, 0,
     'Après la confirmation de rejet, l’ancien brouillon ne doit pas fuir vers le watcher cible')
   assert.equal(postsOf(requests).length, 0, 'La confirmation de switch et l’annulation ne doivent produire aucun POST inattendu')
 })

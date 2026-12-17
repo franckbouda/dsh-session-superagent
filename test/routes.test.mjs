@@ -42,6 +42,7 @@ const ctx = {
   get: () => null,
   effect: (fn) => fn(),
   inject: () => {},
+  on: () => () => {},
 }
 
 apply(ctx)
@@ -107,7 +108,7 @@ test('les outils et les routes attendus sont enregistrés', () => {
 test('POST /watch : repo ou sessionId manquant — refus dans les deux cas', async () => {
   const bad = await call('POST', '/session-superagent/watch', { sessionId: 's1' })
   assert.equal(bad.statusCode, 400)
-  assert.match(bad.json().error, /repo/)
+  assert.match(bad.json().error, /dépôt/)
 
   const bad2 = await call('POST', '/session-superagent/watch', { repo: 'o/r' })
   assert.equal(bad2.statusCode, 400)
@@ -241,7 +242,7 @@ test('sauvegarder l’édition ne vide pas goal, n’efface pas les filters non 
     repo: 'o/edit',
     sessionId: 's2',
     intervalSec: 60,
-    goal: '把 widget 的 issue 都处理完',
+    goal: 'Traiter les tickets de widget',
     filters: { labels: ['ai-fix'], ignoreLabels: ['wontfix'], skipClosed: false, assignee: 'alice', onlyAssigned: true, onlyNewComments: true },
     isolated: true,
   })).json()
@@ -262,7 +263,7 @@ test('sauvegarder l’édition ne vide pas goal, n’efface pas les filters non 
   const raw = JSON.parse(readFileSync(join(STATE_DIR, 'watchers.json'), 'utf8'))
   const watcher = raw.watchers[id]
   assert.equal(watcher.intervalSec, 120)
-  assert.equal(watcher.goal, '把 widget 的 issue 都处理完', 'ne pas effacer quand goal n’est pas passé')
+  assert.equal(watcher.goal, 'Traiter les tickets de widget', 'ne pas effacer quand goal n’est pas passé')
   assert.deepEqual(watcher.filters.labels, ['ai-fix'])
   assert.deepEqual(watcher.filters.ignoreLabels, ['wontfix'], 'les champs non exposés doivent garder leur valeur')
   assert.equal(watcher.filters.skipClosed, false)
@@ -278,8 +279,8 @@ test('watch_doctor rapporte l’état du montage (l’interface panneau est-elle
   const tool = tools.find((t) => t.name === 'watch_doctor')
   assert.ok(tool, 'watch_doctor n’est pas enregistré')
   const text = String(await tool.execute({ repo: 'no-such-owner/no-such-repo-xyz' }))
-  assert.match(text, /面板接口挂载/, 'une ligne doit parler de l’état du montage')
-  assert.match(text, /13 条，无失败|部分失败|挂载：/, 'la ligne de montage doit donner une conclusion précise')
+  assert.match(text, /Routes du panneau chargées/, 'une ligne doit parler de l’état du montage')
+  assert.match(text, /Routes du panneau chargées : \d+.*(?:Aucun échec|Échecs)/, 'la ligne de montage doit donner une conclusion précise')
 })
 
 test('cleanup', () => {
@@ -341,7 +342,7 @@ test('POST /gates : config invalide = 400, config valide écrite sur le disque e
     repo,
     config: {
       version: 1,
-      rules: [{ id: 'route-only', label: '路由用例', type: 'contains', value: '路由命中词', triggers: ['issue.reply'], message: '命中' }],
+      rules: [{ id: 'route-only', label: 'Essai de routage', type: 'contains', value: 'mot surveillé', triggers: ['issue.reply'], message: 'correspondance' }],
     },
   })
   assert.equal(good.statusCode, 200)
@@ -367,7 +368,7 @@ test('POST /gates/preview : les portes déterministes d’abord, retour immédia
   assert.deepEqual(dirty.semantic, { skipped: true }, 'quand la porte dure a déjà échoué, ne pas dépenser un appel modèle de plus')
 
   const clean = (await call('POST', '/session-superagent/gates/preview', {
-    repo, trigger: 'issue.reply', current: 15, body: '本 issue #15 已修复。',
+    repo, trigger: 'issue.reply', current: 15, body: 'Le problème #15 est résolu.',
   })).json()
   assert.equal(clean.ok, true)
   assert.deepEqual(clean.hits, [])
@@ -382,7 +383,7 @@ test('POST /gates/preview : le ctx.get(\'gate\') injecté par l’hôte prime su
       calls.push(input)
       return {
         ok: true,
-        hits: [{ id: 'semantic-fake', label: '语义复审', severity: 'warn', message: '来自注入的 provider' }],
+        hits: [{ id: 'semantic-fake', label: 'Revue sémantique', severity: 'warn', message: 'Fournisseur simulé' }],
         semantic: { skipped: false, ok: true, hits: [] },
       }
     },
@@ -399,7 +400,7 @@ test('POST /gates/preview : le ctx.get(\'gate\') injecté par l’hôte prime su
     assert.deepEqual(calls, [], 'si les portes déterministes n’ont pas passé, le provider ne doit pas être atteint')
 
     const res = (await call('POST', '/session-superagent/gates/preview', {
-      repo, trigger: 'merge', semantic: true, body: '草稿正文，没有命中任何硬规则。',
+      repo, trigger: 'merge', semantic: true, body: 'Brouillon sans règle bloquante.',
     })).json()
     assert.equal(calls.length, 1, 'avec la revue sémantique cochée, le provider est utilisé')
     assert.equal(calls[0].trigger, 'merge')
@@ -433,12 +434,12 @@ test('POST /gates/preview : revue sémantique activée mais modèle indisponible
   process.env.DSH_GATE_USER_CONFIG = userConfig
   try {
     const res = (await call('POST', '/session-superagent/gates/preview', {
-      repo: tempDir('gate-route-'), trigger: 'merge', semantic: true, body: '草稿正文，没有命中任何硬规则。',
+      repo: tempDir('gate-route-'), trigger: 'merge', semantic: true, body: 'Brouillon sans règle bloquante.',
     })).json()
     assert.equal(res.ok, true, 'quand le modèle est indisponible, ne pas bloquer un corps que les portes dure laissent passer')
     assert.deepEqual(res.hits, [])
     assert.equal(res.semantic.skipped, false)
-    assert.match(String(res.semantic.warning), /语义复审不可用/)
+    assert.match(String(res.semantic.warning), /Revue indisponible/)
   } finally {
     if (previous === undefined) delete process.env.DSH_GATE_USER_CONFIG
     else process.env.DSH_GATE_USER_CONFIG = previous
@@ -476,10 +477,10 @@ test('l’outil watch_start peut régler filtrage/observation/limites, avec born
   const result = await tool.execute({
     repo: 'o/tool', intervalSec: 5,
     labels: ['ai-fix'], onlyAssigned: true, assignee: 'alice',
-    observe: true, goal: '把 widget 的 issue 都处理完',
+    observe: true, goal: 'Traiter les tickets de widget',
     batchLimit: 99, maxWakesPerHour: 0, activeHours: '09:00-23:00',
   })
-  assert.match(String(result), /watching o\/tool/)
+  assert.match(String(result), /Veille de o\/tool/)
 
   const raw = JSON.parse(readFileSync(join(STATE_DIR, 'watchers.json'), 'utf8'))
   const entry = raw.watchers['o/tool#session-test']
@@ -488,7 +489,7 @@ test('l’outil watch_start peut régler filtrage/observation/limites, avec born
   assert.equal(entry.filters.onlyAssigned, true)
   assert.equal(entry.filters.assignee, 'alice')
   assert.equal(entry.observe, true)
-  assert.equal(entry.goal, '把 widget 的 issue 都处理完')
+  assert.equal(entry.goal, 'Traiter les tickets de widget')
   assert.equal(entry.batchLimit, 20, 'batchLimit borné entre 1 et 20')
   assert.equal(entry.maxWakesPerHour, 1, 'maxWakesPerHour borné entre 1 et 60')
   assert.equal(entry.activeHours, '09:00-23:00')
@@ -497,7 +498,7 @@ test('l’outil watch_start peut régler filtrage/observation/limites, avec born
 test('watch_start refuse un workdir en chemin relatif', async () => {
   const tool = tools.find((t) => t.name === 'watch_start')
   const result = await tool.execute({ repo: 'o/tool2', workdir: 'relative/path' })
-  assert.match(String(result), /must be an absolute path/)
+  assert.match(String(result), /chemin absolu/)
 })
 
 test('contrat de champs /state : chaque champ référencé par client.js doit vraiment être renvoyé', async () => {
@@ -549,12 +550,12 @@ test('/state renvoie lastWakeItem (la bulle s’en sert pour afficher « quelle 
   // le chemin d’écriture réel est couvert par test/wake-items.test.mjs ; ici on cloue seulement la projection : ce qui est écrit doit être relisible
   const { __test } = await import('../lib/index.js')
   const state = __test.readState()
-  state.watchers[created.id].lastWakeItem = { number: '128', title: '插件 0.2.3 下报 tool already registered', kind: 'issue' }
+  state.watchers[created.id].lastWakeItem = { number: '128', title: 'Le plugin 0.2.3 signale tool already registered', kind: 'issue' }
   __test.writeState(state)
 
   const after = (await call('GET', '/session-superagent/state')).json()
   assert.deepEqual(after.watchers.find((w) => w.id === created.id).lastWakeItem,
-    { number: '128', title: '插件 0.2.3 下报 tool already registered', kind: 'issue' },
+    { number: '128', title: 'Le plugin 0.2.3 signale tool already registered', kind: 'issue' },
     '/state doit renvoyer l’entrée telle quelle, sinon la bulle n’affichera jamais le titre')
   await call('POST', '/session-superagent/watch', { action: 'delete', id: created.id })
 })
@@ -607,8 +608,8 @@ test('/state?sessionId renvoie le goal/title/usage de la session courante ; sans
   const focusAgent = { id: focusSession }
   const otherAgent = { id: otherSession }
   const goalByAgent = new Map([
-    [focusAgent, { objective: '当前会话 goal', phase: 'active', ref: { revision: 7 } }],
-    [otherAgent, { objective: '其它会话 goal', phase: 'active', ref: { revision: 3 } }],
+    [focusAgent, { objective: 'Objectif de la session active', phase: 'active', ref: { revision: 7 } }],
+    [otherAgent, { objective: 'Objectif d’une autre session', phase: 'active', ref: { revision: 3 } }],
   ])
   const agents = {
     get: (id) => id === focusSession ? focusAgent : (id === otherSession ? otherAgent : null),
@@ -626,7 +627,7 @@ test('/state?sessionId renvoie le goal/title/usage de la session courante ; sans
   const sessionDir = join(home, 'sessions', 'contract', focusSession)
   mkdirSync(sessionDir, { recursive: true })
   writeFileSync(join(sessionDir, 'session.v4.jsonl.zstd'), zstdCompressSync(Buffer.from(
-    JSON.stringify({ type: 'session/title', data: { title: '当前会话标题' } }) + '\n', 'utf8',
+    JSON.stringify({ type: 'session/title', data: { title: 'Titre de la session active' } }) + '\n', 'utf8',
   )))
 
   const ctx = {
@@ -655,12 +656,12 @@ test('/state?sessionId renvoie le goal/title/usage de la session courante ; sans
   const getState = async (path) => {
     const res = makeRes()
     await localRoutes.get('/session-superagent/state').handler(makeReq('GET', path), res)
-    assert.equal(res.statusCode, 200, path + '：' + res.body)
+    assert.equal(res.statusCode, 200, path + ' · ' + res.body)
     return res.json()
   }
   const focused = await getState('/session-superagent/state?sessionId=' + encodeURIComponent(focusSession))
-  assert.deepEqual(focused.sessionGoal, { objective: '当前会话 goal', phase: 'active', revision: 7 })
-  assert.equal(focused.sessionTitle, '当前会话标题')
+  assert.deepEqual(focused.sessionGoal, { objective: 'Objectif de la session active', phase: 'active', revision: 7 })
+  assert.equal(focused.sessionTitle, 'Titre de la session active')
   assert.equal(focused.sessionUsage.used, 2, 'seule la session courante est comptée ; les 4 appels des autres sessions ne doivent pas s’ajouter')
   assert.equal(focused.sessionUsage.cap, 9)
 
@@ -701,11 +702,11 @@ async function createSessionScopeFixture(label) {
   mod.__test.writeState({ watchers: {
     [watcherA]: {
       id: watcherA, provider: 'fake', repo: 'acme/scope-a', sessionId: sessionA, intervalSec: 60, enabled: '0',
-      goal: 'A 的私有 watcher goal', events: [{ at: '2026-11-23T00:00:00Z', kind: 'poll', text: 'A-only-event' }],
+      goal: 'A — objectif privé de la veille', events: [{ at: '2026-11-23T00:00:00Z', kind: 'poll', text: 'A-only-event' }],
     },
     [watcherB]: {
       id: watcherB, provider: 'fake', repo: 'acme/scope-b', sessionId: sessionB, intervalSec: 120, enabled: true,
-      goal: 'B 的私有 watcher goal', events: [{ at: '2026-11-23T00:00:00Z', kind: 'poll', text: 'B-only-event' }],
+      goal: 'B — objectif privé de la veille', events: [{ at: '2026-11-23T00:00:00Z', kind: 'poll', text: 'B-only-event' }],
     },
   } })
   await mod.__test.recordRuntimeDelivery(
@@ -753,7 +754,7 @@ test('isolation en lecture entre deux sessions : watcher/Ticket/Outbox/événeme
   assert.deepEqual(focused.modular.records.outbox.records.map((message) => message.id), ['outbox-a'])
   assert.equal(focused.modular.draft.value.body, 'A-only-draft')
   assert.equal(JSON.stringify(focused).includes('B-only'), false)
-  assert.equal(JSON.stringify(focused).includes('B 的私有'), false)
+  assert.equal(JSON.stringify(focused).includes('B — objectif privé'), false)
 
   const other = (await f.call('GET', '/session-superagent/state?sessionId=' + f.sessionB)).json()
   assert.deepEqual(other.watchers.map((w) => w.id), [f.watcherB])
@@ -886,7 +887,7 @@ test('protection en écriture inter-sessions : watch/Ticket/brouillons/Outbox �
   assert.equal(saved.statusCode, 200, saved.body)
   const baseline = JSON.stringify(f.mod.__test.readState())
   const assertRefused = async (res, label) => {
-    assert.equal(res.statusCode, 403, label + '：' + res.body)
+    assert.equal(res.statusCode, 403, label + ' · ' + res.body)
     assert.equal(res.json().code, 'cross_session_write', label)
     assert.equal(JSON.stringify(f.mod.__test.readState()), baseline, label + ' ne doit pas changer l’état')
   }
@@ -981,7 +982,7 @@ test('watch_start peut régler les trois éléments du panneau (limite par sessi
     assert.ok(start.parameters.properties[key], 'paramètre manquant ' + key)
   }
   const res = await start.execute({
-    repo: assertTempStateDir('o/parity 用例') && 'o/parity', sessionMaxWakes: 24, isolateKeepDays: 7, maxIsolated: 3,
+    repo: assertTempStateDir('o/parity scénario') && 'o/parity', sessionMaxWakes: 24, isolateKeepDays: 7, maxIsolated: 3,
   })
   assert.equal(typeof res, 'string')
   const state = JSON.parse(JSON.stringify(mod.__test.readState()))
@@ -1015,10 +1016,10 @@ test('watch_status avec diagnostics : raison de pause, absence de réponse, usag
 
   const text = String(await tools.find((t) => t.name === 'watch_status').execute({}))
   // depuis 0.9.86, le texte est passé à « langage humain + raison ajoutée seulement si nécessaire » ; la quantité d’information est la même
-  assert.ok(text.includes('暂停：cap-session'), 'le code de raison de pause doit être présent : ' + text)
-  assert.ok(text.includes('叫醒 3 次没回音'), 'le nombre d’absence de réponse doit être présent : ' + text)
+  assert.ok(text.includes('En pause : cap-session'), 'le code de raison de pause doit être présent : ' + text)
+  assert.ok(text.includes('Réveils sans réponse : 3'), 'le nombre d’absence de réponse doit être présent : ' + text)
   assert.ok(!text.includes('lastPoll='), 'plus d’empilement de champs sans intérêt (lastPoll=- et similaires)')
-  assert.match(text, /session:\s*\d+\/12 wakes last hour/, 'la ligne d’usage de session doit exister')
+  assert.match(text, /Session : \d+\/12 réveils sur la dernière heure/, 'la ligne d’usage de session doit exister')
 })
 
 test('watch_status prend en charge format=json (la forme lisible par machine des mêmes données)', async () => {
@@ -1043,7 +1044,7 @@ test('watch_status prend en charge format=json (la forme lisible par machine des
   assert.equal(typeof json.session.used, 'number')
   // le texte reste le défaut (les anciens appelants ne sont pas affectés)
   const text = String(await status.execute({}))
-  assert.ok(text.includes('session:'), 'la sortie par défaut doit rester du texte : ' + text.slice(0, 80))
+  assert.ok(text.includes('Session :'), 'la sortie par défaut doit rester du texte : ' + text.slice(0, 80))
 })
 
 test('les trois outils en lecture seule sont cohérents : tous prennent format=json et portent schemaVersion', async () => {
@@ -1119,7 +1120,7 @@ test('les outils d’écriture renvoient aussi du JSON : succès comme échec ju
 
   // la forme texte reste inchangée
   const text = String(await start.execute({ repo: 'o/wr' }))
-  assert.ok(text.startsWith('watching '), 'le texte est toujours renvoyé par défaut : ' + text.slice(0, 60))
+  assert.ok(text.startsWith('Veille de '), 'le texte est toujours renvoyé par défaut : ' + text.slice(0, 60))
 })
 
 test('watch_doctor sait découvrir « minuteur perdu » et « répertoire d’isolats non inscriptible »', async () => {
@@ -1149,7 +1150,7 @@ test('watch_doctor sait découvrir « minuteur perdu » et « répertoire d’is
     state.server = { ...(state.server || {}), startedAt: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString() }
     mod.__test.writeState(state)
     const text = String(await doctor.execute({}))
-    assert.ok(/没轮询过/.test(text), 'la veille stagnante doit être signalée : ' + text.slice(0, 300))
+    assert.ok(/interrogé depuis le redémarrage|Vérifiez le minuteur/.test(text), 'la veille stagnante doit être signalée : ' + text.slice(0, 300))
   } finally {
     restoreBoot()
   }
@@ -1174,13 +1175,13 @@ test('watch_trace peut expliquer « absorbé par la période de cooldown » au l
 
   const state = mod.__test.readState()
   const key = Object.keys(state.watchers)[0]
-  state.watchers[key].absorbedLog = [{ at: '2026-11-02T10:00:00.000Z', number: '42', title: '被吸收的条目' }]
+  state.watchers[key].absorbedLog = [{ at: '2026-11-02T10:00:00.000Z', number: '42', title: 'Élément déjà signalé' }]
   state.watchers[key].seen = { 42: '2026-11-02T09:59:00.000Z' }
   mod.__test.writeState(state)
 
   const text = String(await trace.execute({ number: 42 }))
-  assert.ok(text.includes('被冷却期吸收'), 'la conclusion doit nommer l’absorption : ' + text.slice(0, 200))
-  assert.ok(!text.includes('仅观察，或上报前就已存在'), 'ne plus donner de conjecture à trois dans un')
+  assert.ok(text.includes('Dernier réveil trop récent'), 'la conclusion doit nommer l’absorption : ' + text.slice(0, 200))
+  assert.ok(!text.includes('en observation seule ou avant le premier signalement'), 'ne plus donner de conjecture à trois dans un')
 
   const json = JSON.parse(String(await trace.execute({ number: 42, format: 'json' })))
   const item = json.results[0]
@@ -1254,9 +1255,9 @@ test('texte de watch_status : les veilles normales n’empilent pas les champs ;
   const badLine = lines.find((l) => l.includes('o/bad')) || ''
 
   assert.ok(okLine.length < 60, 'la ligne d’une veille normale doit être courte : ' + okLine)
-  assert.ok(!okLine.includes('暂停'), 'une veille normale ne doit pas avoir de raison de pause')
-  assert.ok(badLine.includes('暂停：active-hours'), 'une veille en anomalie doit donner la raison : ' + badLine)
-  assert.equal(lines.filter((l) => l.includes('| 每 ')).length, 2, 'une ligne par veille')
+  assert.ok(!okLine.includes('En pause'), 'une veille normale ne doit pas avoir de raison de pause')
+  assert.ok(badLine.includes('En pause : active-hours'), 'une veille en anomalie doit donner la raison : ' + badLine)
+  assert.equal(lines.filter((l) => l.includes('| toutes les ')).length, 2, 'une ligne par veille')
 })
 
 test('les événements de /state se contractent selon le budget : plus il y a de veilles, moins chacune en porte', async () => {
@@ -1328,7 +1329,7 @@ test('watch_start ajoute plusieurs dépôts d’un coup : virgules/espaces recon
 
   // s’il y en a un de mal écrit, tout est refusé ; on ne peut pas n’ajouter que la moitié
   const bad = String(await start.execute({ repo: 'acme/f not-a-repo' }))
-  assert.ok(bad.includes('仓库要写成 owner/name'), 'l’erreur doit expliquer le format : ' + bad)
+  assert.ok(bad.includes('owner/name'), 'l’erreur doit expliquer le format : ' + bad)
   const after = mod.__test.readState()
   assert.equal(Object.keys(after.watchers).length, 5, 'en cas d’échec, aucune entrée ne doit être écrite')
 })
@@ -1350,21 +1351,21 @@ test('20 veilles au maximum par session : la 21ᵉ est refusée, les requêtes p
 
   for (let i = 0; i < 20; i += 1) {
     const out = String(await start.execute({ repo: 'acme/r' + i }))
-    assert.ok(!out.includes('最多挂'), 'l’entrée ' + (i + 1) + ' ne doit pas être bloquée : ' + out)
+    assert.ok(!out.includes('Limite de 20 veilles'), 'l’entrée ' + (i + 1) + ' ne doit pas être bloquée : ' + out)
   }
   const over = String(await start.execute({ repo: 'acme/overflow' }))
-  assert.ok(over.includes('最多同时挂 20 条'), 'la 21ᵉ doit être bloquée : ' + over)
+  assert.ok(over.includes('Limite de 20 veilles'), 'la 21ᵉ doit être bloquée : ' + over)
 
   // par lot : refus en bloc (on ne peut pas n’en ajouter que la moitié)
   const batch = String(await start.execute({ repo: 'acme/x acme/y' }))
-  assert.ok(batch.includes('最多同时挂'), 'le lot doit aussi être bloqué : ' + batch)
+  assert.ok(batch.includes('Limite de 20 veilles'), 'le lot doit aussi être bloqué : ' + batch)
   const state = mod.__test.readState()
   assert.equal(Object.keys(state.watchers).length, 20, 'le total reste à 20')
   assert.ok(!state.watchers['acme/x#session-cap'], 'la première du lot non plus ne doit pas être écrite')
 
   // mettre à jour une veille existante n’est pas soumis à la limite
   const update = String(await start.execute({ repo: 'acme/r0', intervalSec: 120 }))
-  assert.ok(!update.includes('最多挂'), 'la mise à jour d’une veille existante ne doit pas être bloquée : ' + update)
+  assert.ok(!update.includes('Limite de 20 veilles'), 'la mise à jour d’une veille existante ne doit pas être bloquée : ' + update)
 })
 
 test('/state renvoie otherSessions : les autres sessions du même dépôt', async () => {
@@ -1429,8 +1430,8 @@ test('un redémarrage récent ne doit pas être pris pour « minuteur perdu »',
   mod.__test.writeState(state)
 
   const fresh = String(await doctor.execute({}))
-  assert.ok(fresh.includes('刚重启'), 'le redémarrage récent doit être expliqué correctement : ' + fresh.slice(0, 300))
-  assert.ok(!fresh.includes('定时器可能丢了'), 'un redémarrage récent ne doit pas signaler de panne')
+  assert.ok(fresh.includes('a redémarré il y a'), 'le redémarrage récent doit être expliqué correctement : ' + fresh.slice(0, 300))
+  assert.ok(!fresh.includes('Vérifiez le minuteur'), 'un redémarrage récent ne doit pas signaler de panne')
 
   // quand le processus tourne assez longtemps (uptime 3 h), la même obsolescence doit signaler une panne
   const restoreBoot = mod.__test.setBootAt(Date.now() - 3 * 3600 * 1000)
@@ -1439,7 +1440,7 @@ test('un redémarrage récent ne doit pas être pris pour « minuteur perdu »',
     state2.server = { ...(state2.server || {}), startedAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString() }
     mod.__test.writeState(state2)
     const stale = String(await doctor.execute({}))
-    assert.ok(stale.includes('没轮询过'), 'ce n’est une panne que si l’obsolescence persiste après longue durée : ' + stale.slice(0, 300))
+    assert.ok(stale.includes('Vérifiez le minuteur'), 'ce n’est une panne que si l’obsolescence persiste après longue durée : ' + stale.slice(0, 300))
   } finally {
     restoreBoot()
   }
@@ -1470,8 +1471,8 @@ test('texte de watch_trace : quand tout va bien, tout tient en une ligne ; l’a
 
   const quiet = String(await trace.execute({ number: 55 }))
   assert.equal(quiet.split(String.fromCharCode(10)).length, 2, 'en temps normal, deux lignes (conclusion + la dernière) : ' + quiet)
-  assert.ok(!quiet.includes('水位 seen'), 'pas d’empilement de détails')
-  assert.ok(quiet.includes('最近一次唤醒'), 'l’heure doit être donnée')
+  assert.ok(!quiet.includes('Dernière version observée'), 'pas d’empilement de détails')
+  assert.ok(quiet.includes('Dernier réveil réussi'), 'l’heure doit être donnée')
 
   // déploiement quand il y a des réveils échoués
   const state2 = mod.__test.readState()
@@ -1481,7 +1482,7 @@ test('texte de watch_trace : quand tout va bien, tout tient en une ligne ; l’a
   ]
   mod.__test.writeState(state2)
   const loud = String(await trace.execute({ number: 55 }))
-  assert.ok(loud.includes('唤醒尝试'), 'en cas d’échec, il faut déployer : ' + loud)
+  assert.ok(loud.includes('Tentative de réveil'), 'en cas d’échec, il faut déployer : ' + loud)
   assert.ok(loud.includes('agent busy'), 'la raison de l’échec doit être expliquée')
 })
 
@@ -1555,16 +1556,16 @@ test('watch_start peut régler ackLabel : deux sessions peuvent chacune utiliser
   const mod = await import('../lib/index.js?acklabel=' + Date.now())
   mod.apply(ctx)
   const start = tools.find((t) => t.name === 'watch_start')
-  await start.execute({ repo: 'acme/shared', ackLabel: '团队A:已处理' })
+  await start.execute({ repo: 'acme/shared', ackLabel: 'EquipeA:traité' })
   const state = mod.__test.readState()
   const entry = Object.values(state.watchers)[0]
-  assert.equal(entry.ackLabel, '团队A:已处理', 'l’étiquette personnalisée doit être écrite dans l’état')
+  assert.equal(entry.ackLabel, 'EquipeA:traité', 'l’étiquette personnalisée doit être écrite dans l’état')
 
   // sans passer la valeur, le défaut est conservé
   await start.execute({ repo: 'acme/other' })
   const after = mod.__test.readState()
   const other = Object.values(after.watchers).find((w) => w.repo === 'acme/other')
-  assert.equal(other.ackLabel, '主理鱼:已处理', 'sans valeur, l’étiquette par défaut est utilisée')
+  assert.equal(other.ackLabel, 'SuperAgent:traité', 'sans valeur, l’étiquette par défaut est utilisée')
 })
 
 test('quand gh traite 304 comme un échec, cela ne doit pas être enregistré comme erreur (un hit de requête conditionnelle ≠ une faute)', async () => {
@@ -1572,7 +1573,7 @@ test('quand gh traite 304 comme un échec, cela ne doit pas être enregistré co
   for (const text of ['gh: HTTP 304', 'HTTP 304 Not Modified']) {
     const why = classifyGhError(text)
     assert.equal(why.kind, 'notmodified', text + ' → ' + why.kind)
-    assert.ok(/不是错误/.test(why.hint), 'l’indication doit expliquer qu’il ne s’agit pas d’une erreur : ' + why.hint)
+    assert.ok(/Aucun changement/.test(why.hint), 'l’indication doit expliquer qu’il ne s’agit pas d’une erreur : ' + why.hint)
   }
   // 304 n’appartient à aucune catégorie « nécessitant une action humaine »
   const notActionable = ['auth', 'notfound', 'moved']
@@ -1600,7 +1601,7 @@ test('mettre en pause une veille efface les anciennes erreurs (sinon « anomalie
   // créer d’abord une erreur (simuler le faux positif 304 précédent)
   const state = mod.__test.readState()
   const key = Object.keys(state.watchers)[0]
-  state.watchers[key].lastError = 'gh: HTTP 304（没归类的错误）'
+  state.watchers[key].lastError = 'gh: HTTP 304 (erreur non classée)'
   state.watchers[key].deferReason = 'unchanged'
   mod.__test.writeState(state)
 
@@ -1636,15 +1637,15 @@ test('passe en revue les codes de statut non-erreur : 200/204/304 ne doivent pas
 
   // sur gh 2.103.3 réel (Windows), les fins de ligne de la sortie sont **mixtes** : la ligne de statut se termine par LF, les en-têtes de réponse par CRLF,
   // d’où « \r\n\r\n » entre en-têtes et corps — il n’y pas deux LF consécutifs. Reconnaître uniquement « \n\n » ne découperait pas,
-  // le corps deviendrait « ligne de statut + en-têtes + JSON », JSON.parse échouerait nécessairement, et le panneau afficherait « 不是合法 JSON：可能是代理干扰 ».
+  // le corps deviendrait « ligne de statut + en-têtes + JSON », JSON.parse échouerait nécessairement, et le panneau afficherait « JSON invalide, vérifier le proxy ».
   const realGh = 'HTTP/2.0 200 OK' + LF
     + 'content-type: application/json; charset=utf-8' + CRLF
     + 'etag: W/"abc"' + CRLF + CRLF
-    + '[{"number":16,"title":"中文标题也不该被切坏"}]'
+    + '[{"number":16,"title":"Préserver les accents et les emoji 🎉"}]'
   const mixed = parseGhInclude(realGh)
   assert.equal(mixed.status, 200, 'des fins de ligne mixtes doivent aussi permettre de reconnaître le code de statut')
   assert.equal(mixed.etag, 'W/"abc"')
-  assert.equal(mixed.body, '[{"number":16,"title":"中文标题也不该被切坏"}]')
+  assert.equal(mixed.body, '[{"number":16,"title":"Préserver les accents et les emoji 🎉"}]')
   assert.doesNotThrow(() => JSON.parse(mixed.body), 'le corps doit être du JSON pur, directement parsable par JSON.parse')
 
   const noContent = parseGhInclude('HTTP/2.0 204 No Content' + CRLF + CRLF)
@@ -1653,7 +1654,7 @@ test('passe en revue les codes de statut non-erreur : 200/204/304 ne doivent pas
   // couche de classification : 304 va dans notmodified, et l’indication doit expliquer « ce n’est pas une erreur »
   const why = classifyGhError('gh: HTTP 304')
   assert.equal(why.kind, 'notmodified')
-  assert.ok(why.hint.includes('不是错误'), 'l’indication doit dire clairement que ce n’est pas une erreur : ' + why.hint)
+  assert.ok(why.hint.includes('Aucun changement'), 'l’indication doit dire clairement que ce n’est pas une erreur : ' + why.hint)
 })
 
 test('respect de x-poll-interval : si GitHub demande plus lent, on attend selon lui (analyse + plancher d’intervalle)', async () => {
@@ -1688,7 +1689,7 @@ test('quand l’outil github échoue, il apporte la « prochaine étape » et ki
 
   // 304 : ce n’est pas une erreur ; ne pas laisser l’appelant croire à un échec
   const notModified = formatGhCall({ code: 1, text: 'gh: HTTP 304', classify: classifyGhError })
-  assert.ok(notModified.includes('不是错误'), 'le 304 doit expliquer clairement que ce n’est pas une erreur')
+  assert.ok(notModified.includes('Aucun changement'), 'le 304 doit expliquer clairement que ce n’est pas une erreur')
   assert.ok(notModified.includes('[kind: notmodified]'))
 
   // succès : pas de kind ajouté, on reste léger
@@ -1714,13 +1715,13 @@ test('quand les identifiants sont invalides, doctor doit dire clairement « ça 
 
   const state = mod.__test.readState()
   const key = Object.keys(state.watchers)[0]
-  state.watchers[key].lastError = 'GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）'
+  state.watchers[key].lastError = 'API GitHub : 401 (identifiants expirés, lancez gh auth login ou renseignez le jeton)'
   state.watchers[key].needsReauth = true
   mod.__test.writeState(state)
 
   const doctor = String(await tools.find((t) => t.name === 'watch_doctor').execute({}))
-  assert.ok(doctor.includes('凭证失效'), 'doctor doit signaler séparément l’invalidité des identifiants : ' + doctor.slice(0, 300))
-  assert.ok(doctor.includes('不会自己恢复'), 'il doit expliquer que ça ne se répare pas tout seul')
+  assert.ok(doctor.includes('Identifiants expirés'), 'doctor doit signaler séparément l’invalidité des identifiants : ' + doctor.slice(0, 300))
+  assert.ok(doctor.includes('Reconnectez-vous'), 'il doit expliquer que ça ne se répare pas tout seul')
   assert.ok(doctor.includes('gh auth login'), 'l’action concrète doit être donnée')
 })
 
@@ -1747,9 +1748,9 @@ test('quand les échecs se multiplient, doctor doit expliquer « l’intervalle 
   mod.__test.writeState(state)
 
   const doctor = String(await tools.find((t) => t.name === 'watch_doctor').execute({}))
-  assert.ok(doctor.includes('已连续失败 8 次'), 'le nombre d’échecs doit être annoncé : ' + doctor.slice(0, 300))
+  assert.ok(doctor.includes('8 échecs consécutifs'), 'le nombre d’échecs doit être annoncé : ' + doctor.slice(0, 300))
   const { RETRY_SLOW_CAP_MINUTES } = await import('../lib/watch.js')
-  assert.ok(doctor.includes(String(RETRY_SLOW_CAP_MINUTES / 60) + ' 小时'), 'le texte d’intervalle doit venir de la constante ' + RETRY_SLOW_CAP_MINUTES)
+  assert.ok(doctor.includes(String(RETRY_SLOW_CAP_MINUTES / 60) + ' h'), 'le texte d’intervalle doit venir de la constante ' + RETRY_SLOW_CAP_MINUTES)
 })
 
 test('quand gh renvoie un contenu vide, vérifier d’abord les identifiants, ensuite parler du proxy (en vrai : jeton invalide blâmé à tort)', async () => {
@@ -1787,14 +1788,14 @@ test('quand l’invalidité des identifiants est connue, l’outil refuse direct
   mod.__test.setAuthStatusCache('X Failed to log in to github.com account u (keyring)' + String.fromCharCode(10) + '  - The token in keyring is invalid.')
 
   const out = String(await tools.find((t) => t.name === 'github').execute({ path: 'repos/o/r' }))
-  assert.ok(out.includes('凭证已失效'), 'l’invalidité des identifiants doit être dite directement : ' + out.slice(0, 200))
+  assert.ok(out.includes('Identifiants expirés'), 'l’invalidité des identifiants doit être dite directement : ' + out.slice(0, 200))
   assert.ok(out.includes('gh auth login'), 'l’action de réparation doit être donnée')
-  assert.ok(out.includes('没有发起请求'), 'il doit être clair qu’aucun appel réel n’a eu lieu cette fois-ci')
+  assert.ok(out.includes('Aucune requête envoyée'), 'il doit être clair qu’aucun appel réel n’a eu lieu cette fois-ci')
 
   // après vidage du cache, le chemin d’appel normal reprend (en mode hors ligne, les données du bouchon sont reçues ; plus de court-circuit)
   mod.__test.setAuthStatusCache('')
   const ok = String(await tools.find((t) => t.name === 'github').execute({ path: 'repos/o/r' }))
-  assert.ok(!ok.includes('凭证已失效'), 'après vidage du cache, il ne faut plus de court-circuit : ' + ok.slice(0, 120))
+  assert.ok(!ok.includes('Identifiants expirés'), 'après vidage du cache, il ne faut plus de court-circuit : ' + ok.slice(0, 120))
 })
 
 test('le disjoncteur s’applique de façon unifiée dans run() : les appels internes comme l’étiquetage ack sont aussi court-circuités', async () => {
@@ -1817,7 +1818,7 @@ test('le disjoncteur s’applique de façon unifiée dans run() : les appels int
   // ack doit étiqueter sur GitHub : avec des identifiants cassés, il ne faut pas tenter réellement, et la raison doit être expliquée
   const ack = JSON.parse(await tools.find((t) => t.name === 'watch_ack').execute({ repo: 'acme/b2', number: 7, format: 'json' }))
   const text = JSON.stringify(ack)
-  assert.ok(/凭证已失效|auth/i.test(text), 'le résultat de l’ack doit refléter l’invalidité des identifiants : ' + text.slice(0, 200))
+  assert.ok(/Identifiants expirés|auth/i.test(text), 'le résultat de l’ack doit refléter l’invalidité des identifiants : ' + text.slice(0, 200))
 
   mod.__test.setAuthStatusCache('')
 })
@@ -1862,7 +1863,7 @@ test('les 6/12 écrits en dur dans le glossaire du panneau doivent égaler les v
   const body = JSON.parse(res.chunks.join(''))
   const { readFileSync } = await import('node:fs')
   const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  const glossary = (client.match(/'两种：单条守每小时最多 (\d+) 次、整条会话 (\d+) 次/) || [])
+  const glossary = (client.match(/par défaut (\d+) réveils par heure par suivi et (\d+) par session/) || [])
   assert.ok(glossary.length === 3, 'la phrase du glossaire doit toujours être là (sinon cette garde est inefficace)')
   assert.equal(Number(glossary[1]), body.defaults.maxWakesPerHour, 'la limite par veille doit concorder avec la valeur par défaut')
   assert.equal(Number(glossary[2]), body.defaults.sessionMaxWakes, 'la limite par session doit concorder avec la valeur par défaut')
@@ -1873,14 +1874,14 @@ test('le proxy renvoie une page web au lieu de JSON : il faut dire clairement «
   const html = '<!DOCTYPE html><html><body><h1>502 Bad Gateway</h1></body></html>'
   const why = diagnoseBadBody({ bodyText: html })
   assert.equal(why.kind, 'gateway')
-  assert.ok(why.hint.includes('网页'), 'il doit être clair qu’une page web a été reçue : ' + why.hint)
-  assert.ok(why.hint.includes('代理'), 'il faut pointer vers les réglages du proxy')
+  assert.ok(why.hint.includes('page Web'), 'il doit être clair qu’une page web a été reçue : ' + why.hint)
+  assert.ok(why.hint.includes('proxy'), 'il faut pointer vers les réglages du proxy')
 
   // un JSON valide ne doit pas déclencher de signalement
   // erreur de découpage local : un corps commençant par une ligne de statut HTTP ne doit pas être pris pour un problème de proxy (déjà vécu deux fois en vrai)
   const localParse = diagnoseBadBody({ bodyText: 'HTTP/2.0 200 OK' + String.fromCharCode(10) + 'content-type: application/json' + String.fromCharCode(10) + '[{"number":1}]' })
   assert.equal(localParse && localParse.kind, 'local-parse', 'un corps commençant par une ligne de statut doit être jugé comme un problème d’analyse locale')
-  assert.ok(!/代理/.test((localParse && localParse.hint) || ''), 'ne plus décrire une erreur d’analyse locale comme un problème de proxy : ' + (localParse && localParse.hint))
+  assert.ok(!/proxy/.test((localParse && localParse.hint) || ''), 'ne plus décrire une erreur d’analyse locale comme un problème de proxy : ' + (localParse && localParse.hint))
   assert.equal(diagnoseBadBody({ bodyText: 'HTTP/1.1 404 Not Found' })?.kind, 'local-parse', 'les variantes HTTP/1.1 doivent aussi être reconnues')
   assert.equal(diagnoseBadBody({ bodyText: '[]' }), null)
 
@@ -1960,7 +1961,7 @@ test('une écriture inter-sites ou d’origine invalide doit renvoyer 403 et ne 
   ]) {
     const res = await call('POST', '/session-superagent/watch', { repo: 'o/rejected-origin', sessionId: 's1' }, headers)
     assert.equal(res.statusCode, 403, JSON.stringify(headers))
-    assert.equal(res.json().error, 'cross-origin request refused')
+    assert.equal(res.json().error, 'Requête refusée car elle provient d’une autre origine.')
   }
   assert.deepEqual((await call('GET', '/session-superagent/state')).json().watchers, before)
 })
@@ -1977,7 +1978,7 @@ test('la loopback prend en charge localhost same-origin et IPv6 ; si l’origine
       listenerOrigin = listener
       const res = await call('POST', path, {}, { host: authority, origin: new URL(listener).protocol + '//' + authority })
       assert.equal(res.statusCode, 400, authority)
-      assert.match(res.json().error, /^action must be /)
+      assert.match(res.json().error, /^action doit valoir /)
     }
     listenerOrigin = undefined
     assert.equal((await call('POST', path, {}, { host: '127.0.0.1:65466', origin: 'http://127.0.0.1:65466' })).statusCode, 403)
@@ -1998,7 +1999,7 @@ test('le nombre de veilles a une limite (T19 : 100 POST font 100 veilles, chacun
     writeFileSync(stateFile, JSON.stringify({ watchers }, null, 2))
     const res = await call('POST', '/session-superagent/watch', { repo: 'o/new', sessionId: 's1' })
     assert.equal(res.statusCode, 429, 'la 21ᵉ doit être refusée')
-    assert.match(String(res.json().error || ''), /最多同时挂/)
+    assert.match(String(res.json().error || ''), /(?:au plus|Limite de) 20 veilles/)
     // audit T40 M1 : les veilles en pause ne doivent pas occuper de place — après en avoir arrêté une, on doit pouvoir en rajouter
     const stopped = JSON.parse(readFileSync(stateFile, 'utf8'))
     stopped.watchers['o/r0#s1'].enabled = false
@@ -2013,13 +2014,13 @@ test('le nombre de veilles a une limite (T19 : 100 POST font 100 veilles, chacun
 test('un sessionId trop long doit être refusé (T19 : il entre dans l’id, dans le fichier d’état et dans le message de réveil)', async () => {
   const res = await call('POST', '/session-superagent/watch', { repo: 'o/r', sessionId: 'x'.repeat(201) })
   assert.equal(res.statusCode, 400)
-  assert.match(String(res.json().error || ''), /too long/)
+  assert.match(String(res.json().error || ''), /limité à 200 caractères/)
 })
 
 test('un jeton Gitee de forme incorrecte doit être refusé (ne pas enregistrer de détritus comme identifiant)', async () => {
   const res = await call('POST', '/session-superagent/credentials', { giteeToken: 'not-a-token' })
   assert.equal(res.statusCode, 400)
-  assert.match(String(res.json().error || ''), /32 位十六进制/)
+  assert.match(String(res.json().error || ''), /32 caractères hexadécimaux/)
 })
 
 test('validation à l’écriture des identifiants : sshKeyPath doit être absolu, ghConfigDir aussi (T20 : auparavant, un seul test à grep le source tenait la garde)', async () => {
@@ -2086,7 +2087,7 @@ test('watch_stop reconnaît les deux écritures « avec préfixe gitee: » et «
   await start.execute({ repo: 'gitee:acme/gone' })
   // sans préfixe (c’est ainsi que le JSON de watch_status le donne), l’arrêt doit aussi fonctionner
   const out = String(await stop.execute({ repo: 'acme/gone' }))
-  assert.match(out, /stopped/, 'l’arrêt doit réussir ; réel : ' + out)
+  assert.match(out, /Veille en pause/, 'l’arrêt doit réussir ; réel : ' + out)
 })
 
 test('après avoir arrêté une veille, on peut en attacher une nouvelle (T32 M3 : la limite transformait watch_stop en nœud mort)', async () => {
@@ -2106,10 +2107,10 @@ test('après avoir arrêté une veille, on peut en attacher une nouvelle (T32 M3
   const stop = tools.find((t) => t.name === 'watch_stop')
   for (let i = 0; i < 20; i += 1) await start.execute({ repo: 'cap/r' + i })
   const over = String(await start.execute({ repo: 'cap/over' }))
-  assert.match(over, /最多同时挂/, 'la 21ᵉ doit être refusée ; réel : ' + over)
+  assert.match(over, /(?:au plus|Limite de) 20 veilles/, 'la 21ᵉ doit être refusée ; réel : ' + over)
   await stop.execute({ repo: 'cap/r0' })
   const again = String(await start.execute({ repo: 'cap/over' }))
-  assert.match(again, /watching/, 'après un arrêt, on doit pouvoir en ajouter ; réel : ' + again)
+  assert.match(again, /Veille de/, 'après un arrêt, on doit pouvoir en ajouter ; réel : ' + again)
 })
 
 test('un numéro avec # ne doit pas déclencher « non fourni » (T33 M1 : une fausse erreur empêche cette issue d’être jamais fermée)', async () => {
@@ -2132,7 +2133,7 @@ test('un numéro avec # ne doit pas déclencher « non fourni » (T33 M1 : une f
   for (const [name, tool, args] of [['watch_trace', trace, { number: '#14' }], ['watch_ack', ack, { number: '#14' }]]) {
     const out = String(await tool.execute(args))
     assert.ok(!/is required/.test(out), name + ' ne doit pas dire « non fourni » : ' + out)
-    assert.match(out, /# 号|去掉/, name + ' doit expliquer qu’il s’agit d’un problème d’écriture : ' + out)
+    assert.match(out, /sans #/, name + ' doit expliquer qu’il s’agit d’un problème d’écriture : ' + out)
   }
 })
 
@@ -2184,7 +2185,7 @@ test('allowAuthors doit traverser le chemin réel (T40 M2 : tester avec filterRe
   mod.apply(ctx)
   const start = tools.find((t) => t.name === 'watch_start')
   const out = String(await start.execute({ repo: 'acme/allow', allowAuthors: ['@Alice', 'bob'] }))
-  assert.match(out, /watching/, out)
+  assert.match(out, /Veille de/, out)
   // est-ce vraiment écrit dans le fichier d’état ? (auparavant, cela était silencieusement perdu en [] alors que tous les cas étaient verts)
   const state = JSON.parse(readFileSync(join(dir, 'watchers.json'), 'utf8'))
   const entry = Object.values(state.watchers)[0]
@@ -2289,12 +2290,12 @@ test('watch_start doit expliquer dans l’accusé de réception la reprise d’u
   await start.execute({ repo: 'a/b' })
   await stop.execute({ repo: 'a/b' })
   const out = String(await start.execute({ repo: 'a/b', labels: ['bug'] }))
-  assert.match(out, /之前是暂停的/, 'l’accusé de réception doit dire « elle était en pause auparavant » : ' + out)
-  assert.match(out, /已恢复/, 'il doit être dit clairement que la reprise a eu lieu')
+  assert.match(out, /précédemment en pause/, 'l’accusé de réception doit dire « elle était en pause auparavant » : ' + out)
+  assert.match(out, /reprise lors de cet appel/, 'il doit être dit clairement que la reprise a eu lieu')
   // resume:false = ne changer que la config, rester en pause
   await stop.execute({ repo: 'a/b' })
   const quiet = String(await start.execute({ repo: 'a/b', labels: ['bug', 'p1'], resume: false }))
-  assert.match(quiet, /保持暂停/, 'resume:false doit expliquer que la pause est maintenue : ' + quiet)
+  assert.match(quiet, /maintenue en pause/, 'resume:false doit expliquer que la pause est maintenue : ' + quiet)
   const state = JSON.parse(readFileSync(join(dir, 'watchers.json'), 'utf8'))
   const entry = Object.values(state.watchers)[0]
   assert.equal(entry.enabled, false, 'avec resume:false, la reprise ne doit pas se faire en cachette')
@@ -2571,7 +2572,7 @@ test('#116 : deux formulaires ouverts sur le même état — les modifications c
   await call('POST', '/session-superagent/watch', {
     repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', filters: { labels: ['security'] },
   })
-  // Priorités : A désactive « commentaires », B active «积压 » — booléens complémentaires.
+  // Priorités : A désactive « commentaires », B active « inactifs » — booléens complémentaires.
   await call('POST', '/session-superagent/watch', {
     repo: 'o/ui116-merge', sessionId: 's1', watchKind: 'issue', priority: { comments: false },
   })

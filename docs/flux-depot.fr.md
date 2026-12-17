@@ -1,0 +1,95 @@
+# Surveiller les changements d’un dépôt
+
+Le [collecteur](../lib/repository-events.js) utilise des lectures REST dans le projet choisi. Les [règles](../lib/repository-rules.js) décident ensuite quels événements conserver dans le journal et lesquels transmettre à une session. Le [relais facultatif](../lib/repository-webhooks.js) complète ces lectures en recevant les notifications de la forge lorsque le Mac dort ou se déconnecte.
+
+## Exemple de règle
+
+Dans `watch_start`, le champ `repositoryRule` accepte notamment cette sélection.
+
+```json
+{
+  "version": 1,
+  "preset": "ci-incidents",
+  "branches": ["main"],
+  "delivery": "observe"
+}
+```
+
+Le préréglage conserve les échecs de pipeline et le retour au vert sur la branche principale. Un succès isolé, une tâche du même pipeline et la branche de développement sont exclus. Le mode `observe` permet d’examiner les décisions. Avec `notify`, les événements retenus attendent la disponibilité de la session. Ces réglages n’autorisent aucune écriture sur la forge.
+
+### Choisir une réaction
+
+Les modèles disponibles sont `all` pour toutes les familles, `conversations` pour les tickets et commentaires, `reviews` pour les contributions et revues, `ci-incidents` pour les échecs et rétablissements, `deliveries` pour les versions et déploiements et `custom` pour choisir les familles. Un filtre qui exige une information absente exclut l’événement. Les exclusions sont prioritaires. Le caractère `*` remplace une suite de caractères.
+
+- `observe` consigne uniquement la décision. Les champs de présentation masquent les passages externes en caractères Han sans réécrire les données sur la forge.
+- `notify` réveille la session quand elle est libre. L’option `delaySec` regroupe les notifications pendant 0 à 86 400 secondes après le premier changement en attente. Un doublon ne repousse pas l’envoi.
+- `digest` regroupe les changements pour un résumé quotidien dès `digestAt` (par défaut `09:00`). La première vérification dans une plage active après cette heure le remet à la session disponible. Il comporte le nombre total de changements et le détail des vingt premiers. Un jour sans changement ne déclenche aucun réveil. Un résumé déjà livré ne sera pas rejoué pendant le passage à l’heure d’hiver.
+
+Modifier uniquement l’horaire conserve les notifications en attente. Modifier les filtres ou revenir à l’observation annule la livraison de l’ancien lot. Le journal conserve les décisions récentes, le motif et les identifiants des événements concernés. Une remise interrompue interdit la modification de la règle tant que son résultat est incertain. Le relais reste suspendu quand la forge ne confirme plus l’identité du projet.
+
+Définir `timeZone` sur un fuseau tel que `Europe/Paris` pour les heures actives et le résumé. Par défaut le plugin reprend le fuseau du Mac. L’heure de remise dépend également du prochain sondage, de la disponibilité de la session et de la limite horaire. Un envoi interrompu reste en attente de vérification. Vérifier la dernière notification dans DSH avant de rétablir les envois.
+
+```json
+{
+  "preset": "conversations",
+  "delivery": "digest",
+  "digestAt": "17:45",
+  "timeZone": "Europe/Paris",
+  "excludeActors": ["robot-ci"]
+}
+```
+
+## Ce que chaque flux observe
+
+| Sélection | GitHub | GitLab | Limite importante |
+|---|---|---|---|
+| `ci` | [Exécutions Actions](https://docs.github.com/en/rest/actions/workflow-runs) et [tâches par tentative](https://docs.github.com/en/rest/actions/workflow-jobs) | [Pipelines](https://docs.gitlab.com/api/pipelines/) dont les enfants exposés par l’instance, [tâches](https://docs.gitlab.com/api/jobs/) et notifications `build` | Pour lier un pipeline en échec à sa tâche, celle-ci doit figurer dans le même lot REST ou dans la notification de pipeline GitLab. Les vérifications GitHub externes peuvent arriver par notification signée. |
+| `issues` | Tickets du dépôt, hors PR | Tickets du projet | L’empreinte couvre le texte, les affectations, les étiquettes, le jalon et l’état. |
+| `comments` | [Commentaires](https://docs.github.com/en/rest/issues/comments) de ticket, PR, revue et commit | [Notes](https://docs.gitlab.com/api/notes/) de ticket et MR | Une modification à compteur constant est détectable. La lecture des fils dépend des droits. Les suppressions nécessitent un événement explicite. |
+| `reviews` | PR de tous les auteurs et revues | MR de tous les auteurs et [approbations](https://docs.gitlab.com/api/merge_request_approvals/) | La détection des retraits dépend de l’accès aux approbations successives. |
+| `git` | [Journal du dépôt](https://docs.github.com/en/rest/activity/events) | [Journal du projet](https://docs.gitlab.com/api/events/) | Les envois groupés peuvent omettre des références. Le filtre de chemins s’appuie sur les fichiers nommés dans la notification d’envoi. |
+| `releases` | Versions, déploiements et statuts | Versions, déploiements et paquets | L’accès aux registres peut nécessiter un droit supplémentaire. |
+| `activity` | Autres événements du dépôt | Autres événements du projet | Les journaux d’audit privés, les réglages et certaines alertes requièrent des intégrations supplémentaires. |
+
+Consulter les droits de lecture du compte sur chaque ressource. La visibilité des métadonnées du projet ne suffit pas à garantir l’accès aux tâches, aux approbations ou aux notes. Le premier relevé établit une référence silencieuse. Les lectures suivantes comparent les versions et enregistrent les changements sans déduire une suppression de l’absence d’un résultat.
+
+Le collecteur utilise au plus douze requêtes par défaut, dont une pour vérifier l’identifiant natif et la cible du dépôt. Une page contient au plus cent lignes. Chaque source conserve sa position, y compris si une autre source est en erreur. Une réponse de limitation reporte la suite selon la durée ou la date annoncée. La rétention est bornée à 2 000 références récentes par source et 500 lectures de détail en attente. Un dépassement apparaît en couverture partielle. Les transitions annulées entre deux lectures, les éléments trop anciens et certaines révisions simultanées peuvent manquer. Le mode « Tout surveiller » doit être interprété en tenant compte des flux indiqués comme partiels, refusés ou indisponibles.
+
+### Quand le premier relevé dure plusieurs cycles
+
+Sur les listes triées par date de modification, le collecteur garde séparément la date la plus récente de la première page et le numéro de la prochaine page à lire. À la reprise, il relit d’abord les premiers tickets, contributions ou commentaires GitHub de ticket et de revue. Les changements observés pendant la collecte initiale sont transmis sans attendre la fin de l’historique. Une interruption ou un quota ne valide pas la page manquante. Si le budget n’autorise qu’une lecture après la vérification d’identité, la consultation des nouveautés alterne avec la progression dans l’historique.
+
+Après la première passe, une lecture supplémentaire des éléments récents est effectuée dès que le budget le permet. Pour les tickets et les flux de commentaires GitHub triés par modification, le collecteur peut s’arrêter à une date **strictement antérieure** à celle du dernier relevé terminé. Il continue à parcourir les résultats de même date. Les demandes de fusion et les tickets auxquels sont rattachées les notes GitLab restent parcourus pour vérifier les détails, qui peuvent changer indépendamment de leur parent. Sans date ou tri fiable, la lecture reste paginée. Les suppressions, un ordre instable et plusieurs changements entre deux requêtes peuvent toujours masquer une version intermédiaire.
+
+### Notifications prises en charge
+
+Les [événements GitHub](https://docs.github.com/en/webhooks/webhook-events-and-payloads) incluent les fils de revue résolus ou rouverts, les jalons, les étiquettes, les paquets et plusieurs alertes de sécurité. Les [événements GitLab](https://docs.gitlab.com/user/project/integrations/webhook_events/) incluent aussi les jalons, les notes sur extraits de code, les paramètres de fonctionnalité, les vulnérabilités et les avertissements d’expiration de jetons. Les alertes sensibles conservent une description générique. Leur contenu et leurs éventuels secrets restent sur la forge. Le relais exige dans tous les cas une cible de projet vérifiable. Les événements limités à un groupe ou une organisation ne garantissent pas cette identité et ne sont pas couverts.
+
+Pour une [tâche GitLab](https://docs.gitlab.com/user/project/integrations/webhook_events/#job-events), sélectionner les événements de tâche en plus de ceux des pipelines. Le format `object_kind: build` peut omettre l’objet `project`. Le relais vérifie alors l’identifiant `project_id`, l’hôte HTTPS et le chemin canonique fournis par `repository`. La clé commune au sondage et au webhook comprend la forge, l’instance, le projet, le pipeline, la tâche et son statut. Deux tentatives d’identifiants distincts restent séparées. La date de changement de statut est prioritaire lorsqu’elle existe. Les livraisons peuvent arriver dans le désordre, et certaines tâches de déclenchement ne donnent lieu à aucune notification de tâche.
+
+## Configurer le relais facultatif
+
+Prévoir un processus autonome par cible sur un hôte disponible pendant le sommeil du Mac. Le [programme](../scripts/webhooks.mjs) écoute exclusivement sur `127.0.0.1`. Une passerelle HTTPS administrée par l’opérateur peut relayer les deux chemins ci-dessous. Conserver l’interface et les routes de DSH à l’écart. Ne pas enregistrer les corps ou en-têtes d’authentification dans les journaux de la passerelle.
+
+| Variable du processus | Valeur |
+|---|---|
+| `SUPERAGENT_HOOK_PROVIDER` | `github` ou `gitlab` |
+| `SUPERAGENT_HOOK_HOST` | Nom d’hôte de la forge. Par défaut `github.com` ou `gitlab.com`. |
+| `SUPERAGENT_HOOK_REPO` | Chemin canonique du dépôt, sous-groupes compris. |
+| `SUPERAGENT_HOOK_PROJECT_ID` | Identifiant numérique natif du projet. |
+| `SUPERAGENT_HOOK_FILE` | Fichier JSON dédié dans un répertoire privé existant sur disque local. |
+| `SUPERAGENT_HOOK_SECRET` | Secret de signature de la forge, distinct des identifiants de lecture. |
+| `SUPERAGENT_HOOK_TOKEN` | Jeton de lecture réservé au Mac, indépendant du secret précédent. |
+| `SUPERAGENT_HOOK_PORT` | Port local, 8789 par défaut. |
+| `SUPERAGENT_HOOK_CAPACITY` | Nombre de livraisons conservées, 500 par défaut, de 1 à 5 000. |
+
+Dans le fichier de secrets du profil, ajouter à `repositoryRelays` une entrée par projet. La clé suit le format `forge:hôte:identifiant`, par exemple `gitlab:git.exemple.fr:123` ou `github:github.com:456`. La valeur est un objet avec `endpoint` (URL HTTPS de base, sans le suffixe /events) et `token` (jeton de lecture réservé au Mac). Ne pas y copier la clé de signature. Le panneau affiche la progression du relais dans les détails de la couverture, sans exposer l’URL ni le jeton.
+
+Injecter les deux secrets avec le gestionnaire de secrets du processus. Chaque secret doit comporter au moins 16 caractères. Lancer `node scripts/webhooks.mjs` uniquement sur le serveur de relais prévu. Le programme n’installe aucun service.
+
+1. Configurer la forge pour envoyer du JSON en `POST /hooks`. GitHub utilise sa [signature HMAC SHA-256](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries). Sur GitLab, privilégier la [clé de signature](https://docs.gitlab.com/user/project/integrations/webhooks/) commençant par `whsec_`. Le relais vérifie aussi l’horodatage à cinq minutes près. Une configuration GitLab historique utilise un jeton de webhook partagé et un identifiant de livraison. Avec une clé de signature configurée, le jeton historique seul ne suffit pas.
+2. Restreindre `GET /events` aux clients autorisés. Le Mac interroge le relais avec son jeton de lecture, la forge, son hôte, le chemin du dépôt, son identifiant et la position `after`. Chaque réponse fournit jusqu’à 25 événements. Enregistrer la nouvelle position avec les décisions et les notifications en attente. Une même révision peut être reçue aussi par sondage. Les deux voies fournissent une clé de rapprochement.
+3. Vérifier la réaction sur un dépôt de recette. Une livraison acceptée renvoie 202 après écriture du journal, une répétition 200. Une signature invalide renvoie 401, une autre cible 403, un type non reconnu 422. La taille maximale du corps est de 1 Mio et celle de l’événement normalisé de 32 Kio. Chaque route est limitée à 300 demandes par minute. La reprise après une panne d’écriture demande une nouvelle livraison.
+4. Si la position est antérieure à la rétention, le relais renvoie 410. Comparer les journaux de la forge et du Mac, consigner la période irrécupérable puis reprendre sur une position confirmée. Un verrou résiduel après arrêt brutal doit être examiné hors service avant récupération. Ne jamais ignorer une lacune pour afficher une couverture complète.
+
+Les tests de collecte dans `test/repository-events.test.mjs` utilisent des réponses simulées. Les tests du relais dans `test/repository-webhooks.test.mjs` couvrent aussi une boucle HTTP locale sur port éphémère. Ces contrôles ne valident ni la passerelle HTTPS ni les droits d’un compte réel.

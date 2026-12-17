@@ -27,16 +27,16 @@ test('Salle des consignes : uniquement quatre modèles mono-session wake/ack/out
     assert.deepEqual(variables(DEFAULT_PROMPTS.zh[key]), variables(DEFAULT_PROMPTS.fr[key]), key)
   }
   const all = PROMPT_LANGUAGES.flatMap((language) => PROMPT_KEYS.map((key) => DEFAULT_PROMPTS[language][key])).join('\n')
-  assert.doesNotMatch(all, /orchestrator|worker pool|团队多角色|多智能体角色/i)
+  assert.doesNotMatch(all, /orchestrator|worker pool|rôles d’équipe|rôles multi-agents/i)
 })
 
 test('Salle des consignes : le recouvrement partiel retombe sur le défaut ; modifier les overrides après coup n’affecte pas la config', () => {
-  const overrides = { zh: { wake: '自定义 {repo}：{items}；{goal}' } }
+  const overrides = { zh: { wake: 'Personnalisé {repo} : {items} et {goal}' } }
   const config = createPromptConfig(overrides)
-  overrides.zh.wake = '事后篡改 {repo}'
-  overrides.en = { ack: '事后新增 {numbers}' }
+  overrides.zh.wake = 'Modifié après copie {repo}'
+  overrides.en = { ack: 'Ajout après copie {numbers}' }
 
-  assert.equal(config.zh.wake, '自定义 {repo}：{items}；{goal}')
+  assert.equal(config.zh.wake, 'Personnalisé {repo} : {items} et {goal}')
   assert.equal(config.zh.ack, DEFAULT_PROMPTS.zh.ack)
   assert.equal(config.en.wake, DEFAULT_PROMPTS.en.wake)
   assert.equal(config.en.ack, DEFAULT_PROMPTS.en.ack)
@@ -60,24 +60,24 @@ test('Salle des consignes : setPromptOverride est immuable et ne modifie que la 
 })
 
 test('Salle des consignes : les recouvrements successifs n’effacent pas les autres clés ; après suppression, retour exact au défaut', () => {
-  const first = setPromptOverride(createPromptConfig(), 'ack', 'zh', '完成 {repo} {numbers}：{note}')
-  const second = setPromptOverride(first, 'outbox', 'zh', '发送 {ticketId}：{body}')
+  const first = setPromptOverride(createPromptConfig(), 'ack', 'zh', 'Traité {repo} {numbers} : {note}')
+  const second = setPromptOverride(first, 'outbox', 'zh', 'Envoyer {ticketId} : {body}')
   const cleared = clearPromptOverride(second, 'ack', 'zh')
 
-  assert.equal(second.zh.ack, '完成 {repo} {numbers}：{note}')
-  assert.equal(second.zh.outbox, '发送 {ticketId}：{body}')
+  assert.equal(second.zh.ack, 'Traité {repo} {numbers} : {note}')
+  assert.equal(second.zh.outbox, 'Envoyer {ticketId} : {body}')
   assert.equal(cleared.zh.ack, DEFAULT_PROMPTS.zh.ack)
-  assert.equal(cleared.zh.outbox, '发送 {ticketId}：{body}')
+  assert.equal(cleared.zh.outbox, 'Envoyer {ticketId} : {body}')
   assert.equal(first.zh.outbox, DEFAULT_PROMPTS.zh.outbox)
   assert.deepEqual(clearPromptOverride(second, 'ack', 'zh'), cleared, 'La suppression répétée donne le même résultat')
 })
 
 test('Salle des consignes : l’objet par défaut est gelé ; une action de recouvrement ne peut pas polluer le défaut en retour', () => {
-  assert.throws(() => { DEFAULT_PROMPTS.zh.wake = '污染' }, TypeError)
-  assert.throws(() => { DEFAULT_PROMPTS.en.extra = '污染' }, TypeError)
+  assert.throws(() => { DEFAULT_PROMPTS.zh.wake = 'mutation' }, TypeError)
+  assert.throws(() => { DEFAULT_PROMPTS.en.extra = 'mutation' }, TypeError)
   const custom = createPromptConfig({ en: { wake: 'Custom {repo} {items} {goal}' } })
-  assert.throws(() => { custom.en.wake = '污染' }, TypeError)
-  assert.equal(DEFAULT_PROMPTS.en.wake.includes('[Superagent]'), true)
+  assert.throws(() => { custom.en.wake = 'mutation' }, TypeError)
+  assert.equal(DEFAULT_PROMPTS.en.wake.includes('[SuperAgent]'), true)
 })
 
 test('Salle des consignes : clés inconnues, langues inconnues, modèles vides et entrées non-objets sont tous explicitement refusés', () => {
@@ -105,5 +105,5 @@ test('Salle des consignes : le répertoire fr est complet, avec recouvrement par
   assert.equal(cleared.fr.ack, DEFAULT_PROMPTS.fr.ack)
   assert.ok(Object.isFrozen(base.fr) && Object.isFrozen(base))
   assert.equal(DEFAULT_PROMPTS.fr.resume.includes('Reprise manuelle'), true)
-  assert.equal(DEFAULT_PROMPTS.fr.wake.includes('[Superagent]'), true)
+  assert.equal(DEFAULT_PROMPTS.fr.wake.includes('[SuperAgent]'), true)
 })

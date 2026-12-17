@@ -49,7 +49,7 @@ test('contraste d’une couleur à elle-même = 1 (blanc sur blanc, noir sur noi
   near(contrastRatio(gray, gray), 1, 1e-9)
 })
 
-test('相对亮度：白 = 1、黑 = 0、中线灰约 0.214', () => {
+test('Luminance relative du blanc, du noir et du gris moyen', () => {
   near(relativeLuminance(WHITE), 1, 1e-9)
   near(relativeLuminance(BLACK), 0, 1e-9)
   // le sRGB 0.5 de #808080 linéarisé donne 0.2158, L = 0.2158 (les trois canaux ont la même valeur)
@@ -161,7 +161,7 @@ test('judge : exactement 4.5 passe, 4.49 ne passe pas ; le grand texte est jugé
 })
 
 test('judge : exemption des contrôles désactivés (mais ils sont quand même mesurés et listés)', () => {
-  const disabled = { kind: 'text', fontSize: 12, fontWeight: 400, ratio: 1.81, exempt: '禁用控件（WCAG 1.4.3 豁免）' }
+  const disabled = { kind: 'text', fontSize: 12, fontWeight: 400, ratio: 1.81, exempt: 'Commande désactivée (exemption WCAG 1.4.3)' }
   assert.deepEqual(judge(disabled), { need: 4.5, status: 'exempt' })
 })
 
@@ -194,7 +194,7 @@ const surfaceSample = (ratio, textShift, extra = {}) => Object.assign({
   fg: '#f6f8fa',
   bg: '#ffffff',
   ratio,
-  page: '设置（来源）',
+  page: 'Paramètres (sources)',
   textShift,
 }, extra)
 
@@ -261,28 +261,28 @@ test('de bout en bout : après exemptions, aucun vrai problème ne manque, l’e
     // le même non sélectionné, texte 6.11 : passe
     {
       kind: 'text', selector: 'button.dt-settings-link[type="button"]', fontSize: 13, fontWeight: 400,
-      control: true, exempt: '', exemptKind: '', fg: '#59636e', bg: '#ffffff', ratio: 6.11, page: '设置（来源）',
+      control: true, exempt: '', exemptKind: '', fg: '#59636e', bg: '#ffffff', ratio: 6.11, page: 'Paramètres (sources)',
     },
     // vrai problème : bordure de contrôle 1.36 (doit rester)
     {
       kind: 'border', selector: 'button.dt-btn.dt-btn-ghost', fontSize: 14, fontWeight: 400,
-      control: true, exempt: '', exemptKind: '', fg: '#ffffff', bg: '#d8dee4', ratio: 1.36, page: '总览',
+      control: true, exempt: '', exemptKind: '', fg: '#ffffff', bg: '#d8dee4', ratio: 1.36, page: 'Vue d’ensemble',
     },
     // ligne décorative 1.36 (exemptée, mais toujours dans le tableau)
     {
       kind: 'border', selector: 'div.dt-tabs[role="tablist"]', fontSize: 14, fontWeight: 400,
-      control: false, exempt: '', exemptKind: '', fg: '#ffffff', bg: '#d8dee4', ratio: 1.36, page: '总览',
+      control: false, exempt: '', exemptKind: '', fg: '#ffffff', bg: '#d8dee4', ratio: 1.36, page: 'Vue d’ensemble',
     },
     // vrai problème : texte gris caption 3.45 (doit rester)
     {
       kind: 'text', selector: 'span.dt-count', fontSize: 14, fontWeight: 400,
-      control: false, exempt: '', exemptKind: '', fg: '#818b98', bg: '#ffffff', ratio: 3.45, page: '总览',
+      control: false, exempt: '', exemptKind: '', fg: '#818b98', bg: '#ffffff', ratio: 3.45, page: 'Vue d’ensemble',
     },
     // contrôle désactivé : l’exemption d’origine doit toujours s’appliquer, et son motif ne doit pas être réécrit par les nouvelles règles
     {
       kind: 'text', selector: 'button.dt-btn[disabled]', fontSize: 12, fontWeight: 400,
-      control: true, exempt: '禁用控件（WCAG 1.4.3 豁免）', exemptKind: 'disabled',
-      fg: '#bdc1c5', bg: '#ffffff', ratio: 1.81, page: '暂停态',
+      control: true, exempt: 'Commande désactivée (exemption WCAG 1.4.3)', exemptKind: 'disabled',
+      fg: '#bdc1c5', bg: '#ffffff', ratio: 1.81, page: 'En pause',
     },
   ]
   const rows = aggregate('light', samples)
@@ -294,7 +294,7 @@ test('de bout en bout : après exemptions, aucun vrai problème ne manque, l’e
   assert.equal(row('div.dt-tabs[role="tablist"]').exemptKind, 'decorative')
   assert.equal(row('button.dt-btn[disabled]').status, 'exempt')
   assert.equal(row('button.dt-btn[disabled]').exemptKind, 'disabled')
-  assert.equal(row('button.dt-btn[disabled]').exempt, '禁用控件（WCAG 1.4.3 豁免）')
+  assert.equal(row('button.dt-btn[disabled]').exempt, 'Commande désactivée (exemption WCAG 1.4.3)')
   assert.equal(row('span.dt-count').status, 'fail')
   assert.equal(row('button.dt-btn.dt-btn-ghost').status, 'fail')
   // exempter n’est pas « supprimer » : les six groupes restent dans le tableau, un par un

@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { collectRepositoryEvents, REPOSITORY_EVENT_FAMILIES } from '../lib/repository-events.js'
+
+function harness(provider, families, initial = {}) {
+  const gitlab = provider === 'gitlab'
+  const repo = gitlab ? 'demo/sub/app' : 'demo/app'
+  const host = gitlab ? 'gitlab.example.org' : 'github.com'
+  const base = gitlab ? 'projects/demo%2Fsub%2Fapp' : 'repos/demo/app'
+  const calls = []
+  const replies = new Map([['', { id: 12, full_name: repo, path_with_namespace: repo }], ...Object.entries(initial)])
+  async function request(path) {
+    calls.push(path)
+    if (!path.startsWith(base)) throw new Error('Dépôt inattendu')
+    const [key, query] = path.slice(base.length).split('?')
+    const source = replies.get(key)
+    const page = Number(new URLSearchParams(query).get('page') || 1)
+    const result = typeof source === 'function' ? source(page) : source
+    if (result?.status && Number.isInteger(result.status)) return result
+    return { ok: true, status: 200, headers: {}, data: result ?? (!gitlab && key.endsWith('/jobs') ? { jobs: [] } : []) }
+  }
+  let state
+  return {
+    calls, replies, base,
+    async poll(options = {}) {
+      calls.length = 0
+      const previous = JSON.stringify(state)
+      const result = await collectRepositoryEvents({ provider, host, repo, request, families, state, ...options })
+      assert.equal(JSON.stringify(state), previous, 'aucune mutation avant validation par le moteur')
+      assert.equal(result.requests, calls.length)
+      assert.equal(result.schemaVersion, 1)
+      state = JSON.parse(JSON.stringify(result.state))
+      return result
+    },
+  }
+}
+
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const endpoint = gl ? '/pipelines' : '/actions/runs'
+  const pipeline = (id, status, branch = 'main') => gl
+    ? { id, status, ref: branch, source: 'push', web_url: 'https://gitlab.example.org/pipelines/' + id }
+    : { id, status: 'completed', workflow_id: 7, head_branch: branch, conclusion: status === 'failed' ? 'failure' : status, html_url: 'https://github.com/demo/app/actions/runs/' + id }
+  const page = list => gl ? list : { workflow_runs: list }
+
+  test(provider + ' remonte la CI sans PR, isole les branches et ne clôt un incident qu’une seule fois', async () => {
+    const h = harness(provider, ['ci'], { [endpoint]: page([pipeline(1, 'success')]) })
+    assert.deepEqual((await h.poll()).events, [])
+    h.replies.set(endpoint, page([pipeline(2, 'failed'), pipeline(1, 'success')]))
+    const job = { ...pipeline(45, 'failed'), name: 'tests' }
+    h.replies.set(gl ? '/pipelines/2/jobs' : '/actions/runs/2/jobs', gl ? [job] : { jobs: [job] })
+    const failure = (await h.poll()).events.filter(event => event.type === 'pipeline')
+    assert.deepEqual(failure.map(event => [event.branch, event.action]), [['main', 'failed']])
+    assert.equal(failure[0].jobUrl, job.web_url || job.html_url)
+    assert.deepEqual((await h.poll()).events, [])
+    h.replies.set(endpoint, page([pipeline(3, 'success', 'dev')]))
+    assert.equal((await h.poll()).events[0].action, 'success')
+    h.replies.set(endpoint, page([pipeline(4, 'success')]))
+    const recovery = (await h.poll()).events[0]
+    assert.equal(recovery.action, 'recovered')
+    assert.equal(recovery.incidentKey, failure[0].incidentKey)
+    assert.equal(recovery.previousStatus, 'failed')
+    assert.deepEqual((await h.poll()).events, [])
+  })
+
+  test(provider + ' suit un commentaire modifié sans changement du compteur et une contribution de tiers', async () => {
+    const resources = gl ? '/merge_requests' : '/pulls'
+    const notes = gl ? '/merge_requests/9/notes' : '/issues/comments'
+    const h = harness(provider, ['comments', 'reviews'])
+    const row = { id: 9, iid: 9, number: 9, title: 'Revue', user: { login: 'alice' }, author: { username: 'alice' }, state: 'open' }
+    const note = { id: 5, body: 'texte privé', issue_url: 'https://api.github.com/repos/demo/app/issues/9' }
+    h.replies.set(resources, [row])
+    h.replies.set(notes, [note])
+    const baseline = await h.poll()
+    assert.deepEqual(baseline.events, [])
+    assert.ok(!JSON.stringify(baseline.state).includes('texte privé'))
+    h.replies.set(notes, [{ ...note, body: 'nouveau texte' }])
+    h.replies.set(resources, [{ ...row, title: 'Revue modifiée' }])
+    const changes = await h.poll()
+    assert.equal(changes.events.filter(e => e.family === 'comments' && e.action === 'edited').length, 1)
+    assert.equal(changes.events.find(e => e.family === 'reviews')?.actor, 'alice')
+    assert.deepEqual((await h.poll()).events, [])
+    h.replies.set(notes, [])
+    assert.deepEqual((await h.poll()).events, [], 'la disparition d’un résultat ne prouve pas une suppression')
+  })
+
+  test(provider + ' reprend une page non acquise et n’envoie rien après remplacement du projet', async () => {
+    const h = harness(provider, ['issues'])
+    const row = id => ({ id, iid: id, number: id, title: 'Ticket ' + id })
+    const headers = gl ? { 'x-next-page': '2' } : { Link: '<https://other.invalid/?page=99>; rel="next"' }
+    let fail = true
+    h.replies.set('/issues', n => n === 1 ? { status: 200, headers, data: [row(1)] }
+      : fail ? { status: 429, headers: { 'Retry-After': '67' } } : [row(2)])
+    const first = await h.poll({ includeInitial: true, maxRequests: 2 })
+    assert.equal(first.events.length, 1)
+    assert.equal(first.requests, 2)
+    assert.equal(first.coverage.issues.status, 'partial')
+    const denied = await h.poll({ includeInitial: true })
+    assert.equal(denied.retryAfterSec, 67)
+    assert.ok(h.calls[1].includes('page=2'))
+    assert.ok(!h.calls.some(path => path.includes('other.invalid')))
+    fail = false
+    const success = await h.poll({ includeInitial: true })
+    assert.deepEqual(success.events.map(e => e.resourceId), ['2'])
+    h.replies.set('', { id: 234 })
+    const replaced = await h.poll()
+    assert.equal(replaced.state.projectId, '12')
+    assert.equal(replaced.requests, 1)
+    assert.deepEqual(replaced.events, [])
+    assert.equal(replaced.coverage.issues.status, 'partial')
+  })
+}
+
+test('Une source refusée ne masque pas les autres et les familles inconnues sont explicites', async () => {
+  const h = harness('github', [...REPOSITORY_EVENT_FAMILIES, 'unknown'], {
+    '/issues': { status: 403 }, '/actions/runs': { workflow_runs: [] },
+    '/events': [{ id: '1', type: 'PushEvent', payload: { ref: 'refs/heads/main', head: 'abcd' } }],
+    '/releases': [{ id: 2, tag_name: 'v1', html_url: 'https://unexpected.invalid/' }],
+  })
+  const result = await h.poll({ includeInitial: true, maxRequests: 30 })
+  assert.equal(result.coverage.issues.status, 'forbidden')
+  assert.equal(result.coverage.unknown.status, 'unsupported')
+  assert.ok(result.events.some(e => e.family === 'git' && e.branch === 'main'))
+  assert.ok(result.events.some(e => e.family === 'releases' && !e.url.includes('unexpected')))
+  assert.ok(result.events.every(e => e.id && e.repo === 'demo/app' && e.provider === 'github'))
+})
+
+test('Un échec de transport, une réponse mal formée ou un état futur ne valident pas la lecture', async () => {
+  const h = harness('github', ['issues'])
+  h.replies.set('/issues', () => { throw new Error('Détail confidentiel') })
+  const failed = await h.poll()
+  assert.equal(failed.coverage.issues.status, 'partial')
+  assert.ok(!JSON.stringify(failed).includes('confidentiel'))
+  h.replies.set('/issues', {})
+  assert.equal((await h.poll()).coverage.issues.status, 'partial')
+  const future = await h.poll({ state: { schemaVersion: 999 } })
+  assert.equal(future.requests, 0)
+  assert.equal(future.state.schemaVersion, 999)
+})
+
+const instant = n => new Date(Date.UTC(2026, 2, 1, 0, 0, n)).toISOString()
+const ticket = id => ({ id, iid: id, number: id, title: 'Ticket ' + id, created_at: instant(id), updated_at: instant(id) })
+const listing = (rows, gl = false) => page => {
+  const offset = (page - 1) * 100
+  const headers = offset + 100 >= rows.length ? {} : gl
+    ? { 'x-next-page': String(page + 1) }
+    : { link: '<https://api.github.com/ignored?page=' + (page + 1) + '>; rel="next"' }
+  return { status: 200, headers, data: rows.slice(offset, offset + 100) }
+}
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' reprend plus de 200 tickets et rattrape une création et une édition sans réannoncer le stock', async () => {
+    const h = harness(provider, ['issues'])
+    const rows = Array.from({ length: 243 }, (_, index) => ticket(243 - index))
+    const page = listing(rows, provider === 'gitlab')
+    h.replies.set('/issues', page)
+    const first = await h.poll({ now: Date.parse(instant(250)), maxRequests: 2 })
+    assert.equal(first.state.streams.issue.page, 2)
+    assert.deepEqual(first.events, [])
+    const edited = { ...rows.shift(), updated_at: instant(251), title: 'Édition pendant la collecte' }
+    rows.unshift(ticket(252), edited)
+    h.replies.set('/issues', n => n === 2 ? { status: 429, headers: { 'Retry-After': '8' } } : page(n))
+    const second = await h.poll({ now: Date.parse(instant(253)), maxRequests: 3 })
+    assert.deepEqual(second.events.map(e => [e.number, e.action]), [[243, 'updated'], [252, 'created']])
+    assert.equal(second.state.streams.issue.page, 2)
+    assert.equal(second.retryAfterSec, 8)
+    h.replies.set('/issues', page)
+    const last = await h.poll({ now: Date.parse(instant(265)), maxRequests: 12 })
+    assert.equal(last.state.streams.issue.page, 1)
+    assert.equal(last.state.streams.issue.ready, true)
+    assert.equal(last.state.streams.issue.size, rows.length)
+    assert.equal(last.coverage.issues.status, 'active')
+    assert.deepEqual(last.events, [])
+    const next = await h.poll({ now: Date.parse(instant(270)) })
+    assert.deepEqual(next.events, [])
+    assert.equal(next.requests, 2, 'identité et première page si aucun changement')
+  })
+}
+
+test('GitHub traite immédiatement la création puis l’édition d’un commentaire pendant la pagination', async () => {
+  const h = harness('github', ['issues', 'comments'])
+  const rows = Array.from({ length: 223 }, (_, index) => ticket(223 - index))
+  const notes = Array.from({ length: 610 }, (_, i) => ({ ...ticket(610 - i), body: 'Note ' + i,
+    issue_url: 'https://api.github.com/repos/demo/app/issues/223' }))
+  h.replies.set('/issues', listing(rows))
+  h.replies.set('/issues/comments', listing(notes))
+  h.replies.set('/pulls/comments', listing(notes))
+  const poll = n => h.poll({ now: Date.parse(instant(n)), maxRequests: 12 })
+  const baseline = await poll(700)
+  assert.deepEqual(baseline.events, [])
+  assert.equal(baseline.coverage.issues.status, 'active')
+  assert.ok(baseline.state.streams.issueNote.page > 1)
+  // Reproduire une reprise d'un curseur enregistré avant le suivi de la tête.
+  delete baseline.state.streams.issueNote.scanHead
+  delete baseline.state.streams.pullNote.scanHead
+  notes.unshift({ ...ticket(710), body: 'En cours', issue_url: 'https://api.github.com/repos/demo/app/issues/223' })
+  rows[0].updated_at = instant(710)
+  const created = await h.poll({ now: Date.parse(instant(712)), maxRequests: 12, state: baseline.state })
+  assert.deepEqual(created.events.filter(e => e.type === 'comment').map(e => e.action), ['created', 'created'])
+  for (const key of ['issueNote', 'pullNote']) {
+    assert.ok(created.events.some(e => e.channel === key && e.resourceId === '710'))
+  }
+  notes[0] = { ...notes[0], body: 'Corrigé', updated_at: instant(722) }
+  const edited = await poll(724)
+  assert.deepEqual(edited.events.map(e => e.action), ['edited', 'edited'])
+  assert.deepEqual((await poll(736)).events, [])
+  // En cas d’égalité à la frontière, la page suivante doit encore être lue.
+  const burst = Array.from({ length: 121 }, (_, i) => ({ ...ticket(900 - i),
+    created_at: instant(722), updated_at: instant(722), body: 'Simultané ' + i,
+    issue_url: 'https://api.github.com/repos/demo/app/issues/223' }))
+  notes.unshift(...burst)
+  const simultaneous = await poll(748)
+  assert.equal(simultaneous.events.length, burst.length * 2)
+  assert.equal(new Set(simultaneous.events.map(e => e.correlationKey)).size, burst.length * 2)
+  assert.deepEqual((await poll(760)).events, [])
+})
+
+test('Un budget limité à une page utile par cycle laisse progresser le rattrapage', async () => {
+  const h = harness('github', ['issues'])
+  const rows = Array.from({ length: 312 }, (_, i) => ticket(312 - i))
+  h.replies.set('/issues', listing(rows))
+  let result
+  for (let i = 0; i < 10; i++) {
+    result = await h.poll({ now: Date.parse(instant(400 + i)), maxRequests: 2 })
+    assert.ok(result.requests <= 2)
+    assert.deepEqual(result.events, [])
+  }
+  assert.equal(result.coverage.issues.status, 'active')
+  assert.equal(result.state.streams.issue.size, rows.length)
+})

@@ -1,13 +1,13 @@
-// Régression en vrai du 2026-11-20 : la troncature batchLimit + un ack qui pousse le watermark global avalent pour toujours les « 另有 N 条 » (N autres entrées).
+// Régression en vrai du 2026-11-20 : la troncature batchLimit + un ack qui pousse le watermark global avalent pour toujours les « N autres » (N autres entrées).
 //
 // Scene (iJetLi/dsh-providers-hub) : un cycle avec 5 changements, cette veille a batchLimit=2 ⇒ le corps ne liste que
-// #134 / #133, et #131 n’apparaît que dans la ligne « （另有 3 条：#132 #131 #130） ». Une fois #133 traité,
+// #134 / #133, et #131 n’apparaît que dans la ligne « (3 autres : #132 #131 #130) ». Une fois #133 traité,
 // watch_ack pousse le cursor global à l’instant (17:30), alors que le updated_at de #131 est 13:09 et
 // qu’il n’est ni dans seen ni dans pending ⇒ chaque tour suivant, partitionItems prend le cursor comme baseline,
 // la PR #131 n’a plus jamais été réveillée ni étiquetée.
 //
 // Les deux verrous sont nécessaires :
-//   1. quand le réveil réussit, pending enregistre **tous les fresh** (y compris les entrées qui n’apparaissent que dans « 另有 ») —
+//   1. quand le réveil réussit, pending enregistre **tous les fresh** (y compris les entrées qui n’apparaissent que dans « autres ») —
 //      ce sont les promesses de « traiter ce lot puis revenir » ; on ne peut pas reposer sur un seul verrou, « le watermark ne bouge pas ce cycle » ;
 //   2. watch_ack ne pousse le cursor global qu’après le vidage de pending — quand il reste du travail dans la file,
 //      le watermark est le floor partagé par tout le dépôt : le pousser revient à juger comme anciennes les entrées non listées.
@@ -102,7 +102,7 @@ test('Dans un lot v2, les entrées non listées continuent d’être livrées ap
   await wait(60)
 
   assert.equal(sent.length, 1, 'doit vraiment avoir été envoyé une fois')
-  assert.match(sent[0], /另有 3 条：#132 #131 #130/, 'forme de la scene réelle : #131 n’est que dans la ligne « 另有 »')
+  assert.match(sent[0], /3 autres : #132 #131 #130/, 'forme de la scene réelle : #131 n’est que dans la ligne « autres »')
   assert.deepEqual(Object.keys(entry.obs || {}).sort(), ['issue:133', 'issue:134'], 'seules les entrées du corps soumettent delivered')
   assert.equal(entry.obs['issue:131'], undefined, '#131 non listé ne doit pas être livré en avance')
 
@@ -124,7 +124,7 @@ test('Dans un lot v2, les entrées non listées continuent d’être livrées ap
   await wait(60)
 
   assert.equal(sent.length, 2, 'le deuxième cycle doit réveiller une fois de plus')
-  assert.match(sent[1], /#131 \[open\]/, '#131 qui ne figurait au cycle précédent que dans « 另有 » doit réapparaître dans une ligne du corps, sinon c’est le silence permanent')
+  assert.match(sent[1], /#131 \[ouvert\]/, '#131 qui ne figurait au cycle précédent que dans « autres » doit réapparaître dans une ligne du corps, sinon c’est le silence permanent')
 })
 
 test('v2 natif : obs ne soumet que les entrées du corps, les entrées non listées continuent d’être livrées au cycle suivant', async () => {
@@ -143,7 +143,7 @@ test('v2 natif : obs ne soumet que les entrées du corps, les entrées non list�
   await __test.pollWithItems(ctx, entry, 60000, parsed(ITEMS()), null, { wake: captureWake(sent) })
   await wait(60)
   assert.equal(sent.length, 2)
-  assert.match(sent[1], /#131 \[open\]/)
+  assert.match(sent[1], /#131 \[ouvert\]/)
   assert.ok(entry.obs['issue:131'].delivered, 'ce n’est qu’après le deuxième cycle que #131 soumet delivered')
 })
 
@@ -217,5 +217,5 @@ test('les updates absorbées par la période de cooldown n’écrivent que seen 
   await __test.pollWithItems(ctx, entry, 60000, parsed(r2), null, { wake: captureWake(sent) })
   await wait(60)
   assert.equal(sent.length, 3, 'le tour 3 doit réveiller X')
-  assert.match(sent[2], /#3 \[open\]/, 'X, plus ancien sur la même page, ne doit pas être avalé par le cursor poussé par un absorbed')
+  assert.match(sent[2], /#3 \[ouvert\]/, 'X, plus ancien sur la même page, ne doit pas être avalé par le cursor poussé par un absorbed')
 })

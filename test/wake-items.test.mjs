@@ -56,7 +56,7 @@ const parsed = (items) => ({ status: 200, etag: null, body: JSON.stringify(items
 
 const issue = (n, extra = {}) => ({
   number: n,
-  title: '标题 ' + n,
+  title: 'Titre ' + n,
   state: 'open',
   user: { login: 'u' },
   labels: [],
@@ -73,8 +73,8 @@ test('Après l’envoi du réveil, enregistrer l’élément de priorité la plu
   apply(ctx)
   // batchLimit=10, 12 éléments d’un coup : celui « reopened » a la priorité la plus élevée (priorityScore +100)
   const items = [
-    issue(100, { title: '登录页 500', state_reason: 'reopened' }),
-    ...Array.from({ length: 11 }, (_, i) => issue(101 + i, { title: '标题 ' + (101 + i) })),
+    issue(100, { title: 'Connexion 500', state_reason: 'reopened' }),
+    ...Array.from({ length: 11 }, (_, i) => issue(101 + i, { title: 'Titre ' + (101 + i) })),
   ]
   const entry = persist(makeEntry('o/r#s1', { batchLimit: 10 }))
   await __test.pollWithItems(ctx, entry, 60000, parsed(items))
@@ -82,7 +82,7 @@ test('Après l’envoi du réveil, enregistrer l’élément de priorité la plu
 
   assert.equal(sent.length, 1, 'Doit réellement être envoyé une fois (sinon tout enregistrement est faux)')
   assert.equal(entry.lastWakeCount, 12, '12 nouveaux éléments ce tour : le popover lit cette valeur pour « N éléments au total », pas la longueur du tableau')
-  assert.deepEqual(entry.lastWakeItem, { number: '100', title: '登录页 500', kind: 'issue' },
+  assert.deepEqual(entry.lastWakeItem, { number: '100', title: 'Connexion 500', kind: 'issue' },
     'Seul l’élément de priorité la plus élevée est enregistré (prendre la queue ferait passer #110 pour « en cours de traitement »)')
   assert.equal(entry.lastWakeItems, undefined, 'Le tableau complet du lot n’est plus persisté : 20 veilleuses feraient dépasser à /state la barrière des 50 Ko')
 })
@@ -109,10 +109,10 @@ test('En cas d’échec réel de l’envoi, conserver le lot précédent (ne pas
   const okCtx = makeCtx({ status: 'idle', followup: () => {} })
   apply(okCtx)
   const entry = persist(makeEntry('o/fail#s1'))
-  await __test.pollWithItems(okCtx, entry, 60000, parsed([issue(20, { title: '上一批' })]))
+  await __test.pollWithItems(okCtx, entry, 60000, parsed([issue(20, { title: 'Lot précédent' })]))
   await wait(80)
   const firstBatch = entry.lastWakeItem
-  assert.deepEqual(firstBatch, { number: '20', title: '上一批', kind: 'issue' })
+  assert.deepEqual(firstBatch, { number: '20', title: 'Lot précédent', kind: 'issue' })
 
   // Deuxième envoi réellement en échec : followup lève une erreur (status reste idle — s’il
   // était écrit running, decideWake ferait un return anticipé, le callback d’échec de
@@ -120,9 +120,9 @@ test('En cas d’échec réel de l’envoi, conserver le lot précédent (ne pas
   const failCtx = makeCtx({ status: 'idle', followup: () => { throw new Error('gh: HTTP 502 (passerelle)') } })
   apply(failCtx)
   await __test.pollWithItems(failCtx, entry, 60000, parsed([
-    issue(21, { title: '新的那批 1', updated_at: new Date(Date.now() + 60000).toISOString() }),
-    issue(22, { title: '新的那批 2', updated_at: new Date(Date.now() + 90000).toISOString() }),
-    issue(23, { title: '新的那批 3', updated_at: new Date(Date.now() + 120000).toISOString() }),
+    issue(21, { title: 'Nouveau lot 1', updated_at: new Date(Date.now() + 60000).toISOString() }),
+    issue(22, { title: 'Nouveau lot 2', updated_at: new Date(Date.now() + 90000).toISOString() }),
+    issue(23, { title: 'Nouveau lot 3', updated_at: new Date(Date.now() + 120000).toISOString() }),
   ]))
   await wait(80)
 

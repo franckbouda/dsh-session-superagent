@@ -5,7 +5,6 @@ import { deskQueue, loadClient, walk, watcher } from '../test/fixtures/panel-har
 
 const limit = 6
 const tabLabels = {
-  zh: { overview: '总览', judge: '判定', trigger: '触发', settings: '设置', modular: '房间' },
   fr: { overview: 'Vue d’ensemble', judge: 'Décisions', trigger: 'Déclencheurs', settings: 'Réglages', modular: 'Salles' },
 }
 
@@ -38,7 +37,7 @@ function sectionsInTab(locale, tab, label) {
   const nodes = walk(render(desk, queue))
   const selected = nodes.filter((n) => n.props?.role === 'tab' && n.props['aria-selected'] === true)
   assert.equal(selected.length, 1, 'Expected exactly one selected tab')
-  assert.equal(textOf(selected[0]), label, 'Unexpected tab or locale')
+  assert.equal(textOf(selected[0]), label, 'Onglet ou langue inattendus')
   const panels = nodes.filter((n) => n.props?.role === 'tabpanel' && n.props.id === selected[0].props['aria-controls'])
   assert.equal(panels.length, 1, 'Missing or ambiguous active panel')
 
@@ -76,4 +75,4 @@ for (const [locale, tabs] of Object.entries(tabLabels)) {
   }
 }
 // Kept for the existing preflight summary parser.
-console.log('最密集的一页有 ' + worst + ' 个区块（上限 ' + limit + '）')
+console.log('Maximum observé de ' + worst + ' sections (limite de ' + limit + ')')

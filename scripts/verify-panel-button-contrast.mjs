@@ -1,23 +1,20 @@
-// 真实 Chromium + 安装版 DSH tokens/React + 真实 client.js desk：primary 按钮对比度定向验收。
-// 运行：timeout 240 ego-browser nodejs < scripts/verify-panel-button-contrast.mjs
-// 独立 loopback fake API；不进入真实 DSH Web GUI，不访问 GitHub/npm，不执行保存或安装更新。
+// Contraste des boutons principaux du panneau SuperAgent avec React et les thèmes de DSH dans Chromium.
+// Commande  ego-browser nodejs < scripts/verify-panel-button-contrast.mjs
+// Le serveur local refuse toute écriture. Aucune connexion au Web DSH, à GitHub ou à npm.
 
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import http from 'node:http'
 import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const REPO = process.env.DSH_SUPERAGENT_REPO
   || (import.meta.url.startsWith('file:') && !import.meta.url.includes('[eval')
     ? resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    : 'D:/DeepSeek Harness/大肥鱼工作区/dsh-session-superagent')
-const ASAR = 'D:/DeepSeek Harness/Desktop/resources/app.asar'
-const ELECTRON = 'D:/DeepSeek Harness/Desktop/DeepSeek Harness.exe'
-const FRONTEND = `${ASAR}/dsh/node_modules/@deepseek-ai/dsh-web-frontend`
-const THEME_CLIENT = `${ASAR}/dsh/node_modules/@deepseek-ai/dsh-client-ui-theme/lib/client.js`
-const SCREENSHOTS = `${REPO}/docs/assets`
+    : process.cwd())
+const { loadInstalledAssets, resolveUiModules } = await import(pathToFileURL(resolve(REPO, 'scripts/lib-chromium-modules.mjs')).href)
+const { resolveChromiumInstall } = await import(pathToFileURL(resolve(REPO, 'scripts/lib-chromium-install.mjs')).href)
+const SCREENSHOTS = resolve(REPO, process.env.DSH_UI_ARTIFACTS || 'tmp-artifacts/recette-ui')
 const SESSION_ID = 'session-panel-button-contrast-fixture'
 const SPACE_NAME = 'dsh-panel-button-contrast-0.9.274'
 const results = []
@@ -26,11 +23,11 @@ const artifacts = []
 const screenshotSkips = []
 const apiLog = []
 const unverified = [
-  '未进入需要真实会话与凭证的 DSH Web GUI；本脚本验证独立 loopback 页面中真实 client.js 的 slot 注册与 desk Component 挂载。',
-  '未执行保存、安装更新、删除或真实轮询；所有 mutation 路由固定返回只读拒绝，测试只切换页签和编辑本地草稿。',
-  '只量静态默认态；未量 :hover、:active、:focus-visible、动画中途、文本抗锯齿或截图像素。WCAG 比值由 computed style 的颜色与 opacity 合成。',
-  '禁用控件按 WCAG 1.4.3 豁免，仍记录颜色、opacity 和参考比值，但不计入文字对比度 PASS/FAIL。',
-  '会话 goal 分区本身没有普通 Btn；未添加测试 DOM，普通 Btn 对照来自同一设置页的版本与更新分区。',
+  'Le banc monte le panneau de client.js dans une page locale sans utiliser les identifiants DSH.',
+  'Le banc modifie uniquement les brouillons locaux et les onglets. Les écritures du serveur sont refusées.',
+  'Le calcul WCAG repose sur les couleurs et les opacités au repos. Les interactions, les animations et le lissage restent à contrôler.',
+  'Les commandes désactivées sont exemptées du critère WCAG 1.4.3. Leur contraste est indiqué à titre informatif.',
+  'La rubrique Objectif ne contient aucun bouton secondaire. Le témoin se trouve dans Version et mises à jour.',
 ]
 
 function check(name, pass, detail) {
@@ -66,59 +63,6 @@ function hex(color) {
   return '#' + part(color.r) + part(color.g) + part(color.b)
 }
 
-function loadInstalledAssets() {
-  const reader = String.raw`
-const fs = require('fs');
-const crypto = require('crypto');
-const root = process.argv[1];
-const dist = root + '/dist';
-const html = fs.readFileSync(dist + '/index.html', 'utf8');
-const names = [];
-for (const match of html.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)) {
-  if (/\.(?:js|css)$/.test(match[1]) && !names.includes(match[1])) names.push(match[1]);
-}
-const assets = {};
-for (const name of names) {
-  const body = fs.readFileSync(dist + '/' + name);
-  assets[name] = { base64: body.toString('base64'), sha256: crypto.createHash('sha256').update(body).digest('hex') };
-}
-const pkg = JSON.parse(fs.readFileSync(root + '/package.json', 'utf8'));
-const themeClient = fs.readFileSync(process.argv[3], 'utf8');
-const themeStyles = {};
-for (const match of themeClient.matchAll(/var ([A-Za-z0-9_]+_css_default) = ("(?:[^"\\]|\\.)*");/g)) {
-  themeStyles[match[1]] = JSON.parse(match[2]);
-}
-const requiredThemeStyles = [
-  'base_css_default', 'corner_shape_css_default', 'design_platform_css_default',
-  'focus_css_default', 'onboarding_css_default', 'scrollbar_css_default',
-  'gradient_shadow_text_css_default', 'shiki_css_default',
-];
-for (const name of requiredThemeStyles) {
-  if (typeof themeStyles[name] !== 'string') throw new Error('missing official theme style: ' + name);
-}
-process.stdout.write(JSON.stringify({
-  frontendVersion: pkg.version,
-  primitivesRange: pkg.devDependencies?.['@deepseek-ai/dsh-client-ui-primitives'] || null,
-  electron: process.versions.electron,
-  electronNode: process.version,
-  html,
-  assets,
-  themeStyles: Object.fromEntries(requiredThemeStyles.map((name) => [name, themeStyles[name]])),
-}));
-`
-  const output = execFileSync(ELECTRON, ['-e', reader, FRONTEND, ASAR, THEME_CLIENT], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
-    timeout: 30000,
-  })
-  const parsed = JSON.parse(output)
-  parsed.asarSha256 = sha256(readFileSync(ASAR))
-  for (const asset of Object.values(parsed.assets)) asset.body = Buffer.from(asset.base64, 'base64')
-  return parsed
-}
-
 const CAPTURE_FACADE = `
 window.__captureErrors = [];
 window.__networkViolations = [];
@@ -150,7 +94,7 @@ window.fetch = (input, init) => {
   if (url.origin !== location.origin) {
     const detail = { url: url.href, method: init?.method || 'GET' };
     window.__networkViolations.push(detail);
-    return Promise.reject(new Error('harness 禁止外部请求：' + url.href));
+    return Promise.reject(new Error('Requête externe interdite · ' + url.href));
   }
   return nativeFetch(input, init);
 };
@@ -168,21 +112,27 @@ const HARNESS_MODULE = `
 try {
   const deadline = Date.now() + 15000;
   while (!window.__captured && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
-  if (!window.__captured) throw new Error('没有从安装 bundle 捕获 staticModules');
-  const modules = window.__capturedModules;
+  if (!window.__captured) throw new Error('Modules statiques de DSH absents');
+  const modules = await (${resolveUiModules.toString()})(window.__ModuleLoader__, window.__capturedModules, window.__uiPaths);
   const React = modules.react;
   const ReactDOM = modules['react-dom/client'];
   const primitives = modules['@deepseek-ai/dsh-client-ui-primitives'];
   await import('/client.js');
-  if (!window.__clientCaptured) throw new Error('真实 client.js 未调用 __ModuleLoader__.load');
+  if (!window.__clientCaptured) throw new Error('Absence d’appel de client.js à __ModuleLoader__.load');
   const localRequire = (name) => {
     window.__requiredModules.push(name);
     if (Object.prototype.hasOwnProperty.call(modules, name)) return modules[name];
     if (name === 'cordis' || name === 'zod') return {};
-    throw new Error('安装 bundle 未提供模块：' + name);
+    throw new Error('Module absent de DSH · ' + name);
   };
   const plugin = window.__clientFactory(localRequire);
+  const services = {
+    layout: { selectPanel() {} },
+    sidebarRightTabs: { register() { return () => {}; } },
+    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: { '${SESSION_ID}': { title: 'Session de recette' } } }) }, refresh: async () => {} },
+  };
   const ctx = {
+    get: (name) => services[name],
     effect(fn) { return fn(); },
     slots: {
       inject(name, fn) {
@@ -190,15 +140,15 @@ try {
         return fn();
       },
       register(options, Component) {
-        window.__registrations[options.id] = { options, Component };
+        window.__registrations[options.name + '#' + (options.key || options.id)] = { options, Component };
         window.__slotEvents.push({ type: 'register', name: options.name, id: options.id });
         return () => { window.__slotEvents.push({ type: 'dispose', id: options.id }); };
       },
     },
   };
   plugin.apply(ctx);
-  const desk = window.__registrations['session-superagent-desk'];
-  if (!desk || typeof desk.Component !== 'function') throw new Error('slots.register 未捕获 session-superagent-desk Component');
+  const desk = window.__registrations['main#session-superagent'];
+  if (!desk || typeof desk.Component !== 'function') throw new Error('Le panneau principal ne s’est pas enregistré');
   window.__verifyMeta = {
     reactVersion: React.version,
     primitiveExportCount: Object.keys(primitives).length,
@@ -208,7 +158,12 @@ try {
     desk: { ...desk.options, componentType: typeof desk.Component },
     slotEvents: window.__slotEvents,
   };
-  ReactDOM.createRoot(document.getElementById('app')).render(React.createElement(desk.Component, { sessionId: ${JSON.stringify(SESSION_ID)} }));
+  const app = ReactDOM.createRoot(document.getElementById('app'));
+  app.render(React.createElement(desk.Component));
+  window.__openSession = () => {
+    const right = window.__registrations['sidebar.right.pane.tab#dsh-session-superagent/session'];
+    app.render(React.createElement(right.Component, { sessionId: '${SESSION_ID}' }));
+  };
   window.__harnessReady = true;
 } catch (error) {
   window.__harnessError = String(error && error.stack || error);
@@ -219,14 +174,15 @@ try {
 function htmlFor(installed) {
   const styles = Object.keys(installed.assets).filter((name) => name.endsWith('.css'))
   const entry = Object.keys(installed.assets).find((name) => name.endsWith('.js') && /index-/.test(name))
-  if (!entry) throw new Error('安装 dist/index.html 中没有入口 JS')
+  if (!entry) throw new Error('Point d’entrée JavaScript absent de dist/index.html')
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>panel primary button contrast</title>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contraste des boutons principaux du panneau</title>
 ${styles.map((name) => `<link rel="stylesheet" href="/${name}">`).join('\n')}
 <style>${Object.values(installed.themeStyles).join('\n')}</style>
 <style>${HARNESS_CSS}</style>
-<script>${CAPTURE_FACADE}</script>
+<script>${CAPTURE_FACADE}
+window.__uiPaths = ${JSON.stringify(Object.keys(installed.assets).filter((name) => name.startsWith('ui/')))};</script>
 </head><body data-ds-dark-theme="true"><div id="root"></div><div id="app"></div>
 <script type="module" src="/${entry}"></script>
 <script type="module">${HARNESS_MODULE.replaceAll('</script', '<\\/script')}</script>
@@ -240,8 +196,8 @@ function makeFixture(version) {
     state: {
       routeBase: '/session-superagent', serverVersion: version,
       runningVersion: version, installedVersion: version,
-      sessionTitle: '按钮对比度验收',
-      sessionGoal: { objective: '固定 goal：验证 primary 按钮', phase: 'active', revision: 1 },
+      sessionTitle: 'Vérification du contraste des boutons',
+      sessionGoal: { objective: 'Vérifier le contraste des boutons principaux', phase: 'active', revision: 1 },
       defaults: { sessionMaxWakes: 12, maxWakesPerHour: 6, isolateKeepDays: 3, batchLimit: 5 },
       retryPolicy: { budgetAttempts: 6, slowCapMinutes: 120 },
       sessionUsage: { used: 2, cap: 12, capped: 0 },
@@ -250,13 +206,13 @@ function makeFixture(version) {
       gh: { ok: true, version: 'gh version 2.101.0-fixture' },
       credentials: { token: 'configured', sshKeyPath: 'none', ghConfigDir: 'configured', giteeToken: 'none' },
       triageSignals: [
-        { key: 'reopened', label: '被重新打开', kind: 'fact', weight: 100, default: true, why: '固定事实信号' },
-        { key: 'comments', label: '有人评论', kind: 'fact', weight: 10, default: true, why: '固定评论信号' },
+        { key: 'reopened', label: 'Réouverture', kind: 'fact', weight: 100, default: true, why: 'Fait de référence' },
+        { key: 'comments', label: 'Commentaire reçu', kind: 'fact', weight: 10, default: true, why: 'Commentaire de référence' },
       ],
       watchers: [{
         id: `acme/widgets#${SESSION_ID}`, repo: 'acme/widgets', provider: 'github', sessionId: SESSION_ID,
-        title: '活动 watcher fixture', intervalSec: 60, enabled: true, observe: false,
-        isolated: false, activeHours: '', note: '处理固定 issue', ackLabel: '主理鱼:已处理',
+        title: 'Veille active de référence', intervalSec: 60, enabled: true, observe: false,
+        isolated: false, activeHours: '', note: 'Traiter le ticket de référence', ackLabel: 'SuperAgent:traité',
         lastPoll: iso(15000), lastWake: iso(300000), lastError: null,
         filters: { labels: ['ai-fix'], ignoreLabels: [], onlyAssigned: false, assignee: null, allowAuthors: [] },
         priority: { reopened: true, comments: true, labels: true, unassigned: false, stale: false },
@@ -267,7 +223,7 @@ function makeFixture(version) {
         daily: { days: 1, total: 1 },
       }],
     },
-    // 只让安装更新入口出现；不点击，mutation 仍由 server 拒绝。
+    // Afficher le bouton d’installation sans cliquer dessus. Le serveur refuse toute modification.
     update: { current: version, latest: '0.9.275-fixture', hasUpdate: true, command: 'fixture-no-command' },
     trace: { traces: [] },
     diagnose: { text: `session-superagent ${version}\nrouteBase=/session-superagent\nfixture=true` },
@@ -296,7 +252,7 @@ async function startServer(installed, clientSource, fixture) {
       if (method === 'GET' && url.pathname === '/session-superagent/diagnose') return json(response, 200, fixture.diagnose)
       if (method === 'GET' && url.pathname === '/session-superagent/client-note') return json(response, 200, { ok: true, fixture: true })
       if (url.pathname.startsWith('/session-superagent/') && method !== 'GET') {
-        return json(response, 403, { error: 'fixture-read-only：本验收禁止所有写操作' })
+        return json(response, 403, { error: 'Banc en lecture seule · Écritures interdites' })
       }
       if (url.pathname === '/') {
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
@@ -328,26 +284,26 @@ async function startServer(installed, clientSource, fixture) {
   return { server, origin: `http://127.0.0.1:${address.port}` }
 }
 
-// 此函数由 ego-browser 序列化进页面；不得引用 Node 侧变量。
+// La fonction est exécutée directement dans la page et ne dépend d’aucune variable Node.
 function measureButtonInPage(config) {
   const nodes = [...document.querySelectorAll(config.selector)]
     .filter((node) => !config.text || node.textContent.replace(/\s+/g, ' ').trim() === config.text)
   if (nodes.length !== 1) {
-    throw new Error(`${config.name}: 期望唯一按钮，实际 ${nodes.length}；selector=${config.selector}; text=${config.text}`)
+    throw new Error(`${config.name}: un seul bouton attendu, résultat obtenu · ${nodes.length}, sélecteur=${config.selector}, texte=${config.text}`)
   }
   const el = nodes[0]
   const style = getComputedStyle(el)
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 1
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) throw new Error('无法创建颜色解析 canvas')
+  if (!ctx) throw new Error('Impossible de créer une zone de dessin pour lire les couleurs')
 
   function parseColor(value) {
     if (!value) return null
     ctx.fillStyle = '#010203'
     ctx.fillStyle = value
     if (ctx.fillStyle === '#010203' && String(value).trim().toLowerCase() !== '#010203') {
-      throw new Error('Chromium 无法解析 computed color: ' + value)
+      throw new Error('Chromium ne reconnaît pas la couleur calculée · ' + value)
     }
     ctx.clearRect(0, 0, 1, 1)
     ctx.fillRect(0, 0, 1, 1)
@@ -395,16 +351,16 @@ function measureButtonInPage(config) {
 
   const foreground = parseColor(style.color)
   const ownBackground = parseColor(style.backgroundColor)
-  if (!foreground || !ownBackground) throw new Error(config.name + ': color/backgroundColor 解析失败')
+  if (!foreground || !ownBackground) throw new Error(config.name + ' · Erreur de lecture des couleurs du texte ou du fond')
   const parent = parentBackdrop(el.parentElement)
   if (style.backgroundImage && style.backgroundImage !== 'none') {
     parent.backgroundImages.push({ tag: el.tagName, className: el.className, value: style.backgroundImage })
   }
   if (parent.backgroundImages.length) {
-    throw new Error(config.name + ': 背景含 background-image，本脚本不把 backgroundColor 冒充实际可见背景')
+    throw new Error(config.name + ' · Le fond inclut une image. Le contraste ne peut pas être déduit de sa couleur seule.')
   }
 
-  // 按钮作为 group：先在其自身底色上画文字，再按整棵按钮的有效 opacity 叠到父背景。
+  // Composer le texte sur le fond du bouton puis appliquer l’opacité effective à l’ensemble sur le fond parent.
   const offscreenText = over(ownBackground, foreground)
   const paintedText = over(parent.background, { ...offscreenText, a: offscreenText.a * effectiveOpacity })
   const paintedBackground = over(parent.background, { ...ownBackground, a: ownBackground.a * effectiveOpacity })
@@ -471,7 +427,12 @@ function measureButtonInPage(config) {
   }
 }
 
-const installed = loadInstalledAssets()
+if (process.argv.includes('--print-harness')) {
+  console.log(htmlFor({ assets: { 'assets/index-test.js': {} }, themeStyles: {} }))
+  process.exit(0)
+}
+const installed = loadInstalledAssets(resolveChromiumInstall())
+mkdirSync(SCREENSHOTS, { recursive: true })
 const repoPackage = JSON.parse(readFileSync(`${REPO}/package.json`, 'utf8'))
 const clientSource = readFileSync(`${REPO}/client.js`, 'utf8')
 const fixture = makeFixture(repoPackage.version)
@@ -498,20 +459,20 @@ try {
   await page.waitForFunction(() => window.__harnessReady === true || window.__harnessError, undefined, { timeout: 25000 })
   const harnessError = await page.evaluate(() => window.__harnessError || null)
   if (harnessError) throw new Error(harnessError)
-  await page.waitForFunction(() => document.querySelector('.dt-page h1')?.textContent === '主理鱼'
-    && !document.body.innerText.includes('正在读取…'), undefined, { timeout: 15000 })
+  await page.waitForFunction(() => document.querySelector('.dt-page h1')?.textContent === 'SuperAgent'
+    && !document.body.innerText.includes('Chargement…'), undefined, { timeout: 15000 })
   const browser = await page.evaluate(async () => ({
     userAgent: navigator.userAgent,
     highEntropy: navigator.userAgentData ? await navigator.userAgentData.getHighEntropyValues(['fullVersionList']) : null,
   }))
   chromium = browser.highEntropy?.fullVersionList?.find((item) => item.brand === 'Chromium')?.version
     || browser.userAgent.match(/Chrome\/([^ ]+)/)?.[1] || 'unknown'
-  check('真实 Chromium 页面已加载', /^\d+\./.test(chromium) && /Chrome|Chromium/.test(browser.userAgent), { chromium, url: await page.url() })
+  check('La page Chromium est chargée', /^\d+\./.test(chromium) && /Chrome|Chromium/.test(browser.userAgent), { chromium, url: await page.url() })
   const meta = await page.evaluate(() => window.__verifyMeta)
-  check('真实 client.js 使用安装版 React/primitives/Button', Boolean(meta.reactVersion)
+  check('Le panneau utilise React et le bouton fournis par DSH', Boolean(meta.reactVersion)
     && meta.primitivesIdentity && meta.primitiveExportCount > 0 && meta.hostButtonType !== 'undefined', meta)
-  check('slots.register 捕获真实 desk', meta.desk.name === 'conversation.view'
-    && meta.desk.id === 'session-superagent-desk' && meta.desk.componentType === 'function', meta.desk)
+  check('Le panneau global est enregistré dans slots.register', meta.desk.name === 'main'
+    && meta.desk.key === 'session-superagent' && meta.desk.componentType === 'function', meta.desk)
 
   const shot = async (name) => {
     const path = `${SCREENSHOTS}/panel-button-contrast-${name}.png`
@@ -522,12 +483,12 @@ try {
     } catch (error) {
       const detail = String((error && error.message) || error)
       screenshotSkips.push({ name, path, error: detail })
-      // 截图是独立通道；computed style 测量已经完成/继续，不把通道故障记成产品 FAIL。
-      console.log(`SKIP 截图 ${name} ${JSON.stringify(detail)}`)
+      // Une erreur de capture est indépendante du calcul des styles et du contraste.
+      console.log(`SKIP Capture ${name} ${JSON.stringify(detail)}`)
     }
   }
   const openTab = async (label) => {
-    await page.click(`loc=role:tab[name='${label}']`)
+    await page.click(`[role=tab]:text-is("${label}")`)
     await page.waitForFunction((expected) => document.querySelector('[role=tab][aria-selected=true]')?.textContent === expected, label, { timeout: 5000 })
   }
   const openSettings = async (label) => {
@@ -543,7 +504,7 @@ try {
   }
   const measure = async (theme, name, role, implementation, selector, text) => {
     const raw = await page.evaluate(measureButtonInPage, { name, role, implementation, selector, text })
-    if (raw.theme !== theme) throw new Error(`${name}: 主题不符，期望 ${theme}，实际 ${raw.theme}`)
+    if (raw.theme !== theme) throw new Error(`${name}: thème attendu ${theme}, obtenu ${raw.theme}`)
     const ratio = contrastRatio(raw.parsed.paintedText, raw.parsed.paintedBackground)
     const status = raw.disabled ? 'EXEMPT_DISABLED' : ratio + 1e-9 >= raw.threshold ? 'PASS' : 'FAIL'
     const row = {
@@ -563,12 +524,12 @@ try {
       paintedBackgroundHex: row.paintedBackgroundHex, ratio: row.ratioText,
       threshold: row.threshold, status, tokens: row.tokens, matchedRules: row.matchedRules,
     })}`)
-    if (!raw.disabled) check(`${theme}/${name} 文字对比度 ≥ ${raw.threshold}:1`, status === 'PASS', { ratio: row.ratioText, status })
-    else console.log(`EXEMPT ${theme}/${name} 禁用控件参考对比度 ${row.ratioText}`)
+    if (!raw.disabled) check(`${theme}/${name} contraste du texte ≥ ${raw.threshold}:1`, status === 'PASS', { ratio: row.ratioText, status })
+    else console.log(`EXEMPT ${theme}/${name} contraste indicatif du bouton désactivé ${row.ratioText}`)
     return row
   }
 
-  // 静态 CSS 证据：实际注入到页面的 local Btn primary 规则，不从源码字符串猜。
+  // Relever les règles .dt-btn-primary réellement injectées dans la page.
   const cssEvidence = await page.evaluate(() => {
     const text = document.getElementById('dsh-zhuli-ported-css')?.textContent || ''
     return text.split('}').filter((part) => part.includes('.dt-btn-primary')).map((part) => part.trim() + '}')
@@ -577,8 +538,8 @@ try {
 
   const pageErrors = { capture: [], network: [] }
   for (const theme of ['dark', 'light']) {
-    // 每个主题重新加载，确保新增表单回到真正的空白 disabled 初始态。
-    // 若上一轮最后一次截图超时令 Page 消失，只在同一个 TaskSpace 内恢复新 Page。
+    // Recharger chaque thème pour repartir du formulaire vide et désactivé.
+    // Si une capture ferme la page, en ouvrir une autre dans le même espace.
     const managed = await task.pages()
     if (!managed.some((candidate) => candidate.label === page.label)) page = await task.newPage()
     await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
@@ -586,37 +547,44 @@ try {
     await page.waitForFunction(() => window.__harnessReady === true || window.__harnessError, undefined, { timeout: 25000 })
     const themeHarnessError = await page.evaluate(() => window.__harnessError || null)
     if (themeHarnessError) throw new Error(themeHarnessError)
-    await page.waitForFunction(() => document.querySelector('.dt-page h1')?.textContent === '主理鱼'
-      && !document.body.innerText.includes('正在读取…'), undefined, { timeout: 15000 })
+    await page.waitForFunction(() => document.querySelector('.dt-page h1')?.textContent === 'SuperAgent'
+      && !document.body.innerText.includes('Chargement…'), undefined, { timeout: 15000 })
     await applyTheme(theme)
-    await openTab('触发')
+    await openTab('Déclencheurs')
     await page.waitForSelector('#watcher-new-repo', { state: 'visible', timeout: 5000 })
-    await measure(theme, '新增表单 primary（空白禁用）', 'primary-disabled-observation', 'primary Btn（官方优先）', '#watcher-new button[type="submit"]', '添加到当前会话')
+    await page.selectOption('#watcher-new-session', SESSION_ID)
+    await measure(theme, 'Ajout sur formulaire vide et désactivé', 'primary-disabled-observation', 'Bouton principal DSH en priorité', '#watcher-new button[type="submit"]', 'Ajouter à la session sélectionnée')
     await page.fill('#watcher-new-repo', 'fixture/contrast')
     await page.waitForFunction(() => {
       const button = document.querySelector('#watcher-new .dt-savebar button[type="submit"]')
       return button && !button.disabled
     }, undefined, { timeout: 5000 })
-    await measure(theme, '新增表单 primary', 'primary', 'primary Btn（官方优先）', '#watcher-new .dt-savebar button[type="submit"]', '添加到当前会话')
-    await measure(theme, '新增表单普通 Btn 对照', 'control', 'ghost Btn（官方优先）', '#watcher-new .dt-savebar button', '放弃')
+    await measure(theme, 'Ajout du suivi', 'primary', 'Bouton principal DSH en priorité', '#watcher-new .dt-savebar button[type="submit"]', 'Ajouter à la session sélectionnée')
+    await measure(theme, 'Bouton témoin du formulaire', 'control', 'Bouton discret DSH en priorité', '#watcher-new .dt-savebar button', 'Abandonner')
     await shot(`${theme}-trigger`)
 
-    await openTab('设置')
-    await openSettings('凭证')
-    await measure(theme, '设置保存凭证 primary', 'primary', 'primary Btn（官方优先）', '.dt-settings-body button', '保存凭证')
-    await measure(theme, '凭证普通 Btn 对照', 'control', 'ghost Btn（官方优先）', '.dt-settings-body button', '解绑 gh 账号目录')
+    await openTab('Réglages')
+    await openSettings('Identifiants')
+    await page.fill('.dt-settings-body input[type="password"] >> nth=0', 'exemple-fictif-sans-acces')
+    await measure(theme, 'Enregistrement des identifiants', 'primary', 'Bouton principal DSH en priorité', '.dt-settings-body button', 'Enregistrer les identifiants')
+    await measure(theme, 'Bouton témoin des identifiants', 'control', 'Bouton discret DSH en priorité', '.dt-settings-body button', 'Dissocier le dossier du compte gh')
     await shot(`${theme}-settings-creds`)
 
-    await openSettings('版本与更新')
-    await page.waitForSelector("button[aria-label='安装更新']", { state: 'visible', timeout: 5000 })
-    await measure(theme, '安装更新 primary', 'primary', 'installed DSH Button', ".dt-settings-body button[aria-label='安装更新']", '安装更新')
-    await measure(theme, '更新普通 Btn ghost 对照', 'control', 'ghost Btn（官方优先）', '.dt-settings-body button', '重新检查')
-    await measure(theme, '更新普通 Btn outline 对照', 'control', 'outline Btn（官方优先）', '.dt-settings-body button', '复制诊断信息')
+    await openSettings('Version et mises à jour')
+    await page.waitForSelector("button[aria-label='Installer la mise à jour']", { state: 'visible', timeout: 5000 })
+    await measure(theme, 'Installation de la mise à jour', 'primary', 'Bouton DSH installé', ".dt-settings-body button[aria-label='Installer la mise à jour']", 'Installer la mise à jour')
+    await measure(theme, 'Bouton discret témoin de la mise à jour', 'control', 'Bouton discret DSH en priorité', '.dt-settings-body button', 'Relancer la vérification')
+    await measure(theme, 'Bouton encadré témoin de la mise à jour', 'control', 'Bouton encadré DSH en priorité', '.dt-settings-body button', 'Copier le diagnostic')
     await shot(`${theme}-settings-update`)
 
-    await openSettings('会话 goal')
-    await measure(theme, '设置保存 goal primary', 'primary', 'primary Btn（官方优先）', '.dt-settings-body button', '保存 goal')
-    // 最后一次截图可能使 Page 消失；先完成错误采集，之后不再访问 Page。
+    await openSettings('Objectif de la session')
+    const globalGoal = await measure(theme, 'Objectif sans session', 'primary-disabled-observation', 'Bouton principal DSH en priorité', '.dt-settings-body button', 'Enregistrer l’objectif')
+    check('Le panneau global protège l’objectif en l’absence de session', globalGoal.disabled)
+    await page.evaluate(() => window.__openSession())
+    await page.click('.dt-disclosure-row:has-text("Objectif de la session")')
+    await page.fill('textarea[aria-label="Objectif de la session"]', 'Contrôler les notifications de cette session')
+    await measure(theme, 'Enregistrement de l’objectif', 'primary', 'Bouton principal DSH en priorité', '.dt-disclosure button', 'Enregistrer l’objectif')
+    // Relever les erreurs avant la dernière capture au cas où elle fermerait la page.
     const themeErrors = await page.evaluate(() => ({
       capture: window.__captureErrors.filter((event) => !String(event.message).includes('intentional-capture-stop')),
       network: window.__networkViolations,
@@ -626,21 +594,21 @@ try {
     await shot(`${theme}-settings-goal`)
   }
 
-  check('完整测量无未预期页面错误或外部请求', pageErrors.capture.length === 0 && pageErrors.network.length === 0, pageErrors)
+  check('Aucune erreur de page imprévue ni requête externe', pageErrors.capture.length === 0 && pageErrors.network.length === 0, pageErrors)
   const mutations = apiLog.filter((row) => row.method !== 'GET')
-  check('fake state/update 均实际命中且没有任何 mutation', apiLog.some((row) => row.path === '/session-superagent/state')
+  check('Les routes state et update sont consultées en lecture seule', apiLog.some((row) => row.path === '/session-superagent/state')
     && apiLog.some((row) => row.path === '/session-superagent/update') && mutations.length === 0, { mutations })
   const primary = measurements.filter((row) => row.role === 'primary')
-  check('深浅主题各覆盖四个指定 primary', primary.length === 8
+  check('Les quatre boutons principaux sont contrôlés dans chaque thème', primary.length === 8 && primary.every(row => !row.disabled)
     && ['dark', 'light'].every((theme) => primary.filter((row) => row.theme === theme).length === 4),
   primary.map((row) => ({ theme: row.theme, name: row.name, ratio: row.ratioText, status: row.status })))
-  check('新增/凭证/更新均有同分区普通 Btn 对照', measurements.filter((row) => row.role === 'control').length === 8,
+  check('Chaque rubrique de création, d’identifiants et de mise à jour inclut un témoin secondaire', measurements.filter((row) => row.role === 'control').length === 8,
     measurements.filter((row) => row.role === 'control').map((row) => ({ theme: row.theme, name: row.name, ratio: row.ratioText, status: row.status })))
   completed = true
   if (results.some((row) => !row.pass)) process.exitCode = 1
 } catch (error) {
   console.error('VERIFY_ERROR', error)
-  check('脚本执行完成（环境/测量完整性）', false, String(error && error.stack || error))
+  check('Fin des mesures et validation de l’environnement', false, String(error && error.stack || error))
   process.exitCode = 2
   try {
     console.error('LAST_SNAPSHOT', JSON.stringify(await page.evaluate(() => ({
@@ -702,5 +670,5 @@ try {
   server.closeAllConnections?.()
   await closing
   if (completed) await task.finish({ keep: [] })
-  else console.log(`TASK_SPACE_KEPT ${task.spaceId}（脚本异常，保留未完成现场）`)
+  else console.log(`TASK_SPACE_KEPT ${task.spaceId} · interruption du script, état conservé`)
 }

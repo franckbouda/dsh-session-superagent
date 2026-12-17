@@ -4,9 +4,9 @@ node_modules/
 tmp/
 *.tgz
 
-# 本地预览产物（node scripts/render-preview.mjs 生成）
+# Aperçus locaux de render-preview.mjs
 preview-panel.html
-# 本地视觉核对产物（无头浏览器截图 / 预览 HTML）
+# Captures de contrôle et pages de démonstration
 shot-*.png
 shot-*.html
 preview-*.html
@@ -22,12 +22,12 @@ preview-light*
 tmp-*
 *.b64
 
-# 门禁的临时注入产物（verify-gates / regression-cases 会建）
+# Données provisoires des tests d’injection
 zz-injected*
 docs/kb/zz-injected*
 .gate-recover/
 .gate-recover-verify/
 
-# 残留的本地 worktree（未跟踪）：node --test 递归扫描 test/**/*.mjs 时会把里面的
-# 其它项目测试一起跑，导致本项目门禁随机变红。2026-12-04 实测：扫到 162 个不属于本项目的用例文件。
+# Les copies de travail locales ne doivent pas être parcourues par node --test.
+# Leur inclusion ferait exécuter des tests d’autres projets.
 .agents/

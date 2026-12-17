@@ -158,7 +158,7 @@ test('watch_start : un watcher worker n’est créé qu’avec executionMode=wor
   assert.equal(state.watchers['o/inline#session-a'].executionMode, 'inline')
   const invalid = JSON.parse(await start.execute({ repo: 'o/invalid', executionMode: 'team', format: 'json' }))
   assert.equal(invalid.ok, false)
-  assert.match(invalid.error, /inline or worker/)
+  assert.match(invalid.error, /inline ou worker/)
 })
 
 test('draft : révision obsolète → 409 ; une sauvegarde réussie fait avancer la révision sans être écrasée par un vieil onglet', async () => {
@@ -188,7 +188,7 @@ test('inline resume : session absente → 409 ; le Ticket reste ended et peut ê
   try {
     const resumed = await call('/session-superagent/tickets', 'POST', { action: 'resume', ticketId: 'ticket:github:o/r#99' })
     assert.equal(resumed.status, 409)
-    assert.match(resumed.json().error, /session is missing/)
+    assert.match(resumed.json().error, /session de reprise est introuvable/)
     const ticket = mod.__test.readState().tickets['ticket:github:o/r#99']
     assert.equal(ticket.status, 'ended')
     assert.equal(ticket.resumeCount, 0)
@@ -836,7 +836,7 @@ test('#91 : flush de session — bail expiré envoyé une seule fois, bail actif
   const now = new Date().toISOString()
   const expiredLease = new Date(Date.now() - 120_000).toISOString()
   const activeLease = new Date(Date.now() + 600_000).toISOString()
-  const ackChannel = (watcherId, repo, number) => ({ type: 'ack', watcherId, repo, number, kind: 'issue', label: 'triage' })
+  const ackChannel = (watcherId, repo, number) => ({ type: 'ack', watcherId, watcherCreatedAt: now, repo, number, kind: 'issue', label: 'triage' })
   const saved = mod.__test.writeState({ watchers: {
     'w91': { id: 'w91', repo: 'o/lease-91', provider: 'fake', sessionId: agent.id, enabled: true, createdAt: now },
     'w91-other': { id: 'w91-other', repo: 'o/lease-91-other', provider: 'fake', sessionId: 'session-b', enabled: true, createdAt: now },

@@ -6,7 +6,7 @@ import { createDraft, editDraft, clearDraft } from '../lib/rooms/draft.js'
 function savedConfig() {
   return {
     repo: 'o/r',
-    goal: '处理新条目',
+    goal: 'Traiter les nouveautés',
     filters: { labels: ['bug'], skipDrafts: true },
   }
 }
@@ -39,16 +39,16 @@ test('Brouillon : createDraft crée une référence clean, copie et gèle toutes
 
 test('Brouillon : remplacer la valeur passe à editing ; répéter l’opération ne change pas le résultat ni l’ancien état', () => {
   const original = createDraft(savedConfig(), 2)
-  const changed = { ...savedConfig(), goal: '只处理 PR' }
+  const changed = { ...savedConfig(), goal: 'Traiter seulement les PR' }
   const edited = editDraft(original, changed)
 
   assert.equal(edited.phase, 'editing')
   assert.equal(edited.dirty, true)
   assert.equal(edited.revision, 2)
-  assert.equal(edited.base.goal, '处理新条目')
-  assert.equal(edited.value.goal, '只处理 PR')
+  assert.equal(edited.base.goal, 'Traiter les nouveautés')
+  assert.equal(edited.value.goal, 'Traiter seulement les PR')
   assert.equal(original.phase, 'clean')
-  assert.equal(original.value.goal, '处理新条目')
+  assert.equal(original.value.goal, 'Traiter les nouveautés')
 
   const repeated = editDraft(original, changed)
   assert.notStrictEqual(repeated, edited, 'La transition renvoie toujours un nouvel objet')
@@ -63,12 +63,12 @@ test('Brouillon : remplacer la valeur passe à editing ; répéter l’opératio
 test('Brouillon : un patch superficiel préserve les autres champs et remplace les valeurs imbriquées', () => {
   const draft = createDraft(savedConfig())
   const edited = editDraft(draft, {
-    goal: '只处理 issue',
+    goal: 'Traiter seulement les issues',
     filters: { labels: ['issue'] },
   }, { merge: true })
 
   assert.equal(edited.value.repo, 'o/r')
-  assert.equal(edited.value.goal, '只处理 issue')
+  assert.equal(edited.value.goal, 'Traiter seulement les issues')
   assert.deepEqual(edited.value.filters, { labels: ['issue'] })
   assert.equal(edited.base.filters.skipDrafts, true)
   assert.throws(() => editDraft(createDraft([]), {}, { merge: true }), /merge editing/)
@@ -76,23 +76,23 @@ test('Brouillon : un patch superficiel préserve les autres champs et remplace l
 
 test('Brouillon : après reprise d’une saisie non enregistrée, clearDraft l’abandonne sans changer la révision de référence', () => {
   const saved = savedConfig()
-  const restoredValue = { ...saved, goal: '恢复中的编辑' }
+  const restoredValue = { ...saved, goal: 'Modification en cours de reprise' }
   const restored = createDraft(saved, { value: restoredValue, revision: 7 })
   assert.equal(restored.phase, 'editing')
   assert.equal(restored.dirty, true)
-  assert.equal(restored.value.goal, '恢复中的编辑')
+  assert.equal(restored.value.goal, 'Modification en cours de reprise')
 
   const cleared = clearDraft(restored)
   assert.deepEqual(cleared, createDraft(saved, { revision: 7 }))
   assert.equal(cleared.phase, 'clean')
   assert.equal(cleared.dirty, false)
   assert.equal(cleared.revision, 7)
-  assert.equal(restored.value.goal, '恢复中的编辑', 'L’effacement ne doit pas modifier le brouillon restauré')
+  assert.equal(restored.value.goal, 'Modification en cours de reprise', 'L’effacement ne doit pas modifier le brouillon restauré')
 })
 
 test('Brouillon : clearDraft peut reprendre la dernière valeur et la dernière révision du serveur', () => {
   const edited = editDraft(createDraft(savedConfig(), { revision: 4 }), { ...savedConfig(), repo: 'old/repo' })
-  const latest = { ...savedConfig(), repo: 'new/repo', goal: '服务端新目标' }
+  const latest = { ...savedConfig(), repo: 'new/repo', goal: 'Nouvel objectif du serveur' }
   const rebased = clearDraft(edited, { saved: latest, revision: 5 })
 
   assert.equal(rebased.phase, 'clean')
@@ -109,7 +109,7 @@ test('Brouillon : les valeurs fournies à l’édition sont copiées pour isoler
   changes.filters.labels[0] = 'changed'
   changes.goal = 'changed'
   assert.equal(edited.value.filters.labels[0], 'bug')
-  assert.equal(edited.value.goal, '处理新条目')
+  assert.equal(edited.value.goal, 'Traiter les nouveautés')
 })
 
 test('Brouillon : revenir à une valeur équivalente rétablit clean, indépendamment de l’ordre des clés', () => {

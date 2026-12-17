@@ -63,7 +63,7 @@ async function checkIssue39(message, { issue, comments = [] } = {}) {
       number: 39,
       user: { login: 'octocat' },
       author_association: 'CONTRIBUTOR',
-      body: '建议改法\n```js\nconst answer = 42\n```\nSECRET_ISSUE_BODY',
+      body: 'Proposition\n```js\nconst answer = 42\n```\nSECRET_ISSUE_BODY',
     },
     [`${ROOT}/issues/39/comments`]: comments,
   })
@@ -84,7 +84,7 @@ test('La #49 du mainteneur contient un commit d’un auteur externe de la #41 : 
   assert.deepEqual(result.failures.map((failure) => failure.type), ['shared-commit'])
   assert.equal(result.failures[0].sha, 'shared-sha')
   assert.equal(result.failures[0].originalPr, 41)
-  assert.match(formatResult(result), /应回 PR #41/)
+  assert.match(formatResult(result), /Revenir à la PR nº 41/)
 })
 
 test('La #41 du client est elle-même l’auteur externe du commit partagé : PASS', async () => {
@@ -157,7 +157,7 @@ test('#39 : le contributeur externe a du code js mais le commit n’a pas de Co-
   assert.equal(result.failures[0].login, 'octocat')
   assert.equal(result.failures[0].ref, 39)
   const output = formatResult(result)
-  assert.match(output, /缺少 Co-authored-by: octocat/)
+  assert.match(output, /Mention manquante Co-authored-by: octocat/)
   assert.equal(output.includes('SECRET_ISSUE_BODY'), false)
   assert.equal(output.includes('const answer'), false)
 })
@@ -186,7 +186,7 @@ test('#39 : Attribution-Skip: @octocat #39 saute précisément ce contributeur :
 })
 
 test('Un bloc js de reproduction d’un reporter ordinaire, sans localisation dans la source, ne compte pas comme contribution : PASS', async () => {
-  const body = '普通复现如下，当前会抛错：\n```js\nconst current = broken()\n```'
+  const body = 'Exemple de reproduction de l’erreur actuelle\n```js\nconst current = broken()\n```'
   const { result } = await checkIssue39('fix #39', {
     issue: {
       number: 39,
@@ -202,7 +202,7 @@ test('Un bloc js de reproduction d’un reporter ordinaire, sans localisation da
 })
 
 test('Un bloc de correction js dans un contexte de suggestion explicite doit être signé : FAIL', async () => {
-  const body = '建议改成：\n```js\nconst fixed = repair()\n```'
+  const body = 'Correctif proposé\n```js\nconst fixed = repair()\n```'
   const { result } = await checkIssue39('fix #39', {
     issue: {
       number: 39,
@@ -218,8 +218,8 @@ test('Un bloc de correction js dans un contexte de suggestion explicite doit êt
 })
 
 test('Un bloc js de reproduction qui suit une ligne de localisation dans la source ne compte pas comme contribution, signature non requise', async () => {
-  const body = '`lib/index.js:1494`（`pollOnce` 内）：\n\n```js\nconst current = broken()\n```\n'
-    + '`lib/index.js:1286`：\n\n```javascript\nconst alsoCurrent = true\n```'
+  const body = '`lib/index.js:1494`（`pollOnce` )\n\n```js\nconst current = broken()\n```\n'
+    + '`lib/index.js:1286` : \n\n```javascript\nconst alsoCurrent = true\n```'
   const { result } = await checkIssue39('fix #39', {
     issue: {
       number: 39,
@@ -236,7 +236,7 @@ test('Un bloc js de reproduction qui suit une ligne de localisation dans la sour
 
 test('Même body avec, en plus du bloc de reproduction localisé, un bloc de correction : la signature reste requise', async () => {
   const body = 'lib/index.js:1494\n```js\nconst current = broken()\n```\n'
-    + '建议改成：\n```ts\nconst fixed: string = repair()\n```'
+    + 'Correctif proposé\n```ts\nconst fixed: string = repair()\n```'
   const { result } = await checkIssue39('fix #39', {
     issue: {
       number: 39,
@@ -298,7 +298,7 @@ test('Le code du body OWNER et les commentaires texte pur externes ne requièren
     comments: [{
       user: { login: 'octocat' },
       author_association: 'CONTRIBUTOR',
-      body: '这里没有代码围栏',
+      body: 'Texte sans bloc de code',
     }],
   })
 
@@ -312,12 +312,12 @@ test('Dans un commentaire externe, la clôture typescript sous son alias ts déc
       number: 39,
       user: { login: 'maintainer' },
       author_association: 'MEMBER',
-      body: '维护者正文没有代码',
+      body: 'Message du mainteneur sans extrait',
     },
     comments: [{
       user: { login: 'commenter' },
       author_association: 'NONE',
-      body: '建议改法：\n```ts\nexport const value: number = 1\n```',
+      body: 'Proposition : \n```ts\nexport const value: number = 1\n```',
     }],
   })
 
@@ -482,7 +482,7 @@ test('Un message de commit qui mentionne un #N inexistant dans ce dépôt : saut
   // et ces numéros appartiennent à un autre dépôt — interroger les issues ici donne 404.
   const api = fakeApi({
     [`${ROOT}/pulls/51`]: pull(51, 'maintainer'),
-    [`${ROOT}/pulls/51/commits`]: [commit('fix-95-sha', 'maintainer', 'fix: 现场记录 #95 / #96 / #97 被重复唤醒')],
+    [`${ROOT}/pulls/51/commits`]: [commit('fix-95-sha', 'maintainer', 'fix: Exemple relevé #95 / #96 / #97 réveils répétés')],
     [`${ROOT}/pulls/41`]: pull(41, 'external-author'),
     [`${ROOT}/pulls/41/commits`]: [],
     [`${ROOT}/issues/95`]: new ApiError('HTTP 404 /repos/x/issues/95', { status: 404 }),
@@ -504,7 +504,7 @@ test('Un message de commit qui mentionne un #N inexistant dans ce dépôt : saut
 test('Une requête d’issue qui rencontre une panne autre qu’un 404 la remonte quand même (ne pas prendre une limitation de débit ou un 5xx pour « inexistant »)', async () => {
   const api = fakeApi({
     [`${ROOT}/pulls/52`]: pull(52, 'maintainer'),
-    [`${ROOT}/pulls/52/commits`]: [commit('fix-500-sha', 'maintainer', 'fix: 参考 #500 的改法')],
+    [`${ROOT}/pulls/52/commits`]: [commit('fix-500-sha', 'maintainer', 'fix: Voir #500 pour le correctif')],
     [`${ROOT}/pulls/41`]: pull(41, 'external-author'),
     [`${ROOT}/pulls/41/commits`]: [],
     [`${ROOT}/issues/500`]: new ApiError('HTTP 503 /repos/x/issues/500', { status: 503 }),

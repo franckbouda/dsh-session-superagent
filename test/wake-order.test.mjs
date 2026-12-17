@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { serverCopy } from '../lib/server-copy.js'
 
 const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
 
@@ -21,6 +22,8 @@ test('Dans le corps du polling, vérifier d’abord que la session est libre, pu
   assert.ok(precheckAt > 0, 'Il manque le test préalable « si occupée, pas d’espace isolé »')
   assert.ok(isolationAt > 0, 'Appel prepareIsolation introuvable')
   assert.ok(precheckAt < isolationAt, 'Le test préalable doit apparaître avant prepareIsolation')
-  // Le test préalable doit écrire clairement « 下一轮再试 » (réessayer au prochain tour), sinon le panneau n’affichera que l’ancienne raison
-  assert.match(body.slice(precheckAt, isolationAt), /下一轮再试/)
+  // Vérifier la clé effectivement utilisée et le texte du prochain passage.
+  const key = body.slice(precheckAt, isolationAt).match(/entry\.lastDeferred = say\('([^']+)'/)
+  assert.ok(key)
+  assert.match(serverCopy()(key[1], 'occupée'), /reportée au prochain sondage/)
 })

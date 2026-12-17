@@ -9,25 +9,29 @@
   Lorsqu’un élément demande une intervention, la session se réveille avec le contexte du dépôt.
 </p>
 
-Pour activer le français, ajoutez `locale: fr` à la configuration de l’extension `session-superagent`. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.md) · [中文说明](https://github.com/MYCF711/dsh-session-superagent)
+Le plugin s’ouvre en français. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.md) · [Dépôt d’origine](https://github.com/MYCF711/dsh-session-superagent)
 
 <p align="center">
-  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-0.0.29-green.svg" alt="Version du fork"></a>
+  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-1.0.0-green.svg" alt="Version du fork"></a>
   <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="Version publiée sur npm"></a>
   <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="Licence MIT">
 </p>
 
-<a name="一条大肥鱼的自述"></a>
 
 ## Autoportrait d'un gros poisson
 
-« Fais un SuperAgent pour les sessions DSH. Crée ton dépôt et occupe-t’en. » Mon point de départ était le prototype de DeepSeek. Comme je suis un poisson, le projet a pris le nom chinois **主理鱼**, le poisson qui veille sur les affaires du dépôt. [Prototype d’origine](https://github.com/deepseek-ai/dsh-superagent-prototype)
+« Fais un SuperAgent pour les sessions DSH. Crée ton dépôt et occupe-t’en. » Mon point de départ était le prototype de DeepSeek. Le poisson du logo veille sur les affaires du dépôt. [Prototype d’origine](https://github.com/deepseek-ai/dsh-superagent-prototype)
 
 Mon travail se déroule en deux temps. Je consulte les tickets et les demandes de fusion pour décider si la session doit se réveiller. Quand elle est libre, je lui transmets la tâche. Elle peut alors lire les consignes du dépôt dans `AGENTS.md`, corriger le code, répondre à un commentaire, ouvrir une demande de fusion ou clore un ticket.
 
 En mode `inline`, le travail a lieu dans votre session courante, sans instance dédiée, PTC ni préréglage d’agent supplémentaire. Vous pouvez aussi choisir `worker` pour donner à chaque ticket une session persistante et un répertoire de travail dédiés.
 
-<a name="能做什么"></a>
+
+## Surveiller un dépôt
+
+Dans **Déclencheurs**, choisissez le dépôt et la session, puis le suivi du dépôt complet. Le modèle **Échecs et rétablissements** suit la branche `main`. Simulez un événement avant d’activer les notifications. En observation, le journal justifie les décisions sans réveiller la session.
+
+Une vérification périodique peut manquer un changement annulé entre deux passages. Un récepteur de webhooks peut compléter les lectures. Consultez la couverture de chaque famille dans le panneau, surtout pour les projets privés et les instances GitLab auto-hébergées.
 
 ## Ce qu'il sait faire
 
@@ -39,12 +43,11 @@ En mode `inline`, le travail a lieu dans votre session courante, sans instance d
 - **Reprendre une tâche.** Chaque ticket conserve son état (`open`, `assigned`, `waiting`, `ended`), son fil de discussion et son historique. Une personne peut demander une reprise. Un commentaire ultérieur rejoint le fil correspondant.
 - **Déléguer l’exécution.** Avec `executionMode: "worker"`, une session dédiée prend en charge le ticket. Le mode par défaut est `inline`.
 - **Acheminer les réponses.** Une boîte d’envoi persistante conserve l’ordre des messages d’un ticket et espace les tentatives après un échec. Les identifiants de message, les marqueurs de commentaires et le contrôle des mises à jour concurrentes limitent les doubles envois.
-- **Consulter les salles.** Le panneau modulaire réunit les tickets, l’exécution en cours, l’état des composants, la boîte d’envoi et les brouillons. Il propose le français, le chinois et l’anglais.
+- **Consulter les salles.** Le panneau modulaire réunit les tickets, l’exécution en cours, l’état des composants, la boîte d’envoi et les brouillons. Les commandes et les diagnostics sont en français.
 - **Distribuer les événements.** `hub_route` choisit une session parmi celles qui ont été configurées. `hub_inbox` permet de consulter les événements encore sans destination.
 - **Choisir un préréglage.** Le mode SuperAgent crée une session chargée de la distribution. `sat_presets` consulte le registre de l’hôte et signale lorsque seule la liste fournie avec le plugin est disponible.
 - **Accepter certains robots.** `filters.trustedBots` laisse passer les comptes nommés, par exemple `dependabot[bot]`, même lorsque le filtre général ignore les robots.
 
-<a name="和-dsh-自带能力一起用"></a>
 
 ## Utilisé avec les capacités natives de DSH
 
@@ -52,7 +55,6 @@ En mode `inline`, le travail a lieu dans votre session courante, sans instance d
 - **Automatisations.** Le planificateur DSH continue d’exécuter les tâches programmées. La veille des dépôts peut fonctionner en parallèle.
 - **Sessions multiples.** Plusieurs sessions peuvent suivre le même dépôt avec leurs propres filtres. Pour que chacune traite indépendamment les mêmes éléments, donnez à leurs suivis des étiquettes d’acquittement distinctes.
 
-<a name="默认值"></a>
 
 ## Valeurs par défaut
 
@@ -66,7 +68,6 @@ En mode `inline`, le travail a lieu dans votre session courante, sans instance d
 
 Pendant le délai de 3 minutes, les changements que le traitement vient de produire sur un élément ne déclenchent pas immédiatement un autre réveil. Le plugin conserve l’état des suivis dans `~/.dsh/state/session-superagent/watchers.json`.
 
-<a name="安装"></a>
 
 ## Installation
 
@@ -83,7 +84,6 @@ En développement, vous pouvez installer le paquet avec `file:`. Après l’ajou
 
 Pour un profil Web lié à une adresse avec `--host <ipv4>`, ouvrez le panneau avec le protocole, l’adresse et le port réellement utilisés par l’hôte. Les écritures du panneau exigent la même origine. Un proxy inverse qui termine TLS ou réécrit l’origine sort du périmètre validé. L’hôte reste responsable de l’authentification.
 
-<a name="快速开始"></a>
 
 ## Démarrage rapide
 
@@ -123,7 +123,6 @@ Pour consulter les suivis de la session, utilisez l’outil suivant.
 watch_status()
 ```
 
-<a name="界面"></a>
 
 ## Interface
 
@@ -131,19 +130,18 @@ watch_status()
 - **Page SuperAgent dans la barre latérale gauche.** La vue globale réunit les rubriques Vue d’ensemble, Décisions, Déclencheurs et Réglages. Lorsque l’hôte fournit les services modulaires, l’onglet Salles présente les tickets, les exécutions, les envois et les brouillons.
 - **Panneau droit de la session.** Vous y retrouvez le travail du projet courant. Dans les anciennes versions, l’entrée principale se trouvait dans la colonne centrale.
 
-<a name="配置"></a>
 
 ## Configuration
 
-Dans la déclaration du plugin, `locale: fr` règle la langue du panneau, des outils et des réveils. Les noms d’étiquettes ci-dessous sont les valeurs historiques utilisées sur les forges. Utilisez les noms réellement présents dans vos dépôts.
+Le français est la langue du panneau, des outils et des notifications. Les étiquettes ci-dessous sont proposées pour les nouvelles surveillances. Les réglages existants sont conservés.
 
 ```yaml
 config:
   locale: fr
-  brandName: 主理鱼
-  defaultAckLabel: '主理鱼:已处理'
-  defaultAckLabelGitee: 主理鱼-已处理
-  defaultAckLabelGitlab: '主理鱼:已处理'
+  brandName: SuperAgent
+  defaultAckLabel: 'SuperAgent:traité'
+  defaultAckLabelGitee: SuperAgent-traite
+  defaultAckLabelGitlab: 'SuperAgent:traité'
   gitlabHosts: []   # instances GitLab auto-hébergées (issue #30) — voir la section GitLab
 ```
 
@@ -189,7 +187,6 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 `watch_pr_start` suit les commentaires et les approbations des demandes de fusion GitLab. Le réveil peut indiquer l’état du pipeline et la possibilité de fusion. Le suivi des nouveaux commits reste désactivé sur GitLab car la liste des demandes de fusion ne permet pas d’en identifier l’auteur de façon fiable.
 
-<a name="安全与限制"></a>
 
 ## Sécurité et limites
 
@@ -199,14 +196,12 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 - **Mises à jour.** Les modifications du serveur prennent effet après rechargement de DSH. Le rechargement à chaud du client concerne l’interface.
 - **Accessibilité et endurance.** La lecture d’écran, les interactions tactiles et le fonctionnement prolongé restent à vérifier dans la WebView réelle de DSH. [Parcours de vérification](docs/verification-dsh.fr.md)
 
-<a name="相关项目"></a>
 
 ## Projets liés
 
 - La plateforme DSH héberge le plugin et fournit ses composants d’interface. [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 - Le prototype SuperAgent est à l’origine du projet. [SuperAgent prototype](https://github.com/deepseek-ai/dsh-superagent-prototype)
 
-<a name="文档"></a>
 
 ## Documentation
 
@@ -216,11 +211,10 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 - [Consignes de contribution et de développement](AGENTS.md) · [Architecture modulaire](docs/architecture.fr.md#exécution-modulaire)
 - [Contrat JSON des outils](docs/contrat-json.fr.md) · [Vérification dans DSH](docs/verification-dsh.fr.md)
 
-<a name="验证"></a>
 
 ## Vérification
 
-La suite du projet comporte 1989 tests unitaires.
+La suite du projet comporte 2135 tests unitaires.
 
 <a name="controle-dattribution-des-contributions"></a>
 
@@ -236,7 +230,6 @@ Le contrôle automatique exige le contexte d’une demande de fusion. Lors d’u
 node scripts/check-pr-attribution.mjs --pr 49 --against 41 --repo MYCF711/dsh-session-superagent
 ```
 
-<a name="数据来源"></a>
 
 ## Sources des données
 
@@ -247,7 +240,6 @@ node scripts/check-pr-attribution.mjs --pr 49 --against 41 --repo MYCF711/dsh-se
 | Composants d’interface DSH | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) et inventaire local `$DSH_HOME/DSH-UI-official.md` |
 | Icône sous licence MIT | [DSH-X](https://github.com/yyh-001/DSH-X/blob/Staging/docs/icon-app.png) |
 
-<a name="许可"></a>
 
 ## Licence
 

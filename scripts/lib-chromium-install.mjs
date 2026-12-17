@@ -33,7 +33,7 @@ function archiveRoot(asar) {
 
 export function resolveChromiumInstall(env = process.env) {
   if (env.DSH_ASAR || env.DSH_ELECTRON) {
-    if (!env.DSH_ASAR || !env.DSH_ELECTRON) throw new Error('DSH_ASAR 与 DSH_ELECTRON 必须同时给')
+    if (!env.DSH_ASAR || !env.DSH_ELECTRON) throw new Error('DSH_ASAR et DSH_ELECTRON doivent être définis ensemble')
     const asar = resolve(env.DSH_ASAR)
     const electron = resolve(env.DSH_ELECTRON)
     if (!fileStat(asar)) throw new Error('DSH_ASAR : fichier introuvable — ' + asar)

@@ -1,15 +1,12 @@
-// 语法体检：把工作树里的每个源文件过一遍 node --check。
-// 抽成独立脚本：注入验证（把它改坏再跑）不必再跑整套 preflight。
-//
-// 用法：node scripts/audit-syntax.mjs
+// Vérifier la syntaxe des sources avec node --check. Ce contrôle autonome sert aussi aux essais par injection.
 import { execFileSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-// 审核 T25：以前清单写死 6 个文件 —— 新增 `lib/xxx.js` 语法坏掉也 PASS。
-// 改成**扫描**所有源文件：lib/*.js、client.js，以及 scripts/*.mjs（门禁自己也会坏）。
+// Découvrir les sources et les scripts à chaque exécution pour inclure les nouveaux modules et les contrôles
+// eux-mêmes.
 const FILES = [
   'client.js',
   ...readdirSync(join(ROOT, 'lib')).filter((n) => n.endsWith('.js')).map((n) => 'lib/' + n),
@@ -26,8 +23,8 @@ for (const file of FILES) {
 }
 
 if (bad.length === 0) {
-  console.log('PASS 语法 node --check  ' + FILES.length + ' 个文件')
+  console.log('PASS Syntaxe Node, ' + FILES.length + ' fichiers')
 } else {
-  console.log('FAIL 语法 node --check  失败：' + bad.join(', '))
+  console.log('FAIL Vérification de syntaxe Node, ' + bad.join(', '))
   process.exitCode = 1
 }

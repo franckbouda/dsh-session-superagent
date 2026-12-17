@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { deskQueue, loadClient, walk, watcher } from './fixtures/panel-harness.mjs'
 
-const customBrand = '设置'
-const customGoal = '复制这段规则'
+const customBrand = 'Préférences de Léa'
+const customGoal = 'Copier cette règle sans la modifier'
 
 function renderPanel(client, locale, tab = 'overview', watchers = []) {
   const panel = client.registrations.find((registration) => registration.opts.name === 'main')
@@ -27,31 +27,29 @@ test('Le panneau utilise la locale du serveur pour ses onglets, ses noms accessi
     const form = renderPanel(client, locale, 'trigger')
     assert.equal(form.find((node) => node.props?.id === 'watcher-new-repo').props.placeholder,
       'owner/name, gitlab:groupe/projet ou gitee:owner/name')
-    assert.equal(form.find((node) => node.props?.id === 'watcher-new-ackLabel').props.placeholder, '主理鱼:已处理')
+    assert.equal(form.find((node) => node.props?.id === 'watcher-new-ackLabel').props.placeholder, 'SuperAgent:traité')
     assert.ok(textNodes(form).includes('Éléments attribués uniquement'))
   }
-  // #52 : un client neuf par locale — la locale serveur non-fr ne rétrograde plus
-  // un français déjà établi dans la même instance (priorité complète : voir
-  // test/issue-52-locale-priority.test.mjs). Client neuf = navigateur non français.
+  // #52. Le premier affichage doit rester en français même si le serveur propose une autre langue.
   for (const locale of ['zh-CN', 'it']) {
-    const zhClient = loadClient()
-    assert.ok(textNodes(renderPanel(zhClient, locale)).includes('去添加第一条'))
-    assert.ok(textNodes(renderPanel(zhClient, locale, 'trigger')).includes('只看已指派'))
+    const freshClient = loadClient()
+    assert.ok(textNodes(renderPanel(freshClient, locale)).includes('Ajouter mon premier suivi'))
+    assert.ok(textNodes(renderPanel(freshClient, locale, 'trigger')).includes('Éléments attribués uniquement'))
   }
 })
 
-test('Un contenu chinois possédé par l’utilisateur garde sa valeur d’origine dans le panneau français', () => {
+test('Un texte personnalisé par l’utilisateur garde sa valeur d’origine dans le panneau français', () => {
   const client = loadClient()
-  const item = watcher('equipe/projet', { title: '总览', note: customGoal, ackLabel: '设置' })
+  const item = watcher('equipe/projet', { title: 'Bilan de l’équipe', note: customGoal, ackLabel: 'Préférences de Léa' })
   const rendered = textNodes(renderPanel(client, 'fr', 'overview', [item]))
   assert.ok(rendered.includes(customBrand))
   assert.ok(rendered.includes('Objectif : ' + customGoal))
-  assert.ok(rendered.includes('Étiquette de traitement : 设置'))
-  assert.ok(rendered.some((text) => text.startsWith('总览 ·')))
+  assert.ok(rendered.includes('Étiquette de traitement : Préférences de Léa'))
+  assert.ok(rendered.some((text) => text.startsWith('Bilan de l’équipe ·')))
   assert.ok(rendered.includes('1 suivi (actif : 1)'))
 })
 
-test('Les cartes de gate françaises traduisent les métadonnées des règles embarquées et préservent toute surcharge explicite de l’utilisateur', async () => {
+test('Les cartes de contrôle françaises traduisent les métadonnées des règles embarquées et préservent toute surcharge explicite de l’utilisateur', async () => {
   const { readFile } = await import('node:fs/promises')
   const defaults = JSON.parse(await readFile(new URL('../packages/dsh-gate/gates/default.json', import.meta.url), 'utf8'))
   const rule = defaults.rules.find((entry) => entry.id === 'secret')
@@ -82,13 +80,13 @@ test('Les cartes de gate françaises traduisent les métadonnées des règles em
   assert.ok(cards({ label: 'Ma règle personnelle' }).includes('Ma règle personnelle'))
   assert.ok(cards({ label: rule.label }).includes(rule.label))
   const seen = cards(undefined, { ok: true, hits: [], semantic: {
-    warning: '模型返回不是合法 JSON，已放行', displayWarning: 'Le modèle a renvoyé du JSON invalide.',
+    warning: 'Sortie JSON brute non conforme', displayWarning: 'Le modèle a renvoyé du JSON invalide.',
   } })
   assert.ok(seen.some((text) => text.includes('Le modèle a renvoyé du JSON invalide.')))
-  assert.ok(seen.every((text) => !text.includes('模型返回不是合法 JSON，已放行')))
+  assert.ok(seen.every((text) => !text.includes('Sortie JSON brute non conforme')))
 })
 
-test('La modale hôte expose son action de fermeture à la technologie d’assistance dans chaque langue sélectionnée', async () => {
+test('La fenêtre DSH expose la fermeture en français avec ou sans ancien service de traduction', async () => {
   const { createHostUi } = await import('../ui-host-primitives.js')
   const React = {
     createElement: (type, props) => ({ type, props }),
@@ -97,15 +95,15 @@ test('La modale hôte expose son action de fermeture à la technologie d’assis
   }
   const primitives = { Modal: () => null }
   const native = createHostUi({ React, primitives })
-  const french = createHostUi({ React, primitives, localize: (_zh, fr) => fr })
-  assert.equal(native.Modal({ open: true }).props.closeLabel, '关闭')
-  assert.equal(french.Modal({ open: true }).props.closeLabel, 'Fermer')
+  const legacy = createHostUi({ React, primitives, localize: () => 'Ignoré' })
+  assert.equal(native.Modal({ open: true }).props.closeLabel, 'Fermer')
+  assert.equal(legacy.Modal({ open: true }).props.closeLabel, 'Fermer')
 })
 
-test('Le formulaire affiche le marqueur configuré pour le forge sans traduire le marqueur lui-même', () => {
+test('Le formulaire affiche le marqueur configuré pour la forge sans traduire le marqueur lui-même', () => {
   const client = loadClient()
   const main = client.registrations.find((entry) => entry.opts.name === 'main')
-  const labels = { github: 'suivi:traité', gitlab: 'groupe::terminé', gitee: '标记' }
+  const labels = { github: 'suivi:traité', gitlab: 'groupe::terminé', gitee: 'gitee:validé' }
   const body = { locale: 'fr-FR', watchers: [], defaults: {}, defaultAckLabels: labels }
   for (const [repo, expected] of [['acme/demo', labels.github], ['gitlab:groupe/sous-groupe/demo', labels.gitlab],
     ['https://gitlab.com/groupe/demo', labels.gitlab], ['gitee:acme/demo', labels.gitee]]) {
@@ -145,7 +143,7 @@ test('#148 : l’erreur d’identifiants guide vers les réglages ou gh auth log
   assert.ok(text.includes('Vérifier maintenant'), 'il faut indiquer la nouvelle vérification')
 
   // Jeton du panneau configuré : l'aide dit de le remplacer, pas de reconnecter gh.
-  const tokenText = textNodes(renderWith({ token: 'configured' }, { lastError: 'GitHub API 请求: 401（Bad credentials）' })).join(' | ')
+  const tokenText = textNodes(renderWith({ token: 'configured' }, { lastError: 'API GitHub : 401 (Bad credentials)' })).join(' | ')
   assert.ok(tokenText.includes('remplacez'), 'un jeton configuré doit être remplacé')
   assert.ok(!tokenText.includes('gh auth login'), 'une erreur de jeton du panneau ne doit pas pointer gh auth login')
 

@@ -18,7 +18,7 @@ import {
 test('Écriture du dépôt : owner/name, préfixe gitee:, URL Gitee — tous reconnus', () => {
   assert.equal(parseRepoSpec('a/b').provider, 'github')
   assert.equal(parseRepoSpec('gitee:a/b').provider, 'gitee')
-  assert.equal(parseRepoSpec('gitee：a/b').repo, 'a/b', 'Le colon pleine largeur doit aussi être reconnu (les claviers chinois rendent cela très fréquent)')
+  assert.equal(parseRepoSpec('gitee\uff1aa/b').repo, 'a/b', 'Reconnaître aussi le deux-points pleine largeur des configurations historiques')
   assert.equal(parseRepoSpec('https://gitee.com/Ghandi/workbuddy-pro').repo, 'Ghandi/workbuddy-pro')
   assert.equal(parseRepoSpec('https://gitee.com/Ghandi/workbuddy-pro.git').provider, 'gitee')
   assert.equal(parseRepoSpec('https://github.com/x/y/issues/3').repo, 'x/y', 'Une URL avec queue ne garde que les deux premiers segments')
@@ -36,7 +36,7 @@ test('Normalisation de l’état Gitee : rejected compte comme fermé, progressi
 
 test('Une issue/PR Gitee est normalisée dans la forme attendue en aval', () => {
   const issue = normalizeGiteeItem({
-    number: 7, title: '报告', state: 'progressing',
+    number: 7, title: 'Rapport', state: 'progressing',
     user: { login: 'ysl289' }, assignee: { login: 'MYCF711' },
     labels: [{ name: 'bug' }, 'ui'], html_url: 'https://gitee.com/a/b/issues/7',
     updated_at: '2026-11-04T10:00:00Z',
@@ -100,11 +100,11 @@ test('Poser un label : POST vers issues/{n}/labels, le body est un tableau nu de
     captured = { url, init }
     return { ok: true, status: 200, text: async () => '{}' }
   }
-  const res = await addGiteeLabel({ repo: 'a/b', token: 't', number: 5, label: '主理鱼:已处理', fetchImpl })
+  const res = await addGiteeLabel({ repo: 'a/b', token: 't', number: 5, label: 'SuperAgent:traité', fetchImpl })
   assert.equal(res.ok, true)
   assert.ok(captured.url.endsWith('/repos/a/b/issues/5/labels'))
   assert.equal(captured.init.method, 'POST')
-  assert.deepEqual(JSON.parse(captured.init.body), ['主理鱼:已处理'])
+  assert.deepEqual(JSON.parse(captured.init.body), ['SuperAgent:traité'])
   assert.equal(captured.init.headers.authorization, 'token t')
 })
 
@@ -127,7 +127,7 @@ test('Limite : validation serveur reproduite d’après le swagger Gitee — anc
   // Texte de la spécification (Gitee OpenAPI 5.4.93, `GET https://gitee.com/api/v5/swagger_doc`) :
   //   POST /v5/repos/{owner}/{repo}/issues/{number}/labels
   //   body: { in: body, name: body, type: 'array', items: { type: 'string' }, required: true,
-  //           description: '标签名数组，如: ["feat", "bug"]' }
+  //           description: 'Liste d’étiquettes, par exemple ["feat", "bug"]' }
   //   consumes: ['application/json'], responses: ['201'], le paramètre number est de type string
   //
   // Ici, un faux serveur « semblable à Gitee » d’après cette spécification : tableau nu de chaînes → 201 ;
@@ -147,13 +147,13 @@ test('Limite : validation serveur reproduite d’après le swagger Gitee — anc
     const r = giteeLike(init.body)
     return { ok: r.ok, status: r.status, text: async () => r.text }
   }
-  const res = await addGiteeLabel({ repo: 'o/r', token: 't', number: 'IKSQJH', label: '主理鱼:已处理', fetchImpl })
+  const res = await addGiteeLabel({ repo: 'o/r', token: 't', number: 'IKSQJH', label: 'SuperAgent:traité', fetchImpl })
   assert.equal(res.ok, true, 'La forme de la spécification doit être acceptée')
   assert.equal(res.status, 201, 'Le swagger ne déclare que 201 : obtenir 201 prouve que la forme est la bonne')
   assert.ok(captured.url.endsWith('/repos/o/r/issues/IKSQJH/labels'), 'Les numéros en chaîne (type IKSQJH) doivent entrer dans l’URL tels quels, sans conversion Number')
   assert.equal(captured.init.headers['content-type'], 'application/json; charset=utf-8', 'Gitee ne consomme que application/json')
   // Contre-exemple inverse : la forme 0.10.6 (encapsulée dans labels) doit renvoyer 400 sur le même faux serveur — c’est la raison pour laquelle l’acquittement restait bloqué en phase:label
-  const legacy = giteeLike(JSON.stringify({ labels: ['主理鱼:已处理'] }))
+  const legacy = giteeLike(JSON.stringify({ labels: ['SuperAgent:traité'] }))
   assert.equal(legacy.ok, false)
   assert.equal(legacy.status, 400)
   assert.equal(legacy.text, '{"message":"Problems parsing JSON"}')
@@ -167,7 +167,7 @@ test('Limite : les guillemets/antislashs d’un tableau à label unique ne doive
     seen.push({ url, body: JSON.parse(init.body) })
     return { ok: true, status: 201, text: async () => '[]' }
   }
-  const label = '主理鱼:"已处理"\\'
+  const label = 'SuperAgent:"traité"\\'
   const res = await addGiteeLabel({ repo: 'o/r', token: 't', number: 14, label, fetchImpl })
   assert.equal(res.ok, true)
   assert.equal(seen.length, 1, 'Un seul appel n’émet qu’une seule requête')
@@ -249,9 +249,9 @@ test('Avant de poser un label, s’assurer qu’il existe : existant → GET seu
   const calls = []
   const exists = async (url, init) => {
     calls.push(((init && init.method) || 'GET') + ' ' + url.split('/labels')[0].split('/').pop())
-    return { ok: true, status: 200, text: async () => JSON.stringify([{ name: '主理鱼-已处理' }, { name: 'bug' }]) }
+    return { ok: true, status: 200, text: async () => JSON.stringify([{ name: 'SuperAgent-traite' }, { name: 'bug' }]) }
   }
-  const a = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: '主理鱼-已处理', fetchImpl: exists })
+  const a = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: 'SuperAgent-traite', fetchImpl: exists })
   assert.deepEqual(a, { ok: true, created: false, reason: 'already-exists' })
   assert.deepEqual(calls, ['GET r'], 'S’il existe déjà, aucun POST ne devrait être émis')
 
@@ -260,13 +260,13 @@ test('Avant de poser un label, s’assurer qu’il existe : existant → GET seu
     calls.push((init && init.method) || 'GET')
     return { ok: true, status: 201, text: async () => '{}' }
   }
-  const b = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: '主理鱼-已处理', fetchImpl: missing })
+  const b = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: 'SuperAgent-traite', fetchImpl: missing })
   assert.deepEqual(b, { ok: true, created: true, reason: 'created' })
   assert.deepEqual(calls, ['GET', 'POST'], 'S’il n’existe pas, vérifier puis créer')
 
   // Même quand la création échoue, pas de throw : l’appelant doit pouvoir continuer et remonter la raison
   const denied = async () => ({ ok: false, status: 403, text: async () => 'no permission' })
-  const c = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: '主理鱼-已处理', fetchImpl: denied })
+  const c = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: 'SuperAgent-traite', fetchImpl: denied })
   assert.equal(c.ok, false)
   assert.equal(c.status, 403)
 })
@@ -279,23 +279,23 @@ test('Un nom de label vide est refusé d’emblée (ne pas créer un label au no
 
 test('Règles de nom de label Gitee : le simple colon est illégal (le label d’acquittement par défaut passe au trait d’union)', () => {
   const { isValidGiteeLabel, suggestGiteeLabel, DEFAULT_ACK_LABEL_GITEE } = giteeModule
-  // Mesuré sur le réel : Gitee répond « Name只允许汉字、字母、数字或者…，长度必须在 2 到 20 个字符之间 »
-  assert.equal(isValidGiteeLabel('主理鱼:已处理'), false, 'Le simple colon n’est pas dans l’ensemble autorisé')
-  assert.equal(isValidGiteeLabel('主理鱼-已处理'), true)
+  // Mesuré sur le réel : Gitee répond « La longueur du nom doit être comprise entre 2 et 20 caractères »
+  assert.equal(isValidGiteeLabel('SuperAgent:traité'), false, 'Le simple colon n’est pas dans l’ensemble autorisé')
+  assert.equal(isValidGiteeLabel('SuperAgent-traite'), true)
   assert.equal(isValidGiteeLabel('a'), false, 'Trop court')
   assert.equal(isValidGiteeLabel('a'.repeat(21)), false, 'Trop long')
-  assert.equal(suggestGiteeLabel('主理鱼:已处理'), '主理鱼-已处理', 'Le colon remplacé par un trait d’union')
-  assert.equal(DEFAULT_ACK_LABEL_GITEE, '主理鱼-已处理', 'Le label d’acquittement par défaut de Gitee doit être légal')
+  assert.equal(suggestGiteeLabel('SuperAgent:traité'), 'SuperAgent-traite', 'Le colon remplacé par un trait d’union')
+  assert.equal(DEFAULT_ACK_LABEL_GITEE, 'SuperAgent-traite', 'Le label d’acquittement par défaut de Gitee doit être légal')
 })
 
 test('Liste de labels et détection pour doctor : existant/absent/casse', async () => {
   const { giteeLabels, giteeHasLabel } = giteeModule
-  const f = async (url) => ({ ok: true, status: 200, text: async () => JSON.stringify([{ name: '主理鱼-已处理' }, { name: 'bug' }]) })
+  const f = async (url) => ({ ok: true, status: 200, text: async () => JSON.stringify([{ name: 'SuperAgent-traite' }, { name: 'bug' }]) })
   const res = await giteeLabels({ repo: 'o/r', token: 't', fetchImpl: f })
   assert.equal(res.ok, true)
-  assert.equal(giteeHasLabel(res.data, '主理鱼-已处理'), true)
+  assert.equal(giteeHasLabel(res.data, 'SuperAgent-traite'), true)
   assert.equal(giteeHasLabel(res.data, 'bug'), true)
-  assert.equal(giteeHasLabel(res.data, '主理鱼:已处理'), false, 'Gitee distingue casse/punctuation, comparaison littérale')
+  assert.equal(giteeHasLabel(res.data, 'SuperAgent:traité'), false, 'Gitee distingue casse/punctuation, comparaison littérale')
   assert.equal(giteeHasLabel(null, 'bug'), false, 'Ne doit pas planter quand la liste est introuvable')
   assert.equal(giteeHasLabel(res.data, ''), false)
 })
@@ -323,7 +323,7 @@ test('Quand la liste des labels échoue, aucun POST aveugle (le seul chemin qui 
     if (init && init.method === 'POST') posts += 1
     return { ok: false, status: 403, text: async () => 'rate limit' }
   }
-  const res = await ensureGiteeLabel({ repo: 'o/r', label: '主理鱼-已处理', fetchImpl: f })
+  const res = await ensureGiteeLabel({ repo: 'o/r', label: 'SuperAgent-traite', fetchImpl: f })
   assert.equal(res.ok, false)
   assert.equal(res.reason, 'list-failed')
   assert.equal(posts, 0, 'Quand les labels existants sont illisibles, jamais de POST')
@@ -429,7 +429,7 @@ test('fetchGiteePrComments convertit les id en chaîne en numérique (sinon la c
       ok: true,
       status: 200,
       text: async () => JSON.stringify([
-        { id: '123', user: { login: 'iJetLi' }, created_at: '2026-11-13T10:00:00+08:00', body: '看一下\n第二行' },
+        { id: '123', user: { login: 'iJetLi' }, created_at: '2026-11-13T10:00:00+08:00', body: 'À vérifier\nDeuxième ligne' },
         { id: 456, user: null, created_at: null, body: null },
       ]),
     }
@@ -439,7 +439,7 @@ test('fetchGiteePrComments convertit les id en chaîne en numérique (sinon la c
   assert.deepEqual(out.comments[0], {
     id: 123,
     author: 'iJetLi',
-    body: '看一下\n第二行',
+    body: 'À vérifier\nDeuxième ligne',
     createdAt: '2026-11-13T10:00:00+08:00',
   })
   assert.equal(out.comments[1].id, 456, 'Ce qui est déjà numérique est conservé tel quel')
@@ -645,6 +645,7 @@ test("#104 : plafond atteint sans epuisement confirme -> list-incomplete, aucun 
   const res = await ensureGiteeLabel({ repo: 'o/r', token: 't', label: 'jamais-present', fetchImpl: f })
   assert.equal(res.ok, false)
   assert.equal(res.reason, 'list-incomplete', 'plafond sans epuisement -> list-incomplete')
+  assert.match(res.error, /Liste des étiquettes incomplète après 50 pages\. Aucune étiquette créée\./)
   assert.equal(posts, 0, 'recherche incomplete -> aucun POST (exigence #104)')
 })
 

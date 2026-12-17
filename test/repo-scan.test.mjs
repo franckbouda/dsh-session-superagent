@@ -188,10 +188,10 @@ test('Scan des dépôts sans veille : les restes que j’ai initiés et « d’a
       'Ce que j’ai initié doit tomber dans selfOnly :' + JSON.stringify(json.repoScan.selfOnly))
     // Le texte doit aussi être découpé en sections : la section externe donne des watch_start
     // copiables, la section des restes ne donne que des nombres
-    assert.match(text, /外部待处理 1 个仓库/)
+    assert.match(text, /contributions externes : 1\./)
     assert.match(text, /watch_start repo=acme\/external/)
-    assert.match(text, /自己发起的残留 1 个仓库 \/ 2 条/)
-    assert.doesNotMatch(text.slice(text.indexOf('只有自己发起的残留')), /watch_start repo=acme\/my-leftover/,
+    assert.match(text, /Contributions de votre compte encore ouvertes dans des dépôts sans veille : 2, réparties sur 1 dépôt/)
+    assert.doesNotMatch(text.slice(text.indexOf('Contributions de votre compte encore ouvertes')), /watch_start repo=acme\/my-leftover/,
       'La section des restes ne devrait pas donner de watch_start (ce n’est pas que d’autres attendent que vous)')
   })
 })
@@ -203,10 +203,10 @@ test('Scan des dépôts sans veille : en cas d’échec de l’API, rétrograde 
     const text = String(await doctor.execute({}))
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
     assert.equal(json.repoScan.scanned, false)
-    assert.match(String(json.repoScan.reason), /拉「我有权限的仓库」失败/)
-    assert.match(text, /未挂守扫描：跳过/)
+    assert.match(String(json.repoScan.reason), /Échec de la lecture des dépôts accessibles/)
+    assert.match(text, /Recherche des dépôts sans veille ignorée/)
     // Les sections existantes ne doivent pas disparaître pour autant
-    assert.match(text, /面板接口挂载|还没有挂载记录/)
+    assert.match(text, /routes du panneau|Routes du panneau|aucun chargement/)
   })
   // ② Liste réussie mais GraphQL échoue partout
   await withExec(stubExec({ list: [{ repo: 'acme/x' }], counts: [], graphqlFail: true }), async () => {
@@ -219,7 +219,7 @@ test('Scan des dépôts sans veille : en cas d’échec de l’API, rétrograde 
   await withExec(() => { throw new Error('boom') }, async () => {
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
     assert.equal(json.repoScan.scanned, false)
-    assert.match(String(json.repoScan.reason), /内部错误/)
+    assert.match(String(json.repoScan.reason), /Erreur interne/)
   })
 })
 
@@ -238,7 +238,7 @@ test('Scan des dépôts sans veille : l’échec de la requête d’un seul dép
     assert.deepEqual(scan.external.map((row) => row.repo), ['acme/ok'])
     assert.deepEqual(scan.failed, ['acme/gone'], 'Les dépôts sans données obtenues se comptent séparément :' + JSON.stringify(scan.failed))
     const text = String(await doctor.execute({}))
-    assert.match(text, /1 个仓库查询失败（不影响其它结果）/)
+    assert.match(text, /Échec de la recherche dans 1 dépôt.+Les autres résultats sont disponibles/)
   })
 })
 
@@ -308,8 +308,8 @@ test('Scan des dépôts sans veille : les résultats sont bornés, les suivants 
     const text = String(await doctor.execute({}))
     const json = parseDoctor(await doctor.execute({ format: 'json' }))
     assert.equal(json.repoScan.external.length, 12, 'Le JSON donne le complet (le consommateur décide lui-même comment l’afficher)')
-    assert.match(text, /外部待处理 12 个仓库/)
-    assert.match(text, /另有 2 个仓库也有外部待处理/, 'Le texte ne liste que 10, le reste est résumé')
+    assert.match(text, /contributions externes : 12\./)
+    assert.match(text, /Autres dépôts contenant des contributions externes : 2/, 'Le texte ne liste que 10, le reste est résumé')
     assert.equal((text.match(/watch_start repo=/g) || []).length, 10, 'Donne au plus 10 commandes copiables')
   })
 })
@@ -337,6 +337,6 @@ test('Scan des dépôts sans veille : pour les dépôts suivis uniquement en PR,
     assert.deepEqual(json.repoScan.partial.map((row) => row.repo), ['acme/half'])
     assert.equal(json.repoScan.partial[0].issues, 1)
     const text = String(await doctor.execute({}))
-    assert.match(text, /只挂了 PR 守、issue 没人看：acme\/half/)
+    assert.match(text, /Seules les PR sont suivies dans acme\/half/)
   })
 })

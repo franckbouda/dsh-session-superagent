@@ -1,49 +1,19 @@
-/**
- * 门禁面板（GateSettings）的**异步**渲染桩。
- *
- * 为什么单独造一个：通用 panel-harness 的 `useEffect` 是空实现、hook 槽位也不持久，
- * 量不了「load 在途时切仓库 / 改草稿 / 卸挂载」这类竞态 —— 而那正是 U1 要修的东西。
- * 这里仍执行**真实 client.js**（源码里插一行调试出口暴露 GateSettings），只把
- * React 的最小运行时按语义补全：状态槽持久、effect 按依赖触发、卸载跑 cleanup、
- * setState 真的触发重渲染（而不是只记录调用）。
- *
- * 子组件（Section / Btn / Toggle …）**不展开**：断言只用 GateSettings 自己传下去的
- * props（id / value / onChange / onClick）与直接子字符串，避免这里再造一个 React。
- */
+// Montage asynchrone de GateSettings dans le véritable client.
+// Les emplacements de React persistent entre rendus, les effets suivent les dépendances
+// et les nettoyages permettent de détecter les mises à jour après démontage.
+// Les assertions lisent les propriétés des composants enfants sans les exécuter.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
+const defaults = JSON.parse(readFileSync(new URL('../../packages/dsh-gate/gates/default.json', import.meta.url), 'utf8'))
+const visibleRules = ['secret', 'abs-path'].map(id => defaults.rules.find(rule => rule.id === id))
 const SOURCE = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
 
-/**
- * GET /gates 的响应。每个仓库用不同的 user 层路径和提示词，才能在面板上区分
- * 「现在显示的到底是哪个仓库的数据」。
- */
+// Une consigne différente par dépôt rend visibles les réponses arrivées dans le désordre.
 export function gatePayload(repo, options = {}) {
-  const rules = options.rules || [
-    {
-      id: 'secret',
-      label: '禁止凭证与密钥',
-      description: '回复里不能出现 token、私钥、Authorization 或 password 赋值。',
-      severity: 'error',
-      triggers: ['issue.reply', 'pr.reply', 'merge', 'release'],
-      type: 'regex',
-      pattern: 'ghp_[A-Za-z0-9]{20,}',
-      message: '删掉凭证；需要引用时写 <redacted>。',
-    },
-    {
-      id: 'abs-path',
-      label: '禁止本机绝对路径',
-      description: '不要贴 D: 盘或 /Users/ 这类本机路径。',
-      severity: 'warn',
-      triggers: ['issue.reply', 'pr.reply'],
-      type: 'regex',
-      pattern: '(?<![A-Za-z0-9])[A-Za-z]:[\\\\/]',
-      message: '改成仓库相对路径，或只描述文件位置。',
-    },
-  ]
-  const prompt = options.prompt === undefined ? '仓库 ' + repo + ' 的提示词' : options.prompt
+  const rules = options.rules || structuredClone(visibleRules)
+  const prompt = options.prompt === undefined ? 'Consigne du dépôt ' + repo : options.prompt
   return {
     ok: true,
     repo,
@@ -63,7 +33,7 @@ export function gatePayload(repo, options = {}) {
   }
 }
 
-/** 与 test/client.test.mjs 的 raceResponse 同形，只多一个 JSON 正文出口。 */
+// Simuler une réponse JSON des routes de contrôle.
 export function gateResponse(body, status = 200) {
   return {
     ok: status >= 200 && status < 300,
@@ -80,7 +50,7 @@ export function gateDeferred() {
   return { promise, resolve, reject }
 }
 
-/** 从请求 URL 里取 ?repo= 的值（client.js 会加 /session-superagent 前缀并 encodeURIComponent）。 */
+// Décoder le dépôt dans les requêtes émises par le client.
 export function gateUrlRepo(url) {
   const text = String(url)
   const at = text.indexOf('?')
@@ -99,15 +69,10 @@ const sameDeps = (a, b) => {
   return a.every((value, index) => Object.is(value, b[index]))
 }
 
-/**
- * 挂载 GateSettings。
- *
- * options.fetch：真实 fetch 的替身（测试自己决定什么时候 resolve，才能造乱序）。
- * options.repo：初始仓库 prop（默认 E:/work/demo）。
- */
+// L’appelant contrôle l’ordre des réponses en injectant fetch.
 export function loadGatePanel(options = {}) {
   const needle = "    return {\n      inject: ['slots'],"
-  assert.ok(SOURCE.includes(needle), '找不到 client.js 的返回出口，无法暴露 GateSettings')
+  assert.ok(SOURCE.includes(needle), 'Impossible d’exposer GateSettings dans client.js.')
   const instrumented = SOURCE.replace(needle,
     '    window.__gatePanelInternals = { GateSettings }\n' + needle)
 
@@ -132,7 +97,7 @@ export function loadGatePanel(options = {}) {
     fetch: fetchImpl,
     setInterval: () => 0,
     clearInterval() {},
-    // client.js 里 Toast 之类会排定时器；门禁页用不到，但沙箱里不能缺。
+    // Les notifications du client attendent ces minuteurs.
     setTimeout: () => 1,
     clearTimeout() {},
     queueMicrotask: (fn) => fn(),
@@ -140,9 +105,9 @@ export function loadGatePanel(options = {}) {
   }
   vm.createContext(sandbox)
   vm.runInContext(instrumented, sandbox)
-  assert.ok(mod, '异步门禁桩也必须执行真实 client.js')
+  assert.ok(mod, 'La simulation doit exécuter le fichier client.js.')
 
-  // ── 最小 React 运行时：状态槽持久 + effect 语义 + 卸载 guard ──────────────
+  // Conserver les états et les effets jusqu’au démontage.
   const stateSlots = []
   const refSlots = []
   const effectSlots = []
@@ -159,8 +124,8 @@ export function loadGatePanel(options = {}) {
     const value = typeof next === 'function' ? next(stateSlots[index]) : next
     if (Object.is(value, stateSlots[index])) return
     if (!mounted) {
-      // 真实 React 会警告「卸载后 setState 不生效」；门禁页应当靠 alive/seq 自己拦住。
-      violations.push('卸载后仍然调用了第 ' + index + ' 个状态的 setter')
+      // Le composant doit écarter lui-même les réponses après démontage.
+      violations.push('Mise à jour de l’état ' + index + ' après démontage.')
       return
     }
     stateSlots[index] = value
@@ -209,11 +174,10 @@ export function loadGatePanel(options = {}) {
     throw new Error('unexpected require: ' + name)
   }).apply(ctx)
   const internals = sandbox.window.__gatePanelInternals
-  assert.ok(internals && typeof internals.GateSettings === 'function', '调试出口里没有 GateSettings')
+  assert.ok(internals && typeof internals.GateSettings === 'function', 'Le composant GateSettings reste inaccessible.')
 
   let props = { repo: options.repo || 'E:/work/demo', notify: options.notify || (() => {}) }
-  // StrictMode（开发态）双挂载：首轮 effect 跑完立刻 cleanup，再原样重跑一遍。
-  // 只影响挂载，之后与普通模式一致。
+  // En mode strict, exécuter le cycle initial montage, nettoyage, remontage.
   let strictEffects = Boolean(options.strictEffects)
 
   const runEffects = () => {
@@ -226,7 +190,7 @@ export function loadGatePanel(options = {}) {
     }
   }
 
-  /** 跑到没有新的 setState 为止（React 的 render → effect → 可能再 render）。 */
+  // Effectuer les rendus et leurs effets jusqu’à stabilisation.
   const flush = () => {
     if (!mounted) return
     let guard = 0
@@ -240,15 +204,14 @@ export function loadGatePanel(options = {}) {
       runEffects()
       if (strictEffects) {
         strictEffects = false
-        // mount → cleanup → mount：cleanup 必须能被随后的 effect 重跑复位，
-        // 否则 alive 之类的 ref 会永远停在 false（真实 React StrictMode 的坑）。
+        // Le second montage doit restaurer les références nettoyées par le premier.
         for (const slot of effectSlots) {
           if (slot && typeof slot.cleanup === 'function') slot.cleanup()
         }
         effectSlots.length = 0
         runEffects()
       }
-      if (++guard > 50) throw new Error('门禁桩渲染没有收敛（effect 里在无限 setState？）')
+      if (++guard > 50) throw new Error('Le rendu du panneau des contrôles ne converge pas.')
     } while (pending)
   }
 
@@ -256,14 +219,14 @@ export function loadGatePanel(options = {}) {
   const text = () => nodes().filter((node) => typeof node.text === 'string').map((node) => node.text).join(' | ')
   const control = (id) => {
     const found = nodes().find((node) => node.props && node.props.id === id)
-    assert.ok(found, '找不到控件：' + id)
+    assert.ok(found, 'Contrôle introuvable : ' + id)
     return found
   }
   const button = (label) => {
-    // 子组件（Btn / SegmentedControl …）不展开，所以这里按「带 onClick 且直接子串匹配」找。
+    // Repérer les boutons par leur texte et leur gestionnaire de clic.
     const found = nodes().find((node) => node.props && typeof node.props.onClick === 'function'
       && (node.props.children || []).includes(label))
-    assert.ok(found, '找不到按钮：' + label)
+    assert.ok(found, 'Bouton introuvable : ' + label)
     return found
   }
 
@@ -274,15 +237,15 @@ export function loadGatePanel(options = {}) {
     text,
     control,
     button,
-    /** 当前 12 个状态槽（诊断用；断言仍以渲染结果为主）。 */
+    // Les emplacements servent uniquement au diagnostic.
     values: () => stateSlots.slice(0, 12),
-    /** 把仓库 prop 换掉并重渲染（模拟 /state 后到或 watcher 换仓库）。 */
+    // Changer la propriété indiquant le dépôt, comme après une nouvelle lecture de l’état.
     setRepo(next) {
       props = { ...props, repo: next }
       flush()
     },
     flush,
-    /** 排空异步链：先 flush 渲染，再让微任务/下一轮 timers 跑完，再 flush。 */
+    // Laisser finir les microtâches et les minuteurs avant le dernier rendu.
     async settle(rounds = 6) {
       for (let i = 0; i < rounds; i += 1) {
         flush()
@@ -301,7 +264,7 @@ export function loadGatePanel(options = {}) {
   }
 }
 
-/** 只走 props.children 的展开：不调用子组件（它们可能自己用 hook）。 */
+// Parcourir les enfants sans exécuter leurs propres hooks.
 function walkRaw(node, out = []) {
   if (node === null || node === undefined || node === false) return out
   if (typeof node === 'string' || typeof node === 'number') {

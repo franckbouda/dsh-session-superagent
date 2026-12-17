@@ -1,10 +1,5 @@
-// Audit the distributable archive, including the French gate bundled in the plugin.
-//
-// 抽成独立脚本的原因：preflight 要它、注入验证也要它 ——
-// 之前注入验证为了跑这一项得跑整套 preflight（多花 30 秒），
-// 而"注入验证要快"是它能不能被经常跑的前提。
-//
-// 用法：node scripts/audit-pack.mjs
+// Contrôler l’archive destinée à la distribution, y compris le module français de validation fourni avec le
+// plugin. Le preflight et les essais d’injection peuvent lancer ce contrôle indépendamment.
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -14,25 +9,25 @@ import { findBrokenLinks } from './pack-links.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-// **先拿锁再跑 npm pack**：反过来的话，别人正在改 package.json 时读到的是半成品，
-// 锁等再久也不会重跑 —— 于是假红（文件早还原了，检查还报缺文件）。审核 M1 实测过。
+// Prendre le verrou avant npm pack. Une lecture concurrente de package.json lors d’une injection pourrait rendre
+// l’archive incomplète même après restauration du manifeste.
 let releaseGate = () => {}
 try {
   releaseGate = acquireGate('mutate', { timeoutMs: 180000 })
 } catch (error) {
-  // 只读检查不该因为「别人正在跑门禁」而变红：明确说跳过，并给出是谁占着
+  // Un autre contrôle occupe le verrou. Expliquer pourquoi l’audit est reporté.
   if (error && error.code === 'GATE_BUSY') {
-    // 审核 M6：以前 exit 0 → preflight 的 record(..., res.status === 0) 记成 PASS，
-    // 「全部通过（N 项检查）」里含一项**根本没跑**的检查。独立退出码 3 = 跳过（不是通过）。
-    console.log('SKIP npm pack 内容  另一个门禁正在跑（pid ' + (error.owner && error.owner.pid) + '），本次跳过')
+    // Le code 3 indique au preflight que le contrôle a été ignoré. Une réussite ne doit compter que les audits
+    // réellement exécutés.
+    console.log('SKIP Un contrôle du paquet est déjà actif (PID ' + (error.owner && error.owner.pid) + ').')
     process.exit(3)
   }
   throw error
 }
-process.on('exit', () => { try { releaseGate() } catch { /* 尽力而为 */ } })
+process.on('exit', () => { try { releaseGate() } catch { /* Poursuivre les autres opérations de nettoyage. */ } })
 
-// Prefer pnpm for a pnpm node_modules layout. npm and recent pnpm report each
-// file as a separate JSON path, preserving Unicode, whitespace and nested paths.
+// Utiliser pnpm en priorité pour respecter son arborescence de dépendances. Les chemins JSON de npm et des
+// versions récentes de pnpm conservent les caractères Unicode, les espaces et les sous-répertoires.
 const packOptions = { cwd: ROOT, encoding: 'utf8', shell: process.platform === 'win32' }
 const packArgs = ['pack', '--dry-run', '--json']
 const hasPnpm = spawnSync('pnpm', ['--version'], packOptions).status === 0
@@ -43,8 +38,14 @@ if (hasPnpm && packed.status !== 0 && /(?:unknown|unexpected|unsupported).*(?:--
   packed = spawnSync(manager, packArgs, packOptions)
 }
 
+// Seules ces deux commandes documentées font partie de la livraison.
+const commands = new Set(['scripts/migrer-etat.mjs', 'scripts/webhooks.mjs'])
 const required = [
+  ...commands,
   'lib/index.js', 'lib/watch.js', 'lib/gh-format.js', 'lib/gitee.js', 'lib/redact.js', 'lib/body.js',
+  'lib/gitlab.js', 'lib/gitlab-actions.js', 'lib/repository-rules.js', 'lib/repository-events.js',
+  'lib/repository-webhooks.js', 'lib/rooms/skill-pack.js',
+  'skills/dsh-session-superagent-github/SKILL.md', 'skills/dsh-session-superagent-github/SKILL.en.md',
   'client.js', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE',
   'CHANGELOG.md', 'bin/check.mjs', 'assets/icon-180.png', 'UPDATING.md', 'CHECKLIST.md',
   'MAINTENANCE.md', 'docs/README.fr.md', 'docs/contrat-json.fr.md',
@@ -53,12 +54,12 @@ const required = [
   'docs/kb/README.md', 'docs/design-system.fr.md',
 ]
 
-// The dependency runs inside the installed plugin. Its 11 distributable files
-// are both required and the only permitted paths under any node_modules tree.
+// Le module de contrôle français est embarqué dans le plugin installé.
+// Chacun de ses fichiers est obligatoire. Tout autre chemin sous node_modules est refusé.
 const bundledGate = new Set([
   'package.json', 'LICENSE', 'README.md', 'README.fr.md', 'bin/gate.mjs',
   'gates/default.json', 'lib/index.js', 'lib/config-lock.js', 'lib/display-fr.js',
-  'lib/redact.js', 'lib/semantic.js',
+  'lib/redact.js', 'lib/semantic.js', 'lib/imported.js',
 ].map((name) => 'node_modules/@mycf711/dsh-gate/' + name))
 
 try {
@@ -72,6 +73,9 @@ try {
   const missing = [...required, ...bundledGate].filter((name) => !files.has(name))
   const excluded = [...files].filter((name) => {
     if (name.split('/').includes('node_modules')) return !bundledGate.has(name)
+    // Une seconde copie peut devenir un lien physique que pnpm ne rétablit pas.
+    if (name.startsWith('packages/dsh-gate/')) return true
+    if (commands.has(name)) return false
     return /(?:^|\/)(?:test|tests|__tests__|fixtures|coverage|release|scripts)\//.test(name)
       || /\.tmp-|(?:^|\/)preview-panel\.html$|\.(?:test|spec)\.[cm]?[jt]sx?$|\.tgz$/.test(name)
   })
@@ -91,8 +95,8 @@ try {
   if (brokenLinks.length) {
     throw new Error('liens relatifs cassés (' + brokenLinks.length + ') : ' + brokenLinks.slice(0, 3).map((b) => b.file + ' → ' + b.target).join('; '))
   }
-  console.log('PASS npm pack 内容  ' + files.size + ' 个文件')
+  console.log('PASS Contenu npm, ' + files.size + ' fichiers')
 } catch (error) {
-  console.log('FAIL npm pack 内容  ' + error.message)
+  console.log('FAIL Contenu npm, ' + error.message)
   process.exitCode = 1
 }

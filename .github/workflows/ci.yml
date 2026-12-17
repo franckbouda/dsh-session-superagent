@@ -12,7 +12,7 @@ on:
 # Top-level read-only: elevate privileges only when a job needs write access (default permissions might be write, which is the most common over-privilege)
 permissions:
   contents: read
-  # 贡献归属门禁只读 PR / commits / issue 评论，不写 PR、标签或仓库内容。
+  # La vérification des attributions consulte uniquement les contributions et commentaires.
   pull-requests: read
 
 # Directly cancel old runs on the same branch: saves runners and prevents 'old results from overwriting new results'
@@ -41,6 +41,9 @@ jobs:
       # engines revert to using the official node-semver; CI cannot assume the repository comes with node_modules.
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Contrôler les caractères Han du dépôt et du paquet npm
+        run: node scripts/controle-francais.mjs --pack --strict
 
       # PR branch skips "maintaining consistency": the version number has been bumped, but the tag will only be created after the merge, so this will inevitably show red.
       # This is now handled by the step below, which runs only when pushing to main.

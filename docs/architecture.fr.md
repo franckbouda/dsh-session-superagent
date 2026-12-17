@@ -33,6 +33,12 @@ Ces onze étapes décrivent les décisions prises à chaque période `intervalSe
 10. **Préparer l’exécution isolée si elle est demandée.** Créer le worktree et insérer son chemin dans le message.
 11. **Remettre le message à l’agent.** `Agent.followup()` reçoit la liste des éléments, le chemin du worktree éventuel, l’objectif de la veille et les critères de fin. Après un accusé positif, le module de livraison valide uniquement les éléments effectivement énumérés dans le corps du message (`listed`). Les autres (`rest`) restent candidats. Les champs de compatibilité v1 gardent leur ancienne représentation. La v2 décide de la nouveauté à partir de chaque élément, sans curseur global. En cas d’échec ou d’occupation, la valeur `delivered` reste inchangée et le plugin applique `bumpFailure` ou remet le travail en file.
 
+### Pagination et interruption de la veille de tickets
+
+Chaque cycle lit au plus trois pages GitHub de 100 éléments ou dix pages GitLab de 20 éléments. Si la forge indique une suite, une tranche entièrement traitée enregistre sa prochaine page dans `issueScan`, avec la source et la date de départ du parcours. Seules les références de versions observées ou livrées progressent. L’état ne contient aucune copie des pages brutes. Une page en panne, un quota, une session indisponible ou des commentaires illisibles entraînent une nouvelle lecture de la tranche concernée. Les lectures simultanées des notes GitLab sont limitées à quatre.
+
+GitLab reprend depuis `lastConsumedAt` moins trente minutes. Cette date ne progresse qu’après la dernière tranche et reprend l’heure de début du parcours. Sans référence ou en mode commentaires seuls, la lecture est intégrale. Sur GitHub, une réponse de plusieurs pages invalide l’ETag de première page. Ces parcours par numéro de page décrivent l’état visible sur la forge. Ils ne constituent pas une photographie atomique et ne garantissent pas la détection des modifications annulées ou des suppressions intervenues entre deux lectures.
+
 ## Suivi des réponses à une PR avec watch_pr_start
 
 1. **Rechercher les contributions ouvertes de l’utilisateur** dans le dépôt de destination. L’implémentation historique utilise GitHub GraphQL Search ou l’API REST de Gitee. Le fork gère aussi les merge requests avec l’API REST GitLab.

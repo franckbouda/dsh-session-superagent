@@ -23,7 +23,7 @@ import {
 // Forme réelle (gitlab-com/www-gitlab-com issue 35366, mesurée le 2026-12-07)
 const gitlabIssue = (over = {}) => ({
   id: 177956629, iid: 35366, project_id: 5,
-  title: 'Add GitLab connector', description: '正文内容',
+  title: 'Add GitLab connector', description: 'Contenu du ticket',
   state: 'opened',
   created_at: '2025-12-01T14:53:17.410Z', updated_at: '2026-12-07T19:48:32.616Z',
   labels: ['automation:ml', 'type::maintenance'],
@@ -62,7 +62,7 @@ test('Une issue GitLab est normalisée dans la forme que lisent les consommateur
   const issue = normalizeGitlabItem(gitlabIssue())
   assert.equal(issue.number, '35366', 'iid est le numéro visible par les humains, uniformisé en chaîne')
   assert.equal(issue.title, 'Add GitLab connector')
-  assert.equal(issue.body, '正文内容', 'description → body (GitLab n’a pas de champ body)')
+  assert.equal(issue.body, 'Contenu du ticket', 'description → body (GitLab n’a pas de champ body)')
   assert.equal(issue.state, 'open')
   assert.equal(issue.state_reason, null, 'GitLab n’a pas de state_reason')
   assert.equal(issue.user.login, 'dbiryukov', 'author.username → user.login (GitLab n’a pas de champ user)')
@@ -324,11 +324,11 @@ test('Liste de commentaires : forme interne {id, body, user.login, created_at}, 
 
 test('Écrire un commentaire : POST /issues/:iid/notes, paramètre body ; le token va dans l’en-tête private-token, sans token l’en-tête n’est pas envoyé', async () => {
   let captured = null
-  const res = await addGitlabComment({ repo: 'o/r', token: 'glpat-x', number: '35366', body: '已处理', fetchImpl: async (url, init) => { captured = { url, init }; return created201() } })
+  const res = await addGitlabComment({ repo: 'o/r', token: 'glpat-x', number: '35366', body: 'Traité', fetchImpl: async (url, init) => { captured = { url, init }; return created201() } })
   assert.equal(res.ok, true)
   assert.ok(captured.url.endsWith('/projects/o%2Fr/issues/35366/notes'), captured.url)
   assert.equal(captured.init.method, 'POST')
-  assert.deepEqual(JSON.parse(captured.init.body), { body: '已处理' })
+  assert.deepEqual(JSON.parse(captured.init.body), { body: 'Traité' })
   assert.equal(captured.init.headers['private-token'], 'glpat-x')
   let captured2 = null
   await addGitlabComment({ repo: 'o/r', number: 1, body: 'x', fetchImpl: async (url, init) => { captured2 = init; return created201() } })
@@ -337,14 +337,14 @@ test('Écrire un commentaire : POST /issues/:iid/notes, paramètre body ; le tok
 
 test('Poser un label : PUT /issues/:iid, body { add_labels: name } (ajout incrémental ; la clé labels n’est jamais envoyée — c’est un remplacement total) (#26)', async () => {
   let captured = null
-  const res = await addGitlabLabel({ repo: 'o/r', token: 't', number: 7, label: '  主理鱼:已处理  ', fetchImpl: async (url, init) => { captured = { url, init }; return created201() } })
+  const res = await addGitlabLabel({ repo: 'o/r', token: 't', number: 7, label: '  SuperAgent:traité  ', fetchImpl: async (url, init) => { captured = { url, init }; return created201() } })
   assert.equal(res.ok, true)
   // #26 : GitLab n’a pas de route POST .../issues/:iid/labels (404) — la route incrémentale documentée est
   // PUT /projects/:id/issues/:issue_iid + add_labels. Le chemin n’a pas de suffixe /labels.
   assert.ok(captured.url.endsWith('/projects/o%2Fr/issues/7'), 'Le chemin PUT s’arrête à l’issue (sans /labels) : ' + captured.url)
   assert.equal(captured.init.method, 'PUT')
   const body = JSON.parse(captured.init.body)
-  assert.deepEqual(body, { add_labels: '主理鱼:已处理' }, 'add_labels = chaîne, nom de label trimé')
+  assert.deepEqual(body, { add_labels: 'SuperAgent:traité' }, 'add_labels = chaîne, nom de label trimé')
   assert.equal('labels' in body, false, 'La clé labels est un remplacement total en PUT : elle efface les labels existants, interdite')
   // Erreurs API (403/404) → {ok:false} structuré, pas de throw
   const forbidden = await addGitlabLabel({ repo: 'o/r', number: 7, label: 'x', fetchImpl: async () => errRes(403, '403 Forbidden') })
@@ -399,9 +399,9 @@ test('ensureGitlabLabel : déjà existant → pas de POST ; échec de liste → 
   const posts1 = []
   const f1 = async (url, init) => {
     if (init && init.method === 'POST') posts1.push(url)
-    return okRes([{ name: '主理鱼:已处理', color: '#ededed' }])
+    return okRes([{ name: 'SuperAgent:traité', color: '#ededed' }])
   }
-  const r1 = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl: f1 })
+  const r1 = await ensureGitlabLabel({ repo: 'o/r', label: 'SuperAgent:traité', fetchImpl: f1 })
   assert.equal(r1.ok, true)
   assert.equal(r1.created, false)
   assert.equal(r1.reason, 'already-exists')
@@ -412,7 +412,7 @@ test('ensureGitlabLabel : déjà existant → pas de POST ; échec de liste → 
     if (init && init.method === 'POST') posts2.push(url)
     return errRes(401)
   }
-  const r2 = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl: f2 })
+  const r2 = await ensureGitlabLabel({ repo: 'o/r', label: 'SuperAgent:traité', fetchImpl: f2 })
   assert.equal(r2.ok, false)
   assert.equal(r2.reason, 'list-failed', 'Labels existants introuvables : signalé honnêtement, aucun POST aveugle')
   assert.equal(posts2.length, 0, 'G6 : quand la liste échoue, jamais de POST aveugle (équivaudrait à créer des labels en double dans le dépôt d’autrui)')
@@ -423,17 +423,17 @@ test('ensureGitlabLabel : déjà existant → pas de POST ; échec de liste → 
     if (init && init.method === 'POST') return created201()
     return okRes([{ name: 'other', color: '#ffffff' }])
   }
-  const r3 = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl: f3 })
+  const r3 = await ensureGitlabLabel({ repo: 'o/r', label: 'SuperAgent:traité', fetchImpl: f3 })
   assert.equal(r3.ok, true)
   assert.equal(r3.created, true)
   const post = seen3.find((s) => s.init && s.init.method === 'POST')
   assert.ok(post, 'Un POST est attendu')
   assert.ok(post.url.endsWith('/projects/o%2Fr/labels'), post.url)
-  assert.deepEqual(JSON.parse(post.init.body), { name: '主理鱼:已处理', color: '#ededed' }, 'GitLab exige color en hexadécimal avec #')
+  assert.deepEqual(JSON.parse(post.init.body), { name: 'SuperAgent:traité', color: '#ededed' }, 'GitLab exige color en hexadécimal avec #')
 
   const r4 = await ensureGitlabLabel({ repo: 'o/r', label: '   ', fetchImpl: async () => okRes([]) })
   assert.equal(r4.ok, false)
-  assert.equal(r4.error, 'label is required', 'Label uniquement composé d’espaces → label manquant (même critère que Gitee, avant la branche invalid-name)')
+  assert.equal(r4.error, 'Indiquez le nom de l’étiquette.', 'Label uniquement composé d’espaces → label manquant (même critère que Gitee, avant la branche invalid-name)')
 
   const r5 = await ensureGitlabLabel({ repo: 'o/r', label: 'bad\u0001name', fetchImpl: async () => okRes([]) })
   assert.equal(r5.ok, false)
@@ -455,9 +455,9 @@ test('#37 régression : label en page 6 — pagination jusqu’à épuisement co
     const page = Number(new URL(url).searchParams.get('page'))
     pages.push(page)
     if (page < 6) return okRes(fillerLabels(page), { 'x-next-page': String(page + 1) })
-    return okRes([{ name: '主理鱼:已处理', color: '#ededed' }], { 'x-next-page': '' })
+    return okRes([{ name: 'SuperAgent:traité', color: '#ededed' }], { 'x-next-page': '' })
   }
-  const res = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  const res = await ensureGitlabLabel({ repo: 'o/r', label: 'SuperAgent:traité', fetchImpl })
   assert.equal(res.ok, true)
   assert.equal(res.created, false)
   assert.equal(res.reason, 'already-exists', 'label page 6 : trouvé après pagination, sans POST aveugle (ancien plafond 5 pages → POST → 409 → create-failed)')
@@ -473,7 +473,7 @@ test('#37 garde : 403 en cours de pagination → list-failed, jamais de POST ave
     if (page === 1) return okRes(fillerLabels(1), { 'x-next-page': '2' })
     return errRes(403, '403 Forbidden')
   }
-  const res = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  const res = await ensureGitlabLabel({ repo: 'o/r', label: 'SuperAgent:traité', fetchImpl })
   assert.equal(res.ok, false)
   assert.equal(res.reason, 'list-failed')
   assert.equal(res.status, 403)
@@ -486,11 +486,11 @@ test('#37 régression : 409 à la création → {ok:true, created:false, reason:
     if (init && init.method === 'POST') { posts += 1; return errRes(409, '{"message":"Label already exists"}') }
     return okRes([], {})
   }
-  const first = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  const first = await ensureGitlabLabel({ repo: 'o/r', label: 'SuperAgent:traité', fetchImpl })
   assert.equal(first.ok, true, '409 = la label existe déjà (course entre GET et POST) : succès idempotent, pas create-failed')
   assert.equal(first.created, false)
   assert.equal(first.reason, 'already-exists')
-  const second = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  const second = await ensureGitlabLabel({ repo: 'o/r', label: 'SuperAgent:traité', fetchImpl })
   assert.equal(second.ok, true)
   assert.equal(second.reason, 'already-exists', 'second appel : même idempotence')
   assert.equal(posts, 2, 'un POST par appel, chacun mappé sur already-exists')
@@ -504,9 +504,10 @@ test('#37 régression : plafond de pagination sans épuisement confirmé → lis
     gets += 1
     return okRes(fillerLabels(gets), { 'x-next-page': String(gets + 1) })
   }
-  const res = await ensureGitlabLabel({ repo: 'o/r', label: '主理鱼:已处理', fetchImpl })
+  const res = await ensureGitlabLabel({ repo: 'o/r', label: 'SuperAgent:traité', fetchImpl })
   assert.equal(res.ok, false)
   assert.equal(res.reason, 'list-incomplete', 'plafond atteint sans épuisement confirmé → signaler au lieu de POSTer aveuglement')
+  assert.match(res.error, /Liste des étiquettes incomplète après 50 pages\. Aucune étiquette créée\./)
   assert.equal(posts.length, 0, 'jamais de POST aveugle quand la lecture est incomplète')
   assert.equal(gets, 50, 'plafond = 50 pages (5000 labels)')
 })
@@ -516,12 +517,12 @@ test('#37 : gitlabLabels (diagnostic) pagine jusqu’à l’épuisement et expos
   const fetchImpl = async (url) => {
     const page = Number(new URL(url).searchParams.get('page'))
     if (page < 3) return okRes(fillerLabels(page), { 'x-next-page': String(page + 1) })
-    return okRes([{ name: '主理鱼:已处理' }], { 'x-next-page': '' })
+    return okRes([{ name: 'SuperAgent:traité' }], { 'x-next-page': '' })
   }
   const res = await gitlabLabels({ repo: 'o/r', fetchImpl })
   assert.equal(res.ok, true)
   assert.equal(res.data.length, 201, '3 pages : 100 + 100 + 1')
-  assert.ok(gitlabHasLabel(res.data, '主理鱼:已处理'), 'label page 3 : trouvé par le diagnostic (l’ancien code lisait 1 seule page)')
+  assert.ok(gitlabHasLabel(res.data, 'SuperAgent:traité'), 'label page 3 : trouvé par le diagnostic (l’ancien code lisait 1 seule page)')
   assert.equal(res.truncated, false)
 
   // ② Plafond sans épuisement → truncated:true explicite (honnêteté du diagnostic)
@@ -539,8 +540,8 @@ test('#37 : gitlabLabels (diagnostic) pagine jusqu’à l’épuisement et expos
 })
 
 test('Règles de nom de label : GitLab n’a pas de liste blanche à la Gitee — simple colon et espaces légaux (par contraste), vides/caractères de contrôle illégaux', () => {
-  assert.equal(DEFAULT_ACK_LABEL_GITLAB, '主理鱼:已处理', 'GitLab autorise le simple colon : le label par défaut est le même que GitHub (Gitee exige la variante avec trait d’union)')
-  assert.equal(isValidGitlabLabel('主理鱼:已处理'), true)
+  assert.equal(DEFAULT_ACK_LABEL_GITLAB, 'SuperAgent:traité', 'GitLab autorise le simple colon : le label par défaut est le même que GitHub (Gitee exige la variante avec trait d’union)')
+  assert.equal(isValidGitlabLabel('SuperAgent:traité'), true)
   assert.equal(isValidGitlabLabel('trainee maintainer'), true, 'Les espaces sont légaux (exemple réel)')
   assert.equal(isValidGitlabLabel('automation:ml'), true, 'Les labels à simple colon sont légaux (exemple réel)')
   assert.equal(isValidGitlabLabel('  padded  '), true, 'Validation après trim')
@@ -620,7 +621,7 @@ test('listGitlabMrPs : l’ancien champ work_in_progress compte aussi comme draf
   assert.equal(bad.status, 401)
 })
 
-test('fetchGitlabMrPipeline：#40 — détail → trois états distincts (connu / sans pipeline / inconnu)', async () => {
+test('fetchGitlabMrPipeline · #40 — détail → trois états distincts (connu / sans pipeline / inconnu)', async () => {
   // État connu : head_pipeline avec statut.
   const withPipeline = await fetchGitlabMrPipeline({
     repo: 'acme/demo', number: 7,

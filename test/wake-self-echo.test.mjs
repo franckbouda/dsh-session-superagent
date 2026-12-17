@@ -130,7 +130,7 @@ test('Après l’acquittement, nous répondons nous-mêmes en commentaire : pas 
 
   assert.equal(sent.length, 0, 'Notre propre réponse en commentaire ne doit pas nous réveiller : ' + (sent[0] || ''))
   assert.equal(lastComment.calls.length, 1, 'Le dernier commentaire doit être sondé une fois')
-  assert.equal(entry.filterCounts['已 ack'], 1, 'La comptabilisation doit quand même avoir lieu')
+  assert.equal(entry.filterCounts['déjà traité'], 1, 'La comptabilisation doit quand même avoir lieu')
 })
 
 const oldSelf = { self: true, at: '2026-11-30T23:00:00Z' }
@@ -305,8 +305,8 @@ test('Forme terrain : delivered seul, sans acquittement, notre propre réponse n
   // Pas d’écriture d’état : delivered / handled sont conservés tels quels (la garde ne couvre que le curseur en mémoire pour ce tour)
   assert.equal(entry.obs['issue:10'].delivered.cursor, deliveredCursor, 'delivered ne doit pas être réécrit')
   assert.equal(entry.obs['issue:10'].handled, null, 'Ne doit pas se faire passer pour handled')
-  // Explicable : la raison d’exclusion « 自评 » (auto-évaluation) doit être visible
-  assert.equal(entry.filterCounts['自评'], 1, 'La raison d’exclusion doit être comptabilisée pour que l’utilisateur puisse comprendre « pourquoi pas de réveil »')
+  // Explicable : la raison d’exclusion « propre commentaire » (auto-évaluation) doit être visible
+  assert.equal(entry.filterCounts['propre commentaire'], 1, 'La raison d’exclusion doit être comptabilisée pour que l’utilisateur puisse comprendre « pourquoi pas de réveil »')
 })
 
 test('Forme terrain, inverse : delivered seul sans acquittement et dernier commentaire de l’autre → réveil normal', async () => {

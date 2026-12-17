@@ -7,6 +7,7 @@
 | Une version acquittée ne réveille plus la session | `watch_ack` enregistre la version traitée. Un nouveau commentaire, une réouverture ou une nouvelle révision peut produire un réveil. |
 | Identifiants jamais affichés | Les réglages d’authentification exposent l’état de configuration. Le plugin utilise les jetons côté serveur. |
 | Intervalle par défaut | `watch_start` sonde toutes les 60 secondes si aucun intervalle n’est fourni. Le minimum est de 30 secondes. |
+| Écritures GitLab confirmées | L’outil `gitlab` exige une surveillance active dans la session courante, le projet exact et `confirm: true` pour commenter ou ajouter une étiquette. |
 
 ## Traiter un réveil
 

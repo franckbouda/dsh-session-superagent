@@ -39,6 +39,18 @@ test('hasSecret détecte ce que redact retire', () => {
   assert.equal(hasSecret('nothing to see'), false)
 })
 
+test('Un libellé Gitee historique en début de ligne protège le jeton sans masquer les empreintes isolées', () => {
+  const hash = '0123456789abcdef'.repeat(2)
+  const label = String.fromCodePoint(0x4e01).repeat(2)
+  for (const prefix of [label, 'jeton privé', 'access_token']) {
+    const text = prefix + ' = ' + hash
+    assert.equal(redact(text), '***')
+    assert.equal(hasSecret(text), true)
+  }
+  assert.equal(redact('MD5 ' + hash), 'MD5 ' + hash)
+  assert.equal(redact(label + '\n' + hash), label + '\n' + hash)
+})
+
 test('formes réelles de credentials : les 16 formes nouvelles sur 25 doivent toutes être masquées (audit M2/M3)', () => {
   // les chaînes d’exemple sont **assemblées à l’exécution** : la push protection de GitHub prend les littéraux du code source pour de vrais credentials et les bloque.
   const j = (...parts) => parts.join('')
@@ -56,7 +68,7 @@ test('formes réelles de credentials : les 16 formes nouvelles sur 25 doivent to
     ['paramètre de requête', j('https://x.example/a?access_token=', 'abcdef123456')],
     ['PEM tronqué', j('-----BEGIN RSA PRIVATE KEY-----', String.fromCharCode(10), 'MIIEowIBAAKCAQEA')],
     ['PGP', j('-----BEGIN PGP PRIVATE KEY BLOCK-----', String.fromCharCode(10), 'abc', String.fromCharCode(10), '-----END PGP PRIVATE KEY BLOCK-----')],
-    ['Gitee 32 caractères', j('gitee 私人令牌 ', '0123456789abcdef0123456789abcdef')],
+    ['Gitee 32 caractères', j('gitee Jeton personnel ', '0123456789abcdef0123456789abcdef')],
   ]
   for (const [name, input] of cases) {
     // audit T23 : n’assertér que « *** apparaît » est trop faible — un masquage partiel ou un fragment de clé résiduel passeraient.
@@ -70,7 +82,7 @@ test('formes réelles de credentials : les 16 formes nouvelles sur 25 doivent to
 test('pas de faux positif : les préfixes de discussion / sha / md5 doivent être préservés tels quels', () => {
   const j = (...parts) => parts.join('')
   const safe = [
-    j('issue 里讨论 gh', 'p_ 这个前缀'),
+    j('issue  discuter de gh', 'p_ ce préfixe'),
     j('commit ', '0123456789abcdef0123456789abcdef01234567'),
     j('md5 ', '0123456789abcdef0123456789abcdef'),
     'https://github.com/o/r/issues/42',

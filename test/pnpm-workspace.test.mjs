@@ -26,3 +26,17 @@ test('#130 : linkWorkspacePackages: true est activé dans pnpm-workspace.yaml', 
     'pnpm-workspace.yaml doit activer linkWorkspacePackages pour lier le workspace au lieu du registre',
   )
 })
+
+test('Le serveur importe la seule copie embarquée des textes de contrôle', async () => {
+  // npm peut remplacer une seconde copie par un lien physique dans l’archive.
+  // À l’installation pnpm ignore cette entrée et le serveur ne peut plus démarrer.
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const server = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
+  assert.ok(pkg.bundleDependencies.includes('@mycf711/dsh-gate'))
+  assert.ok(!pkg.files.some(entry => entry.startsWith('packages/dsh-gate/')))
+  assert.ok(server.includes("from '@mycf711/dsh-gate/display-fr'"))
+  const display = await import('@mycf711/dsh-gate/display-fr')
+  for (const name of ['gateDisplayRules', 'gateDisplayHits', 'gateValidationError']) {
+    assert.equal(typeof display[name], 'function', name)
+  }
+})

@@ -100,6 +100,22 @@ Dans la révision hôte étudiée (DSH 0.2.1-rc.5), les primitives sont exporté
 | Vue d’ensemble, trace et réglages | Réemployer les structures `dt-*` de SuperAgent pour les lignes, les sections, la chronologie et les états de chargement. Vérifier les actions et les états vide, chargé et en erreur. |
 | Surfaces propres au plugin | L’anneau de la barre d’état et le formulaire de veille s’appuient sur les primitives de l’hôte. Vérifier leur géométrie, l’entrée clavier, la validation et la préservation des brouillons. |
 
+### Compatibilité avec DSH Desktop 0.3.0-rc.3
+
+La référence de la première recette sous rc.2 était `@deepseek-ai/dsh-client-ui-primitives`, dont le manifeste `package.json` a pour empreinte SHA-256 `a4674c925ad7d6a7791332f51b586a1db931c7743282d5e9d413877559322e85`.
+
+La seconde recette utilise Desktop et Web 0.3.0-rc.3. L’empreinte SHA-256 du manifeste des primitives installées est `f4c6fb1572f50fe882165b45de516ca7c4f7f98474f05dfd3f38b38c3457e223`.
+
+- **Couverture du dépôt.** La zone de clic du titre `.dt-open::after` s’étend à toute la ligne. Le volet natif `details` et les boutons de correction passent au premier plan pour rester cliquables sans déclencher l’édition. Le résumé répond à Entrée et à Espace. Les détails utilisent la taille secondaire de DSH, comme `DisclosureRow`, avec une valeur de repli de 13 px. La colonne d’état suffit à indiquer le statut. Les étiquettes de métadonnées conservent la géométrie du composant `Tag` et un texte plus contrasté.
+- **Dépôts homonymes.** Le filtre « Par dépôt » précise le nom d’hôte pour séparer les forges. La recherche d’un nom seul continue de retrouver les dépôts homonymes.
+- **Cible des actions.** Le tableau et Orbit affichent le dépôt, son hôte et son type de suivi. Les boutons conservent leurs noms courts, avec la cible complète et la session dans `aria-description` et dans le titre. Dans le menu, les actions de `DisclosureRow` occupent une ligne à part pour laisser le nom du dépôt visible. La vérification manuelle et la relance sont indisponibles pendant une suspension. Vérifier la restitution des descriptions avec VoiceOver.
+- **Navigation dans la session.** Les boutons `Pill` du sélecteur compact donnent leur nom au panneau actif. En l’absence de ce sélecteur, le panneau porte son propre libellé. Le banc de session contrôle la correspondance avec le bouton actif dans les six vues, au clavier.
+- **Menu Orbit.** Cette version de DSH fournit `MenuSurface`, `useAnchoredMaxHeight` et `useDismissOnOutsidePointer`. Elle ne fournit plus `useAnchoredPosition`. L’adaptateur `anchorOrbit` de [client.js](../client.js) conserve la fonction de positionnement native quand elle existe. À défaut, il mesure le bouton et le menu au montage, au défilement et au redimensionnement. Le menu reste dans le portail de DSH. Le test `test/orbit-popover-integration.test.mjs` couvre le placement, le retour du focus et la suppression des écouteurs.
+- **Formulaire de veille.** La création propose trois types de suivi. Le groupe de boutons radio `dt-choice-segment` conserve le choix unique et les flèches du clavier. Ses libellés passent à la ligne dans les volets étroits. Le formulaire de dépôt réutilise les champs, les interrupteurs et les sections dépliables du panneau pour choisir la cible, les événements, les filtres et la remise des notifications. Les tests de `test/repository-watcher-form.test.mjs` contrôlent le contenu des requêtes, dont la simulation sans enregistrement.
+- **Objectif de session.** Dans la vue d’ensemble du volet de session, `SessionGoalEntry` réemploie le composant `DisclosureRow` du formulaire pour associer la commande à son contenu avec `aria-controls`. Le formulaire conserve le brouillon lors d’un repli. Seule la session ouverte fournit la cible de l’enregistrement. Si DSH réaffecte le volet à une autre session, React remonte la vue pour éviter de transférer le brouillon. Le panneau global explique où modifier l’objectif et garde le champ en lecture seule.
+
+Le banc Chromium utilise les composants installés et des services simulés. Pour la validation dans DSH Desktop et Web, vérifier séparément les deux thèmes, le volet étroit, le clavier et le retour du focus après fermeture et après annulation. Valider aussi que la simulation ne crée aucune veille et ne réveille aucune session.
+
 ### Adaptations consignées (2026-12-11, revues à l'aveugle des PR #188)
 
 Deux adaptations à une seule couche réutilisent des primitives officielles sans créer de composant dérivé ; elles sont consignées ici conformément à AGENTS.md §0 (source, justification, empreinte ou version, vérifications restantes).
@@ -123,5 +139,10 @@ Empreinte : adaptations relevées sur l'hôte DSH Desktop 0.2.2-rc.5 (recette de
 Le prototype SuperAgent de référence était à la révision `8c32a9d`. Les relevés d’origine donnent les symboles exportés, l’arbre DOM et les écarts observés. [Arbre de l’hôte](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/01-dsh-ui-tree.md) · [Inventaire des composants](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/02-superagent-assets.md) · [Carte historique des écarts](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/03-gap-map.md)
 
 ### Captures de référence
+
+| Vue | Thème clair | Thème sombre |
+| --- | --- | --- |
+| Surveillance du dépôt et simulation d’un incident de pipeline | [Formulaire](assets/panel-chromium-repository-light.png) | [Formulaire](assets/panel-chromium-repository.png) |
+| Menu Orbit avec deux forges et un suivi suspendu | [Suivis](assets/panel-chromium-orbit-open-light.png) | [Suivis](assets/panel-chromium-orbit-open.png) |
 
 Ces captures viennent du banc Chromium. La recette dans la WebView DSH vérifie le comportement dans l’hôte. [Fenêtre de confirmation](../docs/assets/ui-primitives-chromium-modal.png) · [Infobulle](../docs/assets/ui-primitives-chromium-tooltip.png) · [Anneau en largeur réduite](../docs/assets/ui-toast-responsive-narrow-orbit.png) · [Notification en thème clair](../docs/assets/ui-toast-responsive-light-toast.png) · [Notification en thème sombre](../docs/assets/ui-toast-responsive-dark-toast.png)

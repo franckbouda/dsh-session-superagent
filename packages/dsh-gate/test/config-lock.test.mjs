@@ -1,13 +1,3 @@
-// C1 : verrou d’écriture interprocessus par chemin de configuration et nouvelles tentatives de remplacement atomique (`rename`) sous Windows.
-//
-// Comportement garanti (docs/任务书-dsh-gate-v4.md, section 2 « Écriture de la configuration du garde-fou ») :
-//   - pour un même chemin, séquencer lecture de l’ancien fichier → validation → sauvegarde → écriture temporaire → rename, même entre processus ;
-//   - échec ou délai expiré à l’acquisition : **échouer explicitement**, sans écrire ; la reprise d’un verrou périmé exige des preuves d’âge et d’identité ;
-//   - sur EPERM / EBUSY, réessayer rename avec temporisation bornée ; en cas d’échec définitif, garder l’original, signaler l’erreur et nettoyer les temporaires ;
-//   - préserver le refus par défaut lié à extends (fail-closed) et les comportements existants pour false/'none' et .bak.
-//
-// Ces tests de concurrence utilisent de **vrais sous-processus** (node:child_process), et non des promesses dans un seul processus :
-// seule la concurrence réelle révèle les incréments perdus et les écritures concurrentes qui s’écrasent dans une même couche.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -31,11 +21,11 @@ const WORKER = join(dirname(fileURLToPath(import.meta.url)), '..', 'test-support
 
 const rule = (id = 'own') => ({
   id,
-  label: '自定义 ' + id,
+  label: 'Personnalisé ' + id,
   type: 'contains',
-  value: '禁止词-' + id,
+  value: 'mot interdit-' + id,
   triggers: ['issue.reply'],
-  message: '命中',
+  message: 'détecté',
 })
 
 /** Lance un sous-processus réel et recueille stdout, stderr et le code de sortie. */
@@ -53,7 +43,7 @@ function runWorker(args, { timeoutMs = 120000 } = {}) {
     child.stderr.on('data', (chunk) => { stderr += chunk })
     const timer = setTimeout(() => {
       child.kill()
-      rejectPromise(new Error('worker 超时：' + args.join(' ') + '\n' + stderr))
+      rejectPromise(new Error('Délai du processus dépassé pour ' + args.join(' ') + '\n' + stderr))
     }, timeoutMs)
     child.on('error', (error) => {
       clearTimeout(timer)
@@ -104,13 +94,13 @@ async function runStress({ workers, iterations, plant }) {
 
 const sleepMs = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms))
 
-async function waitUntil(predicate, { timeoutMs = 120000, label = '条件' } = {}) {
+async function waitUntil(predicate, { timeoutMs = 120000, label = 'condition' } = {}) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (predicate()) return
     await sleepMs(2)
   }
-  throw new Error('等待超时：' + label)
+  throw new Error('Délai dépassé pour ' + label)
 }
 
 /** Crée un verrou périmé de façon atomique (PID inactif, mtime vieux de 60 s) : création avec O_EXCL, écriture du contenu, puis antidatage de mtime. */
@@ -163,14 +153,14 @@ async function runBarrierStress({ workers, rounds }) {
     // Chaque processus écrit un marqueur `done-<round>-<index>` par tour ; attendre les 12 marqueurs avant de lancer le tour suivant.
     await waitUntil(
       () => round === 1 || countDone(controlDir, round - 1) >= workers,
-      { label: '第 ' + (round - 1) + ' 轮写完' },
+      { label: 'tour ' + (round - 1) + ' terminé' },
     )
     // Attendre que tous aient libéré le verrou au tour précédent : la création atomique ne doit jamais écraser un verrou existant.
-    await waitUntil(() => plantStaleLock(lockPath), { label: '第 ' + round + ' 轮种 stale 锁' })
+    await waitUntil(() => plantStaleLock(lockPath), { label: 'tour ' + round + ' avec verrou périmé' })
     // Un fichier marqueur distinct par tour est créé sans écrasement ; les 12 processus peuvent le lire en même temps sans conflit.
     writeFileSync(join(controlDir, 'round-' + round), '1', 'utf8')
   }
-  await waitUntil(() => countDone(controlDir, rounds) >= workers, { label: '最后一轮写完' })
+  await waitUntil(() => countDone(controlDir, rounds) >= workers, { label: 'dernier tour terminé' })
 
   const results = await Promise.all(children)
   results.forEach((result, index) => {
@@ -195,7 +185,7 @@ function assertLockError(fn, { code, lockPath, ownerPid }) {
       assert.equal(error.owner && error.owner.pid, ownerPid, 'L’erreur doit fournir une preuve d’identité du détenteur')
       assert.ok(message.includes('pid=' + ownerPid), 'L’erreur doit indiquer le PID du détenteur ; message reçu : ' + message)
     }
-    assert.match(message, /未在无锁状态下写入/)
+    assert.match(message, /Aucune écriture sans verrou/)
     return true
   })
 }
@@ -305,7 +295,7 @@ test('Entre processus, un verrou occupé entraîne un échec explicite à l’ex
     assert.equal(payload.code, 'gate_lock_timeout')
     assert.ok(payload.message.includes(lockPath), 'L’erreur doit indiquer le chemin du verrou ; message reçu : ' + payload.message)
     assert.ok(payload.message.includes('pid=' + process.pid), 'L’erreur doit fournir une preuve d’identité du détenteur ; message reçu : ' + payload.message)
-    assert.match(payload.message, /未在无锁状态下写入/)
+    assert.match(payload.message, /Aucune écriture sans verrou/)
   } finally {
     lock.release()
   }
@@ -508,7 +498,7 @@ test('isOwner et assertOwner détectent immédiatement un verrou remplacé et em
     () => lock.assertOwner(),
     (error) => {
       assert.equal(error.code, 'gate_lock_lost', 'Le code d’erreur doit être stable')
-      assert.match(error.message, /写锁已不在自己手里/)
+      assert.match(error.message, /Verrou de configuration perdu/)
       assert.ok(error.message.includes(lockPath))
       return true
     },
@@ -609,7 +599,7 @@ test('rename réessaie avec une temporisation bornée après EPERM puis EBUSY et
   const rename = (from, to) => {
     calls.push({ from, to })
     if (calls.length < 3) {
-      const error = new Error((calls.length === 1 ? 'EPERM' : 'EBUSY') + ': mock 占用')
+      const error = new Error((calls.length === 1 ? 'EPERM' : 'EBUSY') + ': occupation simulée')
       error.code = calls.length === 1 ? 'EPERM' : 'EBUSY'
       throw error
     }
@@ -638,7 +628,7 @@ test('rename échoue immédiatement avec EACCES, sans nouvelle tentative ni atte
     () => renameWithRetry(tmp, join(dir, 'gates.json'), { rename, backoffMs: 1 }),
     (error) => {
       assert.equal(error.code, 'EACCES')
-      assert.match(error.message, /无法原子替换/)
+      assert.match(error.message, /Remplacement atomique impossible/)
       assert.equal(error.attempts, 1)
       return true
     },
@@ -655,7 +645,7 @@ test('Après le dernier échec de rename, le fichier d’origine est intact, les
   let calls = 0
   const rename = () => {
     calls += 1
-    const error = new Error('EPERM: 目标文件被占用')
+    const error = new Error('EPERM: fichier cible occupé')
     error.code = 'EPERM'
     throw error
   }
@@ -671,7 +661,7 @@ test('Après le dernier échec de rename, le fichier d’origine est intact, les
     }),
     (error) => {
       assert.equal(error.code, 'EPERM', 'Le code d’erreur initial doit rester identifiable')
-      assert.match(error.message, /无法原子替换/)
+      assert.match(error.message, /Remplacement atomique impossible/)
       assert.ok(error.message.includes(path), 'L’erreur doit indiquer le chemin de la configuration ; message reçu : ' + error.message)
       assert.equal(error.attempts, 3, 'L’erreur doit indiquer le nombre de tentatives')
       return true
@@ -696,7 +686,7 @@ test('Windows : lors d’une création concurrente du verrou, EPERM et EBUSY ent
   const open = (file, flags, mode) => {
     calls += 1
     if (calls <= codes.length) {
-      const error = new Error(codes[calls - 1] + '：并发创建同一个锁文件')
+      const error = new Error(codes[calls - 1] + ' : création concurrente du même verrou')
       error.code = codes[calls - 1]
       throw error
     }
@@ -723,7 +713,7 @@ test('Si le verrou ne peut pas être créé (lecture seule / permissions), l’e
   let calls = 0
   const open = () => {
     calls += 1
-    const error = new Error('EPERM: 目录只读')
+    const error = new Error('EPERM: répertoire en lecture seule')
     error.code = 'EPERM'
     throw error
   }
@@ -732,8 +722,8 @@ test('Si le verrou ne peut pas être créé (lecture seule / permissions), l’e
     () => acquireGateConfigLock(path, { open, timeoutMs: 0, sleep: () => {} }),
     (error) => {
       assert.equal(error.code, 'EPERM', 'Le code d’erreur initial doit être conservé, sans le remplacer par gate_lock_timeout')
-      assert.match(error.message, /无法创建门禁配置写锁/)
-      assert.match(error.message, /未在无锁状态下写入/)
+      assert.match(error.message, /Impossible de créer le verrou de configuration/)
+      assert.match(error.message, /Aucune écriture sans verrou/)
       return true
     },
   )
@@ -797,14 +787,6 @@ test('writeGateConfig libère aussi le verrou dans finally si la base partagée 
   assert.equal(existsSync(gateLockPath(path)), false, 'Le verrou doit aussi être libéré si une exception est levée')
   assert.deepEqual(leftovers(join(repo, '.superagent')), [])
 })
-
-// ── v5 C1 : traces de verrou (.stale-* / .release-*) et anciens verrous sans token ──
-//
-// Comportement garanti (docs/任务书-dsh-gate-v5.md, section 2) :
-//   - les fichiers mis à l’écart ne servent que de preuves : les supprimer si l’opération réussit ; en cas d’échec, limiter les traces conservées ;
-//   - identifier les anciens verrous par leur token s’il existe, sinon comparer leur contenu original octet par octet ;
-//     sans contenu lisible, impossible d’établir l’identité : refuser par défaut (fail closed), sans déplacement ni suppression ;
-//   - un échec d’analyse n’autorise pas la suppression : la reprise exige un seuil d’âge dépassé ou un détenteur terminé, puis une vérification d’identité.
 
 /** Fichiers mis à l’écart dans le répertoire du verrou : reprise (`.stale-*`) et ancienne libération (`.release-*`). */
 const artifactNames = (dir) => readdirSync(dir).filter((name) => /\.(stale|release)-/.test(name)).sort()
@@ -892,9 +874,9 @@ test('v5 C1 : un verrou illisible (EISDIR) n’est ni déplacé ni supprimé ; �
     (error) => {
       assert.equal(error.code, 'gate_lock_timeout')
       assert.ok(error.message.includes(lockPath), 'L’erreur doit indiquer le chemin du verrou ; message reçu : ' + error.message)
-      assert.match(error.message, /内容不可读/, 'L’erreur doit signaler que le contenu est illisible ; message reçu : ' + error.message)
-      assert.match(error.message, /fail-closed/)
-      assert.match(error.message, /未在无锁状态下写入/)
+      assert.match(error.message, /contenu illisible/, 'L’erreur doit signaler que le contenu est illisible ; message reçu : ' + error.message)
+      assert.match(error.message, /Reprise automatique refusée faute de preuve d’identité/)
+      assert.match(error.message, /Aucune écriture sans verrou/)
       return true
     },
   )
@@ -1006,7 +988,7 @@ test('v5 C1 : si le nettoyage échoue, la preuve de reprise indique leftover et 
   const unlink = (target) => {
     if (String(target).includes('.stale-')) {
       unlinkAttempts += 1
-      const error = new Error('EPERM: 被占用（替身）')
+      const error = new Error('EPERM: occupation simulée')
       error.code = 'EPERM'
       throw error
     }
@@ -1053,16 +1035,6 @@ test('v5 C1 : si le nettoyage échoue, la preuve de reprise indique leftover et 
   )
 })
 
-// ── v6 C1 : âge des traces et sensibilité à la casse lors du nettoyage ─────────
-//
-// Comportement garanti (docs/任务书-dsh-gate-v6.md, section 2, suite de v5 L4 / L5) :
-//   - prendre pour âge le temps depuis le **déplacement ou la découverte**, pas le mtime du fichier source : `rename` conserve
-//     le mtime ; après déplacement vers `.stale-*`, un verrou périmé depuis 5 minutes ne doit pas compter comme une trace déjà ancienne ;
-//   - l’horodatage inscrit dans le nom (`.stale-<ts>-<uuid>`) lors du rename atomique fait foi pour le déplacement ;
-//     en l’absence d’horodatage (ancien format ou fichier manuel), mtime reste la référence, comme en v5 ;
-//   - la casse suit le système de fichiers : sous Windows, `.STALE-` et `.stale-` du même chemin partagent un espace de noms (v5 L5) ;
-//     sous POSIX, ce sont des fichiers distincts. Ne jamais toucher aux autres fichiers (`.bak`, préfixes similaires, traces du verrou de garde).
-
 /** Crée un verrou périmé dont le détenteur est terminé et le mtime ancien ; le PID est réellement vérifié. */
 function plantDeadOldLock(lockPath, { ageMs = 300000, token = 'old-mtime' } = {}) {
   const deadPid = 999999
@@ -1084,7 +1056,7 @@ function unlinkStaleAlwaysFails() {
   counter.unlink = (target) => {
     if (String(target).includes('.stale-')) {
       counter.attempts += 1
-      const error = new Error('EPERM: 替身占用')
+      const error = new Error('EPERM: occupation simulée')
       error.code = 'EPERM'
       throw error
     }
@@ -1274,7 +1246,7 @@ test('v6 C1 : si la mise à jour de mtime échoue (EPERM simulé), la date de d�
 
   const flaky = unlinkStaleAlwaysFails()
   const utimes = () => {
-    const error = new Error('EPERM: 替身占用（utimes）')
+    const error = new Error('EPERM: occupation simulée (utimes)')
     error.code = 'EPERM'
     throw error
   }

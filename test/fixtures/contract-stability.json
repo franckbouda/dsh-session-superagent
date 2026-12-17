@@ -1,5 +1,5 @@
 {
-  "_comment": "JSON 输出字段的稳定性清单。stable = 不会无故改名/删除；experimental = 可能变；optional = 只在特定状态出现，出现时名称固定。新增字段必须在这里登记，否则用例会红。",
+  "_comment": "Un champ stable conserve son sens et son nom. Les champs expérimentaux peuvent changer. Les champs facultatifs dépendent du contexte.",
   "watch_status": {
     "root": {
       "schemaVersion": "stable",
@@ -48,7 +48,11 @@
       "poll": "optional",
       "lastWake": "stable",
       "lastError": "stable",
-      "lastErrorKind": "stable"
+      "lastErrorKind": "stable",
+      "id": "optional",
+      "kind": "optional",
+      "repositoryRule": "optional",
+      "repositoryStatus": "optional"
     }
   },
   "watch_doctor": {
@@ -107,7 +111,8 @@
       "observe": "stable",
       "isolated": "stable",
       "activeHours": "stable",
-      "repos": "stable"
+      "repos": "stable",
+      "repositoryRule": "optional"
     },
     "reposItem": {
       "repo": "stable",
@@ -303,6 +308,16 @@
       "title": "stable",
       "history": "stable",
       "historyCount": "stable"
+    }
+  },
+  "gitlab": {
+    "root": {
+      "schemaVersion": "stable",
+      "ok": "stable",
+      "action": "optional",
+      "data": "optional",
+      "nextPage": "optional",
+      "error": "optional"
     }
   }
 }

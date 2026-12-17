@@ -74,56 +74,56 @@ test('shouldWake : seul un commentaire qui n’est pas à soi déclenche le rév
 test('buildPrWakeText avec le numéro de PR, l’auteur du commentaire et le corps', () => {
   const text = buildPrWakeText({
     base: 'MYCF711/repo', number: 48, title: 'fix: xxx', branch: 'fix/a',
-    self: 'iJetLi', comments: [{ author: 'MYCF711', body: '这里漏了边界', createdAt: '2026-11-13T04:32:15Z' }],
-    goal: '改完回评',
+    self: 'iJetLi', comments: [{ author: 'MYCF711', body: 'Un cas limite manque', createdAt: '2026-11-13T04:32:15Z' }],
+    goal: 'Répondre après correction',
   })
   assert.match(text, /#48/)
   assert.match(text, /MYCF711/)
-  assert.match(text, /这里漏了边界/)
-  assert.match(text, /改完回评/)
+  assert.match(text, /Un cas limite manque/)
+  assert.match(text, /Répondre après correction/)
   // Format figé (dont dépendent la Task 5 et les tests suivants) : nombre sur la ligne de titre, paragraphes par ligne vide, bloc de citation, suggestion de traitement
   const lines = text.split('\n')
-  assert.equal(lines[0], '【PR 响应】MYCF711/repo#48 有 1 条新评论')
+  assert.equal(lines[0], '[Suivi PR] MYCF711/repo#48 — 1 nouveau commentaire')
   assert.equal(lines[1], '')
-  assert.ok(lines.includes('PR: fix: xxx'))
-  assert.ok(lines.includes('分支: fix/a'))
-  assert.ok(lines.includes('评论者: MYCF711（非本人）'))
-  assert.ok(lines.includes('时间: 2026-11-13T04:32:15Z'))
-  assert.ok(lines.includes('> 这里漏了边界'))
-  assert.ok(lines.includes('处理建议: 阅读评论 → 从 remote 同步代码 → 修改代码 → 自审 → 提交 → 回评'))
-  // Sans goal, aucune ligne « 目标: » vide ne doit apparaître
+  assert.ok(lines.includes('PR : fix: xxx'))
+  assert.ok(lines.includes('Branche : fix/a'))
+  assert.ok(lines.includes('Auteur du commentaire : MYCF711'))
+  assert.ok(lines.includes('Date : 2026-11-13T04:32:15Z'))
+  assert.ok(lines.includes('> Un cas limite manque'))
+  assert.ok(lines.includes('Lis les retours, synchronise la branche, apporte les corrections nécessaires et vérifie-les avant de les committer et de répondre.'))
+  // Sans goal, aucune ligne « Objectif : » vide ne doit apparaître
   const noGoal = buildPrWakeText({
     base: 'MYCF711/repo', number: 48, title: 'fix: xxx', branch: 'fix/a',
-    self: 'iJetLi', comments: [{ author: 'MYCF711', body: '这里漏了边界', createdAt: '2026-11-13T04:32:15Z' }],
+    self: 'iJetLi', comments: [{ author: 'MYCF711', body: 'Un cas limite manque', createdAt: '2026-11-13T04:32:15Z' }],
   })
-  assert.equal(noGoal.split('\n').some((line) => line.startsWith('目标:')), false)
+  assert.equal(noGoal.split('\n').some((line) => line.startsWith('Objectif :')), false)
 })
 
 test('buildPrWakeText : l’« autocontrôle » de la suggestion de traitement prend le mode de pilotage et les options d’audit selon la configuration', () => {
   const base = (extra) => buildPrWakeText({
     base: 'MYCF711/repo', number: 53, title: 'feat: yyy', branch: 'feat/b',
-    comments: [{ author: 'MYCF711', body: '再看一眼', createdAt: '2026-11-13T12:27:29Z' }],
+    comments: [{ author: 'MYCF711', body: 'Relire le changement', createdAt: '2026-11-13T12:27:29Z' }],
     ...extra,
   })
-  const suggestion = (text) => text.split('\n').find((line) => line.startsWith('处理建议:'))
+  const suggestion = (text) => text.split('\n').at(-1)
   // Les deux options activées : doit clairement écrire « l’audit sous pilotage subagent et l’audit adversarial », sinon la session ne ferait qu’un autocontrôle ordinaire
   assert.equal(
     suggestion(base({ audit: true, adversarialAudit: true, auditMode: 'subagent' })),
-    '处理建议: 阅读评论 → 从 remote 同步代码 → 修改代码 → 自审（subagent 驱动的审计和对抗性审计） → 提交 → 回评',
+    'Contrôles demandés : audit et audit contradictoire par un sous-agent.',
   )
   // Une seule option activée : n’écrire que celle-ci, et le mode de pilotage suit auditMode
   assert.equal(
     suggestion(base({ audit: true, auditMode: 'inline' })),
-    '处理建议: 阅读评论 → 从 remote 同步代码 → 修改代码 → 自审（inline 驱动的审计） → 提交 → 回评',
+    'Contrôles demandés : audit dans cette session.',
   )
   assert.equal(
     suggestion(base({ adversarialAudit: true, auditMode: 'subagent' })),
-    '处理建议: 阅读评论 → 从 remote 同步代码 → 修改代码 → 自审（subagent 驱动的对抗性审计） → 提交 → 回评',
+    'Contrôles demandés : audit contradictoire par un sous-agent.',
   )
   // Aucune activée : retour à l’« autocontrôle » d’origine, sans inventer un mode de médiation
   assert.equal(
     suggestion(base({})),
-    '处理建议: 阅读评论 → 从 remote 同步代码 → 修改代码 → 自审 → 提交 → 回评',
+    'Lis les retours, synchronise la branche, apporte les corrections nécessaires et vérifie-les avant de les committer et de répondre.',
   )
 })
 
@@ -131,17 +131,17 @@ test('buildPrWakeText cite plusieurs commentaires un par un', () => {
   const text = buildPrWakeText({
     base: 'MYCF711/repo', number: 48, title: 'fix: xxx', branch: 'fix/a', self: 'iJetLi',
     comments: [
-      { author: 'MYCF711', body: '第一条\n第二行', createdAt: '2026-11-13T04:32:15Z' },
-      { author: 'someone', body: '再看这条', createdAt: '2026-11-13T05:00:00Z' },
+      { author: 'MYCF711', body: 'Premier avis\nDeuxième ligne', createdAt: '2026-11-13T04:32:15Z' },
+      { author: 'someone', body: 'Autre point', createdAt: '2026-11-13T05:00:00Z' },
     ],
   })
   const lines = text.split('\n')
-  assert.equal(lines[0], '【PR 响应】MYCF711/repo#48 有 2 条新评论')
+  assert.equal(lines[0], '[Suivi PR] MYCF711/repo#48 — 2 nouveaux commentaires')
   // Les plusieurs lignes du corps doivent toutes tomber dans le bloc de citation, sinon markdown prendrait la deuxième ligne pour une instruction du corps
-  assert.ok(lines.includes('> 第一条'))
-  assert.ok(lines.includes('> 第二行'))
-  assert.ok(lines.includes('> 再看这条'))
-  assert.equal(lines.filter((line) => line.startsWith('评论者: ')).length, 2)
+  assert.ok(lines.includes('> Premier avis'))
+  assert.ok(lines.includes('> Deuxième ligne'))
+  assert.ok(lines.includes('> Autre point'))
+  assert.equal(lines.filter((line) => line.startsWith('Auteur du commentaire : ')).length, 2)
 })
 
 test('pruneSeen retire les PR fermées', () => {

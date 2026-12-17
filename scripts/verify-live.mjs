@@ -1,73 +1,123 @@
 #!/usr/bin/env node
-// 重启宿主之后跑这一条，确认"新代码真的在跑"。
-//
-// 为什么需要：服务端改动只有重启才生效。仓库版本和线上版本可能差几十个版本，
-// 而界面上看不出来 —— 这个脚本把"线上到底跑的哪一版、有没有新特性"变成一条命令。
-//
-// 用法：node scripts/verify-live.mjs [http://127.0.0.1:65466]
+// En ligne de commande ou via page.evaluate(verifyLive, liveOptions) dans DSH.
+// Le navigateur garde sa session. Seuls les résultats des contrôles en sortent.
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const base = (process.argv[2] || 'http://127.0.0.1:65466').replace(/\/+$/, '')
-const expected = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
-
-const rows = []
-const add = (name, ok, detail) => rows.push({ name, ok, detail })
-
-const get = async (path, headers) => {
-  const started = Date.now()
-  const res = await fetch(base + path, { headers: headers || {} })
-  const text = await res.text()
-  return { res, text, ms: Date.now() - started }
+const readJson = (relative) => JSON.parse(readFileSync(new URL(relative, import.meta.url), 'utf8'))
+export const liveOptions = {
+  expected: readJson('../package.json').version,
+  routeCount: readJson('../test/fixtures/contract.json').routes.length,
 }
 
-try {
-  const first = await get('/session-superagent/state')
-  let body = null
-  try { body = JSON.parse(first.text) } catch {}
-
-  add('/state 可达', first.res.ok && body !== null, `HTTP ${first.res.status}，${first.ms}ms`)
-
-  const live = body && body.serverVersion
-  add(
-    '版本对齐',
-    live === expected,
-    live === expected ? `线下=${expected} / 线上=${live}` : `线上 ${live} ≠ 仓库 ${expected} —— 需要重启宿主（不是重装）`,
-  )
-
-  const etag = first.res.headers.get('etag')
-  add('响应带 ETag', Boolean(etag), etag ? etag : '没有 etag 头：这个版本早于 0.8.85')
-
-  if (etag) {
-    const second = await get('/session-superagent/state', { 'if-none-match': etag })
-    add('条件请求可用（304）', second.res.status === 304, `HTTP ${second.res.status}，${second.res.status === 200 ? second.text.length + ' 字节（应回 304）' : '无正文'}`)
-  } else {
-    add('条件请求可用（304）', false, '跳过：没有 ETag')
+// Cette fonction doit rester autonome pour être évaluée dans la page connectée.
+export async function verifyLive({ expected, routeCount, base = '' }) {
+  const browser = typeof document !== 'undefined'
+  const root = (browser ? location.origin : base) + '/session-superagent/'
+  const rows = []
+  const add = (name, ok, detail) => rows.push({ name, ok: Boolean(ok), detail })
+  const result = () => ({ ok: rows.every((row) => row.ok), rows })
+  const reason = {
+    401: 'Authentification requise. Ouvrir DSH depuis son lien de démarrage et utiliser le contrôle dans la page connectée.',
+    403: 'Accès refusé. Vérifier les droits de la session et l’origine Web.',
+    404: 'Route absente. Vérifier le profil, le montage du plugin, son chemin et sa compatibilité avec DSH.',
+  }
+  async function get(path, etag) {
+    const name = '/' + path + (etag ? ' conditionnel' : '')
+    try {
+      const response = await fetch(root + path, {
+        credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
+        headers: etag ? { 'If-None-Match': etag } : {},
+        signal: AbortSignal.timeout(15000),
+      })
+      const status = response.status
+      if (status !== (etag ? 304 : 200)) {
+        const hint = reason[status] || (status === 0 || (status >= 300 && status < 400)
+          ? 'Redirection refusée. Vérifier la connexion à DSH.'
+          : etag && status === 200
+            ? 'Réponse 304 attendue. Réessayer à état stable puis vérifier le proxy et les ETag.'
+            : 'Réponse inattendue.')
+        add(name, false, `HTTP ${status} · ${hint}`)
+        return null
+      }
+      if (etag) {
+        add(name, true, 'HTTP 304')
+        return null
+      }
+      const body = await response.json()
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new SyntaxError()
+      add(name, true, 'HTTP 200')
+      return { body, etag: response.headers.get('etag') }
+    } catch (error) {
+      const detail = error.name === 'SyntaxError' ? 'Réponse JSON invalide. Vérifier la page de connexion et le proxy.'
+        : error.name === 'TimeoutError' ? 'Délai de réponse dépassé.'
+          : 'Serveur inaccessible. Vérifier l’adresse, le port et la disponibilité de DSH.'
+      add(name, false, detail)
+      return null
+    }
   }
 
-  const diag = await get('/session-superagent/diagnose')
-  let diagBody = null
-  try { diagBody = JSON.parse(diag.text) } catch {}
-  add('/diagnose 可用', diag.res.ok && diagBody && typeof diagBody.text === 'string', diag.res.ok ? (diagBody && diagBody.text ? diagBody.text.split(String.fromCharCode(10))[0] : '空') : `HTTP ${diag.res.status}`)
-
-  const update = await get('/session-superagent/update')
-  let updateBody = null
-  try { updateBody = JSON.parse(update.text) } catch {}
-  add('/update 可用', update.res.ok && updateBody && typeof updateBody.current === 'string', updateBody ? `current=${updateBody.current} latest=${updateBody.latest || '-'}` : `HTTP ${update.res.status}`)
-
-  if (body && Array.isArray(body.watchers)) {
-    const total = body.watchers.length
-    const isolated = body.watchers.filter((w) => w.isolated === true).length
-    add('守的投影完整', total === 0 || body.watchers.every((w) => w.id && w.repo), `${total} 条，其中隔离执行 ${isolated} 条`)
+  // Si /state est inaccessible, toute conclusion sur une version serait trompeuse.
+  const state = await get('state')
+  if (!state) return result()
+  const { body, etag } = state
+  const version = (label, value) => {
+    const shown = typeof value === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(value) ? value : 'indéterminée'
+    add(label, value === expected, `${shown} · dépôt ${expected}`)
   }
-} catch (error) {
-  add('连接', false, String((error && error.message) || error) + `（宿主没起？base=${base}）`)
+  version('Version installée', body.installedVersion)
+  version('Version serveur', body.serverVersion)
+  if (body.runningVersion !== undefined) version('Version en cours', body.runningVersion)
+  if (body.locale !== undefined) add('Langue française', /^fr(?:[-_]|$)/i.test(body.locale), 'configuration serveur')
+  const watchers = body.watchers
+  add('Suivis', Array.isArray(watchers) && watchers.every((item) => item?.id && item.repo),
+    Array.isArray(watchers) ? `${watchers.length} suivi(s)` : 'liste absente')
+  add('ETag', etag, etag ? 'présent' : 'absent')
+  if (etag) await get('state', etag)
+
+  const diag = await get('diagnose')
+  if (diag) {
+    const count = String(diag.body.text || '').match(/(?:Routes chargées\s*:\s*|routes=)(\d+)(?:\s*·\s*Échecs\s*:\s*|\s+failed=)(\d+)/)
+    add('Routes déclarées par DSH', count && Number(count[1]) === routeCount && Number(count[2]) === 0,
+      count ? `${count[1]}/${routeCount}, ${count[2]} échec(s)` : 'nombre de routes indisponible')
+  }
+  const update = await get('update')
+  if (update) version('Version indiquée par /update', update.body.current)
+  for (const [path, keys] of [['tickets', ['records', 'execution']], ['outbox', ['outbox']], ['draft', ['draft']]]) {
+    const value = await get(path)
+    if (value) add('Contenu /' + path, keys.every((key) => Object.hasOwn(value.body, key)), keys.join(', '))
+  }
+
+  if (browser) {
+    const style = document.getElementById('dsh-zhuli-ported-css')
+    add('Styles du panneau', style?.sheet?.cssRules?.length > 0 && !style.sheet.disabled, 'feuille active attendue')
+    // Le client annonce sa version au chargement. Aucune lecture des cookies,
+    // des données de session ou des messages des utilisateurs.
+    const note = performance.getEntriesByType('resource').findLast((entry) =>
+      entry.name.startsWith(root + 'client-note?') && new URL(entry.name).searchParams.get('key') === 'client-version')
+    version('Version client annoncée', style?.dataset?.superagentVersion || (note && new URL(note.name).searchParams.get('value')))
+  }
+  return result()
 }
 
-const failed = rows.filter((r) => !r.ok)
-for (const row of rows) console.log(`${row.ok ? 'PASS' : 'FAIL'} ${row.name.padEnd(18)} ${row.detail}`)
-console.log('---')
-console.log(failed.length === 0 ? '线上与仓库一致，新代码已在跑' : `${failed.length} 项不通过`)
-if (failed.length > 0) process.exitCode = 1
+async function main(args) {
+  if (args.length === 1 && args[0] === '--browser') {
+    console.log(`(${verifyLive.toString()})(${JSON.stringify(liveOptions)})`)
+    return
+  }
+  const base = URL.parse(args[0] || 'http://127.0.0.1:65466')
+  if (args.length > 1 || !base || !['http:', 'https:'].includes(base.protocol)
+    || base.username || base.password || base.search || base.hash) {
+    console.error('Utiliser --browser ou une adresse HTTP(S) sans identifiants, paramètres ni fragment.')
+    process.exitCode = 1
+    return
+  }
+  const result = await verifyLive({ ...liveOptions, base: base.href.replace(/\/+$/, '') })
+  for (const row of result.rows) console.log(`${row.ok ? 'PASS' : 'FAIL'} ${row.name} · ${row.detail}`)
+  if (!result.ok) process.exitCode = 1
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main(process.argv.slice(2))
+}

@@ -10,9 +10,9 @@ const orbitSource = read('ui-orbit-popover.js')
 const clientSource = read('client.js')
 const sources = { hostSource, orbitSource, clientSource }
 
-test('Les 84 assertions sémantiques structurées entre adaptateur indépendant et UMD inline passent', () => {
+test('Les 85 contrôles de parité entre les adaptateurs autonomes et ceux de client.js réussissent', () => {
   const result = auditAdapterParity(sources)
-  assert.equal(result.checks, 84)
+  assert.equal(result.checks, 85)
   assert.deepEqual(result.differences, [], formatAdapterDifferences(result))
   assert.equal(result.ok, true)
 })
@@ -39,8 +39,8 @@ test('Quand une fausse source temporaire passe Toast holdMs à 4500, l’audit d
   assert.equal(difference.expected, '3000')
   const report = formatAdapterDifferences(result)
   assert.match(report, /host\.Toast\.holdMs/)
-  assert.match(report, /独立\/实际：3000/)
-  assert.match(report, /UMD\/对照：4500/)
+  assert.match(report, /Autonome · 3000/)
+  assert.match(report, /Intégré · 4500/)
 })
 
 test('Quand une fausse source temporaire supprime Tooltip openOnClick, la différence marque explicitement le champ manquant', () => {
@@ -52,15 +52,15 @@ test('Quand une fausse source temporaire supprime Tooltip openOnClick, la diffé
   assert.ok(difference, formatAdapterDifferences(result))
   assert.equal(difference.standalone, 'true')
   assert.equal(difference.inline, undefined)
-  assert.match(formatAdapterDifferences(result), /host\.Tooltip\.openOnClick[\s\S]*<缺失>/)
+  assert.match(formatAdapterDifferences(result), /host\.Tooltip\.openOnClick[\s\S]*<absent>/)
 })
 
-test('La parité Modal vérifie les deux libellés même si les adaptateurs embarqué et indépendant dérivent ensemble', () => {
-  for (const labels of ["localize('退出', 'Fermer')", "localize('关闭', 'Close')"]) {
-    const original = "localize('关闭', 'Fermer')"
+test('La parité Modal vérifie le libellé de fermeture en français même si les adaptateurs embarqué et indépendant dérivent ensemble', () => {
+  for (const replacement of ["closeLabel: 'Quitter'", "closeLabel: 'Close'"]) {
+    const original = "closeLabel: 'Fermer'"
     const result = auditAdapterParity({ ...sources,
-      hostSource: hostSource.replace(original, labels),
-      clientSource: clientSource.replace(original, labels),
+      hostSource: hostSource.replace(original, replacement),
+      clientSource: clientSource.replace(original, replacement),
     })
     assert.equal(result.ok, false)
     const difference = result.differences.find((item) => item.path === 'host.Modal.closeLabel')

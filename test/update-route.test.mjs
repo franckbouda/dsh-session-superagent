@@ -122,7 +122,7 @@ test('GET reste en lecture seule ; les autres méthodes renvoient 405 et aucun n
   const put = await route.call('PUT', { version: '0.9.271' })
   assert.equal(put.statusCode, 405)
   assert.equal(put.headers.Allow, 'GET, POST')
-  assert.deepEqual(put.json(), { error: 'method not allowed' })
+  assert.deepEqual(put.json(), { error: 'Méthode HTTP non autorisée.' })
   assert.equal(runs, 0)
 })
 
@@ -205,7 +205,7 @@ test('Quand le latest du registre n’est pas une chaîne ou est un SemVer inval
     const get = await route.call('GET')
     assert.equal(get.statusCode, 200)
     assert.equal(get.json().hasUpdate, false)
-    assert.match(get.json().error, /严格 semver/)
+    assert.match(get.json().error, /SemVer strict/)
     assert.equal(get.json().command, '')
     const post = await route.call('POST', {})
     assert.equal(post.statusCode, 503)
@@ -219,7 +219,7 @@ test('POST passe par guardWrite : les requêtes inter-sources renvoient 403 et n
   const route = await setup({ runner: async () => { runs += 1; return { code: 0 } } })
   const res = await route.call('POST', { version: '0.9.271' }, { origin: 'https://evil.example' })
   assert.equal(res.statusCode, 403)
-  assert.match(res.json().error, /cross-origin/)
+  assert.match(res.json().error, /autre origine/)
   assert.equal(runs, 0)
 })
 
@@ -249,7 +249,7 @@ test('Semver invalide, champs supplémentaires et JSON malformé renvoient tous 
 test('CLI introuvable : un 503 lisible, sans feindre une installation réussie', async () => {
   const route = await setup({
     runner: async () => {
-      const error = new Error('找不到可执行的 DSH CLI：已按 DSH_CLI_PATH → PATH → DSH 安装布局顺序查找')
+      const error = new Error('Commande DSH introuvable. Vérification de DSH_CLI_PATH, du PATH et des emplacements d’installation de DSH.')
       error.code = 'CLI_NOT_FOUND'
       throw error
     },
@@ -283,7 +283,7 @@ test('Succès : version explicite, profile de l’environnement d’exécution, 
   assert.equal(res.json().installedVersion, '9.9.9')
   assert.equal(res.json().runningVersion, route.runningVersion, 'Le code en cours d’exécution doit toujours rapporter la version chargée au démarrage')
   assert.equal(res.json().needsReload, true)
-  assert.ok(res.json().message.includes('运行中代码仍为 ' + route.runningVersion))
+  assert.ok(res.json().message.includes('La version en cours d’exécution est ' + route.runningVersion))
 })
 
 test('Succès : en omettant version, on utilise le latest de checkUpdate, pas le tag @latest', async () => {
@@ -480,7 +480,7 @@ test('Un timeout renvoie 504 ; une finalisation en retard est acceptée et libè
   assert.equal(res.statusCode, 504)
   assert.equal(res.json().ok, false)
   assert.equal(res.json().code, 'timeout')
-  assert.match(res.json().error, /未确认安装成功/)
+  assert.match(res.json().error, /Vérifiez la version/)
   late.resolve({ code: 0, stdout: 'late', stderr: '' })
   await new Promise((resolve) => setImmediate(resolve))
 
@@ -875,7 +875,7 @@ test('Le spawn runner de production, tué après un timeout, attend le close et 
   const result = await runner({ version: '0.9.271', profile: 'spawn-profile', timeoutMs: 20 })
   assert.equal(result.code, 'timeout')
   assert.equal(killed, true)
-  assert.match(result.error, /未确认安装成功/)
+  assert.match(result.error, /Vérifiez la version/)
 })
 
 test('la mise à jour française localise les erreurs internes et préserve le diagnostic du programme appelé', async () => {
@@ -887,7 +887,7 @@ test('la mise à jour française localise les erreurs internes et préserve le d
   assert.throws(() => resolveDshCommand({ say, env: {}, resourcesPath: '', fileExists: () => false }), {
     code: 'cli_not_found', message: /Commande DSH introuvable/,
   })
-  const external = '上游 CLI 的原始诊断'
+  const external = 'Diagnostic externe de la commande'
   const result = await runExclusiveUpdate({
     say, version: '0.0.3', env: { DSH_PROFILE: 'desktop' },
     runner: async (request) => {

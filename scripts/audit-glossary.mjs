@@ -9,10 +9,6 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 // Each row names the glossary entry and the forms used elsewhere in the panel.
 // Keep low-level terms in the list even when the panel does not currently mention them.
 const technical = {
-  zh: [
-    ['上限'], ['限流'], ['轮询'], ['唤醒'], ['隔离'], ['临时副本', '副本'], ['过滤'],
-    ['时段'], ['凭证'], ['ack'], ['goal'], ['盯办'], ['冷却'], ['水位'], ['去重'], ['幂等'], ['游标'],
-  ],
   fr: [
     ['Limites', 'limite', 'plafond', 'plafonds'], ['Limitation', 'limitations'],
     ['Vérification périodique', 'vérifications périodiques', 'interrogation', 'interrogations', 'polling'],
@@ -74,7 +70,7 @@ function audit(locale) {
   })
 
   // The Chinese count and indented advisory rows are consumed by preflight.
-  console.log(locale === 'zh' ? '术语表 ' + entries.length + ' 条' : 'Glossaire français : ' + entries.length + ' entrées')
+  console.log('Glossaire français : ' + entries.length + ' entrées')
   console.log('[' + locale + '] ' + labels.length + ' libellés, ' + unused.length + ' entrées absentes des vues échantillonnées.')
   for (const { term } of unused) console.log('  [' + locale + '] ' + term)
   for (const [term] of missing) console.error('FAIL [' + locale + '] Terme employé sans entrée de glossaire : ' + term)
@@ -83,7 +79,7 @@ function audit(locale) {
   else console.log('PASS [' + locale + '] Tous les termes techniques employés ont une définition.')
 }
 
-for (const locale of ['zh', 'fr']) {
+for (const locale of ['fr']) {
   try {
     audit(locale)
   } catch (error) {

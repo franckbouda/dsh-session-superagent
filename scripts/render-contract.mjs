@@ -1,10 +1,5 @@
-// 把字段稳定性清单渲染成对外文档：契约要出现在客户看得见的地方，
-// 不能只躺在 test/fixtures 里。
-//
-// 用法：
-//   node scripts/render-contract.mjs           # 打印
-//   node scripts/render-contract.mjs --write   # 写入 docs/contrat-json.fr.md
-//   node scripts/render-contract.mjs --check   # 与文件比对（不一致退出码 1）
+// Produire la documentation du contrat public à partir des données de stabilité des champs utilisées dans les
+// tests. Les utilisateurs doivent pouvoir consulter ces garanties sans lire les jeux de tests.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

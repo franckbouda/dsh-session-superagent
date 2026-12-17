@@ -10,7 +10,7 @@ Installez la version publiée dans le profil que vous utilisez.
 dsh plugin --profile desktop add dabou-dsh-superagent
 ```
 
-Dans la déclaration du plugin `session-superagent`, ajoutez `locale: fr` à la configuration existante, puis rechargez l’hôte. Un profil de développement peut utiliser une installation locale du paquet pour essayer cette traduction avant publication. Le guide d’installation détaille le premier réveil et sa vérification. [Installer le plugin](../SETUP.md)
+SuperAgent utilise le français au premier chargement, y compris si un ancien profil déclarait une autre langue. Le guide d’installation détaille le premier réveil et sa vérification. [Installer le plugin](../SETUP.md)
 
 ```yaml
 config:
@@ -36,6 +36,14 @@ watch_doctor({repo:"organisation/projet"})
 La veille ordinaire se crée avec `watch_start`. Pour recevoir uniquement les nouveaux commentaires, ajoutez `onlyNewComments:true`. Pour suivre spécifiquement les échanges d’une PR ou d’une MR, utilisez `watch_pr_start` et consultez `watch_pr_status`. Le suivi des nouveaux commits de PR est disponible sur GitHub. Les objectifs, les titres et les commentaires enregistrés gardent leur langue d’origine.
 
 GitHub peut utiliser le compte connecté à `gh`. Les références GitLab ci-dessus utilisent l’API de GitLab.com. Pour configurer une veille GitLab, ouvrez **Réglages → Identifiants** dans le panneau, renseignez **Jeton GitLab**, puis cliquez sur **Enregistrer les identifiants**. Un champ vide conserve le jeton déjà configuré, même si vous enregistrez un autre identifiant.
+
+## Suivre tout un dépôt
+
+Choisissez les événements et les conditions du suivi dans le formulaire, puis utilisez la simulation pour vérifier un cas qui doit passer et un cas à exclure. Le mode observation consigne le résultat sans appeler la session. Le mode notification attend la disponibilité de la session.
+
+- [Couverture par forge, limites et relais](flux-depot.fr.md)
+- [Consulter les pipelines, les tâches et les commentaires dans GitLab](actions-gitlab.fr.md)
+- [Séparer les états de Desktop et Web lors d’une mise à niveau](migration-etat.fr.md)
 
 ## Régler les réveils
 

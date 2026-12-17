@@ -36,11 +36,11 @@ test('Session occupée : le callback doit recevoir ok:false (ainsi l’appelant 
   const busy = { status: 'running', followup: () => { throw new Error('ne doit jamais être appelé') } }
   apply(makeCtx(busy))
   let settled = null
-  __test.wakeMerged(makeCtx(busy), 's1', '测试消息', (result) => { settled = result })
+  __test.wakeMerged(makeCtx(busy), 's1', 'Essai', (result) => { settled = result })
   await wait(60)
   assert.ok(settled, 'Le callback doit être appelé (sinon la comptabilisation n’aura jamais lieu)')
   assert.equal(settled.ok, false, 'Une session occupée ne doit pas compter comme un réveil : ' + JSON.stringify(settled))
-  assert.match(String(settled.reason), /busy|running|idle/i)
+  assert.match(String(settled.reason), /Session occupée/)
 })
 
 test('Session idle : callback ok:true et followup réellement appelé une fois', async () => {
@@ -48,11 +48,11 @@ test('Session idle : callback ok:true et followup réellement appelé une fois',
   const idle = { status: 'idle', followup: (msg) => sent.push(msg) }
   apply(makeCtx(idle))
   let settled = null
-  __test.wakeMerged(makeCtx(idle), 's1', '第一条', (r) => { settled = r })
-  __test.wakeMerged(makeCtx(idle), 's1', '第二条', (r) => { settled = r })
+  __test.wakeMerged(makeCtx(idle), 's1', 'Premier', (r) => { settled = r })
+  __test.wakeMerged(makeCtx(idle), 's1', 'Deuxième', (r) => { settled = r })
   await wait(60)
   assert.ok(settled && settled.ok === true, 'Doit réussir : ' + JSON.stringify(settled))
   assert.equal(sent.length, 1, 'Les deux éléments de la même fenêtre doivent être fusionnés en un seul envoi')
-  assert.ok(String(sent[0].content[0].text).includes('第一条'), 'Le contenu ne doit pas être perdu')
-  assert.ok(String(sent[0].content[0].text).includes('第二条'), 'Le contenu ne doit pas être perdu')
+  assert.ok(String(sent[0].content[0].text).includes('Premier'), 'Le contenu ne doit pas être perdu')
+  assert.ok(String(sent[0].content[0].text).includes('Deuxième'), 'Le contenu ne doit pas être perdu')
 })

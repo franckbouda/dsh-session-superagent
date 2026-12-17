@@ -31,27 +31,27 @@ test('Quand la session est occupée, mise en file FIFO et livraison dans l’ord
   apply(ctx)
   const first = []
   const second = []
-  __test.wakeMerged(ctx, 's1', '第一条', (r) => first.push(r), 'k1')
+  __test.wakeMerged(ctx, 's1', 'Premier', (r) => first.push(r), 'k1')
   await wait(25)
-  __test.wakeMerged(ctx, 's1', '第二条', (r) => second.push(r), 'k2')
+  __test.wakeMerged(ctx, 's1', 'Deuxième', (r) => second.push(r), 'k2')
   await wait(25)
 
   assert.equal(sent.length, 0, 'Quand la session est occupée, followup ne doit pas être réellement appelé')
   assert.equal(__test.wakeQueueCount('s1', ctx), 2)
   assert.equal(first[0].ok, false, 'Être mis en file ne veut pas dire livré')
   assert.equal(first[0].queued, true)
-  assert.match(first[0].reason, /busy/)
+  assert.match(first[0].reason, /Session occupée/)
 
   agent.status = 'idle'
   // flushWakeQueue est asynchrone : après le await, il faut encore attendre l’expiration de la
   // fenêtre de regroupement (WAKE_WINDOW_MS=5) pour que followup s’exécute réellement.
   await __test.flushWakeQueue(ctx, 's1')
   await wait(20)
-  assert.deepEqual(sent, ['第一条'])
+  assert.deepEqual(sent, ['Premier'])
   assert.equal(__test.wakeQueueCount('s1', ctx), 1)
   await __test.flushWakeQueue(ctx, 's1')
   await wait(20)
-  assert.deepEqual(sent, ['第一条', '第二条'], 'L’ordre FIFO doit être préservé')
+  assert.deepEqual(sent, ['Premier', 'Deuxième'], 'L’ordre FIFO doit être préservé')
   assert.equal(__test.wakeQueueCount('s1', ctx), 0)
   assert.equal(first[1].ok, true, 'Le callback de succès n’intervient qu’après un envoi réel')
   assert.equal(second[1].ok, true)
@@ -60,12 +60,12 @@ test('Quand la session est occupée, mise en file FIFO et livraison dans l’ord
 test('Un même événement repollé ne compte qu’une fois en file ; des événements différents ne s’avalent pas mutuellement', async () => {
   const agent = { status: 'running', followup: () => { throw new Error('ne doit pas être envoyé') } }
   const ctx = makeCtx(agent)
-  __test.wakeMerged(ctx, 's1', '同一事件', () => {}, 'same-key')
+  __test.wakeMerged(ctx, 's1', 'Même événement', () => {}, 'same-key')
   await wait(25)
-  __test.wakeMerged(ctx, 's1', '同一事件', () => {}, 'same-key')
+  __test.wakeMerged(ctx, 's1', 'Même événement', () => {}, 'same-key')
   await wait(25)
   assert.equal(__test.wakeQueueCount('s1', ctx), 1, 'Une même queueKey ne doit pas être mise en file deux fois')
-  __test.wakeMerged(ctx, 's1', '另一个事件', () => {}, 'other-key')
+  __test.wakeMerged(ctx, 's1', 'Autre événement', () => {}, 'other-key')
   await wait(25)
   assert.equal(__test.wakeQueueCount('s1', ctx), 2)
 })
@@ -73,12 +73,12 @@ test('Un même événement repollé ne compte qu’une fois en file ; des évén
 test('Une nouvelle instance n’envoie pas par erreur la file de l’ancienne', async () => {
   const sent = []
   const oldCtx = makeCtx({ status: 'running', followup: () => {} })
-  __test.wakeMerged(oldCtx, 's1', '旧实例消息', () => {}, 'old')
+  __test.wakeMerged(oldCtx, 's1', 'Ancienne instance', () => {}, 'old')
   await wait(25)
   const newCtx = makeCtx({ status: 'idle', followup: (msg) => sent.push(msg.content[0].text) })
-  __test.wakeMerged(newCtx, 's1', '新实例消息', () => {}, 'new')
+  __test.wakeMerged(newCtx, 's1', 'Nouvelle instance', () => {}, 'new')
   await wait(25)
-  assert.deepEqual(sent, ['新实例消息'], 'La nouvelle instance n’envoie que ses propres messages')
+  assert.deepEqual(sent, ['Nouvelle instance'], 'La nouvelle instance n’envoie que ses propres messages')
   assert.equal(__test.wakeQueueCount('s1', oldCtx), 1, 'La file de l’ancienne instance reste indépendante')
   assert.equal(__test.wakeQueueCount('s1', newCtx), 0)
 })
@@ -92,7 +92,7 @@ test('Deux flush concurrent : un seul envoi, un seul règlement (revue, gravité
   // Le callback de règlement reçoit d’abord ok:false une fois (mise en file), puis ok:true une
   // fois (livraison réelle) ; en cas de renvoi, ok:true apparaîtrait deux fois — on ne compte
   // donc que le passage réussi.
-  __test.wakeMerged(ctx, 's1', '第一条', (r) => { if (r && r.ok === true) settledCalls += 1 }, 'k1')
+  __test.wakeMerged(ctx, 's1', 'Premier', (r) => { if (r && r.ok === true) settledCalls += 1 }, 'k1')
   await wait(25)
   assert.equal(__test.wakeQueueCount('s1', ctx), 1)
 
@@ -106,7 +106,7 @@ test('Deux flush concurrent : un seul envoi, un seul règlement (revue, gravité
   await Promise.all([p1, p2])
   await wait(20)
 
-  assert.deepEqual(sent, ['第一条'], 'Un seul envoi réel est autorisé')
+  assert.deepEqual(sent, ['Premier'], 'Un seul envoi réel est autorisé')
   assert.equal(settledCalls, 1, 'Un seul règlement est autorisé')
   assert.equal(__test.wakeQueueCount('s1', ctx), 0)
 })
@@ -116,7 +116,7 @@ test('Le règlement busy n’écrit pas lastError (revue, gravité medium)', asy
   const entry = { lastWakeCount: 2 }
   const out = planWakeSettlement(entry, {
     ok: false,
-    reason: '还有 1 个子任务在跑 —— 等它们结束，这轮会自动顺延',
+    reason: 'Sous-tâches en cours : 1. La session sera réveillée après leur exécution.',
     busy: true,
     fresh: [{ number: 7, updated_at: '2026-11-13T00:00:00.000Z' }],
     baseMs: 60000,

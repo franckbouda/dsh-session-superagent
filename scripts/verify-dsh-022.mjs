@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// issue #9：在独立 DSH 0.2.2-rc.1 app + 全新 home 中做只读验收。
-// 运行：ELECTRON_RUN_AS_NODE=1 "DeepSeek Harness.exe" scripts/verify-dsh-022.mjs --app <独立app目录> --home <全新home> --profile issue9
-// 不启动宿主、不访问 issue/PR、不读取或修改 live home/profile/state。
+// Vérifier en lecture seule le fonctionnement avec une application DSH 0.2.2-rc.1 indépendante et un dossier
+// personnel neuf (#9). Employer le mode ELECTRON_RUN_AS_NODE=1 de l’application de test avec --app et --home.
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
@@ -15,9 +14,9 @@ function arg(name, fallback = '') {
 const appRoot = resolve(arg('app'))
 const homeRoot = resolve(arg('home'))
 const profileName = arg('profile', 'issue9')
-assert.ok(process.versions.electron, '必须用独立 app 的 Electron/Node 运行时执行')
-assert.ok(basename(homeRoot).startsWith('home-0.2.2-rc.1-issue9-'), 'home 必须是本任务新建的独立目录')
-assert.ok(/^[A-Za-z0-9_-]+$/.test(profileName), 'profile 名称非法')
+assert.ok(process.versions.electron, 'Utiliser le moteur Electron ou Node de l’application indépendante.')
+assert.ok(basename(homeRoot).startsWith('home-0.2.2-rc.1-issue9-'), 'Utiliser uniquement un répertoire créé pour ce test.')
+assert.ok(/^[A-Za-z0-9_-]+$/.test(profileName), 'Nom de profil incorrect.')
 
 const dshRoot = join(appRoot, 'resources', 'app.asar', 'dsh')
 const profileDir = join(homeRoot, 'profiles', profileName)
@@ -30,7 +29,7 @@ const configBefore = {
   patch: readFileSync(profilePatchPath, 'utf8'),
 }
 
-// 所有插件状态都重定向到全新 home 下唯一的 fixture 目录；离线双保险。
+// Placer tout l’état de l’extension dans un dossier de test unique et empêcher les accès réseau.
 mkdirSync(stateDir, { recursive: true })
 process.env.DSH_HOME = homeRoot
 process.env.HOME = homeRoot
@@ -42,7 +41,7 @@ process.env.DSH_SUPERAGENT_UPDATE_OFFLINE = '1'
 delete process.env.DSH_SUPERAGENT_TRIGGER
 delete process.env.DSH_GATE_LOCK_TOKEN
 
-// 直接调用 rc1 自带的 profile loader，读取它真实返回的 skippedBundles。
+// Utiliser le chargeur de profils fourni par cette version pour examiner la liste réelle skippedBundles.
 const bootModule = await import(pathToFileURL(join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'lib', 'index.js')).href)
 const runtimeVersion = bootModule.getDshRuntimeVersion()
 const profile = bootModule.loadProfileDirectory('dsh', profileDir, join(dshRoot, 'package.json'), { userLayer: false })
@@ -54,7 +53,8 @@ const pkg = JSON.parse(readFileSync(join(pluginDir, 'package.json'), 'utf8'))
 const plugin = await import(pathToFileURL(join(pluginDir, 'lib', 'index.js')).href)
 assert.equal(plugin.SERVER_VERSION, pkg.version)
 
-// 构造 fixture 守：只观察，已有本地水位；随后只调用 watch_status / watch_trace。
+// Créer une veille en observation seule avec un curseur local. Les lectures passent par watch_status et
+// watch_trace.
 const repo = 'fixture/issue9-readonly'
 const sessionId = 'session-issue9-readonly'
 const id = repo + '#' + sessionId
@@ -101,19 +101,20 @@ assert.equal(status.watchers[0].observe, true)
 const trace = JSON.parse(await tools.get('watch_trace').execute({ repo, number: 9, format: 'json' }))
 assert.equal(trace.results.length, 1)
 assert.equal(trace.results[0].number, '9')
-assert.equal(readFileSync(statePath, 'utf8'), stateBefore, '只读工具不得推进 fixture 水位或改写状态')
+assert.equal(readFileSync(statePath, 'utf8'), stateBefore, 'Les outils de lecture ont modifié la position ou l’état du test.')
 assert.equal(followupCalls, 0)
 assert.deepEqual({
   manifest: readFileSync(profileManifestPath, 'utf8'),
   patch: readFileSync(profilePatchPath, 'utf8'),
-}, configBefore, '验收不得改写独立 profile 配置')
+}, configBefore, 'La recette a modifié la configuration du profil.')
 
-// effect 与 dispose 两条路径都触发一次，验证清理幂等且路由恰好各摘一次。
+// Exercer les deux voies de libération, effect et dispose. Chacune des routes doit être retirée exactement une
+// fois.
 for (const cleanup of cleanups) cleanup()
 for (const listener of disposeListeners) listener()
 const cleanShutdown = disposedPaths.length === routeCount && new Set(disposedPaths).size === routeCount && routes.size === 0
 assert.equal(cleanShutdown, true)
-assert.equal(readFileSync(statePath, 'utf8'), stateBefore, '清理也不得推进 fixture 水位')
+assert.equal(readFileSync(statePath, 'utf8'), stateBefore, 'Le nettoyage a déplacé la position de lecture.')
 
 console.log(JSON.stringify({
   runtimeVersion,

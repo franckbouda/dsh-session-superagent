@@ -73,8 +73,8 @@ test('concurrence inbox : 4 processus écrivant chacun 10 entrées en même temp
     'ces événements ont été recouverts par des écritures concurrentes (abandon silencieux) : ' + missing.slice(0, 8).join(',')
       + ', soit ' + missing.length + ' au total. Scène : total=' + subjects.length
       + ', workers en échec=' + results.filter((r) => r.code !== 0).length
-      + '，dupSubjects=' + (subjects.length - new Set(subjects).size)
-      + '，seenCount>1=' + (state.unrouted || []).filter((x) => (Number(x.seenCount) || 0) > 1).length)
+      + ', dupSubjects=' + (subjects.length - new Set(subjects).size)
+      + ', seenCount>1=' + (state.unrouted || []).filter((x) => (Number(x.seenCount) || 0) > 1).length)
   assert.equal(subjects.length, procs * per, 'le nombre total est incorrect : ' + subjects.length)
 })
 

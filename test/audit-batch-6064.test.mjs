@@ -46,7 +46,7 @@ test('#64 : avec les deux paquets dans le profil, --check n\'examine que le fork
   const oldDir = join(home, 'profiles', 'desktop', 'node_modules', 'dsh-session-superagent', 'lib')
   mkdirSync(forkDir, { recursive: true })
   mkdirSync(oldDir, { recursive: true })
-  // Un fichier陈旧 dans l'ancien paquet : si le script l'inspectait, il le signalerait «陈旧».
+  // Un fichier obsolète dans l'ancien paquet : si le script l'inspectait, il le signalerait « obsolète ».
   writeFileSync(join(oldDir, 'zz-old-only.js'), '// stale\n')
   const res = spawnSync(process.execPath, [join(ROOT, 'scripts', 'sync-profile.mjs'), '--check'], {
     cwd: ROOT,
@@ -55,8 +55,8 @@ test('#64 : avec les deux paquets dans le profil, --check n\'examine que le fork
   })
   const out = String(res.stdout || '') + String(res.stderr || '')
   assert.notEqual(res.status, 0, 'profil fork vide → dérive attendue (exit ≠ 0)')
-  const stale = Number((out.match(/陈旧\s*(\d+)/) || [])[1] || -1)
-  const missing = Number((out.match(/缺失\s*(\d+)/) || [])[1] || -1)
-  assert.equal(stale, 0, 'le paquet amont (qui porte le fichier陈旧) ne doit pas être examiné : ' + out.slice(0, 300))
+  const stale = Number((out.match(/obsolètes\s*:?\s*(\d+)/) || [])[1] || -1)
+  const missing = Number((out.match(/manquants\s*:?\s*(\d+)/) || [])[1] || -1)
+  assert.equal(stale, 0, 'le paquet amont (qui porte le fichier obsolète) ne doit pas être examiné : ' + out.slice(0, 300))
   assert.ok(missing >= 1, 'le paquet fork (vide) doit être signalé manquant : ' + out.slice(0, 300))
 })

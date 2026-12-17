@@ -34,9 +34,9 @@ const {
 const { DEFAULT_ACK_LABEL_GITEE } = await import('../lib/gitee.js')
 const { DEFAULT_ACK_LABEL_GITLAB } = await import('../lib/gitlab.js')
 
-const BRAND = '夜莺'
-const ACK_GITHUB = '夜莺:已处理'
-const ACK_GITEE = '夜莺-已处理'
+const BRAND = 'Rossignol'
+const ACK_GITHUB = 'Rossignol:traité'
+const ACK_GITEE = 'Rossignol-traite'
 
 const tools = []
 const routes = new Map()
@@ -71,7 +71,7 @@ async function getState() {
 
 const issue = (number) => ({
   number,
-  title: '品牌配置 ' + number,
+  title: 'Configuration de la marque ' + number,
   state: 'open',
   html_url: 'https://github.com/acme/brand/issues/' + number,
   updated_at: '2026-01-01T00:00:00Z',
@@ -98,13 +98,13 @@ test('normalize : trim, repli des valeurs vides, repli par défaut des labels Gi
   assert.equal(normalizeBrandName('  ' + BRAND + '  '), BRAND)
   assert.equal(normalizeBrandName(''), DEFAULT_BRAND_NAME)
   assert.equal(normalizeBrandName(null), DEFAULT_BRAND_NAME)
-  // l’en-tête est une structure sur une ligne : une marque contenant un saut de ligne ne doit pas découper « 【marque】… » en deux lignes
-  assert.equal(normalizeBrandName('夜\n莺'), '夜 莺')
+  // l’en-tête est une structure sur une ligne : une marque contenant un saut de ligne ne doit pas découper « [marque]… » en deux lignes
+  assert.equal(normalizeBrandName('Oiseau\nde nuit'), 'Oiseau de nuit')
 
   const resolved = resolveBrandConfig({
     brandName: '  ' + BRAND + '  ',
     defaultAckLabel: '  ',
-    defaultAckLabelGitee: '夜莺:已处理',
+    defaultAckLabelGitee: 'Rossignol:traité',
   })
   assert.equal(resolved.brandName, BRAND)
   assert.equal(resolved.defaultAckLabels.github, DEFAULT_ACK_LABEL, 'les valeurs vides doivent retomber sur le défaut')
@@ -114,22 +114,22 @@ test('normalize : trim, repli des valeurs vides, repli par défaut des labels Gi
   assert.equal(valid.defaultAckLabels.gitee, ACK_GITEE, 'un label Gitee valide doit être conservé')
 })
 
-test('l’en-tête de réveil et l’en-tête fusionné utilisent tous les deux le nom de marque configuré ; le défaut reste « 主理鱼 »', () => {
+test('l’en-tête de réveil et l’en-tête fusionné utilisent tous les deux le nom de marque configuré ; le défaut reste « SuperAgent »', () => {
   const header = formatWatchText('acme/brand', [issue(1)], { brandName: BRAND }).split('\n')[0]
-  assert.equal(header, '【' + BRAND + '】acme/brand 有 1 条新动态：')
+  assert.equal(header, '[' + BRAND + '] acme/brand — 1 nouvelle activité.')
 
   const firstSync = formatWatchText('acme/brand', [issue(1)], { brandName: BRAND, firstSync: true }).split('\n')[0]
-  assert.equal(firstSync, '【' + BRAND + '】acme/brand 首次同步：仓库里现有 1 条待处理（接上之前就在的，不是刚刚发生）：')
+  assert.equal(firstSync, '[' + BRAND + '] acme/brand — première synchronisation. 1 élément en attente était déjà présent dans le dépôt.')
 
   const merged = mergeWakeTexts([
     formatWatchText('acme/brand', [issue(1)], { brandName: BRAND }),
     formatWatchText('acme/other', [issue(2)], { brandName: BRAND }),
   ], { brandName: BRAND })
-  assert.equal(merged.split('\n')[0], '【' + BRAND + '】这一小段时间内有 2 处变化，合并成一条：')
+  assert.equal(merged.split('\n')[0], '[' + BRAND + '] 2 changements regroupés dans cette notification.')
 
   // sans brandName, le comportement est identique à 0.10.0
-  assert.equal(formatWatchText('acme/brand', [issue(1)]).split('\n')[0], '【' + DEFAULT_BRAND_NAME + '】acme/brand 有 1 条新动态：')
-  assert.equal(mergeWakeTexts(['a', 'b']).split('\n')[0], '【' + DEFAULT_BRAND_NAME + '】这一小段时间内有 2 处变化，合并成一条：')
+  assert.equal(formatWatchText('acme/brand', [issue(1)]).split('\n')[0], '[' + DEFAULT_BRAND_NAME + '] acme/brand — 1 nouvelle activité.')
+  assert.equal(mergeWakeTexts(['a', 'b']).split('\n')[0], '[' + DEFAULT_BRAND_NAME + '] 2 changements regroupés dans cette notification.')
 })
 
 test('statusView utilise l’ack par défaut configuré (par provider), l’ack explicite n’est pas touché', () => {
@@ -183,11 +183,11 @@ test('les anciens labels stockés par les veilles Gitee historiques sont toujour
   const state = __test.readState()
   state.watchers['gitee:acme/old#session-brand'] = {
     id: 'gitee:acme/old#session-brand', repo: 'acme/old', provider: 'gitee',
-    sessionId: 'session-brand', intervalSec: 60, enabled: false, ackLabel: '主理鱼:已处理',
+    sessionId: 'session-brand', intervalSec: 60, enabled: false, ackLabel: 'SuperAgent:traité',
   }
   __test.writeState(state)
   const migrated = __test.readState().watchers['gitee:acme/old#session-brand']
-  assert.equal(migrated.ackLabel, '主理鱼-已处理', 'l’ancienne valeur doit être remplacée par une forme que Gitee sait créer')
+  assert.equal(migrated.ackLabel, 'SuperAgent-traite', 'l’ancienne valeur doit être remplacée par une forme que Gitee sait créer')
   // mais les entrées qui n’ont jamais écrit d’ackLabel restent vides, /state les dérive de la configuration
   assert.equal(__test.readState().watchers['gitee:acme/legacy#session-brand'].ackLabel, undefined)
 })
@@ -243,17 +243,17 @@ test('le chemin de sondage (pollWithItems) filtre avec l’ack par défaut de la
   const stale = makeEntry()
   await __test.pollWithItems(ctx, stale, 60000, parsed({ ...issue(9), labels: [{ name: DEFAULT_ACK_LABEL }], updated_at: new Date().toISOString() }), branded)
   assert.equal(stale.deferReason, 'observe', 'l’ancien label par défaut ne doit plus être jugé « déjà acké »')
-  assert.equal(stale.filterCounts['已 ack'], undefined)
+  assert.equal(stale.filterCounts['déjà traité'], undefined)
 
   // c’est le label par défaut de la marque qui est le marqueur ack
   const acked = makeEntry()
   await __test.pollWithItems(ctx, acked, 60000, parsed({ ...issue(9), labels: [{ name: ACK_GITHUB }], updated_at: new Date().toISOString() }), branded)
-  assert.equal(acked.filterCounts['已 ack'], 1, 'l’ack par défaut de la marque doit être sauté par le sondage')
+  assert.equal(acked.filterCounts['déjà traité'], 1, 'l’ack par défaut de la marque doit être sauté par le sondage')
 
   // sans configuration de marque, conserve l’ancien défaut
   const legacy = makeEntry()
   await __test.pollWithItems(ctx, legacy, 60000, parsed({ ...issue(9), labels: [{ name: DEFAULT_ACK_LABEL }], updated_at: new Date().toISOString() }))
-  assert.equal(legacy.filterCounts['已 ack'], 1)
+  assert.equal(legacy.filterCounts['déjà traité'], 1)
 })
 
 // ── client.js : les trois replis d’ack lisent maintenant /state.defaultAckLabels ─────────────────
@@ -264,9 +264,9 @@ const textOf = (nodes) => nodes.filter((n) => typeof n.text === 'string').map((n
 
 const stateBody = (extra = {}) => ({
   sessionGoal: null,
-  sessionTitle: '品牌会话',
+  sessionTitle: 'Session de marque',
   credentials: { token: 'none', sshKeyPath: 'none' },
-  gh: { ok: null, skipped: '没有 GitHub 守' },
+  gh: { ok: null, skipped: 'Aucune veille GitHub' },
   defaults: { sessionMaxWakes: 12, maxWakesPerHour: 6, isolateKeepDays: 3, batchLimit: 5 },
   brandName: BRAND,
   defaultAckLabels: { github: ACK_GITHUB, gitee: ACK_GITEE },
@@ -287,9 +287,9 @@ test('la ligne ack du client lit /state.defaultAckLabels (une pour GitHub, une p
     }),
   }
   const text = textOf(walk(client.render(desk, deskQueue(snap))))
-  assert.ok(text.includes('回执 ' + ACK_GITHUB), 'la ligne GitHub doit lire le défaut du state : ' + text.slice(0, 400))
-  assert.ok(text.includes('回执 ' + ACK_GITEE), 'la ligne Gitee doit lire le défaut du state : ' + text.slice(0, 400))
-  assert.ok(!text.includes('回执 ' + DEFAULT_ACK_LABEL), 'ne doit plus retomber sur l’ancien littéral')
+  assert.ok(text.includes('Étiquette de traitement : ' + ACK_GITHUB), 'la ligne GitHub doit lire le défaut du state : ' + text.slice(0, 400))
+  assert.ok(text.includes('Étiquette de traitement : ' + ACK_GITEE), 'la ligne Gitee doit lire le défaut du state : ' + text.slice(0, 400))
+  assert.ok(!text.includes('Étiquette de traitement : ' + DEFAULT_ACK_LABEL), 'ne doit plus retomber sur l’ancien littéral')
 })
 
 test('le client par défaut (ancien serveur sans defaultAckLabels) retombe encore sur l’ancien littéral', () => {
@@ -304,8 +304,8 @@ test('le client par défaut (ancien serveur sans defaultAckLabels) retombe encor
   delete body.defaultAckLabels
   delete body.brandName
   const text = textOf(walk(client.render(desk, deskQueue({ loading: false, error: null, body }))))
-  assert.ok(text.includes('回执 ' + DEFAULT_ACK_LABEL), text.slice(0, 400))
-  assert.ok(text.includes('回执 ' + DEFAULT_ACK_LABEL_GITEE), text.slice(0, 400))
+  assert.ok(text.includes('Étiquette de traitement : ' + DEFAULT_ACK_LABEL), text.slice(0, 400))
+  assert.ok(text.includes('Étiquette de traitement : ' + DEFAULT_ACK_LABEL_GITEE), text.slice(0, 400))
 })
 
 test('le brouillon ack en édition en ligne du client lit aussi /state.defaultAckLabels', () => {
@@ -324,7 +324,7 @@ test('le brouillon ack en édition en ligne du client lit aussi /state.defaultAc
   assert.equal(drafts[0].ackLabel, ACK_GITHUB, 'l’ack du brouillon doit venir de /state, pas d’être codé en dur')
 })
 
-test('le titre principal / le titre du dock / l’état vide du client utilisent /state.brandName ; le défaut reste 主理鱼', () => {
+test('le titre principal / le titre du dock / l’état vide du client utilisent /state.brandName ; le défaut reste SuperAgent', () => {
   const branded = loadClient()
   const desk = deskRegistration(branded)
   const deskText = textOf(walk(branded.render(desk, deskQueue({ loading: false, error: null, body: stateBody() }))))
@@ -334,9 +334,9 @@ test('le titre principal / le titre du dock / l’état vide du client utilisent
   const orbit = orbitRegistration(branded)
   const orbitText = textOf(walk(branded.render(orbit, [[], null, true, { x: 720, y: 860 }, BRAND])))
   assert.ok(orbitText.includes(BRAND), 'le titre du dock doit afficher le nom de marque : ' + orbitText.slice(0, 400))
-  assert.ok(orbitText.includes('还没有。在「' + BRAND + '」标签页填 owner/name 加一条。'))
+  assert.ok(orbitText.includes('Aucun suivi. Dans l’onglet « ' + BRAND + ' », saisissez le dépôt au format owner/name pour ajouter un suivi.'))
 
   const plain = loadClient()
   const plainText = textOf(walk(plain.render(deskRegistration(plain), deskQueue({ loading: false, error: null, body: { ...stateBody(), brandName: undefined } }))))
-  assert.ok(plainText.includes('主理鱼'), 'la marque par défaut reste 主理鱼')
+  assert.ok(plainText.includes('SuperAgent'), 'la marque par défaut reste SuperAgent')
 })

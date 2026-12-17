@@ -1,28 +1,24 @@
-// 门禁的"注入式验证"：故意制造一个错误，确认对应检查真的会红，然后还原。
-//
-// 为什么：门禁最怕**僵尸检查** —— 永远是绿的，看着很安心，其实早就不检查任何东西。
-// 这里只用"安全可还原"的注入（临时文件 / 单处字符串），全部在 finally 里还原。
-//
-// 用法：node scripts/verify-gates.mjs
+// Injecter un défaut temporaire, exiger un échec du contrôle associé et rétablir les sources.
+// Exécuter le script sur une copie de travail isolée pendant toute la durée des injections.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 // Issue #62 : mécanique de sauvegarde/restauration extraite dans un module testable.
 import { makeRecoverer } from './lib-gate-recover.mjs'
 // Issue #61 : profil jetable pour l'injection d'import rompu (indépendance du profil installé).
 import { withDisposableProfile, makeDisposableProfile, runProfileCheck, classifyProfileCheck } from './lib-profile-inject-check.mjs'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const coverage = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'gate-coverage.json'), 'utf8'))
 const preflightSrc = readFileSync(join(root, 'scripts', 'preflight.mjs'), 'utf8')
 const allChecks = [...new Set([...preflightSrc.matchAll(/record\('([^']+)'/g)].map((m) => m[1]))]
-// 计时：注入验证最怕"某一项突然变慢"，没有耗时就看不出是谁
 const timings = []
 const run = (args) => {
   const started = Date.now()
   try {
-    const out = execFileSync('node', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    const env = { ...process.env, DSH_SUPERAGENT_OFFLINE: '1', DSH_SUPERAGENT_UPDATE_OFFLINE: '1' }
+    const out = execFileSync('node', args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     timings.push({ args: args.join(' '), ms: Date.now() - started })
     return { code: 0, out }
   } catch (error) {
@@ -31,10 +27,7 @@ const run = (args) => {
   }
 }
 
-// 审核 T18 M3：以前每个用例都是「内存里存 original → writeFileSync 注入 → finally 还原」。
-// 进程被 kill -9 时 finally **不跑**，文件永久留在注入状态（实测留下过 client.js / render-preview.mjs / zz-injected-claim.md）。
-// 现在：开工先把这些文件的**原始内容**落盘；每次用例结束后由 finally 还原，进程被强杀则下次启动还原。
-// 判据是 fail-closed：只有「当前内容 = 当时注入的」才还原，对不上就报错让人看一眼。
+// Conserver les contenus originaux sur disque pour les restaurer si le processus s’interrompt avant le finally.
 const RECOVER_DIR = join(root, '.gate-recover-verify')
 const RECOVER_MANIFEST = join(RECOVER_DIR, 'manifest.json')
 const recover = makeRecoverer({ root, recoverDir: RECOVER_DIR })
@@ -42,14 +35,13 @@ const WATCHED = [
   "README.md",
   "client.js",
   "package.json",
-  "lib/gh-format.js",
+  "lib/server-copy.js",
   "lib/index.js",
   "lib/redact.js",
-  "lib/watch.js",
+  "lib/wake-text.js",
   "scripts/preflight.mjs",
   "scripts/render-preview.mjs",
   "test/fixtures/contract-stability.json",
-  "test/fixtures/gate-coverage.json",
   "docs/kb/zz-injected-claim.md",
   "docs/zz-injected-link.md",
   "docs/zz-injected-tool.md",
@@ -59,34 +51,79 @@ const WATCHED = [
 // Issue #62 : snapshot/persist/restoreAll vivent dans scripts/lib-gate-recover.mjs
 // (mkdirSync importé, échecs signalés, empreintes `injected` tracées, conflits explicites).
 
-// 上次被强杀的残留先还原（#62 : conflit explicite, jamais d'écrasement silencieux）
+// Comparer les fichiers au manifeste de la tentative précédente avant de reprendre les injections.
+function restoreSnapshot(files, { force = false } = {}) {
+  // Un fichier d’injection créé entre-temps par un tiers doit aussi être préservé.
+  const safe = { ...files }
+  const conflicts = []
+  for (const [file, entry] of Object.entries(files)) {
+    if (force || entry.existed || !existsSync(join(root, file))) continue
+    if (readFileSync(join(root, file), 'utf8') !== entry.injected) {
+      conflicts.push(file)
+      delete safe[file]
+    }
+  }
+  const result = recover.restoreAll(safe, { force })
+  result.conflicted.push(...conflicts)
+  if (result.conflicted.length > 0) recover.persist(files)
+  return result
+}
+
 if (existsSync(RECOVER_MANIFEST)) {
   try {
     const prev = JSON.parse(readFileSync(RECOVER_MANIFEST, "utf8"))
-    const res = recover.restoreAll(prev.files, { force: process.env.SUPERAGENT_GATE_FORCE_RECOVER === "1" })
+    const res = restoreSnapshot(prev.files, { force: process.env.SUPERAGENT_GATE_FORCE_RECOVER === "1" })
     if (res.conflicted.length > 0) {
-      console.error("FAIL 上一次门禁被强杀，但这些文件在那之后**又被改过**（不敢覆盖）：")
+      console.error("FAIL Exécution interrompue. Ces fichiers ont changé depuis et restent intacts.")
       for (const rel of res.conflicted) console.error("  " + rel)
-      console.error("  确认要还原请设 SUPERAGENT_GATE_FORCE_RECOVER=1 重跑")
+      console.error("  Pour forcer la restauration après vérification, relancer avec SUPERAGENT_GATE_FORCE_RECOVER=1.")
       process.exit(1)
     }
-    if (res.restored > 0) console.log("（上一次门禁被强杀，已还原 " + res.restored + " 个文件）")
+    if (res.restored > 0) console.log("Restauration après interruption de " + res.restored + " fichiers.")
   } catch (error) {
-    if (error && error.code === "ENOENT") { /* 没有残留 */ } else { throw error }
+    if (error && error.code === "ENOENT") { /* aucun fichier à récupérer */ } else { throw error }
   }
 }
 
 const GATE_SNAPSHOT = recover.snapshot(WATCHED)
+for (const [file, entry] of Object.entries(GATE_SNAPSHOT)) {
+  if (file.includes('zz-injected-') && entry.existed) throw new Error('Fichier de test déjà présent : ' + file)
+}
 recover.persist(GATE_SNAPSHOT)
-process.on("exit", () => { try { recover.restoreAll(GATE_SNAPSHOT, { force: true }) } catch { /* 尽力而为 */ } })
+const relativePath = (path) => relative(root, path).replaceAll('\\', '/')
+function inject(path, value) {
+  const name = relativePath(path)
+  const entry = GATE_SNAPSHOT[name]
+  if (!entry) throw new Error('Fichier absent du manifeste : ' + name)
+  const current = existsSync(path) ? readFileSync(path, 'utf8') : null
+  if (current !== entry.original && (entry.injected === null || current !== entry.injected)) throw new Error('Source modifiée pendant le contrôle : ' + name)
+  recover.markInjected(GATE_SNAPSHOT, name, value)
+  writeFileSync(path, value)
+}
+function restore(path) {
+  const name = relativePath(path)
+  const entry = GATE_SNAPSHOT[name]
+  if (!entry?.injected) return
+  const current = existsSync(path) ? readFileSync(path, 'utf8') : null
+  if (current === entry.original) return
+  if (current !== entry.injected) throw new Error('Conflit de restauration : ' + name)
+  if (entry.existed) writeFileSync(path, entry.original)
+  else unlinkSync(path)
+}
+process.on('exit', () => {
+  const { conflicted } = restoreSnapshot(GATE_SNAPSHOT)
+  if (conflicted.length) {
+    console.error('FAIL Conflits de restauration : ' + conflicted.join(', '))
+    process.exitCode = 1
+  }
+})
 
 const results = []
 const record = (name, detected, detail) => {
   results.push({ name, detected, detail })
-  console.log((detected ? 'PASS ' : 'FAIL ') + name + (detail ? '　' + detail : ''))
+  console.log((detected ? 'PASS ' : 'FAIL ') + name + (detail ? ' — ' + detail : ''))
 }
 
-// ① README 单测数：把数字改错，preflight 的对应项必须红
 {
   const cases = [['README.md', /\d+(?=\s+tests unitaires)/]]
   const caught = cases.map(([name, pattern]) => {
@@ -96,189 +133,170 @@ const record = (name, detected, detail) => {
       const expected = original.match(pattern)?.[0]
       if (!expected) return false
       const broken = original.replace(pattern, '9999')
-      writeFileSync(path, broken)
-      recover.markInjected(GATE_SNAPSHOT, name, broken)
+      inject(path, broken)
+
       const res = run(['scripts/audit-readme-tests.mjs', expected])
-      return res.code !== 0 && res.out.includes('FAIL README 单测数  ' + name + ' : 9999')
+      return res.code !== 0 && res.out.includes('FAIL ') && res.out.includes(name + ' : 9999')
     } finally {
-      writeFileSync(path, original)
+      restore(path)
     }
   })
-  record('README 单测数（注入错数字）', caught.every(Boolean), 'README.md')
+  record('Décompte des tests (total incorrect)', caught.every(Boolean), 'README.md')
 }
 
-// ② 知识库有据：临时写一条 ✅ 到不存在的版本，检查必须红
 {
   const path = join(root, 'docs', 'kb', 'zz-injected-claim.md')
   try {
-    writeFileSync(path, '# Fiche de test\n\n## État de mise en œuvre\n✅ 9.9.9\n')
+    inject(path, '# Fiche de test\n\n## État de mise en œuvre\n✅ 9.9.9\n')
     const res = run(['scripts/audit-kb-claims.mjs'])
-    record('知识库有据（注入假版本）', res.code !== 0 && /9\.9\.9/.test(res.out))
+    record('Sources de la base (version inventée)', res.code !== 0 && /9\.9\.9/.test(res.out))
   } finally {
-    if (existsSync(path)) unlinkSync(path)
+    restore(path)
   }
 }
 
-// ③ 文档链接：临时写一个断链，check-docs 必须红
 {
   const path = join(root, 'docs', 'zz-injected-link.md')
   try {
-    writeFileSync(path, '# 注入测试\n\n见 [不存在的文档](nope-not-here.md)。\n')
+    inject(path, '# Injection de test\n\nVoir le [document absent](nope-not-here.md).\n')
     const res = run(['scripts/check-docs.mjs'])
-    record('文档链接（注入断链）', res.code !== 0 && /nope-not-here\.md/.test(res.out))
+    record('Liens internes (lien rompu)', res.code !== 0 && /nope-not-here\.md/.test(res.out))
   } finally {
-    if (existsSync(path)) unlinkSync(path)
+    restore(path)
   }
 }
 
-// ④ 面板文案快照：改一个字符串，--check 必须红
+// Modifier le texte visible du bouton, en laissant intact son attribut aria-label.
 {
   const path = join(root, 'client.js')
   const original = readFileSync(path, 'utf8')
   try {
-    // 注入**可见文字**（children），不是 aria-label —— 快照只收可见文案，
-    // 以前锚在第一个 '全部暂停' 上，恰好命中 aria-label，于是「改坏了也不红」（假绿）。
-    const originalLabel = "}, uiText('全部暂停', 'Tout suspendre')) : null"
-    const mutations = [
-      ['test/fixtures/panel-copy.zh.txt', "}, uiText('全部暂停（注入）', 'Tout suspendre')) : null"],
-      ['docs/textes-interface.fr.md', "}, uiText('全部暂停', 'Tout suspendre (mutation)')) : null"],
-    ]
-    const caught = mutations.map(([name, label]) => {
-      const mutated = original.replace(originalLabel, label)
-      if (mutated === original) return false
-      writeFileSync(path, mutated)
-      const res = run(['scripts/render-panel-copy.mjs', '--check'])
-      return res.code !== 0 && res.out.includes('FAIL ' + name + ' differs')
-    })
-    record('面板文案快照（注入改字）', caught.every(Boolean))
+    const mutated = original.replace("}, 'Tout suspendre') : null", "}, 'Tout suspendre (mutation)') : null")
+    inject(path, mutated)
+
+    const res = run(['scripts/render-panel-copy.mjs', '--check'])
+    record('Textes du panneau (libellé modifié)', mutated !== original && res.code !== 0 && res.out.includes('FAIL docs/textes-interface.fr.md'))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑤ 版本一致：把 CLIENT_VERSION 改掉，preflight 的「版本一致」必须红
 {
   const path = join(root, 'client.js')
   const original = readFileSync(path, 'utf8')
   try {
     const mutated = original.replace(/const CLIENT_VERSION = '[^']+'/, "const CLIENT_VERSION = '0.0.1'")
-    writeFileSync(path, mutated)
-    // 只跑相关用例（跑整套 preflight 太慢，注入验证要快才能常跑）
+    inject(path, mutated)
     const res = run(['--test', 'test/meta.test.mjs'])
-    record('版本一致（注入错版本）', res.code !== 0 && /CLIENT_VERSION/.test(res.out))
+    record('Cohérence des versions (version incorrecte)', mutated !== original && res.code !== 0 && /CLIENT_VERSION/.test(res.out))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑥ 路由面：改一条路由路径，preflight 的「路由面」必须红
 {
   const path = join(root, 'lib', 'index.js')
   const original = readFileSync(path, 'utf8')
   try {
     const mutated = original.replace("path: '/session-superagent/trace'", "path: '/session-superagent/zzz'")
-    writeFileSync(path, mutated)
-    // 只跑路由面那一例（node --test 支持 --test-name-pattern），别让整文件 40 例陪跑
+    inject(path, mutated)
     const res = run(['--test', '--test-name-pattern=Convergence de la surface des routes', 'test/routes.test.mjs'])
-    record('路由面（注入改路径）', res.code !== 0)
+    record('Routes HTTP (chemin modifié dans le test)', mutated !== original && res.code !== 0 && res.out.includes('/session-superagent/zzz'))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// 信息密度：往实际渲染的判定页注入七个区块 Both locales must report the breached limit.
+// Le panneau Décisions doit refuser sept sections supplémentaires en français.
 {
   const path = join(root, 'client.js')
   const original = readFileSync(path, 'utf8')
   const anchor = '}, judge, timeline) : null,'
-  const name = '信息密度（注入 7 个区块）'
+  const name = 'Densité d’information (ajout de sept sections)'
   if (original.split(anchor).length !== 2) {
     record(name, false, 'Point d’injection du panneau Décisions introuvable ou ambigu.')
   } else {
     const sections = Array.from({ length: 7 }, (_, index) =>
-      "h(Section, { key: 'density-" + index + "', title: uiText('密度标记', 'Balise de densité') })")
+      "h(Section, { key: 'density-" + index + "', title: 'Balise de densité' })")
     const injected = original.replace(anchor, '}, judge, timeline, ' + sections.join(', ') + ') : null,')
     try {
-      writeFileSync(path, injected)
+      inject(path, injected)
       const res = run(['scripts/audit-density.mjs'])
       const failures = res.out.split('\n').filter((line) => line.startsWith('FAIL '))
-      const caught = [['zh', '密度标记'], ['fr', 'Balise de densité']].every(([locale, marker]) =>
-        failures.some((line) => line.startsWith('FAIL ' + locale + '/judge ') && line.includes(' > 6 : ') && line.includes(marker)))
-      record(name, res.code !== 0 && caught, 'zh/judge + fr/judge')
+      const caught = failures.some((line) => line.startsWith('FAIL fr/judge ') && line.includes(' > 6 : ') && line.includes('Balise de densité'))
+      record(name, res.code !== 0 && caught, 'fr/judge')
     } finally {
-      writeFileSync(path, original)
+      restore(path)
     }
   }
 }
 
-// ⑧ JSON 契约：往清单里加一个不存在的字段，render-contract --check 必须红
 {
   const path = join(root, 'test', 'fixtures', 'contract-stability.json')
   const original = readFileSync(path, 'utf8')
   try {
     const data = JSON.parse(original)
     data.watch_status.root.zzzInjected = 'stable'
-    writeFileSync(path, JSON.stringify(data, null, 2) + String.fromCharCode(10))
+    inject(path, JSON.stringify(data, null, 2) + String.fromCharCode(10))
     const res = run(['scripts/render-contract.mjs', '--check'])
-    record('JSON 契约（注入假字段）', res.code !== 0)
+    record('Contrat JSON (champ inventé)', res.code !== 0)
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑨ 错误建议：把某条建议拉长到超限，audit-error-hints 必须红
 {
-  const path = join(root, 'lib', 'gh-format.js')
+  const path = join(root, 'lib', 'server-copy.js')
   const original = readFileSync(path, 'utf8')
   try {
-    writeFileSync(path, original.replace('（找不到 gh 命令：确认已安装且在 PATH）',
-      '（找不到 gh 命令：请先确认你已经安装了 GitHub CLI，再确认可执行文件所在目录已经加入 PATH 环境变量，必要时重新打开终端）'))
+    const mutated = original.replace('(Commande gh introuvable. Vérifiez le PATH.)',
+      '(Commande gh introuvable. Vérifiez la présence du répertoire des exécutables dans la variable PATH.)')
+    inject(path, mutated)
     const res = run(['scripts/audit-error-hints.mjs'])
-    record('错误建议（注入超长建议）', res.code !== 0)
+    record('Conseils en cas d’erreur (conseil trop long)', mutated !== original && res.code !== 0 && res.out.includes('FAIL nogh'))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑩ 全库文档一致：临时文档里写一个不存在的工具名，audit-docs-all 必须红
 {
   const path = join(root, 'docs', 'zz-injected-tool.md')
   try {
-    writeFileSync(path, '# 注入测试' + String.fromCharCode(10) + String.fromCharCode(10) + '调用 `watch_nonexistent_tool` 即可。' + String.fromCharCode(10))
+    inject(path, '# Injection de test' + String.fromCharCode(10) + String.fromCharCode(10) + 'Appeler `watch_nonexistent_tool`.' + String.fromCharCode(10))
     const res = run(['scripts/audit-docs-all.mjs'])
-    record('全库文档一致（注入假工具名）', res.code !== 0 && /watch_nonexistent_tool/.test(res.out))
+    record('Cohérence de la documentation (outil inconnu)', res.code !== 0 && /watch_nonexistent_tool/.test(res.out))
   } finally {
-    if (existsSync(path)) unlinkSync(path)
+    restore(path)
   }
 }
 
-// ⑪ 文案快照（唤醒消息）：改一个可见词，first-run --check 必须红
+// La modification d’un titre doit invalider l’exemple en français.
 {
-  const path = join(root, 'lib', 'watch.js')
+  const path = join(root, 'lib', 'wake-text.js')
   const original = readFileSync(path, 'utf8')
   try {
-    writeFileSync(path, original.replace('【为什么是这几条】', '【注入测试标题】'))
+    const mutated = original.replace('[Pourquoi ces éléments]', '[Titre modifié]')
+    inject(path, mutated)
+
     const res = run(['scripts/first-run.mjs', '--check'])
-    record('文案快照（注入改标题）', res.code !== 0)
+    record('Textes du réveil (titre modifié)', mutated !== original && res.code !== 0 && res.out.includes('FAIL docs/exemple-reveil.fr.md'))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑫ 语法：临时把一行写成非法语法，preflight 的「语法」必须红
 {
   const path = join(root, 'lib', 'redact.js')
   const original = readFileSync(path, 'utf8')
   try {
-    writeFileSync(path, original + String.fromCharCode(10) + 'const broken = (' + String.fromCharCode(10))
+    inject(path, original + String.fromCharCode(10) + 'const broken = (' + String.fromCharCode(10))
     const res = run(['scripts/audit-syntax.mjs'])
-    record('语法（注入非法语法）', res.code !== 0)
+    record('Syntaxe JavaScript (expression incomplète)', res.code !== 0)
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑬ profile 一致性：往 lib/index.js 加一条指向不存在文件的 import，--check 必须红
 withDisposableProfile(root, (home) => {
   // Construire le profil sur les sources saines. --repair refuse les imports
   // rompus avant toute écriture, ce qui empêcherait le scénario d'atteindre --check.
@@ -288,53 +306,50 @@ withDisposableProfile(root, (home) => {
   const missingModule = './zz-not-here.js'
   try {
     const broken = original + "\nimport '" + missingModule + "'\n"
-    writeFileSync(path, broken)
-    recover.markInjected(GATE_SNAPSHOT, 'lib/index.js', broken)
+    inject(path, broken)
+
     const { code, out } = runProfileCheck({ root, home })
     const verdict = classifyProfileCheck(code, out)
     const detected = code === 2 && verdict === 'broken-import' && out.includes('index.js -> ' + missingModule)
-    record('profile 一致性（注入断链 import）', detected, 'verdict=' + verdict + ' code=' + code)
+    record('Cohérence du profil (import introuvable)', detected, 'verdict=' + verdict + ' code=' + code)
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 })
 
-// ⑮ 单行长度：把消息里一句改成超长，audit-line-length 必须红
+// Le contrôle doit détecter une ligne trop longue dans le réveil.
 {
-  const path = join(root, 'lib', 'watch.js')
+  const path = join(root, 'lib', 'wake-text.js')
   const original = readFileSync(path, 'utf8')
   try {
-    const filler = '这是一句被故意拉长的注入文本'.repeat(20)
-    const broken = original.replace('【完成标准】', '【完成标准】' + filler)
-    writeFileSync(path, broken)
-    recover.markInjected(GATE_SNAPSHOT, 'lib/watch.js', broken)
+    const broken = original.replace("[Critères d'achèvement]", "[Critères d'achèvement]" + 'Texte trop long. '.repeat(20))
+    inject(path, broken)
+
     const res = run(['scripts/audit-line-length.mjs'])
-    record('单行长度（注入超长行）', res.code !== 0)
+    record('Longueur des lignes (ligne trop longue)', broken !== original && res.code !== 0 && res.out.includes('FAIL Longueur'))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑯ UI 体检：把一处 token 改回写死颜色，ui-audit 必须红（0.9.69 修好指标后这条才成立）
 {
   const path = join(root, 'client.js')
   const original = readFileSync(path, 'utf8')
   try {
     const broken = original.replace("badgeOn: { color: 'var(--dsw-alias-state-success-primary)' }", "badgeOn: { color: '#1a7f37' }")
-    writeFileSync(path, broken)
-    recover.markInjected(GATE_SNAPSHOT, 'client.js', broken)
+    inject(path, broken)
+
     const res = run(['scripts/ui-audit.mjs'])
-    record('UI 体检（注入写死颜色）', res.code !== 0)
+    record('Audit de l’interface (couleur fixe)', broken !== original && res.code !== 0)
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑱ 临时目录收口：临时塞一个自己建临时目录的测试文件，preflight 必须红
 {
   const path = join(root, 'test', 'zz-injected-tmp.test.mjs')
   try {
-    writeFileSync(path, [
+    inject(path, [
       "import test from 'node:test'",
       "import { mkdtempSync } from 'node:fs'",
       "import { tmpdir } from 'node:os'",
@@ -342,13 +357,13 @@ withDisposableProfile(root, (home) => {
       "test('x', () => { mkdtempSync(join(tmpdir(), 'zhuli-zz-')) })",
     ].join(String.fromCharCode(10)) + String.fromCharCode(10))
     const res = run(['scripts/audit-tmp-dirs.mjs'])
-    record('临时目录收口（注入违规测试）', res.code !== 0)
+    record('Répertoires temporaires (répertoire non nettoyé)', res.code !== 0)
   } finally {
-    if (existsSync(path)) unlinkSync(path)
+    restore(path)
   }
 }
 
-// ⑰ npm pack : ensure that each fault is rejected for its own reason.
+// Pour npm pack, vérifier le diagnostic propre à chaque défaut.
 {
   const path = join(root, 'package.json')
   const original = readFileSync(path, 'utf8')
@@ -360,98 +375,96 @@ withDisposableProfile(root, (home) => {
   ]
   try {
     const detected = cases.map(({ overrides, reason, file }) => {
-      writeFileSync(path, JSON.stringify({ ...manifest, ...overrides }, null, 2) + '\n')
+      inject(path, JSON.stringify({ ...manifest, ...overrides }, null, 2) + '\n')
       const res = run(['scripts/audit-pack.mjs'])
       return res.code === 1 && res.out.includes(reason) && res.out.includes(file)
     })
-    record('npm pack 内容（注入 test/、缺失翻译、额外依赖）', detected.every(Boolean), detected.map((ok) => ok ? 'PASS' : 'FAIL').join(' / '))
+    record('Contenu du paquet (tests inclus, traduction absente, dépendance superflue)', detected.every(Boolean), detected.map((ok) => ok ? 'PASS' : 'FAIL').join(' / '))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑱ 双主题预览：把渲染器里的"浅色主题"标记改掉，检查必须红
+// Retirer toutes les occurrences du marqueur clair (panneau et fenêtre).
 {
   const path = join(root, 'scripts', 'render-preview.mjs')
   const original = readFileSync(path, 'utf8')
   try {
-    // 必须替换**全部**出现：只换第一处的话，别处还留着原来的字，注入就注不进去（本轮真踩）
-    writeFileSync(path, original.split('浅色主题').join('浅色（注入）'))
+    const mutated = original.replaceAll('Thème clair', 'Thème modifié')
+    inject(path, mutated)
+
     const res = run(['scripts/audit-preview.mjs'])
-    record('双主题预览可渲染（注入缺主题）', res.code !== 0)
+    record('Aperçu dans les deux thèmes (thème absent)', mutated !== original && res.code !== 0 && res.out.includes('FAIL Aperçu des thèmes'))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// ⑲ 验收清单：给 preflight 塞一条没有解释的 record，清单检查必须红
 {
   const path = join(root, 'scripts', 'preflight.mjs')
   const original = readFileSync(path, 'utf8')
   try {
-    writeFileSync(path, original + String.fromCharCode(10) + "record('注入的检查项', true, '没有解释')" + String.fromCharCode(10))
+    inject(path, original + String.fromCharCode(10) + "record('Contrôle fictif', true, 'sans explication')" + String.fromCharCode(10))
     const res = run(['scripts/render-acceptance.mjs', '--check'])
-    record('验收清单（注入无解释检查）', res.code !== 0 && /注入的检查项/.test(res.out))
+    record('Liste de recette (contrôle non documenté)', res.code !== 0 && /Contrôle fictif/.test(res.out))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// 路由面：改一条路由路径，audit-routes 必须红
 {
   const path = join(root, 'lib', 'index.js')
   const original = readFileSync(path, 'utf8')
   try {
-    writeFileSync(path, original.replace("path: '/session-superagent/trace'", "path: '/session-superagent/zz-injected'"))
+    const mutated = original.replace("path: '/session-superagent/trace'", "path: '/session-superagent/zz-injected'")
+    inject(path, mutated)
     const res = run(['scripts/audit-routes.mjs'])
-    record('路由面（16 条）（注入改路径）', res.code !== 0)
+    record('Routes HTTP (chemin modifié)', mutated !== original && res.code !== 0)
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// 离线挂载冒烟：让 apply 直接抛错，smoke-mount 必须红
 {
   const path = join(root, 'lib', 'index.js')
   const original = readFileSync(path, 'utf8')
   try {
-    const injected = original.replace(/export function apply\(ctx[^)]*\) \{/, (signature) => signature + String.fromCharCode(10) + "  throw new Error('注入的挂载失败')")
-    if (injected === original) throw new Error('apply 签名已变化，反向注入没有落点')
-    writeFileSync(path, injected)
+    const injected = original.replace(/export function apply\(ctx[^)]*\) \{/, (signature) => signature + String.fromCharCode(10) + "  throw new Error('Échec volontaire du montage')")
+    if (injected === original) throw new Error('La signature de apply a changé. Injection impossible.')
+    inject(path, injected)
     const res = run(['scripts/smoke-mount.mjs', '--json'])
-    record('离线挂载冒烟（注入 apply 抛错）', res.code !== 0)
+    record('Montage hors ligne (exception dans apply)', res.code !== 0 && res.out.includes('Échec volontaire du montage'))
   } finally {
-    writeFileSync(path, original)
+    restore(path)
   }
 }
 
-// 最慢的 5 项（帮下一轮决定该优化谁）
 {
   const slowest = timings.slice().sort((a, b) => b.ms - a.ms).slice(0, 5)
   console.log('---')
-  console.log('最慢的注入：' + slowest.map((item) => item.ms + 'ms ' + item.args.split(' ').pop()).join(' / '))
+  console.log('Injections les plus longues : ' + slowest.map((item) => item.ms + 'ms ' + item.args.split(' ').pop()).join(' / '))
 }
 
-// 覆盖率报告：明确列出"还没被注入验证过"的检查，别让人以为全验过了
+// Compter séparément les contrôles effectivement couverts, les exemptions et les cas restant à vérifier.
 const covered = new Set(coverage.covered)
 const exempt = coverage.exempt || {}
 const notCovered = allChecks.filter((name) => !covered.has(name) && !exempt[name])
 console.log('---')
-console.log('注入覆盖：' + (allChecks.length - notCovered.length) + '/' + allChecks.length + ' 项检查有注入验证')
+console.log('Couverture ' + allChecks.filter((name) => covered.has(name)).length + '/' + allChecks.length + ' contrôles avec injection')
 const exemptNames = allChecks.filter((name) => exempt[name])
-console.log('豁免注入：' + exemptNames.length + ' 项（' + exemptNames.map((n) => n + '：' + exempt[n]).join('；') + '）')
-if (notCovered.length > 0) console.log('仍可注入未做：' + notCovered.join('、'))
+console.log('Exemptions : ' + exemptNames.length + ' (' + exemptNames.map((n) => n + ' : ' + exempt[n]).join(' / ') + ')')
+if (notCovered.length > 0) console.log('Contrôles sans injection : ' + notCovered.join(', '))
 const suspect = Object.entries(coverage.suspect || {})
 if (suspect.length > 0) {
-  console.log('疑似失明（注入后指标没动，需人工查）：')
-  for (const [name, why] of suspect) console.log('  ' + name + ' —— ' + why)
+  console.log('Les résultats sont inchangés après injection. Vérification manuelle nécessaire.')
+  for (const [name, why] of suspect) console.log('  ' + name + ' — ' + why)
 }
 
 const failed = results.filter((item) => !item.detected)
 console.log('---')
 if (failed.length > 0) {
-  console.log('FAIL ' + failed.length + '/' + results.length + ' 项注入没有被检测到 —— 这些是"僵尸检查"')
+  console.log('FAIL ' + failed.length + '/' + results.length + ' injections non détectées. Vérifier les contrôles correspondants.')
   process.exitCode = 1
 } else {
-  console.log('PASS ' + results.length + '/' + results.length + ' 项注入都被检测到（门禁是活的）')
+  console.log('PASS ' + results.length + '/' + results.length + ' injections détectées')
 }

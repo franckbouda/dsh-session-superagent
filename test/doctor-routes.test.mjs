@@ -42,7 +42,7 @@ async function withServer(server, run) {
 test('un montage partiel en échec utilise le vrai total routes+failed, sans /6 codé en dur', async () => {
   await withServer({ routes: 4, failed: ['duplicate /state'] }, async () => {
     const text = String(await doctor.execute({}))
-    assert.match(text, /4\/5 成功/)
+    assert.match(text, /Routes du panneau chargées : 4\/5/)
     assert.doesNotMatch(text, /\/6/)
   })
 })
@@ -50,7 +50,7 @@ test('un montage partiel en échec utilise le vrai total routes+failed, sans /6 
 test('sans échec, rapporte aussi le nombre réel de routes enregistré', async () => {
   await withServer({ routes: 7, failed: [] }, async () => {
     const text = String(await doctor.execute({}))
-    assert.match(text, /面板接口挂载：7 条，无失败/)
+    assert.match(text, /Routes du panneau chargées : 7\. Aucun échec/)
     assert.doesNotMatch(text, /\/6/)
   })
 })
@@ -58,13 +58,13 @@ test('sans échec, rapporte aussi le nombre réel de routes enregistré', async 
 test('quand les anciennes versions n’ont pas de données routes, dégrade en inconnu sans inventer de nombre', async () => {
   await withServer({ failed: ['legacy duplicate'] }, async () => {
     const text = String(await doctor.execute({}))
-    assert.match(text, /面板接口部分失败（成功\/总数未知）/)
+    assert.match(text, /Chargement partiel des routes du panneau \(total inconnu\)/)
     assert.doesNotMatch(text, /\/6/)
   })
 
   await withServer({ failed: [] }, async () => {
     const text = String(await doctor.execute({}))
-    assert.match(text, /路由数未知/)
+    assert.match(text, /Nombre de routes du panneau inconnu/)
     assert.doesNotMatch(text, /\/6/)
   })
 })

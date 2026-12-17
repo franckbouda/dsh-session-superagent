@@ -1,11 +1,6 @@
 #!/usr/bin/env node
-// 离线挂载冒烟：把插件真的 apply 一遍（假 ctx），看它能不能注册出预期数量的工具与路由。
-//
-// 为什么需要：本机真机跑的是很久以前的版本，服务端一改就是"几十个版本一起跳"，
-// 挂载失败（少 import、profile 缺文件、路由撞车）在真机上表现为"整块功能消失"。
-// 这个脚本让"能不能挂上去"在离线就有一条明确结论，并被 preflight 守着。
-//
-// 用法：node scripts/smoke-mount.mjs [--json]
+// Exécuter apply hors ligne avec un contexte simulé, puis vérifier les nombres d’outils et de routes enregistrés.
+// Cette vérification détecte les erreurs de chargement indépendamment de la version déjà active dans DSH.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,11 +58,11 @@ rmSync(stateDir, { recursive: true, force: true })
 
 if (process.argv.includes('--json')) {
   console.log(JSON.stringify(result, null, 2))
-  // --json 模式以前永远 exit 0：调用方只看退出码就会被骗（注入验证当场撞上）
+  // Le mode JSON doit propager le même code d’échec que le rapport destiné à la lecture.
   if (!result.ok) process.exitCode = 1
 } else if (result.ok) {
-  console.log(`挂载冒烟 OK：${result.version}，工具 ${result.tools.length} 个（${result.tools.join(',')}），路由 ${result.routes.length} 条`)
+  console.log(`Chargement réussi, version ${result.version}, outils ${result.tools.length} (${result.tools.join(',')}), routes ${result.routes.length} au total`)
 } else {
-  console.error('挂载冒烟失败：' + (result.failure || ('缺路由 ' + result.missing.join(','))))
+  console.error('Chargement impossible. ' + (result.failure || ('Routes manquantes, ' + result.missing.join(','))))
   process.exitCode = 1
 }

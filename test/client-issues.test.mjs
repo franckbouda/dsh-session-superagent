@@ -83,11 +83,11 @@ test('#51 : seule la méthode idempotente autorise la relance automatique', () =
 test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TEXT', () => {
   const catalog = new Function(extractBlock('const MODULAR_VIEW_TEXT = {').replace('const MODULAR_VIEW_TEXT =', 'return'))()
   assert.ok(catalog.fr, 'le catalogue fr doit exister')
-  const zhKeys = Object.keys(catalog.zh).sort()
+  const enKeys = Object.keys(catalog.en).sort()
   const frKeys = Object.keys(catalog.fr).sort()
-  assert.deepEqual(frKeys, zhKeys, 'parité de clés zh/fr (y compris states)')
-  assert.deepEqual(Object.keys(catalog.fr.states).sort(), Object.keys(catalog.zh.states).sort(), 'parité des sous-états')
-  assert.notEqual(catalog.fr.tab, catalog.zh.tab, 'le fr doit être traduit, pas recopié')
+  assert.deepEqual(frKeys, enKeys, 'parité de clés en/fr (y compris states)')
+  assert.deepEqual(Object.keys(catalog.fr.states).sort(), Object.keys(catalog.en.states).sort(), 'parité des sous-états')
+  assert.notEqual(catalog.fr.tab, catalog.en.tab, 'le fr doit être traduit, pas recopié')
   assert.deepEqual([catalog.fr.records, catalog.fr.outbox, catalog.fr.assignment, catalog.fr.revision],
     ['Liste des tickets', 'Boîte d’envoi', 'Attribution', 'Révision'])
   const modularCopy = new Function('MODULAR_VIEW_TEXT', extractFunction('modularCopy').replace(/\n    /g, '\n') + '; return modularCopy')(catalog)
@@ -96,8 +96,8 @@ test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TE
   }
   assert.equal(modularCopy('en'), catalog.en)
   assert.equal(modularCopy('en-US'), catalog.en)
-  assert.equal(modularCopy('zh'), catalog.zh)
-  assert.equal(modularCopy('de'), catalog.zh, 'repli zh conservé pour les autres')
+  assert.equal(modularCopy('zh'), catalog.fr)
+  assert.equal(modularCopy('de'), catalog.fr, 'repli sur le français pour les autres langues')
 })
 
 test('#51 e2e : le serveur a appliqué la mutation avant la perte de la réponse — aucun rejeu', async () => {

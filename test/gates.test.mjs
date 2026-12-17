@@ -60,7 +60,7 @@ test('les portes par défaut attrapent credentials, chemins locaux et référenc
   const { config, sources } = loadGateConfig({ repo: isolatedRepo(), ...isolated() })
   assert.ok(config.rules.length >= 8, 'il faut au moins 8 règles par défaut, en réel ' + config.rules.length)
   assert.deepEqual(sources.map((item) => item.name), ['default'], 'un dépôt propre ne devrait lire que le niveau par défaut')
-  const bad = lintText(String.raw`见 D:\主工作区\x，token=ghp_` + 'a'.repeat(30) + '，另见 #13', config, { trigger: 'issue.reply', current: 15 })
+  const bad = lintText(String.raw`Voir D:\dossier\x avec token=ghp_` + 'a'.repeat(30) + ' et voir aussi #13', config, { trigger: 'issue.reply', current: 15 })
   assert.equal(bad.ok, false)
   assert.ok(bad.hits.some((hit) => hit.id === 'secret'))
   assert.ok(bad.hits.some((hit) => hit.id === 'abs-path'))
@@ -69,7 +69,7 @@ test('les portes par défaut attrapent credentials, chemins locaux et référenc
 
 test('une réponse propre passe et ne cite que le numéro courant', () => {
   const { config } = loadGateConfig({ repo: isolatedRepo(), ...isolated() })
-  assert.equal(lintText('本 issue #15 已修复，0.10.2 可验证。', config, { trigger: 'issue.reply', current: 15 }).ok, true)
+  assert.equal(lintText('Le ticket #15 est corrigé. À vérifier en 0.10.2.', config, { trigger: 'issue.reply', current: 15 }).ok, true)
 })
 
 test('les portes projet : même id remplace, id différent ajoute', () => {
@@ -78,16 +78,16 @@ test('les portes projet : même id remplace, id différent ajoute', () => {
     writeFileSync(join(repo, '.superagent', 'gates.json'), JSON.stringify({
       version: 1,
       rules: [
-        { id: 'custom', label: '自定义', type: 'contains', value: '禁止词', triggers: ['issue.reply'], message: '命中' },
-        { id: 'empty', label: '空回复改文案', type: 'nonEmpty', triggers: ['issue.reply'], message: '项目层覆盖了默认文案' },
+        { id: 'custom', label: 'Personnalisé', type: 'contains', value: 'mot interdit', triggers: ['issue.reply'], message: 'détecté' },
+        { id: 'empty', label: 'Réponse vide personnalisée', type: 'nonEmpty', triggers: ['issue.reply'], message: 'Le projet remplace le texte par défaut' },
       ],
     }), 'utf8')
     const { config, sources } = loadGateConfig({ repo, ...isolated() })
     assert.deepEqual(sources.map((item) => item.name), ['default', 'project'])
     assert.ok(config.rules.some((rule) => rule.id === 'custom'))
-    assert.equal(lintText('这里有禁止词', config, { trigger: 'issue.reply', current: 15 }).ok, false)
+    assert.equal(lintText('Ce texte contient un mot interdit', config, { trigger: 'issue.reply', current: 15 }).ok, false)
     const emptyHit = lintText('   ', config, { trigger: 'issue.reply' }).hits.find((hit) => hit.id === 'empty')
-    assert.equal(emptyHit.message, '项目层覆盖了默认文案', 'même id doit remplacer, pas ajouter une deuxième règle')
+    assert.equal(emptyHit.message, 'Le projet remplace le texte par défaut', 'même id doit remplacer, pas ajouter une deuxième règle')
     assert.equal(config.rules.filter((rule) => rule.id === 'empty').length, 1)
   } finally { rmSync(repo, { recursive: true, force: true }) }
 })
@@ -114,36 +114,36 @@ test('validateConfig bloque les règles invalides et les ids dupliqués', () => 
 
 test('la revue sémantique n’est autorisée que sur merge/release ; issue.reply est sautée', async () => {
   const config = { version: 1, rules: [], semantic: { enabled: true, baseURL: 'http://x', model: 'm', prompt: 'p' } }
-  const skipped = await semanticReview('草稿', config, { trigger: 'issue.reply' })
+  const skipped = await semanticReview('Brouillon', config, { trigger: 'issue.reply' })
   assert.equal(skipped.skipped, true)
 })
 
 test('la revue sémantique analyse le JSON du modèle et conserve la raison', async () => {
   const config = { version: 1, rules: [], semantic: { enabled: true, baseURL: 'http://x', model: 'm', prompt: 'p', mode: 'warn' } }
-  const fetchImpl = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '{"pass":false,"issues":[{"rule":"scope","reason":"答非所问"}]}' } }] }) })
-  const result = await semanticReview('草稿', config, { trigger: 'merge', fetchImpl })
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '{"pass":false,"issues":[{"rule":"scope","reason":"Réponse hors sujet"}]}' } }] }) })
+  const result = await semanticReview('Brouillon', config, { trigger: 'merge', fetchImpl })
   assert.equal(result.ok, true)
-  assert.equal(result.hits[0].message, '答非所问')
+  assert.equal(result.hits[0].message, 'Réponse hors sujet')
 })
 
 test('l’optimisation de prompt appelle le modèle et renvoie le texte', async () => {
-  const fetchImpl = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '优化后的提示词' } }] }) })
-  assert.equal(await optimizePrompt('旧', { baseURL: 'http://x', model: 'm', fetchImpl }), '优化后的提示词')
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'Consigne améliorée' } }] }) })
+  assert.equal(await optimizePrompt('Ancienne', { baseURL: 'http://x', model: 'm', fetchImpl }), 'Consigne améliorée')
 })
 
 test('la liste des modèles est mappée en id / label', async () => {
-  const fetchImpl = async () => ({ ok: true, json: async () => ({ data: [{ id: 'm1', display_name: '模型一' }, { id: 'm2' }] }) })
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ data: [{ id: 'm1', display_name: 'Modèle 1' }, { id: 'm2' }] }) })
   const models = await listModels({ baseURL: 'http://x/v1', fetchImpl })
-  assert.deepEqual(models, [{ id: 'm1', label: '模型一' }, { id: 'm2', label: 'm2' }])
+  assert.deepEqual(models, [{ id: 'm1', label: 'Modèle 1' }, { id: 'm2', label: 'm2' }])
 })
 
 test('l’implémentation de repli de createGate est utilisable directement : c’est elle quand ctx.get(\'gate\') n’est pas injecté', async () => {
   const gateProvider = createGate({ repo: isolatedRepo(), ...isolated() })
   assert.equal(gateProvider.id, 'dsh-gate')
   assert.equal(typeof gateProvider.check, 'function')
-  const clean = await gateProvider.check({ trigger: 'issue.reply', text: '本 issue #15 已修复。', current: 15 })
+  const clean = await gateProvider.check({ trigger: 'issue.reply', text: 'Le ticket #15 est corrigé.', current: 15 })
   assert.deepEqual(clean, { ok: true, hits: [], semantic: { skipped: true } })
-  const dirty = await gateProvider.check({ trigger: 'issue.reply', text: '另见 #13。', current: 15 })
+  const dirty = await gateProvider.check({ trigger: 'issue.reply', text: 'Voir aussi #13.', current: 15 })
   assert.equal(dirty.ok, false)
   assert.ok(dirty.hits.some((hit) => hit.id === 'foreign-ref'))
 })

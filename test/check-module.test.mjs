@@ -38,7 +38,7 @@ test('#121 : paquet complet + hôte éteint → autodiagnostic 0 (module présen
   try {
     const res = run(pkg)
     assert.equal(res.status, 0, 'paquet complet → 0. stdout=' + String(res.stdout).slice(0, 300))
-    assert.match(String(res.stdout) + String(res.stderr), /Modules d.exécution chargeables|运行模块可加载|Autodiagnostic réussi|自检通过/, 'la vérification ①b (import réel) est passée')
+    assert.match(String(res.stdout) + String(res.stderr), /Modules d.exécution chargeables|Autodiagnostic réussi/, 'la vérification ①b (import réel) est passée')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -48,6 +48,6 @@ test('#121 : module manquant (lib/body.js supprimé) → autodiagnostic 1 (pas d
     rmSync(join(pkg, 'lib', 'body.js'))
     const res = run(pkg)
     assert.equal(res.status, 1, "module manquant → 1 (l'autodiagnostic doit échouer). stdout=" + String(res.stdout).slice(0, 300))
-    assert.match(String(res.stdout) + String(res.stderr), /Module d.exécution manquant|运行模块缺失|body\.js/, 'le module manquant est nommé')
+    assert.match(String(res.stdout) + String(res.stderr), /Module d.exécution manquant|body\.js/, 'le module manquant est nommé')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

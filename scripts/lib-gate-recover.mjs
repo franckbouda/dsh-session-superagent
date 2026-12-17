@@ -61,7 +61,7 @@ export function makeRecoverer({ root, recoverDir }) {
     for (const [rel, entry] of Object.entries(files || {})) {
       const abs = join(root, rel)
       if (!entry.existed) {
-        try { if (existsSync(abs)) { rmSync(abs); restored += 1 } } catch { /*尽力而为*/ }
+        try { if (existsSync(abs)) { rmSync(abs); restored += 1 } } catch { /* Poursuivre les autres opérations de nettoyage. */ }
         continue
       }
       let current = null
@@ -69,12 +69,12 @@ export function makeRecoverer({ root, recoverDir }) {
       if (current === entry.original) continue
       const ours = entry.injected !== null && current === entry.injected
       if (ours || force) {
-        try { writeFileSync(abs, entry.original); restored += 1 } catch { /*尽力而为*/ }
+        try { writeFileSync(abs, entry.original); restored += 1 } catch { /* Poursuivre les autres opérations de nettoyage. */ }
       } else {
         conflicted.push(rel)
       }
     }
-    try { rmSync(recoverDir, { recursive: true, force: true }) } catch { /*下次再清*/ }
+    try { rmSync(recoverDir, { recursive: true, force: true }) } catch { /* Reprendre le nettoyage à la prochaine exécution. */ }
     return { restored, conflicted }
   }
 

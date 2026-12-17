@@ -65,7 +65,7 @@ test('Si le fichier principal est corrompu, on revient à la sauvegarde au lieu 
   assert.ok(existsSync(join(dir, 'watchers.json.bak')), 'une sauvegarde doit rester')
 
   // on corrompt le fichier principal
-  writeFileSync(join(dir, 'watchers.json'), '{ 这不是 json')
+  writeFileSync(join(dir, 'watchers.json'), '{ ceci ne constitue pas du JSON')
   const recovered = readState()
   assert.ok(recovered.watchers && recovered.watchers['a#1'], 'l’entrée doit être restaurée depuis la sauvegarde : ' + JSON.stringify(recovered).slice(0, 120))
   // après restauration, le fichier principal doit se parser normalement
@@ -121,7 +121,7 @@ test('Une veille en pause relue ne doit pas traîner d’ancienne erreur (laiss�
     watchers: {
       'a/b#s1': {
         id: 'a/b#s1', repo: 'a/b', sessionId: 's1', enabled: false,
-        lastError: '返回内容不是合法 JSON（可能是代理干扰）',
+        lastError: 'JSON invalide dans la réponse du proxy',
         lastErrorAt: '2026-11-03T05:53:57.327Z', consecutiveFailures: 1,
       },
     },

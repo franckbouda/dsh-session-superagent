@@ -1,9 +1,5 @@
-// README 里写的「N 项单测」和实际用例数对得上吗？
-//
-// 用例数由调用方传进来（preflight 刚跑完 node --test，它知道真实数字）——
-// 这样这条检查本身是零成本的；单独跑时才自己去数。
-//
-// 用法：node scripts/audit-readme-tests.mjs [实际用例数]
+// Comparer les nombres de tests annoncés dans le README au résultat réel. Le preflight fournit son décompte pour
+// éviter une seconde exécution de la suite. En mode autonome, calculer le total ici.
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -39,8 +35,8 @@ for (const [file, pattern] of files) {
   }
 }
 if (errors.length) {
-  console.log('FAIL README 单测数  ' + errors.join(' | '))
+  console.log('FAIL Décompte des tests du README, ' + errors.join(' | '))
   process.exitCode = 1
 } else {
-  console.log('PASS README 单测数  README.md : ' + actual)
+  console.log('PASS Décompte des tests du README, ' + actual)
 }

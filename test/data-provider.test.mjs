@@ -52,10 +52,10 @@ test('Fournisseur de données : demander une capacité non déclarée doit lever
 test('Fournisseur de données : le cursor sémantique est stable, exclut l’étiquette d’acquittement et change quand le contenu change vraiment', () => {
   const base = {
     ...sample, body: 'body', user: { login: 'a' }, assignees: [{ login: 'z' }],
-    labels: [{ name: 'bug' }, { name: '主理鱼:已处理' }], comments: 1,
+    labels: [{ name: 'bug' }, { name: 'SuperAgent:traité' }], comments: 1,
   }
-  const reordered = { ...base, labels: [{ name: '主理鱼:已处理' }, { name: 'bug' }] }
-  assert.equal(issueCursor(base, { ackLabel: '主理鱼:已处理' }), issueCursor(reordered, { ackLabel: '主理鱼:已处理' }))
+  const reordered = { ...base, labels: [{ name: 'SuperAgent:traité' }, { name: 'bug' }] }
+  assert.equal(issueCursor(base, { ackLabel: 'SuperAgent:traité' }), issueCursor(reordered, { ackLabel: 'SuperAgent:traité' }))
   assert.notEqual(issueCursor(base), issueCursor({ ...base, title: 'changed' }))
   assert.notEqual(issueCursor(base), issueCursor({ ...base, comments: 2 }))
   assert.notEqual(issueCursor(base), issueCursor({ ...base, body: 'edited' }))
@@ -68,7 +68,7 @@ test('Fournisseur de données : le cursor ne couvre ni « l’édition du corps 
   // mettre le CHANGELOG à jour en même temps, plutôt que laisser la documentation se fausser en silence.
   const base = { ...sample, body: 'body', user: { login: 'a' }, comments: 3 }
   // ① Le corps d’un commentaire est édité (comptage inchangé) ⇒ cursor identique octet par octet (donc « même cursor = traité » ne veut pas dire « contenu inchangé »)
-  assert.equal(issueCursor(base), issueCursor({ ...base, comments: 3, commentBodies: ['完全不同的正文'] }),
+  assert.equal(issueCursor(base), issueCursor({ ...base, comments: 3, commentBodies: ['un texte entièrement différent'] }),
     'Le corps des commentaires n’est pas dans la sémantique : à comptage inchangé, le cursor doit être identique (limite connue, voir CHANGELOG 2.0.6)')
   // ② Collision de comptage : supprimer 1 commentaire puis en ajouter 1 nouveau, le comptage revient à 3 ⇒ même empreinte qu’au moment de l’acquittement ⇒ le nouveau commentaire sera jugé « traité »
   const acked = { ...base, comments: 3 }
@@ -144,10 +144,10 @@ test('Fournisseur de données : l’acquittement facultatif Gitee utilise un cor
     },
   })
   assert.deepEqual(provider.capabilities(), ['issues', 'comments', 'ack'])
-  const out = await provider.acknowledge({ repo: 'o/r', number: 'IKSQJH', label: '主理鱼-已处理', note: 'done' })
+  const out = await provider.acknowledge({ repo: 'o/r', number: 'IKSQJH', label: 'SuperAgent-traite', note: 'done' })
   assert.equal(out.ok, true)
   const addLabel = writes.find((call) => call.url.endsWith('/issues/IKSQJH/labels'))
-  assert.equal(addLabel.init.body, '["主理鱼-已处理"]')
+  assert.equal(addLabel.init.body, '["SuperAgent-traite"]')
 })
 
 test('Fournisseur de données : l’acquittement facultatif GitLab utilise un corps de labels objet et n’accepte que les issues (les MR relèvent de l’issue #9)', async () => {
@@ -158,11 +158,11 @@ test('Fournisseur de données : l’acquittement facultatif GitLab utilise un co
       writes.push({ url, init })
       const method = init && init.method
       if (method === 'GET') {
-        if (String(url).includes('/labels?')) return { ok: true, status: 200, text: async () => '[{"name":"主理鱼:已处理"}]' }
+        if (String(url).includes('/labels?')) return { ok: true, status: 200, text: async () => '[{"name":"SuperAgent:traité"}]' }
         if (/\/issues\/\d+$/.test(String(url))) {
           return { ok: true, status: 200, text: async () => JSON.stringify({
             iid: 7, title: 't', description: 'd', state: 'opened',
-            labels: [{ name: '主理鱼:已处理' }], author: { username: 'u' },
+            labels: [{ name: 'SuperAgent:traité' }], author: { username: 'u' },
             user_notes_count: 1, updated_at: '2026-12-07T00:00:00Z',
             web_url: 'https://gitlab.com/o/r/-/issues/7',
           }) }
@@ -173,13 +173,13 @@ test('Fournisseur de données : l’acquittement facultatif GitLab utilise un co
     },
   })
   assert.deepEqual(provider.capabilities(), ['issues', 'comments', 'ack'])
-  const out = await provider.acknowledge({ repo: 'o/r', number: 7, label: '主理鱼:已处理', note: 'done' })
+  const out = await provider.acknowledge({ repo: 'o/r', number: 7, label: 'SuperAgent:traité', note: 'done' })
   assert.equal(out.ok, true)
   assert.equal(out.labelCreated, false)
   // #26 : le connecteur GitLab labelise via PUT /issues/:iid + add_labels (la route
   // POST …/labels n'existe pas côté GitLab ; la clé `labels` remplacerait les étiquettes).
   const addLabel = writes.find((call) => call.url.endsWith('/issues/7') && call.init && call.init.method === 'PUT')
-  assert.equal(addLabel.init.body, '{"add_labels":"主理鱼:已处理"}')
+  assert.equal(addLabel.init.body, '{"add_labels":"SuperAgent:traité"}')
   const note = writes.find((call) => call.url.endsWith('/issues/7/notes'))
   assert.equal(note.init.body, '{"body":"done"}')
   // En sens inverse : l’écriture sur une MR est refusée explicitement, aucune requête n’est émise
@@ -216,7 +216,7 @@ test('Fournisseur de données : la même suite de cohérence couvre fake/GitHub/
 test('Les adaptateurs GitLab et Gitee localisent les erreurs internes et conservent les détails HTTP de la forge', async () => {
   for (const createProvider of [createGitlabProvider, createGiteeProvider]) {
     const calls = []
-    const remoteDetail = '权限 refusée — number is required'
+    const remoteDetail = 'Autorisation refusée — number is required'
     const fetchImpl = async (_url, init) => {
       calls.push(init.method)
       return new Response(remoteDetail, { status: 403 })
@@ -236,6 +236,6 @@ test('Les adaptateurs GitLab et Gitee localisent les erreurs internes et conserv
       : 'Lecture des étiquettes existantes impossible (HTTP 403) : ' + remoteDetail)
     assert.deepEqual(calls, ['GET'])
     const legacy = await createProvider({ fetchImpl }).acknowledge({ ...ctx, label: '' })
-    assert.equal(legacy.error, 'label is required')
+    assert.equal(legacy.error, 'Indiquez le nom de l’étiquette.')
   }
 })

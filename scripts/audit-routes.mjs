@@ -1,9 +1,5 @@
-// 路由面体检：apply 之后必须正好 16 条路由，且路径集合符合期望。
-//
-// 抽成独立脚本的原因：注入验证要频繁跑它（改一条路由路径看它红不红），
-// 跑整套 preflight 太慢。
-//
-// 用法：node scripts/audit-routes.mjs
+// Comparer les routes enregistrées par apply à l’ensemble attendu. L’essai par injection peut vérifier qu’un
+// renommage imprévu provoque un échec sans relancer le preflight complet.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -20,7 +16,7 @@ let count = 0
 const paths = []
 let failure = ''
 try {
-  // Windows 上绝对路径必须转成 file:// URL，否则 ESM loader 会报 protocol 'd:'
+  // Sous Windows, convertir le chemin absolu en URL de fichier pour le chargeur ESM.
   const mod = await import(pathToFileURL(join(ROOT, 'lib', 'index.js')).href + '?audit=' + Date.now())
   mod.apply({
     tools: { register() {} },
@@ -29,7 +25,7 @@ try {
     get: () => null, on() {}, effect: (fn) => fn(),
   })
 } catch (error) {
-  failure = 'apply 抛错：' + String((error && error.message) || error)
+  failure = 'Erreur au chargement, ' + String((error && error.message) || error)
 } finally {
   rmSync(stateDir, { recursive: true, force: true })
 }
@@ -39,9 +35,9 @@ const missing = EXPECTED.filter((name) => !names.includes(name))
 const extra = names.filter((name) => !EXPECTED.includes(name))
 
 if (!failure && count === 16 && missing.length === 0 && extra.length === 0) {
-  console.log('PASS 路由面（16 条）  ' + names.join(' '))
+  console.log('PASS Routes HTTP (16) ' + names.join(' '))
 } else {
-  const why = failure || (count !== 16 ? '数量 ' + count + '（期望 16）' : '缺 ' + missing.join(',') + ' 多 ' + extra.join(','))
-  console.log('FAIL 路由面（16 条）  ' + why)
+  const why = failure || (count !== 16 ? 'Nombre ' + count + ' (16 attendues)' : 'Absentes ' + missing.join(',') + ' En trop ' + extra.join(','))
+  console.log('FAIL Routes HTTP (16) ' + why)
   process.exitCode = 1
 }

@@ -1,5 +1,4 @@
-// 测试用临时目录：统一登记，进程退出时清理。
-// 门禁包自己的测试也要守「临时目录收口」——不把残留留给下一个人。
+// Enregistrer et nettoyer les répertoires temporaires à la sortie.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,7 +10,7 @@ process.on('exit', () => {
     try {
       rmSync(dir, { recursive: true, force: true })
     } catch {
-      // 被占用就留着，下次 clean 处理
+      // Laisser les fichiers encore occupés au prochain nettoyage.
     }
   }
 })

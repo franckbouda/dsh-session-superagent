@@ -1,5 +1,5 @@
 {
-  "_comment": "对比度体检的基线：不达标条数只许变少，不许变多。豁免规则（禁用/装饰线/选中态靠文字换档/边界由描边）生效后从 34/32 降到 16/13；剩下的是官方设计语言的控件细边框（1.19-1.92），要改得动官方 token。",
+  "_comment": "Le nombre de défauts de contraste ne doit pas augmenter. Les exemptions ont réduit le décompte de 34 à 16 groupes en thème clair et de 32 à 13 en thème sombre. Les écarts restants concernent les bordures fines des commandes DSH, dont le contraste varie de 1,19 à 1,92.",
   "light": {
     "groups": 16,
     "nodes": 242
@@ -9,5 +9,5 @@
     "nodes": 183
   },
   "inheritedSelectors": ["textarea.dt-textarea"],
-  "_inheritedComment": "官方草稿 textarea 首次纳入预览；其 dt-textarea 边框沿用官方同一 token，为保持像素复刻不改色。只允许这个选择器每组主题抵消 1 组，其它新增不达标仍失败。"
+  "_inheritedComment": "La zone de brouillon reprend la bordure du composant DSH dt-textarea. Seul ce sélecteur peut compenser un groupe supplémentaire par thème. Tout autre nouveau défaut reste bloquant."
 }

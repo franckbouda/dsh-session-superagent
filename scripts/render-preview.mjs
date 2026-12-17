@@ -1,10 +1,10 @@
-// 把「主理鱼」面板渲染成静态 HTML，用于在真浏览器里看布局（不需要宿主、不需要 React）。
+// Rendu HTML statique du panneau SuperAgent pour le contrôle visuel hors ligne.
 //
-// 为什么：client.js 是给宿主用的模块（`window.__ModuleLoader__.load` + `require('react')`），
-// 组件树用 h() 构造。这里提供一个极简的假 React，把组件渲染成虚拟节点树，
-// 再序列化成 HTML，并内联移植来的官方 CSS —— 于是可以在浏览器里真实地看布局。
+// Le chargeur de modules simule les services DSH nécessaires à client.js.
+// Un substitut minimal de React construit une arborescence virtuelle.
+// La page assemble le rendu HTML et les styles de DSH utilisés par le plugin.
 //
-// 用法： node scripts/render-preview.mjs [输出文件]
+// Commande  node scripts/render-preview.mjs [fichier de sortie]
 //   node scripts/render-preview.mjs preview-panel.html
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -12,12 +12,10 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const previewLocale = (process.argv.find((arg) => arg.startsWith('--locale=')) || '--locale=zh').slice('--locale='.length)
-const frenchPreview = /^fr(?:[-_]|$)/i.test(previewLocale.trim())
-const sample = (zh, fr) => frenchPreview ? fr : zh
-const OUT = process.argv[2] || join(ROOT, 'preview-panel.html')
+const previewLocale = (process.argv.find((arg) => arg.startsWith('--locale=')) || '--locale=fr').slice('--locale='.length)
+const OUT = join(ROOT, 'preview-panel.html')
 
-// ── 假 React：只需要 createElement/useState/useEffect/useCallback/useRef/memo/Fragment ──
+// Interface React minimale utilisée pour la génération de l’aperçu.
 let hookQueue = []
 let hookIndex = 0
 const React = {
@@ -36,7 +34,7 @@ const React = {
   useRef: (value) => ({ current: value }),
 }
 
-// 假宿主：只收集注册，不真的挂任何东西
+// Enregistrer les composants proposés par le plugin sans les monter.
 const registrations = []
 const sandbox = {
   navigator: { language: previewLocale },
@@ -52,10 +50,9 @@ const sandbox = {
     addEventListener() {}, removeEventListener() {},
   },
   fetch: () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{}') }),
-  // 页签名称的本地覆盖：预览要展示「已保存」的样子（输入框里的名字 = 生效的名字），
-  // 所以像真机一样从 localStorage 读，而不是往组件里塞一个假的脏草稿。
+  // Lire le nom personnalisé enregistré, comme lors d’une réouverture des réglages.
   localStorage: {
-    getItem: (key) => (key === 'dsh-session-superagent.tab-name' ? sample('夜猫', 'Chouette') : null),
+    getItem: (key) => (key === 'dsh-session-superagent.tab-name' ? 'Chouette' : null),
     setItem: () => {},
     removeItem: () => {},
   },
@@ -66,7 +63,7 @@ vm.createContext(sandbox)
 vm.runInContext(readFileSync(join(ROOT, 'client.js'), 'utf8'), sandbox)
 
 const mod = registrations[0]
-if (!mod) throw new Error(sample('client.js 没有注册任何模块', 'Aucun module enregistré par client.js'))
+if (!mod) throw new Error('Aucun module enregistré par client.js')
 const slots = new Map()
 const tabDefinitions = []
 const navigationCalls = { selectPanel: [], openTab: [] }
@@ -75,7 +72,7 @@ const hostServices = {
   sidebarRight: { openTab: (...args) => { navigationCalls.openTab.push(args) } },
   sidebarRightTabs: { register: (definition) => { tabDefinitions.push(definition); return () => {} } },
   sessions: {
-    list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: sample('当前项目会话', 'Session du projet') }, s2: { title: sample('另一项目会话', 'Autre session du projet') } } }) },
+    list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: 'Session du projet' }, s2: { title: 'Autre session du projet' } } }) },
     refresh: async () => {},
   },
 }
@@ -97,26 +94,26 @@ const SessionDesk = slots.get('sidebar.right.pane.tab#dsh-session-superagent/ses
 const HeaderUtility = slots.get('conversation.session.header.utilities#session-superagent-current')
 const Orbit = slots.get('conversation.composer.dock#session-superagent-orbit')
 if (!Desk || !SessionDesk || !HeaderUtility || !Orbit) {
-  throw new Error(sample('全局页/会话右栏/头部/Dock 入口注册不完整，已注册：', 'Entrées manquantes pour la vue globale, le panneau de session, l’en-tête ou le Dock. Entrées enregistrées : ') + [...slots.keys()].join(','))
+  throw new Error('Entrées manquantes pour la vue globale, le panneau de session, l’en-tête ou le Dock. Entrées enregistrées : ' + [...slots.keys()].join(','))
 }
 if ([...slots.keys()].some((key) => key.startsWith('conversation.view#'))) {
-  throw new Error(sample('旧 conversation.view 中栏注册必须保持删除', 'La vue centrale conversation.view doit rester désactivée'))
+  throw new Error('La vue centrale conversation.view doit rester désactivée')
 }
 if (tabDefinitions.length !== 1 || tabDefinitions[0].kind !== 'sessionSuperagent') {
-  throw new Error(sample('sidebarRightTabs definition 未按 sessionSuperagent 注册', 'L’onglet sessionSuperagent est absent de sidebarRightTabs'))
+  throw new Error('L’onglet sessionSuperagent est absent de sidebarRightTabs')
 }
 
-// ── 样本快照：覆盖各种状态（正常/暂停/异常/仅观察/隔离/退避/过滤记录/历史）──
+// Exemples de suivis actifs, en pause, en erreur, en observation et en isolation.
 const now = Date.now()
 const iso = (ms) => new Date(now - ms).toISOString()
 const snapshot = {
   loading: false, error: null,
   body: {
     locale: previewLocale,
-    sessionTitle: sample('README 收尾与发布', 'Finalisation du README et publication'),
+    sessionTitle: 'Finalisation du README et publication',
     sessionGoal: null,
-    // 未路由收件箱（服务端 2.0.12 起就有，面板 2.0.19 起显示）。
-    // 预览里给 2 条，才能同时演练「有未路由时的提示行」与 recent 的渲染。
+    // Les éléments sans destination sont fournis depuis la version 2.0.12 et visibles depuis la 2.0.19.
+    // Deux entrées permettent de vérifier à la fois le signalement et la liste des éléments récents.
     unrouted: {
       count: 2,
       recent: [
@@ -131,33 +128,35 @@ const snapshot = {
         records: [
           // Issue 147 : le titre de la forge est le libellé principal ; le second ticket
           // est « ancien » (pas de titre) — le panneau lui garde un repère lisible.
-          { id: 'ticket:github:MYCF711/dsh-session-superagent#67', title: sample('Finaliser la reprise des correctifs UI', 'Finaliser la reprise des correctifs UI'), threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2 },
+          // Issue #52 : createdAt/updatedAt/endedAt alimentent les dates du détail — le
+          // français les localise (Intl.DateTimeFormat), les autres locales gardent l'ISO brut.
+          { id: 'ticket:github:MYCF711/dsh-session-superagent#67', title: 'Finaliser la reprise des correctifs UI', threadKey: 'github:MYCF711/dsh-session-superagent#67', status: 'assigned', ownerSessionId: 's1', workdir: 'E:/temp/iso', assignmentId: 'assign:ticket:67:1', resumeCount: 0, historyCount: 2, createdAt: iso(26 * 3600000), updatedAt: iso(3600000), endedAt: null },
           // Issue 147 : ticket « ancien » — pas de titre ; repère lisible dépôt#numéro.
-          { id: 'ticket:github:acme/widgets#41', threadKey: 'github:acme/widgets#41', status: 'open', ownerSessionId: null, workdir: null, assignmentId: null, resumeCount: 0, historyCount: 0 }],
+          { id: 'ticket:github:acme/widgets#41', threadKey: 'github:acme/widgets#41', status: 'open', ownerSessionId: null, workdir: null, assignmentId: null, resumeCount: 0, historyCount: 0, createdAt: iso(5 * 3600000), updatedAt: iso(5 * 3600000), endedAt: null }],
         subscriptions: { active: 1, inactive: 0 },
         assignments: { total: 1, counts: { assigned: 1, waiting: 0, ended: 0 } },
-        outbox: { total: 1, records: [{ id: 'ack:67', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', channel: { type: 'ack' }, body: sample('处理完成，准备回写。', 'Traitement terminé. La réponse est prête à être envoyée.'), status: 'failed', attempts: 1, nextAt: iso(-5000), createdAt: iso(60000), updatedAt: iso(5000), lastError: sample('网络超时：已按退避保留，恢复后可重试。', 'Délai réseau dépassé. La réponse reste en attente et pourra être renvoyée.') }], counts: { pending: 0, sending: 0, sent: 0, failed: 1, gone: 0 } },
+        outbox: { total: 1, records: [{ id: 'ack:67', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', channel: { type: 'ack' }, body: 'Traitement terminé. La réponse est prête à être envoyée.', status: 'failed', attempts: 1, nextAt: iso(-5000), createdAt: iso(60000), updatedAt: iso(5000), lastError: 'Délai réseau dépassé. La réponse reste en attente et pourra être renvoyée.' }], counts: { pending: 0, sending: 0, sent: 0, failed: 1, gone: 0 } },
       },
       execution: { total: 1, activeCount: 1, running: 1, queued: 0, maxWorkers: null, paused: false, current: { id: 'ticket:github:MYCF711/dsh-session-superagent#67', status: 'assigned' }, assignment: { id: 'assign:ticket:67:1', ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', sessionId: 'worker-ticket:67', workdir: 'E:/temp/iso', status: 'assigned', attempts: 1 } },
       deployment: { status: 'ready', stateDir: 'E:/temp/state', problem: null, health: [{ name: 'executor', state: 'ready', detail: null }], counts: { total: 1, ready: 1, error: 0, starting: 0, paused: 0, unknown: 0 } },
-      draft: { base: { ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', body: '' }, value: { ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', body: sample('处理完成，准备回写。', 'Traitement terminé. La réponse est prête à être envoyée.') }, revision: 0, phase: 'editing', dirty: true },
+      draft: { base: { ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', body: '' }, value: { ticketId: 'ticket:github:MYCF711/dsh-session-superagent#67', body: 'Traitement terminé. La réponse est prête à être envoyée.' }, revision: 0, phase: 'editing', dirty: true },
     },
-    // 诊断页要用：分诊信号（事实/判断 + 权重 + 是否默认开）
+    // Signaux de diagnostic, avec leur importance et leur activation par défaut.
     triageSignals: [
-      { key: 'reopened', label: sample('被重新打开', 'Élément rouvert'), kind: 'fact', weight: 100, default: true, why: 'state_reason=reopened' },
-      { key: 'comments', label: sample('有人评论', 'Commentaire reçu'), kind: 'fact', weight: 10, default: true, why: sample('在等回应', 'Une réponse est attendue') },
-      { key: 'labels', label: sample('带标签', 'Étiquette présente'), kind: 'fact', weight: 5, default: true, why: sample('命中过某个分类', 'Une catégorie correspond') },
-      { key: 'unassigned', label: sample('无人认领', 'Sans responsable'), kind: 'judgment', weight: 3, default: false, why: sample('团队经验，无官方依据', 'Appréciation de l’équipe, sans critère officiel') },
-      { key: 'stale', label: sample('长期没动静', 'Inactivité prolongée'), kind: 'fact', weight: 2, default: false, why: sample('open 且超过 30 天没更新', 'Élément ouvert sans mise à jour depuis plus de 30 jours') },
+      { key: 'reopened', label: 'Élément rouvert', kind: 'fact', weight: 100, default: true, why: 'state_reason=reopened' },
+      { key: 'comments', label: 'Commentaire reçu', kind: 'fact', weight: 10, default: true, why: 'Une réponse est attendue' },
+      { key: 'labels', label: 'Étiquette présente', kind: 'fact', weight: 5, default: true, why: 'Une catégorie correspond' },
+      { key: 'unassigned', label: 'Sans responsable', kind: 'judgment', weight: 3, default: false, why: 'Appréciation de l’équipe, sans critère officiel' },
+      { key: 'stale', label: 'Inactivité prolongée', kind: 'fact', weight: 2, default: false, why: 'Élément ouvert sans mise à jour depuis plus de 30 jours' },
     ],
     serverVersion: '0.9.140',
     runningVersion: '0.9.140',
     installedVersion: '0.9.140',
     routeBase: '/session-superagent',
     defaults: { sessionMaxWakes: 12, maxWakesPerHour: 6, isolateKeepDays: 3 },
-    // issue #11：品牌与两家默认 ack 标签（client.js 从 /state 顶层读）
-    brandName: sample('主理鱼', 'SuperAgent'),
-    defaultAckLabels: { github: sample('主理鱼:已处理', 'traité'), gitee: sample('主理鱼-已处理', 'traité') },
+    // Ticket #11. La marque et les étiquettes par défaut viennent de la racine de /state.
+    brandName: 'SuperAgent',
+    defaultAckLabels: { github: 'traité', gitee: 'traité' },
     retryPolicy: { budgetAttempts: 6, slowCapMinutes: 120 },
     sessionUsage: { used: 3, cap: 12, capped: 0 },
     tokenScopes: { ok: true, scopes: ['repo', 'read:org'] },
@@ -167,11 +166,11 @@ const snapshot = {
     gitlab: { ok: true, login: 'franck' },
     credentials: { token: 'configured', sshKeyPath: 'none' },
     watchers: [
-      // 三栏要演练「多会话 / 多来源 / 跨会话分派」三种形态，所以预览给三条：
-      // s1 自守（github），s2 由 s1 分派过来的（gitee），s3 只有 owned 没有 received。
+      // Les trois colonnes présentent plusieurs sessions, plusieurs forges et une délégation.
+      // s1 traite GitHub et délègue Gitee à s2. s3 ne reçoit aucune délégation.
       {
         id: 'acme/widgets#s2', repo: 'acme/widgets', provider: 'gitee', sessionId: 's2', ownerSessionId: 's1',
-        intervalSec: 120, enabled: true, observe: false, title: sample('小组件', 'Composants'), note: '',
+        intervalSec: 120, enabled: true, observe: false, title: 'Composants', note: '',
         lastPoll: iso(60000), lastWake: null, lastWakeCount: 0, lastAbsorbed: 0,
         filters: { labels: [], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         activeHours: null, isolated: false, workdir: null, lastWorktree: null,
@@ -187,29 +186,32 @@ const snapshot = {
       },
       {
         id: 'MYCF711/dsh-session-superagent#s1', repo: 'MYCF711/dsh-session-superagent', sessionId: 's1',
-        intervalSec: 60, enabled: true, observe: false, title: sample('README 收尾与发布', 'Finalisation du README et publication'), note: sample('把 0.8.x 的文档补齐', 'Compléter la documentation de la version 0.8.x'),
+        intervalSec: 60, enabled: true, observe: false, title: 'Finalisation du README et publication', note: 'Compléter la documentation de la version 0.8.x',
         lastPoll: iso(15000), lastWake: iso(300000), lastWakeCount: 3, lastAbsorbed: 1, receipt: { state: 'delivered-waiting', since: iso(300000), ageMs: 300000 },
+        // Issue #52 : un réveil suivi d'un acquittement — le bandeau « Réveils utiles »
+        // montre le singulier français à 1 (« 1 réveil a été suivi… »).
+        quality: { itemsWoken: 1, itemsAcked: 1 },
         filters: { labels: ['ai-fix'], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         activeHours: '09:00-23:00', isolated: true, workdir: 'E:/temp/iso', lastWorktree: 'E:/temp/iso/.dsh-zhuli/a-b',
         history: [
           { at: iso(300000), numbers: [12], ok: true, reason: null },
           { at: iso(600000), numbers: [11], ok: false, reason: 'observe' },
-          // 跨天：用来验「今天 / 昨天 / 具体日期」分组
+          // Vérifier le regroupement par date au-delà de la veille.
           { at: iso(26 * 3600000), numbers: [10], ok: true, reason: null },
           { at: iso(50 * 3600000), numbers: [9], ok: false, reason: 'cap-session' },
         ],
-        filteredLog: [{ number: 7, title: sample('机器人提的依赖升级', 'Mise à jour des dépendances proposée par un robot'), reason: sample('机器人', 'Robot'), at: iso(120000) }],
+        filteredLog: [{ number: 7, title: 'Mise à jour des dépendances proposée par un robot', reason: 'Robot', at: iso(120000) }],
       },
       {
         id: 'MYCF711/dsh-GOkifu-compact#s2', repo: 'MYCF711/dsh-GOkifu-compact', sessionId: 's2',
-        intervalSec: 120, enabled: false, observe: true, title: sample('联调会话', 'Session d’intégration'),
-        lastPoll: iso(900000), lastDeferred: sample('仅观察：本轮本会唤醒 2 条（#4 #3）', 'Observation seule : deux éléments auraient déclenché un réveil (#4 et #3).'),
+        intervalSec: 120, enabled: false, observe: true, title: 'Session d’intégration',
+        lastPoll: iso(900000), lastDeferred: 'Observation seule : deux éléments auraient déclenché un réveil (#4 et #3).',
         filters: { labels: [], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         history: [], filteredLog: [],
       },
       {
         id: 'a/b#s3', repo: 'someone/broken-repo', sessionId: 's3', intervalSec: 30, enabled: true,
-        title: sample('出错示例', 'Exemple d’erreur'), lastPoll: iso(5000), lastError: sample('gh: Not Found (HTTP 404)（仓库不存在或没权限：检查 owner/name）', 'gh: Not Found (HTTP 404). Vérifiez le nom du dépôt et vos droits d’accès.'),
+        title: 'Exemple d’erreur', lastPoll: iso(5000), lastError: 'gh: Not Found (HTTP 404). Vérifiez le nom du dépôt et vos droits d’accès.',
         consecutiveFailures: 2, nextAt: new Date(now + 180000).toISOString(),
         filters: { labels: [], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
         history: [], filteredLog: [],
@@ -218,7 +220,7 @@ const snapshot = {
   },
 }
 
-// ── 渲染：把元素树序列化成 HTML ───────────────────────────────────────────────
+// Conversion de l’arborescence React en HTML.
 function escapeHtml(text) {
   return String(text).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
 }
@@ -230,9 +232,8 @@ function styleToCss(style) {
   }).join(';')
 }
 function attr(name, value) {
-  // aria-* / data-* 是**枚举属性**：React 真机渲染成 aria-selected="true"，
-  // 而 CSS 写的是 [aria-selected='true']。以前 value===true 渲染成裸属性，
-  // 于是所有「选中态」样式在预览里从不生效 —— 之前每一份深色出图都带着这个失真（T11 发现）。
+  // Les sélecteurs CSS testent les valeurs de aria-* et de data- sous forme de chaînes.
+  // Pour rendre l’état sélectionné dans les deux thèmes, conserver aria-selected="true".
   if (value === true && /^(aria-|data-)/.test(name)) return ` ${name}="true"`
   if (value === undefined || value === null || value === false || value === true) {
     return value === true ? ' ' + name : ''
@@ -279,7 +280,7 @@ function keyIsVoid(tag) {
   return ['input', 'img', 'br', 'hr', 'meta', 'link'].includes(tag)
 }
 
-// 取移植来的 CSS
+// Extraire la feuille de style du panneau.
 const clientSrc = readFileSync(join(ROOT, 'client.js'), 'utf8')
 const marker = 'const PORTED_CSS = "'
 const head = clientSrc.indexOf(marker) + marker.length
@@ -287,20 +288,19 @@ let i = head
 while (i < clientSrc.length && clientSrc[i] !== '"') i += clientSrc[i] === '\\' ? 2 : 1
 const PORTED_CSS = JSON.parse('"' + clientSrc.slice(head, i) + '"')
 
-// 弹层样式是另一段常量（DOCK_CSS），预览也要带进来，否则弹层是"没上色"的假象
+// Inclure aussi DOCK_CSS pour le menu Orbit.
 const dockMarker = 'const DOCK_CSS = `'
 const dockHead = clientSrc.indexOf(dockMarker) + dockMarker.length
 const dockTail = clientSrc.indexOf('`', dockHead)
 const DOCK_CSS = clientSrc.slice(dockHead, dockTail)
 
-// ── 非正常态快照：空态 / 错误态 / 暂停态 ─────────────────────────────────────
-// 上面的 snapshot 是「正常态」（有守、有数据、无错误）。空态和错误态以前从来没有出过图 ——
-// 「一条守都没有时面板长什么样」「守失败时红字长什么样」谁也没见过。这里单独造三份：
-// 字段与真机 /state 返回同形，只改各自状态关心的那几个键，其余共用一个基座，避免三份快照漂移。
+// États particuliers du panneau.
+// Les exemples partagent la structure de /state avec le cas courant.
+// Seules les propriétés nécessaires à chaque scénario diffèrent.
 const baseBody = (over = {}) => ({
   locale: previewLocale,
   defaultAckLabels: snapshot.body.defaultAckLabels,
-  sessionTitle: sample('新会话', 'Nouvelle session'),
+  sessionTitle: 'Nouvelle session',
   sessionGoal: null,
   serverVersion: '0.9.183',
   runningVersion: '0.9.183',
@@ -312,7 +312,7 @@ const baseBody = (over = {}) => ({
   tokenScopes: { ok: true, scopes: ['repo', 'read:org'] },
   isolation: { roots: [], totalBytes: 0 },
   gh: { ok: true, version: 'gh version 2.101.0' },
-  gitlab: { ok: null, skipped: sample('没有 GitLab 守', 'Aucune veille GitLab suivie.') },
+  gitlab: { ok: null, skipped: 'Aucune veille GitLab suivie.' },
   credentials: { token: 'none', sshKeyPath: 'none' },
   watchers: [],
   ...over,
@@ -324,7 +324,7 @@ const baseWatcher = (over = {}) => ({
   intervalSec: 60,
   enabled: true,
   observe: false,
-  title: sample('README 收尾与发布', 'Finalisation du README et publication'),
+  title: 'Finalisation du README et publication',
   lastPoll: iso(5000),
   lastWake: iso(1800000),
   filters: { labels: [], ignoreLabels: [], skipBots: true, skipDrafts: true, skipClosed: true, onlyAssigned: false, assignee: null },
@@ -333,19 +333,19 @@ const baseWatcher = (over = {}) => ({
   ...over,
 })
 
-/** 空态：一条守都没有。面板该给出「下一步做什么」，而不是一片空白。 */
+/** Aucune veille. Le panneau doit indiquer comment en créer une. */
 const emptySnapshot = { loading: false, error: null, body: baseBody() }
 
-/** 错误态：凭证失效（401）+ 连续失败 7 次 + 需要重新登录。看红字与「需要你做什么」。 */
+/** Sept échecs consécutifs après expiration des identifiants. Vérifier la consigne de reconnexion. */
 const errorSnapshot = {
   loading: false, error: null,
   body: baseBody({
-    sessionTitle: sample('发布 0.9.184', 'Publier la version 0.9.184'),
+    sessionTitle: 'Publier la version 0.9.184',
     watchers: [baseWatcher({
-      title: sample('发布 0.9.184', 'Publier la version 0.9.184'),
+      title: 'Publier la version 0.9.184',
       lastPoll: iso(28 * 60000),
       lastWake: iso(3 * 3600000),
-      lastError: sample('GitHub API 请求: 401 Unauthorized（gh 登录失效：跑 gh auth login，或在面板填 token）', 'API GitHub : 401 Unauthorized. Reconnectez-vous avec gh auth login ou saisissez un jeton dans le panneau.'),
+      lastError: 'API GitHub : 401 Unauthorized. Reconnectez-vous avec gh auth login ou saisissez un jeton dans le panneau.',
       lastErrorKind: 'auth',
       lastErrorAt: iso(28 * 60000),
       consecutiveFailures: 7,
@@ -356,20 +356,20 @@ const errorSnapshot = {
   }),
 }
 
-/** 暂停态：enabled=false + 时段外暂停（lastDeferred 有值）。看暂停原因是否一眼可读。 */
+/** Distinguer une veille désactivée d’une suspension hors plage horaire. */
 const pausedSnapshot = {
   loading: false, error: null,
   body: baseBody({
-    sessionTitle: sample('联调会话', 'Session d’intégration'),
+    sessionTitle: 'Session d’intégration',
     credentials: { token: 'configured', sshKeyPath: 'none' },
     watchers: [baseWatcher({
       repo: 'MYCF711/dsh-GOkifu-compact',
-      title: sample('联调会话', 'Session d’intégration'),
+      title: 'Session d’intégration',
       enabled: false,
       lastPoll: iso(10 * 60000),
       lastWake: iso(2 * 3600000),
       activeHours: '09:00-23:00',
-      lastDeferred: sample('不在活跃时段（09:00-23:00 之外）：只攒条目，不唤醒', 'Hors plage active (09:00–23:00). Les éléments sont conservés pour le prochain réveil.'),
+      lastDeferred: 'Hors plage active (09:00–23:00). Les éléments sont conservés pour le prochain réveil.',
       deferReason: 'active-hours',
     })],
   }),
@@ -378,16 +378,16 @@ const pausedSnapshot = {
 const stalledSnapshot = {
   loading: false, error: null,
   body: baseBody({
-    sessionTitle: sample('无头联调会话', 'Session d’intégration sans interface'),
+    sessionTitle: 'Session d’intégration sans interface',
     credentials: { token: 'configured', sshKeyPath: 'none' },
     watchers: [baseWatcher({
-      title: sample('无头联调会话', 'Session d’intégration sans interface'), enabled: true, lastPoll: iso(2 * 3600000), poll: 'boot-miss',
+      title: 'Session d’intégration sans interface', enabled: true, lastPoll: iso(2 * 3600000), poll: 'boot-miss',
     })],
   }),
 }
 
 /**
- * Issue 148 : premier poll sur un profil sans compte gh — l'invitation standard de gh
+ * Issue 148 : première vérification dans un profil sans compte gh — l'invitation standard de gh
  * (reproduite avec gh 2.106.1, GH_CONFIG_DIR vide) est classée auth ; le panneau guide
  * vers gh auth login / Réglages → Identifiants, puis « Vérifier maintenant ».
  */
@@ -413,7 +413,7 @@ const blankForm = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssig
 const editKey = 'MYCF711/dsh-session-superagent#s1'
 const editDraft = {
   intervalSec: '60', labels: 'ai-fix', ignoreLabels: '', assignee: '', activeHours: '09:00-12:00,14:00-23:00',
-  goal: sample('把 0.8.x 的文档补齐', 'Compléter la documentation de la version 0.8.x'), ackLabel: sample('主理鱼:已处理', 'traité'), onlyAssigned: false, onlyNewComments: false, allowAuthors: '',
+  goal: 'Compléter la documentation de la version 0.8.x', ackLabel: 'traité', onlyAssigned: false, onlyNewComments: false, allowAuthors: '',
   observe: false, isolated: true, workdir: 'E:/temp/iso', batchLimit: '', maxWakesPerHour: '',
   sessionMaxWakes: '', isolateKeepDays: '', maxIsolated: '', priorityReopened: true,
   priorityComments: true, priorityLabels: true, priorityUnassigned: false, priorityStale: false,
@@ -421,10 +421,10 @@ const editDraft = {
 const editingHooks = (dirty = false, snap = snapshot) => {
   const hooks = deskHooks({ snap })
   hooks[8] = editKey
-  hooks[9] = { ...editDraft, goal: dirty ? sample('修改后的目标', 'Objectif modifié') : editDraft.goal }
+  hooks[9] = { ...editDraft, goal: dirty ? 'Objectif modifié' : editDraft.goal }
   return hooks
 }
-const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = sample('主理鱼', 'SuperAgent'), search = '' } = {}) => [
+const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = 'SuperAgent', search = '' } = {}) => [
   snap, tab, notice, blankForm, '', '', false, [], null, {}, search, glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // en fin : ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
   tabName,
   '',
@@ -452,50 +452,50 @@ const modularHooks = ({ detail = false, confirm = false, snap = snapshot, tab = 
   return hooks
 }
 const scenarios = [
-  { name: sample('总览', 'Vue d’ensemble'), hooks: deskHooks({}) },
-  { name: sample('行内编辑', 'Édition sur place'), hooks: editingHooks(false) },
-  { name: sample('行内编辑（已修改）', 'Édition sur place avec modifications'), hooks: editingHooks(true) },
-  { name: sample('判定', 'Décisions'), hooks: deskHooks({ tab: 'judge' }) },
-  { name: sample('模块化任务', 'Salles'), hooks: modularHooks() },
-  { name: sample('模块化任务（Ticket 详情）', 'Salles · Détail du ticket'), hooks: modularHooks({ detail: true }) },
-  { name: sample('模块化任务（停止确认）', 'Salles · Confirmation de l’arrêt'), hooks: modularHooks({ confirm: true }) },
+  { name: 'Vue d’ensemble', hooks: deskHooks({}) },
+  { name: 'Édition sur place', hooks: editingHooks(false) },
+  { name: 'Édition sur place avec modifications', hooks: editingHooks(true) },
+  { name: 'Décisions', hooks: deskHooks({ tab: 'judge' }) },
+  { name: 'Salles', hooks: modularHooks() },
+  { name: 'Salles · Détail du ticket', hooks: modularHooks({ detail: true }) },
+  { name: 'Salles · Confirmation de l’arrêt', hooks: modularHooks({ confirm: true }) },
   // Issue 146 : la recherche du panneau s'applique aux tickets de Salles — ici sans
   // résultat : état vide explicite + « Effacer la recherche ».
-  { name: sample('模块化任务（搜索无结果）', 'Salles · Recherche sans résultat'), hooks: modularHooks({ search: 'introuvable' }) },
-  { name: sample('触发', 'Déclencheurs'), hooks: deskHooks({ tab: 'trigger' }) },
+  { name: 'Salles · Recherche sans résultat', hooks: modularHooks({ search: 'introuvable' }) },
+  { name: 'Déclencheurs', hooks: deskHooks({ tab: 'trigger' }) },
   // Nom de l’onglet : cette capture montre l’état « enregistré » (le champ contient le nom en vigueur ; le bouton d’enregistrement,
   // désactivé faute de modification, et « rétablir » actif). Pas de toast injecté : la réussite passe par le slot toastView de useToast ; la notice aux couleurs d’erreur ne fait pas l’affaire.
-  { name: sample('设置（来源）', 'Réglages · Sources'), hooks: deskHooks({ tab: 'settings', settingsSection: 'source', tabName: sample('夜猫', 'Chouette') }) },
+  { name: 'Réglages · Sources', hooks: deskHooks({ tab: 'settings', settingsSection: 'source', tabName: 'Chouette' }) },
   // issue 159 : profil sans aucune veille GitHub — la sonde gh et les autorisations du jeton
   // sont ignorées. Le panneau doit afficher l'état « sans objet » explicite, pas « vérification
   // en cours » (qui signifierait une sonde réellement en cours).
-  { name: sample('设置（来源）— 没有 GitHub 守', 'Réglages · Sources — sans dépôt GitHub suivi'), hooks: deskHooks({ snap: { ...snapshot, body: { ...snapshot.body, watchers: [], gh: { ok: null, skipped: sample('没有 GitHub 守', 'Aucune veille GitHub suivie') }, gitlab: { ok: null, skipped: sample('没有 GitLab 守', 'Aucune veille GitLab suivie') }, tokenScopes: { ok: null, skipped: sample('没有 GitHub 守', 'Aucune veille GitHub suivie') } } }, tab: 'settings', settingsSection: 'source' }) },
-  // 页签名称：改完之后的样子（字段里是自定义名 + 保存成功提示），深浅两套各出一张图
-  { name: sample('设置（凭证）', 'Réglages · Identifiants'), hooks: deskHooks({ tab: 'settings', settingsSection: 'creds' }) },
-  { name: sample('设置（诊断）', 'Réglages · Diagnostic'), hooks: deskHooks({ tab: 'settings', settingsSection: 'diagnose' }) },
-  { name: sample('设置（版本与更新）', 'Réglages · Version et mises à jour'), hooks: deskHooks({ tab: 'settings', settingsSection: 'update', update: { current: '0.8.45', latest: '0.9.0', hasUpdate: true, command: 'dsh plugin add dsh-session-superagent@0.9.0' } }) },
-  { name: sample('有新版本横幅', 'Bannière de mise à jour'), hooks: deskHooks({ update: { current: '0.8.45', latest: '0.9.0', hasUpdate: true } }) },
-  { name: sample('Toast（保存成功）', 'Notification · Enregistrement réussi'), hooks: deskHooks({ notice: { id: 't1', text: sample('已保存：MYCF711/dsh-session-superagent', 'Enregistré : MYCF711/dsh-session-superagent'), tone: 'info' } }) },
-  { name: sample('Toast（错误）', 'Notification · Erreur'), hooks: deskHooks({ notice: { id: 't2', text: sample('保存失败：gh: Not Found (HTTP 404)', 'Échec de l’enregistrement : gh: Not Found (HTTP 404)'), tone: 'error' } }) },
-  { name: sample('术语表', 'Glossaire'), hooks: deskHooks({ glossary: true }) },
-  { name: sample('总览（已按异常筛选）', 'Vue d’ensemble filtrée sur les erreurs'), hooks: [{ loading: false, error: null, body: snapshot.body }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null, false, 'error'] },
-  { name: sample('空态（一条都没有）', 'Vue d’ensemble sans suivi'), hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: sample('新会话', 'Nouvelle session'), credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] } }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
-  { name: sample('空态（判定页）', 'Décisions sans suivi'), hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: sample('新会话', 'Nouvelle session'), credentials: {}, watchers: [] } }, 'judge', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
+  { name: 'Réglages · Sources — sans dépôt GitHub suivi', hooks: deskHooks({ snap: { ...snapshot, body: { ...snapshot.body, watchers: [], gh: { ok: null, skipped: 'Aucune veille GitHub suivie' }, gitlab: { ok: null, skipped: 'Aucune veille GitLab suivie' }, tokenScopes: { ok: null, skipped: 'Aucune veille GitHub suivie' } } }, tab: 'settings', settingsSection: 'source' }) },
+  // Vérifier l’affichage du nom personnalisé enregistré dans les deux thèmes.
+  { name: 'Réglages · Identifiants', hooks: deskHooks({ tab: 'settings', settingsSection: 'creds' }) },
+  { name: 'Réglages · Diagnostic', hooks: deskHooks({ tab: 'settings', settingsSection: 'diagnose' }) },
+  { name: 'Réglages · Version et mises à jour', hooks: deskHooks({ tab: 'settings', settingsSection: 'update', update: { current: '0.8.45', latest: '0.9.0', hasUpdate: true, command: 'dsh plugin add dabou-dsh-superagent@0.9.0' } }) },
+  { name: 'Bannière de mise à jour', hooks: deskHooks({ update: { current: '0.8.45', latest: '0.9.0', hasUpdate: true } }) },
+  { name: 'Notification · Enregistrement réussi', hooks: deskHooks({ notice: { id: 't1', text: 'Enregistré : MYCF711/dsh-session-superagent', tone: 'info' } }) },
+  { name: 'Notification · Erreur', hooks: deskHooks({ notice: { id: 't2', text: 'Échec de l’enregistrement : gh: Not Found (HTTP 404)', tone: 'error' } }) },
+  { name: 'Glossaire', hooks: deskHooks({ glossary: true }) },
+  { name: 'Vue d’ensemble filtrée sur les erreurs', hooks: [{ loading: false, error: null, body: snapshot.body }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null, false, 'error'] },
+  { name: 'Vue d’ensemble sans suivi', hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: 'Nouvelle session', credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] } }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
+  { name: 'Décisions sans suivi', hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: 'Nouvelle session', credentials: {}, watchers: [] } }, 'judge', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
   // États vide / erreur / suspendu : ces trois états n’avaient jamais été capturés ; chacun produit shot-empty / shot-error / shot-paused
-  { name: sample('空态（无守）', 'Aucun suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
-  { name: sample('错误态（守失败）', 'Suivi en erreur'), hooks: deskHooks({ snap: errorSnapshot }) },
-  // Issue 148 : gh non connecté au premier poll — guidance vers les identifiants.
-  { name: sample('gh 未连接（首次轮询）', 'gh non connecté (premier poll)'), hooks: deskHooks({ snap: ghMissingSnapshot }) },
-  { name: sample('暂停态（已停用）', 'Suivi suspendu'), hooks: deskHooks({ snap: pausedSnapshot }) },
-  { name: sample('轮询停摆（headless）', 'Vérifications interrompues en mode sans interface'), hooks: deskHooks({ snap: stalledSnapshot }) },
-  { name: sample('读取失败', 'Échec du chargement'), hooks: [{ loading: false, error: 'Failed to fetch', body: null }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
+  { name: 'Aucun suivi', hooks: deskHooks({ snap: emptySnapshot }) },
+  { name: 'Suivi en erreur', hooks: deskHooks({ snap: errorSnapshot }) },
+  // Issue 148 : gh non connecté à la première vérification, proposer les réglages des identifiants.
+  { name: 'gh non connecté (première vérification)', hooks: deskHooks({ snap: ghMissingSnapshot }) },
+  { name: 'Suivi suspendu', hooks: deskHooks({ snap: pausedSnapshot }) },
+  { name: 'Vérifications interrompues en mode sans interface', hooks: deskHooks({ snap: stalledSnapshot }) },
+  { name: 'Échec du chargement', hooks: [{ loading: false, error: 'Failed to fetch', body: null }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
 ]
 
 const orbitWatchers = [
-  // 第一条带 lastWakeItem：预览图要能看出「最近唤醒的是哪一条」（编号 + 标题 + 时间）
-  { repo: 'MYCF711/dsh-go', sessionId: 'session-c0a5847a-d34c-4281-8521-54384849d956', title: sample('用 Go 实现 DSH 插件化方案', 'Développer une extension DSH en Go'), enabled: true, intervalSec: 120, lastPoll: new Date(Date.now() - 83000).toISOString(), lastWake: new Date(Date.now() - 3600000).toISOString(), lastWakeCount: 2, lastWakeItem: { number: '128', title: sample('插件在 0.2.3 下报 tool already registered', 'La version 0.2.3 signale « tool already registered »'), kind: 'issue' }, activeHours: '09:00-23:00', isolated: true, workdir: 'E:/temp/iso', receipt: { state: 'delivered-waiting', since: new Date(Date.now() - 3600000).toISOString(), ageMs: 3600000 } },
-  { repo: 'MYCF711/dsh-go', sessionId: 'session-685dfadb-f641-4a4f-95d7-6b659ee238d6', title: sample('询问当前情况', 'Faire le point'), enabled: false, intervalSec: 120, lastPoll: new Date(Date.now() - 3 * 3600000).toISOString(), activeHours: '09:00-23:00' },
-  { repo: 'acme/web', sessionId: 'session-7f7155cf-20f0-4d9a', title: sample('前端修 bug', 'Corriger un défaut de l’interface'), enabled: true, intervalSec: 60, lastPoll: new Date(Date.now() - 5000).toISOString(), consecutiveFailures: 2, nextAt: new Date(Date.now() + 45000).toISOString(), lastError: sample('GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）', 'API GitHub : 401. Reconnectez-vous avec gh auth login ou saisissez un jeton dans le panneau.') },
+  // Inclure le numéro, le titre et la date du dernier réveil dans le premier élément.
+  { repo: 'MYCF711/dsh-go', sessionId: 'session-c0a5847a-d34c-4281-8521-54384849d956', title: 'Développer une extension DSH en Go', enabled: true, intervalSec: 120, lastPoll: new Date(Date.now() - 83000).toISOString(), lastWake: new Date(Date.now() - 3600000).toISOString(), lastWakeCount: 2, lastWakeItem: { number: '128', title: 'La version 0.2.3 signale « tool already registered »', kind: 'issue' }, activeHours: '09:00-23:00', isolated: true, workdir: 'E:/temp/iso', receipt: { state: 'delivered-waiting', since: new Date(Date.now() - 3600000).toISOString(), ageMs: 3600000 } },
+  { repo: 'MYCF711/dsh-go', sessionId: 'session-685dfadb-f641-4a4f-95d7-6b659ee238d6', title: 'Faire le point', enabled: false, intervalSec: 120, lastPoll: new Date(Date.now() - 3 * 3600000).toISOString(), activeHours: '09:00-23:00' },
+  { repo: 'acme/web', sessionId: 'session-7f7155cf-20f0-4d9a', title: 'Corriger un défaut de l’interface', enabled: true, intervalSec: 60, lastPoll: new Date(Date.now() - 5000).toISOString(), consecutiveFailures: 2, nextAt: new Date(Date.now() + 45000).toISOString(), lastError: 'API GitHub : 401. Reconnectez-vous avec gh auth login ou saisissez un jeton dans le panneau.' },
 ]
 
 const shown = ONLY_NAME ? scenarios.filter((s) => matchesOnly(s.name)) : scenarios
@@ -503,7 +503,7 @@ const sessionSnapshot = {
   ...snapshot,
   body: {
     ...snapshot.body,
-    sessionTitle: sample('当前项目会话', 'Session du projet'),
+    sessionTitle: 'Session du projet',
     watchers: snapshot.body.watchers.filter((watcher) => watcher.sessionId === 's1'),
   },
 }
@@ -511,11 +511,11 @@ const sessionScenarios = [
   // Issue #97 : le volet de session a désormais un point d'entrée compact vers le
   // tableau de bord des tickets — une rubrique affichée, les autres montées mais
   // masquées (saisie conservée entre rubriques, sans sessionStorage).
-  { name: sample('会话右栏 · 模块化任务', 'Panneau de session · Salles'), hooks: modularHooks({ snap: sessionSnapshot }) },
-  { name: sample('会话右栏 · 工单（紧凑选择器）', 'Panneau de session · Tickets (sélecteur compact)'), hooks: modularHooks({ snap: sessionSnapshot, tab: 'modular:records' }) },
-  { name: sample('会话右栏 · 草稿（紧凑选择器）', 'Panneau de session · Brouillon (sélecteur compact)'), hooks: modularHooks({ snap: sessionSnapshot, tab: 'modular:draft' }) },
-  { name: sample('会话右栏 · 行内编辑', 'Panneau de session · Édition sur place'), hooks: editingHooks(false, sessionSnapshot) },
-  { name: sample('会话右栏 · 空态', 'Panneau de session sans suivi'), hooks: deskHooks({ snap: emptySnapshot }) },
+  { name: 'Panneau de session · Salles', hooks: modularHooks({ snap: sessionSnapshot }) },
+  { name: 'Panneau de session · Tickets (sélecteur compact)', hooks: modularHooks({ snap: sessionSnapshot, tab: 'modular:records' }) },
+  { name: 'Panneau de session · Brouillon (sélecteur compact)', hooks: modularHooks({ snap: sessionSnapshot, tab: 'modular:draft' }) },
+  { name: 'Panneau de session · Édition sur place', hooks: editingHooks(false, sessionSnapshot) },
+  { name: 'Panneau de session sans suivi', hooks: deskHooks({ snap: emptySnapshot }) },
 ]
 const sessionShown = ONLY_NAME ? sessionScenarios.filter((s) => matchesOnly(s.name)) : sessionScenarios
 
@@ -559,7 +559,7 @@ const darkTokens = `
   --dsw-shadow-lv3:0 8px 24px rgba(1,4,9,.6); --dsw-static-neutral-bluish-00:#ffffff;
 `
 
-// 两套主题各出一份：左边浅色、右边深色，方便一眼看出「只在某个主题下才错」的地方。
+// Afficher les deux thèmes côte à côte pour repérer les écarts de présentation.
 const sectionsForTheme = shown.map((scenario) => {
   hookQueue = scenario.hooks
   hookIndex = 0
@@ -581,15 +581,15 @@ const headerSection = (() => {
   hookQueue = [null, false]
   hookIndex = 0
   const tree = HeaderUtility({ sessionId: 's1' })
-  return sample('<h2 class="preview-title">会话头部入口</h2><div class="preview-frame">', '<h2 class="preview-title">En-tête de session</h2><div class="preview-frame">') + render(tree) + '</div>'
+  return '<h2 class="preview-title">En-tête de session</h2><div class="preview-frame">' + render(tree) + '</div>'
 })()
 
 const orbitSection = (() => {
   hookQueue = [orbitWatchers, true, { x: 200, y: 400 }]
   hookIndex = 0
   const tree = Orbit()
-  return sample('<h2 class="preview-title">卫星环弹层（点开状态栏圆环后的样子）</h2>', '<h2 class="preview-title">Fenêtre Orbit ouverte depuis la barre d’état</h2>')
-    + '<div class="preview-popover">' + render(tree) + sample('<div class="preview-mask">宿主里弹层浮在这层内容之上</div></div>', '<div class="preview-mask">Dans DSH, la fenêtre flotte au-dessus de ce contenu.</div></div>')
+  return '<h2 class="preview-title">Fenêtre Orbit ouverte depuis la barre d’état</h2>'
+    + '<div class="preview-popover">' + render(tree) + '<div class="preview-mask">Dans DSH, la fenêtre flotte au-dessus de ce contenu.</div></div>'
 })()
 
 const ONLY_POPOVER = process.argv.includes('--popover')
@@ -606,13 +606,13 @@ const themeBlock = (label, tokens) => '<section>'
   + '<div class="themed" style="' + tokens.split(String.fromCharCode(10)).join(' ') + '">'
   + (ONLY_NAME ? '' : orbitSection)
   + headerSection
-  + sample('<h2 class="preview-title">左侧全局中枢</h2>', '<h2 class="preview-title">Vue globale</h2>') + sectionsForTheme
+  + '<h2 class="preview-title">Vue globale</h2>' + sectionsForTheme
   + sessionSectionsForTheme
   + '</div></section>'
 
 
 
-const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板预览（浅色 / 深色）</title>', '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Aperçu du panneau SuperAgent en thèmes clair et sombre</title>')
+const html = '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Aperçu du panneau SuperAgent en thèmes clair et sombre</title>'
   + '<style>'
   + 'body{font:14px/1.45 -apple-system,"Segoe UI",system-ui,sans-serif;background:#eef1f4;margin:0;padding:24px;color:#1f2328}'
   + '.theme-name{font-size:18px;margin:28px 0 4px}'
@@ -646,11 +646,11 @@ const html = sample('<!doctype html><meta charset="utf-8"><title>主理鱼面板
   + (process.argv.includes('--outline') ? '.dt-page > * { outline: 1px dashed #f0f !important; }' : '')
   + '</style>'
   + (process.argv.includes('--measure') ? '<script>window.addEventListener("load", function () { var body = document.querySelectorAll(".dt-ticket-body")[0]; var rows = []; rows.push("body h" + Math.round(body.getBoundingClientRect().height)); Array.prototype.forEach.call(body.children, function (el) { var r = el.getBoundingClientRect(); rows.push((el.className.split(" ")[0] || el.tagName) + " h" + Math.round(r.height) + " " + (el.textContent || "").slice(0, 14)); }); var pre = document.createElement("pre"); pre.id = "measure"; pre.textContent = rows.join(" | "); document.body.insertBefore(pre, document.body.firstChild); });</script>' : '')
-  + sample('<div style="font:13px/1.5 system-ui;opacity:.75">主理鱼最终导航静态预览（无旧 conversation.view 中栏）—— 真实 client.js 渲染的 DOM + 移植的官方 CSS。', '<div style="font:13px/1.5 system-ui;opacity:.75">Aperçu de la navigation du plugin, généré avec le DOM de client.js et les styles de DSH. ')
-  + sample('仅保留左侧全局中枢、会话右栏、头部入口与 Dock/Orbit；兜底色值只是近似（真机以宿主注入的 --dsw-alias-* 为准）。</div>', 'La vue globale, le panneau de session, l’en-tête et le Dock/Orbit utilisent ici des couleurs de démonstration. DSH fournit les couleurs exactes dans --dsw-alias-*.</div>')
+  + '<div style="font:13px/1.5 system-ui;opacity:.75">Aperçu de la navigation du plugin, généré avec le DOM de client.js et les styles de DSH. '
+  + 'La vue globale, le panneau de session, l’en-tête et le Dock/Orbit utilisent ici des couleurs de démonstration. DSH fournit les couleurs exactes dans --dsw-alias-*.</div>'
   + (ONLY_POPOVER
-    ? (process.argv.includes('--dark') ? themePopover(sample('深色主题', 'Thème sombre'), darkTokens) : themePopover(sample('浅色主题', 'Thème clair'), lightTokens) + themePopover(sample('深色主题', 'Thème sombre'), darkTokens))
-    : (process.argv.includes('--dark') ? themeBlock(sample('深色主题', 'Thème sombre'), darkTokens) : themeBlock(sample('浅色主题', 'Thème clair'), lightTokens) + themeBlock(sample('深色主题', 'Thème sombre'), darkTokens)))
+    ? (process.argv.includes('--dark') ? themePopover('Thème sombre', darkTokens) : themePopover('Thème clair', lightTokens) + themePopover('Thème sombre', darkTokens))
+    : (process.argv.includes('--dark') ? themeBlock('Thème sombre', darkTokens) : themeBlock('Thème clair', lightTokens) + themeBlock('Thème sombre', darkTokens)))
 
 // #129 : chaque cadre reçoit un identifiant distinct (preview-frame-N), attribué dans l'ordre
 // du document — les deux thèmes partagent le même fichier, les identifiants restent donc uniques.
@@ -659,5 +659,5 @@ let frameSerial = 0
 const identifiedHtml = html.replace(/<div class="preview-frame/g, () => '<div id="preview-frame-' + (++frameSerial) + '" class="preview-frame')
 
 writeFileSync(outArg, identifiedHtml)
-console.log(sample('已写出：', 'Fichier généré : ') + outArg)
-console.log(sample('字节：', 'Taille en octets : ') + Buffer.byteLength(identifiedHtml))
+console.log('Fichier généré : ' + outArg)
+console.log('Taille en octets : ' + Buffer.byteLength(identifiedHtml))

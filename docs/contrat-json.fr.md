@@ -65,6 +65,10 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 | `lastWake` | Stable |
 | `lastError` | Stable |
 | `lastErrorKind` | Stable |
+| `id` | Facultatif |
+| `kind` | Facultatif |
+| `repositoryRule` | Facultatif |
+| `repositoryStatus` | Facultatif |
 
 ## watch_doctor
 
@@ -148,6 +152,7 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 | `isolated` | Stable |
 | `activeHours` | Stable |
 | `repos` | Stable |
+| `repositoryRule` | Facultatif |
 
 **`reposItem`**
 
@@ -394,6 +399,19 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 | `title` | Stable |
 | `history` | Stable |
 | `historyCount` | Stable |
+
+## gitlab
+
+**Racine**
+
+| Champ | Stabilité |
+|---|---|
+| `schemaVersion` | Stable |
+| `ok` | Stable |
+| `action` | Facultatif |
+| `data` | Facultatif |
+| `nextPage` | Facultatif |
+| `error` | Facultatif |
 
 ---
 

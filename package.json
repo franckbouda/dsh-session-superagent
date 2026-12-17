@@ -1,6 +1,6 @@
 {
   "name": "dabou-dsh-superagent",
-  "version": "0.0.29",
+  "version": "1.0.0",
   "workspaces": [
     "packages/*"
   ],
@@ -39,9 +39,11 @@
   "files": [
     "lib/index.js",
     "lib/server-copy.js",
-    "packages/dsh-gate/lib/display-fr.js",
     "lib/tool-descriptions-fr.js",
     "lib/watch.js",
+    "lib/repository-rules.js",
+    "lib/repository-events.js",
+    "lib/repository-webhooks.js",
     "lib/rooms/watermark-state.js",
     "lib/rooms/watermark-decision.js",
     "lib/rooms/data-provider.js",
@@ -73,6 +75,7 @@
     "lib/images.js",
     "lib/gitee.js",
     "lib/gitlab.js",
+    "lib/gitlab-actions.js",
     "lib/gates.js",
     "lib/state-migration.js",
     "lib/update.js",
@@ -99,6 +102,11 @@
     "MAINTENANCE.md",
     "docs/README.fr.md",
     "docs/guide.fr.md",
+    "docs/actions-gitlab.fr.md",
+    "docs/flux-depot.fr.md",
+    "docs/migration-etat.fr.md",
+    "scripts/webhooks.mjs",
+    "scripts/migrer-etat.mjs",
     "docs/architecture.fr.md",
     "docs/design-system.fr.md",
     "docs/textes-interface.fr.md",

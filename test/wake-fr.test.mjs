@@ -1,9 +1,4 @@
-// Issue #3 —— réveils en français (locale « fr » opt-in).
-//
-// Contrainte dure : le chemin zh doit rester **byte pour byte identique** (le hash
-// SHA-256 des wake-samples dans wake-sections.test.mjs le verrouille). Français = couche
-// additive, activée par `locale: 'fr'`. Ces tests couvrent le français + les cas inversés
-// (zh / locale inconnue ne dérivent pas), conformément à AGENTS.md.
+// Les anciens réglages de langue ne modifient plus les messages de réveil.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -25,32 +20,27 @@ const item = (number, extra = {}) => ({
   ...extra,
 })
 
-test('normalizeWakeLocale : fr/fr-* → fr ; tout le reste (zh, en, vide) → zh', () => {
-  assert.equal(normalizeWakeLocale('fr'), 'fr')
-  assert.equal(normalizeWakeLocale('fr-FR'), 'fr')
-  assert.equal(normalizeWakeLocale('fr_CA'), 'fr')
-  assert.equal(normalizeWakeLocale('FR'), 'fr')
-  assert.equal(normalizeWakeLocale('zh'), 'zh')
-  assert.equal(normalizeWakeLocale('en'), 'zh', 'pas de wake en : retombe sur zh (comportement historique)')
-  assert.equal(normalizeWakeLocale(''), 'zh')
-  assert.equal(normalizeWakeLocale(undefined), 'zh')
-  assert.equal(normalizeWakeLocale(null), 'zh')
+test('normalizeWakeLocale : français par défaut et ancien réglage explicite', () => {
+  for (const locale of ['fr', 'fr-FR', 'fr_CA', 'FR', 'en', 'de-DE', '', undefined, null]) {
+    assert.equal(normalizeWakeLocale(locale), 'fr')
+  }
+  assert.equal(normalizeWakeLocale('zh'), 'fr')
+  assert.equal(normalizeWakeLocale('zh_CN'), 'fr')
 })
 
-test('wakeCriteria : fr rend des critères français ; la variante zh est inchangée', () => {
+test('wakeCriteria : une ancienne configuration produit les mêmes critères français', () => {
   const fr = wakeCriteria({ locale: 'fr' })
-  const zh = wakeCriteria({})
+  const zh = wakeCriteria({ locale: 'zh' })
   assert.equal(fr.length, 3)
   for (const line of fr) {
-    assert.ok(!/[\u4e00-\u9fff]/.test(line), 'aucun han dans les critères fr')
+    assert.ok(!/\p{Script=Han}/u.test(line), 'aucun han dans les critères fr')
     assert.ok(/[a-z]/.test(line))
   }
-  assert.notDeepEqual(fr, zh)
+  assert.deepEqual(fr, zh)
   // iso.dir → variante « pousse une branche et ouvre une PR »
   const frIso = wakeCriteria({ isolation: { dir: '/tmp/w' }, locale: 'fr' })
   assert.match(frIso[2], /ouvre une demande de fusion/)
-  // zh default inchangé (le hash wake-samples le verrouille déjà ; on re-vérifie la forme)
-  assert.ok(zh[2].startsWith('回写到哪：'))
+  assert.match(zh[2], /watch_ack/)
 })
 
 test('buildWakeSections : locale fr produit un réveil entièrement en français', () => {
@@ -59,61 +49,57 @@ test('buildWakeSections : locale fr produit un réveil entièrement en français
     locale: 'fr', criteria: wakeCriteria({ locale: 'fr' }), changedTotal: 1, batchLimit: 1,
   })
   const text = sections.map((s) => s.lines.join('\n')).join('\n')
-  assert.ok(text.includes("【Critères d'achèvement】"), 'en-tête critères fr')
+  assert.ok(text.includes("[Critères d'achèvement]"), 'en-tête critères fr')
   assert.ok(text.includes('Ensuite :'), 'instruction finale en français')
   assert.ok(text.includes('Étiquettes : bug, P1'), 'étiquettes fr')
-  assert.ok(text.includes('【主理鱼】o/r'), 'en-tête machine 【marque】repo conservé')
-  // aucun marqueur zh ne fuite dans le réveil fr
-  assert.ok(!text.includes('【完成标准】'))
-  assert.ok(!text.includes('接下来：'))
-  assert.ok(!text.includes('标签:'))
+  assert.ok(text.includes('[SuperAgent] o/r'), 'en-tête machine [marque] repo conservé')
+  assert.doesNotMatch(text, /\p{Script=Han}/u)
 })
 
-test('cas inversé : locale zh / absente / inconnue → sortie zh historique identique', () => {
+test('cas inversé : les réglages absents ou inconnus utilisent tous le texte français', () => {
   const items = [item(1)]
-  const base = { criteria: wakeCriteria({}), changedTotal: 1, batchLimit: 5 }
+  const base = { criteria: wakeCriteria(), changedTotal: 1, batchLimit: 5 }
   const noLocale = formatWatchText('o/r', items, base)
   const zh = formatWatchText('o/r', items, { ...base, locale: 'zh' })
   const en = formatWatchText('o/r', items, { ...base, locale: 'en' })
   const bogus = formatWatchText('o/r', items, { ...base, locale: 'xx-YY' })
-  assert.equal(zh, noLocale, 'locale zh == pas de locale')
-  assert.equal(en, noLocale, 'locale en retombe sur zh')
-  assert.equal(bogus, noLocale, 'locale inconnue retombe sur zh')
-  assert.ok(noLocale.includes('【完成标准】'))
-  assert.ok(noLocale.includes('接下来：'))
-  assert.ok(noLocale.includes('标签:') === false || items[0].labels.length === 0)
+  assert.equal(zh, noLocale, 'l’ancien réglage produit également le texte français')
+  assert.equal(en, noLocale, 'locale en retombe sur fr')
+  assert.equal(bogus, noLocale, 'locale inconnue retombe sur fr')
+  assert.ok(noLocale.includes("[Critères d'achèvement]"))
+  assert.ok(noLocale.includes('Ensuite :'))
+  assert.ok(noLocale.includes('Étiquettes :') === false || items[0].labels.length === 0)
 })
 
-test('notes de queue : versions fr + zh par défaut inchangé', () => {
+test('notes des tickets en français par défaut', () => {
   const unassigned = { number: 5, state: 'open', assignees: [] }
   assert.equal(assignmentNote(unassigned, 'fr'), 'Non assigné')
-  assert.equal(assignmentNote(unassigned), '未认领', 'zh par défaut')
-  assert.equal(assignmentNote(unassigned, 'en'), '未认领', 'en retombe sur zh')
+  assert.equal(assignmentNote(unassigned), 'Non assigné', 'fr par défaut')
+  assert.equal(assignmentNote(unassigned, 'en'), 'Non assigné', 'en retombe sur fr')
 
   const reopened = { number: 6, state: 'open', state_reason: 'reopened' }
   assert.ok(stateReasonNote(reopened, 'fr').includes('rouvert'))
-  assert.ok(!/[\u4e00-\u9fff]/.test(stateReasonNote(reopened, 'fr')))
-  assert.ok(stateReasonNote(reopened).includes('重新打开'))
+  assert.ok(!/\p{Script=Han}/u.test(stateReasonNote(reopened, 'fr')))
+  assert.ok(stateReasonNote(reopened).includes('rouvert'))
 
   const stale = { number: 7, state: 'open', updated_at: '2020-01-01T00:00:00Z' }
   const now40 = Date.parse('2020-02-10T00:00:00Z')
   const now1 = Date.parse('2020-01-02T00:00:00Z')
   assert.equal(stalenessNote(stale, { now: now40 }, 'fr'), 'Inactif depuis 40 jours')
   assert.equal(stalenessNote(stale, { now: now1, thresholdDays: 1 }, 'fr'), 'Inactif depuis 1 jour', 'pluriel singulier')
-  assert.equal(stalenessNote(stale, { now: now40 }), '躺了 40 天')
+  assert.equal(stalenessNote(stale, { now: now40 }), 'Inactif depuis 40 jours')
 
   const prFr = linkedPrNote([{ number: 9, state: 'OPEN', draft: true }], 'fr')
   assert.ok(prFr.includes('Une PR existe : #9'))
   assert.ok(prFr.includes('brouillon'))
-  assert.ok(!/[\u4e00-\u9fff]/.test(prFr))
-  const prZh = linkedPrNote([{ number: 9, state: 'OPEN', draft: true }])
-  assert.ok(prZh.includes('已有 PR #9'))
-  assert.ok(prZh.includes('草稿'))
+  assert.ok(!/\p{Script=Han}/u.test(prFr))
+  const prZh = linkedPrNote([{ number: 9, state: 'OPEN', draft: true }], 'zh')
+  assert.equal(prZh, prFr)
 })
 
-test('commentSummaryLine : marqueur self en fr ; zh par défaut inchangé', () => {
+test('commentSummaryLine : marqueur du compte courant en français par défaut', () => {
   assert.equal(commentSummaryLine({ login: 'me', at: 't' }, 'me', 'fr'), WAKE_FR.selfCommentInline + ' t')
-  assert.equal(commentSummaryLine({ login: 'me', at: 't' }, 'me'), '我（上一轮留的） t', 'zh par défaut verrouillé')
+  assert.equal(commentSummaryLine({ login: 'me', at: 't' }, 'me'), WAKE_FR.selfCommentInline + ' t', 'français par défaut')
   assert.equal(commentSummaryLine({ login: 'helper', at: 't' }, null, 'fr'), '@helper t', 'self=false inchangé')
 })
 
@@ -121,28 +107,34 @@ test('mergeWakeTexts : fusion auto-détectée en français', () => {
   const mk = (repo, n) => formatWatchText(repo, [item(n)], {
     locale: 'fr', criteria: wakeCriteria({ locale: 'fr' }), changedTotal: 1, batchLimit: 5,
   })
-  const merged = mergeWakeTexts([mk('o/r', 1), mk('o/other', 2)], { brandName: '主理鱼' })
-  assert.ok(merged.includes('fusionnés en un'), 'en-tête de fusion fr')
+  const merged = mergeWakeTexts([mk('o/r', 1), mk('o/other', 2)], { brandName: 'Équipe' })
+  assert.ok(merged.includes('2 changements regroupés dans cette notification.'), 'en-tête de fusion fr')
   assert.ok(merged.includes('Changement 1'), 'séparateur fr')
   assert.ok(merged.includes('Ensuite :'), 'pied fr conservé')
-  assert.ok(!merged.includes('这一小段时间内有'), 'en-tête zh absent')
-  assert.ok(!merged.includes('—— 第 1 处 ——'), 'pas de séparateur zh')
+  assert.doesNotMatch(merged, /\p{Script=Han}/u)
 })
 
-test('cas inversé : mergeWakeTexts zh reste identique', () => {
+test('La fusion reconnaît les anciens titres en attente et préserve les mentions dans le corps', () => {
+  const previous = "A\r\n\u3010Critères d'achèvement\u3011\r\n1. Vérifier\r\nEnsuite : répondre"
+  const current = "B\n[Critères d'achèvement]\n1. Vérifier\nEnsuite : répondre"
+  const quote = "C cite [Critères d'achèvement]\n1. Vérifier\nEnsuite : répondre"
+  const merged = mergeWakeTexts([previous, current, quote])
+  assert.equal(merged.split('\n').filter((line) => line === "[Critères d'achèvement]").length, 1)
+  assert.ok(merged.includes("C cite [Critères d'achèvement]\n1. Vérifier"))
+  assert.equal(merged.split('Ensuite : répondre').length - 1, 1)
+  assert.doesNotMatch(merged, /[\u3010\u3011]/u)
+})
+
+test('mergeWakeTexts reste en français avec la langue historique', () => {
   const mk = (repo, n) => formatWatchText(repo, [item(n)], {
-    criteria: wakeCriteria({}), changedTotal: 1, batchLimit: 5,
+    locale: 'zh', criteria: wakeCriteria({ locale: 'zh' }), changedTotal: 1, batchLimit: 5,
   })
-  const merged = mergeWakeTexts([mk('o/r', 1), mk('o/other', 2)], { brandName: '主理鱼' })
-  assert.ok(merged.includes('这一小段时间内有 2 处变化'))
-  assert.ok(merged.includes('—— 第 1 处 ——'))
-  assert.ok(merged.includes('接下来：'))
+  const merged = mergeWakeTexts([mk('o/r', 1), mk('o/other', 2)], { brandName: 'SuperAgent', locale: 'zh' })
+  assert.match(merged, /2 changements/)
+  assert.match(merged, /Changement 1/)
+  assert.equal(merged.match(/^Ensuite :/gm).length, 1)
+  assert.doesNotMatch(merged, /\p{Script=Han}/u)
 })
-
-// ---------------------------------------------------------------------------
-// Issue #9 —— réveil MR GitLab : zh délègue à buildPrWakeText (identité byte à
-// byte), fr intégral dans wake-text.js. Cas inversés inclus (locale inconnue).
-// ---------------------------------------------------------------------------
 
 const mrOpts = (over = {}) => ({
   base: 'acme/demo', number: 7, title: 'Mon MR', branch: 'feat/x',
@@ -152,9 +144,9 @@ const mrOpts = (over = {}) => ({
   ...over,
 })
 
-test('buildMrWakeText : fr — structure isomorphe au zh, chaînes toutes fr, ancre machine conservée', () => {
+test('buildMrWakeText : texte français et repères machine conservés', () => {
   const fr = buildMrWakeText(mrOpts({ locale: 'fr', more: 2 }))
-  assert.equal(fr.split('\n')[0], '【Suivi MR】acme/demo#7 — 3 nouveaux commentaires, 1 approbation')
+  assert.equal(fr.split('\n')[0], '[Suivi MR] acme/demo#7 — 3 nouveaux commentaires, 1 approbation')
   assert.match(fr, /^Revue de bob — approbation$/m)
   assert.match(fr, /^Auteur du commentaire : alice$/m)
   assert.match(fr, /^Date : 2026-12-08T00:00:00Z$/m)
@@ -163,24 +155,23 @@ test('buildMrWakeText : fr — structure isomorphe au zh, chaînes toutes fr, an
   assert.doesNotMatch(fr, /\p{Script=Han}/u)
 })
 
-test('buildMrWakeText : zh — délègue à buildPrWakeText (préfixe identique) + ligne état MR', () => {
-  const opts = mrOpts()
+test('buildMrWakeText : la langue historique respecte le préfixe et les commentaires omis', () => {
+  const opts = mrOpts({ locale: 'zh', more: 3 })
   const mr = buildMrWakeText(opts)
-  const pr = buildPrWakeText(opts)
-  assert.ok(mr.startsWith(pr), 'zh = sortie buildPrWakeText + pied de page additif')
-  assert.ok(mr.includes('MR 状态：流水线：失败 · 合并：可合并'), 'ligne état MR zh')
-  // Troncature zh gérée par le builder (plus par l'appelant)
-  const truncated = buildMrWakeText(mrOpts({ more: 3 }))
-  assert.ok(truncated.includes('还有 3 条评论没展开'), 'ligne troncature zh')
+  const pr = buildPrWakeText({ ...opts, provider: 'gitlab' })
+  assert.ok(mr.startsWith(pr))
+  assert.match(mr, /État de la MR : Pipeline : en échec · Fusion : fusionnable/)
+  assert.match(mr, /3 commentaires supplémentaires/)
+  assert.doesNotMatch(mr, /\p{Script=Han}/u)
 })
 
-test('cas inversé : buildMrWakeText — locale inconnue retombe sur zh ; GitLab sans état → pas de ligne état', () => {
-  const zh = buildMrWakeText(mrOpts({ locale: 'en' }))
-  assert.ok(zh.includes('评论者'), 'locale inconnue → zh')
-  assert.ok(!zh.includes('Commenter'), 'pas dérivé en fr')
+test('cas inversé : buildMrWakeText — locale inconnue en français, GitLab sans état → pas de ligne état', () => {
+  const defaultText = buildMrWakeText(mrOpts({ locale: 'en' }))
+  assert.equal(defaultText, buildMrWakeText(mrOpts({ locale: 'fr' })))
+  assert.doesNotMatch(defaultText, /\p{Script=Han}/u)
   const noState = buildMrWakeText(mrOpts({ mrState: null }))
-  assert.ok(!noState.includes('MR 状态：'), 'pas d\'état MR → pas de ligne')
-  assert.ok(!noState.includes('État du MR'), 'idem fr')
+  assert.doesNotMatch(noState, /\p{Script=Han}/u)
+  assert.ok(!noState.includes('État de la MR'), 'idem fr')
 })
 
 test('buildMrWakeText #40 : trois états pipeline distincts — connu / sans pipeline / inconnu (zh+fr)', () => {
@@ -193,10 +184,10 @@ test('buildMrWakeText #40 : trois états pipeline distincts — connu / sans pip
   // Omission de la liste sans enrichissement (ou détail illisible) → « inconnu ».
   const unknown = buildMrWakeText(mrOpts({ locale: 'fr', mrState: { mergeStatus: 'can_be_merged' } }))
   assert.match(unknown, /Pipeline : inconnu/)
-  // zh : les trois états aussi.
-  assert.match(buildMrWakeText(mrOpts({ mrState: { pipelineStatus: 'failed' } })), /流水线：失败/)
-  assert.match(buildMrWakeText(mrOpts({ mrState: { pipelineNone: true } })), /流水线：无流水线/)
-  assert.match(buildMrWakeText(mrOpts({ mrState: {} })), /流水线：未知/)
+  // Le choix de langue enregistré dans d’anciens profils reste sans effet.
+  assert.match(buildMrWakeText(mrOpts({ locale: 'zh', mrState: { pipelineStatus: 'failed' } })), /Pipeline : en échec/)
+  assert.match(buildMrWakeText(mrOpts({ locale: 'zh', mrState: { pipelineNone: true } })), /Pipeline : sans pipeline/)
+  assert.match(buildMrWakeText(mrOpts({ locale: 'zh', mrState: {} })), /Pipeline : inconnu/)
   // Les trois états sont mutuellement distincts (le point de #40).
   assert.notEqual(known, none)
   assert.notEqual(none, unknown)
@@ -207,13 +198,13 @@ test('Fusion de deux notifications de revue sans ticket et motifs de sélection 
   const pr = buildPrWakeText(mrOpts({ locale: 'fr', goal: 'Objectif personnalisé' }))
   const mr = buildMrWakeText(mrOpts({ locale: 'fr', base: 'g/s/projet' }))
   const joined = mergeWakeTexts([pr, mr], { brandName: 'Équipe' })
-  assert.match(joined, /^【Équipe】2 changements/)
-  assert.match(joined, /【Suivi MR】g\/s\/projet#7/)
+  assert.match(joined, /^\[Équipe\] 2 changements/)
+  assert.match(joined, /\[Suivi MR\] g\/s\/projet#7/)
   assert.match(joined, /Objectif : Objectif personnalisé/)
   const text = formatWatchText('g/s/projet', [item(1)], {
-    provider: 'gitlab', locale: 'fr', brandName: 'Équipe', skippedReasons: { '草稿 PR': 2, '排除标签: 存档': 3 },
+    provider: 'gitlab', locale: 'fr', brandName: 'Équipe', skippedReasons: { 'PR en brouillon': 2, 'étiquette exclue : archive': 3 },
   })
-  assert.match(text, /PR en brouillon × 2, étiquette exclue : 存档 × 3/)
+  assert.match(text, /PR en brouillon × 2, étiquette exclue : archive × 3/)
   assert.match(text, /réponds sur GitLab puis appelle watch_ack/)
-  assert.doesNotMatch(text.replace('存档', ''), /\p{Script=Han}/u)
+  assert.doesNotMatch(text, /\p{Script=Han}/u)
 })
