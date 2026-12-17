@@ -178,3 +178,28 @@ test('une veille à l’arrêt doit entrer dans les filtres « En erreur » / «
   const problemNodes = walk(client.render(desk, queue, { sessionId: 's1' }))
   assert.equal(hasOpen(problemNodes), true, 'le filtre « Problèmes » doit aussi conserver la veille à l’arrêt')
 })
+
+test('Le rechargement annule le premier sondage et les rappels, même sans interface Web', async () => {
+  const dir = tempDir('arret-minuteurs-')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  process.env.DSH_SUPERAGENT_OFFLINE = '1'
+  delete process.env.DSH_SUPERAGENT_NO_POLL
+  const id = 'o/live#session-boot'
+  writeFileSync(join(dir, 'watchers.json'), JSON.stringify({ watchers: { [id]: enabledEntry(id, 'o/live') } }))
+  const open = async () => {
+    const mod = await import(nextImport())
+    let dispose
+    mod.apply({ ...headlessCtx([]), on(name, cb) { if (name === 'dispose') dispose = cb } })
+    assert.equal(mod.__test.bootTimerPending(id), true)
+    return { mod, release: () => dispose() }
+  }
+  const old = await open()
+  const current = await open()
+  assert.equal(old.mod.__test.bootTimerPending(id), false)
+  old.release()
+  assert.equal(current.mod.__test.bootTimerPending(id), true)
+  assert.equal(current.mod.__test.watchTimerPending(id), true)
+  current.release()
+  assert.equal(current.mod.__test.bootTimerPending(id), false)
+  assert.equal(current.mod.__test.watchTimerPending(id), false)
+})

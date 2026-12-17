@@ -4,18 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Manual fallback: On 2026-12-03, it was tested that during the GitHub Actions major_outage, pull_request events were not dispatched at all
-  # (all three branch runs were 0, even creating a new branch and rebuilding the PR still resulted in 0, while push to main worked normally).
-  # Without this entry point, running all 5 steps locally still cannot make the "CI green" thing true, you can only wait for the platform to recover.
+  # Permettre le contrôle manuel quand une PR ne déclenche pas l’exécution.
   workflow_dispatch:
 
-# Top-level read-only: elevate privileges only when a job needs write access (default permissions might be write, which is the most common over-privilege)
 permissions:
   contents: read
-  # La vérification des attributions consulte uniquement les contributions et commentaires.
   pull-requests: read
 
-# Directly cancel old runs on the same branch: saves runners and prevents 'old results from overwriting new results'
+# Un nouveau commit sur la même branche remplace la vérification précédente.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -24,49 +20,60 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      # The contribution attribution of preflight access is read-only queried through gh api; local / main push is SKIP.
+      # Vérifier les attributions de la PR en lecture seule.
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     strategy:
       matrix:
         node: [22, 24]
     steps:
-      # fetch-depth: 0 —— check-maintenance needs to read tags, shallow clone will not see them
+      # Les contrôles de maintenance consultent les tags.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      # engines revert to using the official node-semver; CI cannot assume the repository comes with node_modules.
-      - name: Install test dependencies
+      - name: Installer les dépendances de test
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Contrôler les caractères Han du dépôt et du paquet npm
+      - name: Contrôler le français du dépôt et du paquet npm
         run: node scripts/controle-francais.mjs --pack --strict
 
-      # PR branch skips "maintaining consistency": the version number has been bumped, but the tag will only be created after the merge, so this will inevitably show red.
-      # This is now handled by the step below, which runs only when pushing to main.
-      - name: Access Control (Unit Test / Grammar / Routing / Packaged Content / Copywriting / Terminology / UI)
-        run: node scripts/preflight.mjs --fast ${{ github.event_name == 'pull_request' && '--no-maintenance' || '' }}
+      # Le tag de livraison n’existe pas encore sur une branche de travail.
+      - name: Vérifier les tests, les routes, les contenus du paquet et l’interface
+        run: node scripts/preflight.mjs --fast --no-maintenance
 
-      # Issue #63 : la suite du workspace packages/dsh-gate a sa propre commande test ;
-      # on l'exécute en étape isolée pour que son échec rende la CI rouge et que les
-      # deux décomptes (plugin / workspace) soient publiés séparément.
-      - name: Workspace dsh-gate（suite isolée，décompte séparé）
-        run: cd packages/dsh-gate && npm test
+      - name: Tester séparément le module dsh-gate
+        run: npm --prefix packages/dsh-gate test
 
-      # Issue #55 : dérive i18n détectée en PR (manifeste source/cible/empreinte).
-      - name: Couverture française + dérive i18n
+      - name: Vérifier la couverture française
         run: node scripts/i18n-coverage.mjs --check
 
-      - name: UI Checkup (Hardcoded Colors / Accessibility / Official Structure)
+      - name: Contrôler l’accessibilité et la structure de l’interface
         run: node scripts/ui-audit.mjs
 
-      - name: Document Contract (Link / Total Index / Reading Path)
+      - name: Contrôler les liens et les index de la documentation
         run: node scripts/check-docs.mjs
 
-      # Only check on main: The PR branch hasn't been tagged with a version number yet, so this will definitely fail
-      - name: Maintain consistency (version / tag / CHANGELOG / badge)
-        if: github.event_name == 'push'
+      - name: Vérifier la cohérence de la livraison
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         run: node scripts/check-maintenance.mjs
+
+  permissions-windows:
+    name: Vérifier les droits des fichiers sous Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Installer les dépendances de test
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Contrôler les permissions sur des fichiers temporaires
+        run: node scripts/test.mjs test/secrets-acl.test.mjs

@@ -515,8 +515,20 @@ test('contrat de champs /state : chaque champ référencé par client.js doit vr
     filters: { labels: ['a'], ignoreLabels: ['b'], onlyAssigned: true, assignee: 'a' },
     batchLimit: 3, maxWakesPerHour: 2,
   })).json()
+  // Le champ des sondes privées n’existe que dans le périmètre d’une
+  // instance auto-hébergée. Utiliser les deux forges et deux sessions.
+  const instance = 'git.exemple.test'
+  const other = { id: 'gitlab:' + instance + '/o/contract#s8', repo: 'o/contract', host: instance,
+    sessionId: 's8', provider: 'gitlab', enabled: false, intervalSec: 60, createdAt: new Date().toISOString() }
+  __test.writeState({ watchers: { [other.id]: other } })
+  const github = (await call('GET', '/session-superagent/state?sessionId=s7')).json()
+  assert.equal('gitlabHosts' in github, false, 'Ne pas exposer les hôtes des autres sessions')
   const state = (await call('GET', '/session-superagent/state')).json()
   const watcher = state.watchers.find((w) => w.id === created.id)
+  assert.ok(state.watchers.some(w => w.id === other.id && w.host === instance))
+  assert.equal(state.gitlabHosts[instance].ok, null)
+  assert.match(state.gitlabHosts[instance].skipped, /jeton/i)
+  assert.equal((await call('POST', '/session-superagent/watch', { action: 'delete', id: other.id, sessionId: 's8' })).statusCode, 200)
 
   // call() contient un `body.error` générique (réponse d’erreur de n’importe quelle route) ; il n’appartient pas au contrat /state
   const allowedTop = new Set(['error'])
@@ -2326,6 +2338,10 @@ const readWatchers = () => {
 }
 
 test('POST /watch poll : cliquer « maintenant » dans la fenêtre de backoff exécute réellement un cycle (veille PR, review High)', async () => {
+  // Un autre import a repris les routes au cours des tests précédents.
+  // Remonter le contexte de cette fenêtre avant de contrôler ses minuteries.
+  tools.length = 0
+  apply(ctx)
   const calls = []
   // affirmer « au moment de l’entrée en sondage, le backoff est déjà nettoyé », plutôt que de relire le fichier après réécriture —
   // la réécriture est une action asynchrone dans `.finally` ; courir après l’assertion serait flaky (2 rouges sur 4 tours constatés).
@@ -2369,6 +2385,10 @@ test('POST /watch poll : cliquer « maintenant » dans la fenêtre de backoff ex
 })
 
 test('POST /watch resume : rattrapage réel d’un cycle, et un seul ; pas d’exécution en pause (review Medium)', async () => {
+  // Un autre import a repris les routes au cours des tests précédents.
+  // Remonter le contexte de cette fenêtre avant de contrôler ses minuteries.
+  tools.length = 0
+  apply(ctx)
   const calls = []
   const restore = __test.setManualPoller(async (ctx, entry) => {
     calls.push(entry.id)
@@ -2427,9 +2447,13 @@ test('POST /watch resume : rattrapage réel d’un cycle, et un seul ; pas d’e
     })
     const key = immediate.json().id
     assert.equal(__test.bootTimerPending(key), true)
+    const next = async () => (await call('GET', '/session-superagent/state')).json().watchers.find(w => w.id === key).nextPollAt
+    const soon = Date.parse(await next())
+    assert.ok(soon >= Date.now() - 1000 && soon < Date.now() + 5500, 'Premier passage imminent')
     assert.equal((await call('POST', '/session-superagent/watch', { action: 'poll', id: key })).statusCode, 202)
     assert.equal(__test.bootTimerPending(key), false)
     assert.equal(__test.watchTimerPending(key), true)
+    assert.ok(Date.parse(await next()) > soon + 45000, 'Le sondage manuel laisse la prochaine échéance périodique')
     assert.deepEqual(calls, [id, key])
     await call('POST', '/session-superagent/watch', { action: 'delete', id: key })
   } finally {
@@ -2646,4 +2670,29 @@ test('Un filtre contenant un identifiant ne sort pas dans un export de règle', 
   assert.equal(out.statusCode, 400)
   assert.doesNotMatch(out.body, /glpat-/)
   assert.match(out.body, /export/i)
+})
+
+test('Une règle modifiée depuis une autre fenêtre reste intacte, même en cas de réouverture tardive', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('conflit-regle-')
+  const post = data => call('POST', '/session-superagent/watch', data)
+  const base = { repo: 'o/r', watchKind: 'repository', sessionId: 's1', enabled: false }
+  const initial = { preset: 'ci-incidents', delivery: 'notify' }
+  const created = await post({ ...base, repositoryRule: initial })
+  const id = created.json().id
+  const get = () => __test.readState().watchers[id]
+  const edit = { ...base, id, createdAt: get().createdAt, expectedRepositoryRule: initial }
+  const change = await post({ ...edit, repositoryRule: { preset: 'all' } })
+  assert.equal(change.statusCode, 200, change.body)
+  const saved = get()
+  assert.equal(saved.repositoryRule.preset, 'all')
+  const stale = await post({ ...edit, repositoryRule: { preset: 'reviews' }, intervalSec: 240 })
+  assert.equal(stale.statusCode, 409)
+  assert.equal(stale.json().code, 'watcher_changed')
+  assert.deepEqual(get(), saved)
+  assert.equal((await post({ ...edit, expectedRepositoryRule: null, repositoryRule: initial })).statusCode, 400)
+  const entry = async () => (await call('GET', '/session-superagent/state')).json().watchers.find(w => w.id === id)
+  assert.equal((await entry()).nextPollAt, null)
+  assert.equal((await post({ ...base, id, enabled: true })).statusCode, 200)
+  assert.equal((await entry()).nextPollAt, null, 'Aucune échéance annoncée en mode sans sondage')
+  await post({ action: 'delete', id })
 })

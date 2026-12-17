@@ -164,6 +164,7 @@ const snapshot = {
     error: null,
     gh: { ok: true, version: 'gh version 2.101.0' },
     gitlab: { ok: true, login: 'franck' },
+    gitlabHosts: {},
     credentials: { token: 'configured', sshKeyPath: 'none' },
     watchers: [
       // Les trois colonnes présentent plusieurs sessions, plusieurs forges et une délégation.

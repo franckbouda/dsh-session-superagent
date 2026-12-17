@@ -941,6 +941,81 @@ test('Un repo en lecture seule doit apparaître dans « Points à vérifier » (
   assert.ok(!text.includes('Accès à me/writable en lecture seule'), 'Un repo avec droit d’écriture ne doit pas voir cette entrée')
 })
 
+test('Un suivi de dépôt en lecture seule signale les tickets désactivés uniquement pour les familles concernées', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const forFamilies = families => {
+    const entry = watcher('equipe/demo', {
+      kind: 'repository', provider: 'gitlab', host: 'git.exemple.fr', repoAccess: { push: false, hasIssues: false },
+      repositoryRule: { preset: 'custom', families, delivery: 'observe' },
+    })
+    return walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } }))).map(n => n.text || '').join(' ')
+  }
+  const ci = forFamilies(['ci'])
+  assert.doesNotMatch(ci, /n’accepte pas les tickets|Utilisez un jeton avec accès en écriture/)
+  const mixed = forFamilies(['ci', 'issues'])
+  assert.match(mixed, /git\.exemple\.fr\/equipe\/demo n’accepte pas les tickets/)
+  assert.match(mixed, /Les autres activités restent accessibles/)
+  assert.doesNotMatch(mixed, /Utilisez un jeton avec accès en écriture/)
+})
+
+test('Les dates de collecte et de prochaine vérification distinguent une couverture partielle et une pause', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const state = enabled => {
+    const entry = watcher('equipe/demo', {
+      kind: 'repository', enabled, nextPollAt: '2027-01-19T13:42:00Z',
+      repositoryRule: { preset: 'custom', families: ['ci', 'comments'], delivery: 'observe' },
+      repositoryStatus: { lastCompleteAt: new Date(Date.now() - 480_000).toISOString(),
+        coverage: { ci: { status: 'active' } }, requests: 9 },
+    })
+    return walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } }))).map(n => n.text || '').join(' ')
+  }
+  const active = state(true)
+  assert.match(active, /Dernière collecte complète · 8\s*min/)
+  assert.match(active, /Prochaine vérification estimée · \d/)
+  assert.match(active, /Couverture partielle · voir les limites/)
+  assert.match(active, /Requêtes de collecte · 9/)
+  assert.doesNotMatch(state(false), /Prochaine vérification estimée/)
+})
+
+test('Sources · qualifier les homonymes, compter chaque dépôt une fois et distinguer un jeton GitLab absent d’une veille absente', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const body = {
+    credentials: {},
+    gitlab: { ok: null, skipped: 'Aucun jeton GitLab configuré.' },
+    gitlabHosts: { 'git.exemple.fr': { ok: true, login: 'alice' } },
+    watchers: [
+      watcher('equipe/demo', { sessionId: 's1' }),
+      watcher('equipe/demo', { sessionId: 's2' }),
+      watcher('equipe/demo', { sessionId: 's3', enabled: false, provider: 'gitlab' }),
+      watcher('equipe/demo', { sessionId: 's4', enabled: false, provider: 'gitlab', host: 'git.exemple.fr' }),
+    ],
+  }
+  const text = walk(render(desk, deskQueue({ body }, null, {}, 'settings'))).map(n => n.text || '').join('')
+  assert.match(text, /3 · github\.com\/equipe\/demo, gitlab\.com\/equipe\/demo, git\.exemple\.fr\/equipe\/demo/)
+  assert.match(text, /gitlab\.com · Aucun jeton GitLab configuré\./)
+  assert.match(text, /git\.exemple\.fr · Disponible · @alice/)
+  assert.doesNotMatch(text, /aucun(?:e veille| dépôt) GitLab/i)
+})
+
+test('Salles sans ticket · réserver la suggestion d’ajouter un premier suivi aux profils sans veille', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const modular = {
+    locale: 'fr', firstRun: true, records: { records: [], total: 0, outbox: { records: [], counts: { sent: 0 }, total: 0 } },
+  }
+  const view = watchers => walk(render(desk, deskQueue({ body: { watchers, modular, credentials: {} } }, null, {}, 'modular')))
+  const text = nodes => nodes.map(n => n.text || '').join(' ')
+  assert.match(text(view([])), /ajoutez votre premier suivi/)
+  const tracked = view([watcher('equipe/demo', { enabled: false })])
+  assert.match(text(tracked), /Aucun ticket pour l’instant. Vérifiez vos suivis/)
+  assert.doesNotMatch(text(tracked), /premier suivi|Ouvrir les déclencheurs/)
+  const counters = tracked.find(n => n.props?.className?.includes('sa-outbox-counts'))
+  assert.match(text(walk(counters)), /Envoyé 0/)
+})
+
 test('gh indisponible : les conséquences et l’étape suivante doivent être claires (pas seulement l’erreur brute)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')

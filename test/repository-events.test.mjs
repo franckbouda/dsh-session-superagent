@@ -14,8 +14,9 @@ function harness(provider, families, initial = {}) {
     if (!path.startsWith(base)) throw new Error('Dépôt inattendu')
     const [key, query] = path.slice(base.length).split('?')
     const source = replies.get(key)
-    const page = Number(new URLSearchParams(query).get('page') || 1)
-    const result = typeof source === 'function' ? source(page) : source
+    const params = new URLSearchParams(query)
+    const page = Number(params.get('page') || 1)
+    const result = typeof source === 'function' ? source(page, params) : source
     if (result?.status && Number.isInteger(result.status)) return result
     return { ok: true, status: 200, headers: {}, data: result ?? (!gitlab && key.endsWith('/jobs') ? { jobs: [] } : []) }
   }
@@ -187,11 +188,14 @@ test('GitLab ne rejoue pas les autres tâches du pipeline modifié avant la prem
     { id: 601, status: 'failed', finished_at: instant(14) },
     { id: 602, status: 'success', finished_at: instant(8) },
   ])
-  const events = []
-  for (let i = 2; i <= 13; i++) events.push(...(await h.turn(i)).events)
+  // La tâche est maintenant lue dès le sondage du pipeline modifié. Sa date
+  // de fin est antérieure à celle du pipeline dans ce même lot.
+  const { events } = await h.turn(2)
   assert.deepEqual(events.map(e => [e.type, e.resourceId, e.action]), [
-    ['pipeline', '6', 'failed'], ['job', '601', 'failed'],
+    ['job', '601', 'failed'], ['pipeline', '6', 'failed'],
   ])
+  assert.equal(events[1].jobUrl, events[0].url)
+  for (let i = 3; i <= 13; i++) assert.deepEqual((await h.turn(i)).events, [])
 })
 
 test('GitHub tient compte de la date de fin de la tâche lors de la reprise du premier relevé', async () => {
@@ -310,4 +314,118 @@ test('Un budget limité à une page utile par cycle laisse progresser le rattrap
   }
   assert.equal(result.coverage.issues.status, 'active')
   assert.equal(result.state.streams.issue.size, rows.length)
+})
+
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const runs = gl ? '/pipelines' : '/actions/runs'
+  const contributions = gl ? '/merge_requests' : '/pulls'
+  const pipeline = (id, failed = false) => ({ id, created_at: instant(id), updated_at: instant(failed ? 305 : id),
+    ...(gl ? { ref: 'main', source: 'push', status: failed ? 'failed' : 'running' }
+      : { head_branch: 'main', workflow_id: 7, status: failed ? 'completed' : 'in_progress', conclusion: failed ? 'failure' : null }) })
+  const push = id => ({ id, created_at: instant(id), ...(gl
+    ? { push_data: { ref: 'main', commit_to: String(id) } }
+    : { type: 'PushEvent', payload: { ref: 'refs/heads/main', head: String(id) } }) })
+
+  test(provider + ' surveille la tête des flux CI et Git malgré une panne de la deuxième page sur 250 entrées', async () => {
+    for (const ci of [true, false]) {
+      const h = harness(provider, [ci ? 'ci' : 'git'])
+      const rows = Array.from({ length: 250 }, (_, i) => ci ? pipeline(250 - i) : push(250 - i))
+      const pages = []
+      let blocked = true
+      h.replies.set(ci ? runs : '/events', (n, params) => {
+        if (params.get('source') === 'parent_pipeline') return []
+        pages.push(n)
+        if (n === 2 && blocked) return { status: 503 }
+        const page = listing(rows, gl)(n)
+        if (ci && !gl) page.data = { workflow_runs: page.data }
+        return page
+      })
+      const poll = t => h.poll({ now: Date.parse(instant(t)), maxRequests: 2 })
+      assert.deepEqual((await poll(300)).events, [])
+      if (ci) rows[0] = pipeline(250, true)
+      else rows.unshift(push(305))
+      const changes = []
+      for (let t = 310; t <= 430; t += 10) changes.push(...(await poll(t)).events)
+      assert.ok(pages.filter(n => n === 1).length >= 2 && pages.filter(n => n === 2).length >= 2)
+      assert.deepEqual(changes.map(e => e.action), [ci ? 'failed' : 'pushed'])
+      blocked = false
+      let result
+      for (let t = 440; t <= 580; t += 10) {
+        result = await poll(t)
+        assert.deepEqual(result.events, [])
+      }
+      const stream = result.state.streams[ci ? 'pipeline' : 'event']
+      assert.equal(stream.ready, true)
+      assert.equal(stream.size, rows.length)
+    }
+  })
+
+  test(provider + ' retient une revue ou une note datée pendant la première lecture différée, sans rejouer le stock', async () => {
+    const h = harness(provider, [gl ? 'comments' : 'reviews'], { [contributions]: [ticket(1), ticket(2)] })
+    const endpoint = gl ? '/merge_requests/2/notes' : '/pulls/2/reviews'
+    assert.deepEqual((await h.poll({ maxRequests: gl ? 4 : 3, now: Date.parse(instant(10)) })).events, [])
+    h.replies.set(endpoint, gl
+      ? [{ id: 33, body: 'Après', created_at: instant(4), updated_at: instant(13) }, { id: 34, body: 'Avant', created_at: instant(5) }]
+      : [{ id: 33, state: 'APPROVED', submitted_at: instant(13) }, { id: 34, state: 'COMMENTED', submitted_at: instant(5) }])
+    const fresh = await h.poll({ now: Date.parse(instant(20)) })
+    assert.deepEqual(fresh.events.map(e => [e.resourceId, e.action]), [['33', gl ? 'edited' : 'approved']])
+    assert.deepEqual((await h.poll({ now: Date.parse(instant(30)) })).events, [])
+  })
+}
+
+test('Un détail urgent ne bloque pas la progression des premières lectures de tâches', async () => {
+  const h = delayedGitlabJobs()
+  await h.turn(1)
+  const visits = []
+  for (let i = 2; i <= 12; i++) {
+    Object.assign(h.pipelines[0], { status: i % 2 ? 'running' : 'failed', updated_at: instant(i * 10 - 1) })
+    await h.turn(i)
+    visits.push(...h.calls.map(path => path.match(/pipelines\/(\d+)\/jobs/)?.[1]).filter(Boolean))
+  }
+  assert.equal(visits[0], '6')
+  for (const id of ['2', '3', '4', '5']) assert.ok(visits.includes(id))
+})
+
+const nativeBranch = 'refs/merge-requests/7/head'
+const mergeRequest = { id: 33, iid: 7, project_id: 12, target_project_id: 12, source_project_id: 12,
+  sha: 'a'.repeat(40), source_branch: 'essais/recette' }
+const mergePipeline = { id: 789, status: 'failed', source: 'merge_request_event', ref: nativeBranch, sha: mergeRequest.sha }
+
+test('GitLab retrouve la branche d’une MR pour le pipeline et ses tâches dans le budget du sondage', async () => {
+  for (const families of [['ci', 'reviews'], ['ci']]) {
+    const h = harness('gitlab', families, { '/merge_requests/7': mergeRequest, '/merge_requests': [mergeRequest],
+      '/merge_requests/7/approvals': { approved_by: [] } })
+    await h.poll()
+    h.replies.set('/pipelines', [mergePipeline])
+    h.replies.set('/pipelines/789/jobs', [{ id: 345, status: 'failed' }])
+    const read = await h.poll()
+    assert.deepEqual(read.events.map(e => [e.type, e.branch, e.nativeBranch]), [
+      ['pipeline', 'essais/recette', nativeBranch], ['job', 'essais/recette', nativeBranch],
+    ])
+    assert.equal(h.calls.filter(path => path.endsWith('/merge_requests/7')).length, families.includes('reviews') ? 0 : 1)
+    assert.deepEqual((await h.poll()).events, [])
+    assert.equal(h.calls.some(path => path.endsWith('/merge_requests/7')), false)
+    h.replies.set('/pipelines', [{ ...mergePipeline, id: 790, status: 'success', sha: 'b'.repeat(40) }])
+    const recovered = (await h.poll()).events.find(e => e.type === 'pipeline')
+    assert.equal(recovered.branch, nativeBranch)
+    assert.equal(recovered.action, 'recovered')
+    assert.equal(recovered.incidentKey, read.events[0].incidentKey)
+  }
+})
+
+test('GitLab conserve la référence native quand le projet, la révision ou la MR ne sont pas prouvés', async () => {
+  for (const [mr, pipeline, maxRequests = 12] of [
+    [{ iid: 9 }], [{ sha: 'b'.repeat(40) }], [{ project_id: 11 }], [{ target_project_id: 14 }],
+    [{ source_project_id: 11 }], [{ source_branch: '' }], [{ status: 403 }], [{}, {}, 4],
+    [{ sha: 'abc' }, { sha: 'abc' }], [{}, { ref: 'refs/merge-requests/7/merge' }],
+  ]) {
+    const row = { ...mergePipeline, ...pipeline }
+    const h = harness('gitlab', ['ci'], { '/merge_requests/7': { ...mergeRequest, ...mr }, '/pipelines': [row] })
+    const result = await h.poll({ includeInitial: true, maxRequests })
+    assert.equal(result.events[0].branch, row.ref)
+    assert.equal(result.events[0].nativeBranch, undefined)
+    assert.ok(result.requests <= maxRequests)
+    if (row.ref !== nativeBranch || row.sha.length < 40) assert.ok(!h.calls.some(path => path.includes('merge_requests')))
+  }
 })

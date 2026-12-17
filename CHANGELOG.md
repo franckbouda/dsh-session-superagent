@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.2] - 2026-12-17
+
+Version en préparation, non publiée.
+
+- Le type de suivi reste fixe en édition. Deux fenêtres ne peuvent plus remplacer silencieusement les modifications de la même règle. Le panneau précise le prochain passage et les limites de la simulation.
+- Le plafond horaire d’une session tient compte des notifications des autres dépôts et des anciennes dates de livraison. Les notifications différées restent en attente.
+- Les fenêtres de collecte et la détection des doublons préservent les réapparitions d’une même branche, les premières revues et les tâches de pipelines sur les dépôts actifs.
+- Le rechargement du serveur libère le premier sondage, les intervalles et les routes de l’instance précédente, y compris sur un hôte sans panneau.
+
 ## [1.0.1] - 2026-12-17
 
 Version en préparation, non publiée.

@@ -94,6 +94,35 @@ test('Un commentaire édité sans date de modification ne prend pas sa date de c
   assert.equal(batch.events[0].commentAt, '')
 })
 
+test('Une recréation de branche au même commit reste visible et la même livraison ne peut être rejouée', async () => {
+  for (const target of [github, gitlab]) {
+    const { relay, client } = setup(target)
+    const submit = (created, delivery, branch = 'essai') => {
+      const data = { ref: 'refs/heads/' + branch, before: created ? '0000' : 'abcd', after: created ? 'abcd' : '0000' }
+      if (target === github) return send(relay, { ...data, repository: githubPayload().repository }, delivery, { 'x-github-event': 'push' })
+      return sendGitlab(relay, { ...data, object_kind: 'push', project: gitlabProject }, delivery)
+    }
+    assert.equal(submit(true, 'creation').status, 202)
+    assert.equal(submit(true, 'autre-branche', 'autre').status, 202)
+    assert.equal(submit(true, 'copie').status, 200)
+    assert.equal(submit(false, 'suppression').status, 202)
+    assert.equal(submit(true, 'creation').status, 200)
+    assert.equal(submit(true, 'copie').status, 200)
+    assert.equal(submit(false, 'copie').status, 409)
+    assert.equal(submit(true, 'nouvelle-creation').status, 202)
+    assert.equal(submit(false, 'nouvelle-creation').status, 409)
+    const batch = await collectRepositoryHooks(client)
+    const changes = batch.events.filter(e => e.branch === 'essai')
+    assert.deepEqual(changes.map(e => e.action), ['created', 'deleted', 'created'])
+    const read = await collectRepositoryEvents({ ...target, families: ['git'], includeInitial: true,
+      request: async path => ({ status: 200, data: path.includes('/events?')
+        ? [{ id: 8, type: 'CreateEvent', payload: { ref: 'essai', ref_type: 'branch' } },
+          { id: 9, type: 'DeleteEvent', payload: { ref: 'essai', ref_type: 'branch' } }]
+        : { id: 23 } }) })
+    assert.deepEqual(changes.slice(0, 2).map(e => e.correlationKey), read.events.map(e => e.correlationKey))
+  }
+})
+
 test('Un échec de signature, de cible ou de jeton ne donne aucun accès', async () => {
   const { relay, client } = setup()
   assert.equal(send(relay, githubPayload(), 'test', { 'x-hub-signature-256': 'sha256=1234' }).status, 401)
@@ -237,6 +266,20 @@ test('GitLab rapproche une tâche build du sondage et distingue les transitions 
   })
   assert.equal(collected.events.find(e => e.type === 'job')?.correlationKey, failed.correlationKey)
   assert.equal(collected.events.find(e => e.type === 'pipeline')?.jobUrl, failed.url)
+})
+
+test('Un pipeline reçu par webhook GitLab ne reprend le nom source que pour une MR concordante', async () => {
+  const { relay, client } = setup(gitlab)
+  const ref = 'refs/merge-requests/7/head'
+  const sha = 'e'.repeat(40)
+  for (const id of [1, 2]) {
+    assert.equal(sendGitlab(relay, { object_kind: 'pipeline', project: gitlabProject,
+      object_attributes: { id, ref, sha, status: 'failed' },
+      merge_request: { iid: id === 1 ? 7 : 8, target_project_id: gitlabProject.id, source_project_id: gitlabProject.id,
+        source_branch: 'essais/recette', last_commit: { id: sha } } }, 'pipeline-mr-' + id).status, 202)
+  }
+  const { events } = await collectRepositoryHooks(client)
+  assert.deepEqual(events.map(e => [e.branch, e.nativeBranch]), [['essais/recette', ref], [ref, undefined]])
 })
 
 test('Un job GitLab sans bloc project doit prouver l’identité, le chemin et l’hôte dans les champs dédiés', async () => {

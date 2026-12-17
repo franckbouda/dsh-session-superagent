@@ -39,6 +39,14 @@ function render() {
       lines.push('')
     }
   }
+  lines.push(
+    "## Modification depuis le panneau",
+    "",
+    "Sur `GET /state` et dans les veilles de `watch_status`, `nextPollAt` donne l'échéance estimée en UTC, au format ISO 8601. Elle tient compte du premier passage et d'un délai imposé par la forge. Sa valeur est `null` lorsqu'aucun passage automatique n'est prévu. Une collecte en cours ou la suspension de l'ordinateur peut retarder le passage effectif.",
+    "",
+    "Lors de la modification d'une surveillance de dépôt, `POST /watch` accepte `expectedRepositoryRule`, la règle affichée à l'ouverture du formulaire, avec `repositoryRule`, la règle souhaitée. Le serveur compare les valeurs normalisées et renvoie HTTP 409 avec le code `watcher_changed` si la règle a changé. Il faut relire la surveillance avant d'enregistrer à nouveau. Une règle de comparaison invalide renvoie HTTP 400. La création peut imposer `createOnly: true` pour refuser tout remplacement.",
+    '',
+  )
   lines.push('---')
   lines.push('')
   lines.push(...language.footer)

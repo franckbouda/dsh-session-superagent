@@ -39,6 +39,12 @@ Définir `timeZone` sur un fuseau tel que `Europe/Paris` pour les heures actives
 }
 ```
 
+### Modifier une surveillance existante
+
+Le type de suivi reste fixe. Créez une autre veille pour passer des tickets aux contributions ou à l’activité du dépôt. Si une autre fenêtre a modifié la règle entre son ouverture et son enregistrement, le panneau refuse de remplacer la version plus récente. Rouvrez la veille pour comparer les réglages.
+
+Le plafond d’une veille limite ses propres notifications. Le plafond de session tient aussi compte des réveils des autres veilles de cette session pendant la dernière heure. Une notification réservée à l'envoi occupe déjà une place. Une session occupée ou un plafond atteint laisse les changements dans la file. Le prochain passage affiché reste une estimation. Une coupure, la suspension du Mac ou un délai demandé par la forge peuvent le décaler.
+
 ### Réutiliser une règle et choisir le rattrapage
 
 Dépliez la couverture de la veille. **Dupliquer la règle** préremplit le formulaire, sans choisir le nouveau dépôt ni la session globale. Vérifiez la destination et la réaction avant d’enregistrer. Si un suivi du dépôt entier existe déjà pour cette session, la création est refusée. Pour le changer, ouvrez ses réglages.
@@ -70,6 +76,14 @@ Le collecteur utilise au plus douze requêtes par défaut, dont une pour vérifi
 Sur les listes triées par date de modification, le collecteur garde séparément la date la plus récente de la première page et le numéro de la prochaine page à lire. À la reprise, il relit d’abord les premiers tickets, contributions ou commentaires GitHub de ticket et de revue. Les changements observés pendant la collecte initiale sont transmis sans attendre la fin de l’historique. Une interruption ou un quota ne valide pas la page manquante. Si le budget n’autorise qu’une lecture après la vérification d’identité, la consultation des nouveautés alterne avec la progression dans l’historique.
 
 Après la première passe, une lecture supplémentaire des éléments récents est effectuée dès que le budget le permet. Pour les tickets et les flux de commentaires GitHub triés par modification, le collecteur peut s’arrêter à une date **strictement antérieure** à celle du dernier relevé terminé. Il continue à parcourir les résultats de même date. Les demandes de fusion et les tickets auxquels sont rattachées les notes GitLab restent parcourus pour vérifier les détails, qui peuvent changer indépendamment de leur parent. Sans date ou tri fiable, la lecture reste paginée. Les suppressions, un ordre instable et plusieurs changements entre deux requêtes peuvent toujours masquer une version intermédiaire.
+
+### Branches et pipelines de demandes de fusion
+
+Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
+
+Sur GitLab, un pipeline de demande de fusion peut utiliser une référence telle que `refs/merge-requests/12/head`. Le filtre accepte également le nom de la branche source lorsque la demande, le projet et le commit concordent. La référence native reste la clé de l’incident. En l’absence de preuve, par exemple pour une branche externe ou en cas de quota insuffisant, seule la référence native est utilisée. Une branche de même nom sur un autre projet ne suffit pas.
+
+Pendant l’initialisation, les lectures de tête alternent avec la suite de l’historique. Une panne persistante de la deuxième page ne bloque donc pas toutes les nouvelles entrées. Les détails d’une contribution ou d’un pipeline modifié sont prioritaires, en alternance avec les listes les plus anciennes. Un détail non daté peut laisser une lacune de couverture au premier passage. La collecte le signale.
 
 ### Commentaires modifiés plusieurs fois
 

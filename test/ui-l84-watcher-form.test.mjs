@@ -375,7 +375,7 @@ test('L84c issue 156 : consignes permanentes et aria-describedby avant puis apr�
 // nommé, un seul arrêt Tab (roving tabindex), sélection au clic, focus qui suit les flèches,
 // et surtout aucun aria-controls (la cible n'existe pas dans le document).
 
-test('L84c issue 157 : « Type de suivi » est un groupe radio nommé — un seul arrêt Tab, sans aria-controls', () => {
+test('L84c issue 157 · le groupe radio du type de suivi accepte le clavier en création et reste fixe en édition', () => {
   for (const kind of ['add', 'edit']) {
     const current = scenario(kind)
     const tree = current.render()
@@ -390,9 +390,17 @@ test('L84c issue 157 : « Type de suivi » est un groupe radio nommé — un seu
       'watchKind=issue doit être sélectionné par défaut')
     assert.equal(all(group, (node) => 'aria-controls' in node.props).length, 0,
       'issue 157 : aucun aria-controls — le contrôle choisit une valeur, il ne pointe pas vers un panneau')
-    // Sélection au clic : le choix écrit watchKind dans le brouillon.
+    // En édition, le type fait partie de l’identité du suivi.
     current.client.resetStateCalls()
     radios[1].props.onClick()
+    if (kind === 'edit') {
+      assert.ok(radios.every(radio => radio.props.disabled))
+      group.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+      assert.ok(!current.client.stateCalls().some(call => call.next?.watchKind === 'pr'))
+      const help = one(root, node => node.props.id === group.props['aria-describedby'], 'explication absente')
+      assert.match(text(help), /créez un autre suivi/)
+      continue
+    }
     assert.ok(current.client.stateCalls().some((call) => call.next && call.next.watchKind === 'pr'),
       'cliquer le second choix doit écrire watchKind=pr')
     // Clavier : la flèche change la valeur et déplace le focus vers le nouvellement sélectionné

@@ -4,7 +4,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Vue d’ensemble
 
-59 libellés.
+60 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -43,6 +43,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Tout suspendre
 - En erreur
 - github.com · Tickets
+- Modifier
 - En attente · Cette session a déjà reçu 12 réveils en une heure.
 - Lecture seule
 - Étiquette de traitement : traité
@@ -81,16 +82,16 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 0
 - Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.
 - Historique d’un élément
-- Dans la recherche en haut à droite, saisissez son numéro (par exemple 42 pour GitHub ou IKSQJH pour Gitee) pour savoir s’il a été filtré, a déclenché un réveil ou n’a pas encore été examiné.
+- Dans le champ « Rechercher », saisissez son numéro pour retrouver la décision.
 - Motif de suspension :
 - Limite de la session atteinte × 1
 - Événements récents (20 derniers)
 - Retrouvez les réveils, les mises en attente, les limites atteintes et les nettoyages. Le journal précédent présente uniquement les décisions.
-- Aucun événement pour l’instant. Les résultats apparaîtront après une vérification.
+- Aucun événement pour l’instant. Revenez après la prochaine vérification.
 
 ## Déclencheurs
 
-96 libellés.
+100 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -104,7 +105,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Choisir la session cible
 - Session de maintenance · s1
 - Session A · session-a
-- Ce choix concerne uniquement les nouveaux suivis. Il ne modifie ni la lecture globale ni les actions groupées.
+- Ce choix de session ne concerne que les nouveaux suivis.
 - Dépôt
 - owner/name, gitlab:groupe/projet ou gitee:owner/name
 - Type de suivi
@@ -117,7 +118,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Étiquettes à exclure
 - Séparez les étiquettes par des virgules. Laissez vide pour ne rien exclure.
 - Limiter le suivi à ces auteurs
-- Identifiants GitHub séparés par des virgules. Laissez vide pour accepter tous les auteurs.
+- Identifiants séparés par des virgules. Laissez vide pour tous les auteurs.
 - Plages horaires
 - →
 - Laissez vide pour couvrir toute la journée.
@@ -154,9 +155,10 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Versions et déploiements
 - Incidents des pipelines sur main
 - Sélection personnalisée
-- Tickets · Commentaires · Demandes de fusion et revues · Commits, branches et tags · Pipelines et tâches · Versions publiées · Autres activités du dépôt
+- Tickets · Commentaires · Demandes de fusion et revues · Commits, branches et tags · Pipelines et tâches · Versions et déploiements · Autres activités du dépôt
+- Après la première collecte, vérifiez la couverture dans la vue d’ensemble.
 - 2. Affiner la sélection
-- Séparez les valeurs par des virgules. * remplace une suite de caractères. Laissez vide pour accepter toutes les valeurs.
+- Séparez par des virgules. * remplace du texte. Un champ vide accepte tout.
 - Branches
 - Exemple · main, version/*
 - Inclure les robots
@@ -167,16 +169,17 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Consigner dans le journal uniquement
 - Prévenir la session
 - Résumé quotidien
-- La session ne sera pas réveillée.
+- Collecte continue sans réveil. Vos horaires de notification sont conservés.
+- Des vérifications fréquentes risquent d’épuiser le quota de la forge.
 - Intervalle entre les vérifications (secondes)
 - 4. Tester la règle
-- Exemple fictif, sans enregistrement ni réveil de la session.
+- Exemple fictif, sans enregistrement ni réveil de la session. Seuls les filtres de cette règle sont testés, sans accès à la forge ni contrôle des droits et horaires.
+- Dépôt à préciser · Session s1 · Toutes les activités accessibles · Journal uniquement, sans réveil
 - Famille à tester
 - Tickets
 - Commentaires
 - Commits, branches et tags
 - Pipelines et tâches
-- Versions publiées
 - Autres activités du dépôt
 - Branche à tester
 - Action à tester
@@ -185,13 +188,15 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Réussite
 - Annulation
 - En cours
+- En attente
 - Intervention manuelle
+- Ignoré
 - Détails de l’événement
 - Simuler cet événement
 
 ## Réglages
 
-28 libellés.
+29 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -208,10 +213,11 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Objectif de la session
 - · Glossaire
 - Dépôts
-- 1 : acme/widgets
+- 1 · github.com/acme/widgets
 - gh CLI
 - Vérification en cours…
 - GitLab
+- Aucun dépôt GitLab suivi
 - Identifiants GitHub
 - Jeton du panneau (gh login n’est plus nécessaire)
 - Autorisations du jeton

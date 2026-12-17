@@ -5,22 +5,22 @@ import { repositoryRule, decideRepositoryEvent } from '../lib/repository-rules.j
 
 const label = node => walk(node).map(n => n.text || '').join('')
 
-function panel({ draft, entry } = {}) {
+function panel({ draft, entry, persisted, others = [] } = {}) {
   const posts = []
   const snap = { loading: false, error: null, body: {
-    locale: 'fr', credentials: {}, defaults: {}, watchers: entry ? [entry] : [],
+    locale: 'fr', credentials: {}, defaults: {}, watchers: entry ? [entry, ...others] : others,
   } }
   const client = loadClient({
     navigator: { language: 'fr-FR' }, persistentRefs: true,
     fetch: async (url, options) => {
-      let payload = snap.body
+      let payload = persisted ? { ...snap.body, watchers: [persisted] } : snap.body
       if (options?.method === 'POST') {
         assert.match(String(url), /\/watch$/)
         const body = JSON.parse(options.body)
         posts.push(body)
         payload = body.action === 'simulate'
           ? { ok: true, decision: decideRepositoryEvent(repositoryRule(body.repositoryRule), body.event) }
-          : { ok: true }
+          : { ok: true, id: persisted?.id }
       }
       return { ok: true, status: 200, text: async () => JSON.stringify(payload) }
     },
@@ -106,6 +106,45 @@ test('Modèle personnalisé · une règle vide ne déclenche ni création ni sim
   assert.deepEqual(ui.posts[0].repositoryRule.branches, ['stable/*', 'main'])
 })
 
+test('Le choix des tâches adapte la simulation et conserve les critères du modèle de pipeline', async () => {
+  const ui = panel({ draft: { watchKind: 'repository' } })
+  ui.change('preset', 'ci-incidents')
+  assert.equal(ui.item('ci-type').props.value, 'pipeline')
+  await ui.interact(() => ui.item('ci-type').props.onChange({ target: { value: 'job' } }))
+  assert.equal(ui.item('preset').props.value, 'custom')
+  assert.match(label(ui.item('rule-summary')), /Tâches individuelles.*main/)
+  assert.doesNotMatch(label(ui.item('event-action')), /Retour au vert/)
+  await ui.interact(() => ui.button('Simuler cet événement').props.onClick())
+  assert.equal(ui.posts[0].event.type, 'job')
+  assert.equal(ui.posts[0].event.action, 'failed')
+  assert.equal(ui.client.stateCalls().find(n => n.next?.decision).next.decision.matched, true)
+  await ui.save()
+  assert.deepEqual(ui.posts[1].repositoryRule.types, ['job'])
+  assert.deepEqual(ui.posts[1].repositoryRule.actions, ['failed', 'recovered'])
+  assert.deepEqual(ui.posts[1].repositoryRule.branches, ['main'])
+})
+
+test('Le rappel du dépôt distingue les instances, les autres suivis et les tickets désactivés', () => {
+  const repo = 'equipe/demo'
+  const other = (host, sessionId, hasIssues) => watcher(repo, {
+    id: 'gitlab:' + host + '/' + repo + '#' + sessionId, provider: 'gitlab', host, sessionId, repoAccess: { hasIssues },
+  })
+  const others = [other('un.example.org', 's2', false), other('un.example.org', 's3', true), other('deux.example.org', 's4', true)]
+  const at = host => panel({ draft: { watchKind: 'repository', repo: 'gitlab:' + host + '/' + repo }, others })
+  const ui = at('un.example.org')
+  const notice = panel => panel.render().filter(n => n.type === 'p').map(label).join(' ')
+  assert.match(label(ui.item('rule-summary')), /un\.example\.org\/equipe\/demo.*2 autres suivis/)
+  assert.match(notice(ui), /Les autres suivis de ce dépôt gardent leurs propres règles/)
+  assert.match(notice(ui), /tickets sont désactivés/)
+  ui.change('preset', 'ci-incidents')
+  assert.doesNotMatch(notice(ui), /tickets sont désactivés/)
+  const second = at('deux.example.org')
+  assert.match(label(second.item('rule-summary')), /deux\.example\.org\/equipe\/demo.*1 autre suivi/)
+  assert.doesNotMatch(notice(second), /tickets sont désactivés/)
+  const hidden = panel({ draft: { watchKind: 'repository', repo: 'https://secret@un.example.org/equipe/demo' } })
+  assert.doesNotMatch(label(hidden.item('rule-summary')), /secret/)
+})
+
 test('Simulation · décrire la condition, le motif de rejet et l’effet sans conserver un résultat obsolète', async () => {
   const ui = panel({ draft: { watchKind: 'repository' } })
   const result = () => ui.render().filter(n => n.type === 'p' && n.props.role === 'status').map(label).join('')
@@ -145,8 +184,47 @@ test('Édition GitLab · préserver la cible, la date de création, les exclusio
   await ui.save()
   assert.deepEqual(ui.posts, [{
     id: entry.id, createdAt: entry.createdAt, watchKind: 'repository', sessionId: 's1',
-    repo: 'gitlab:' + repo, repositoryRule: { ...rule, delivery: 'notify' },
+    repo: 'gitlab:' + repo, expectedRepositoryRule: rule, repositoryRule: { ...rule, delivery: 'notify' },
   }])
+})
+
+test('La règle est relue après création et la simulation du préréglage CI accepte main et écarte develop', async () => {
+  const saved = repositoryRule({ preset: 'ci-incidents', delivery: 'notify' })
+  const ui = panel({ draft: { watchKind: 'repository' }, persisted: { id: 'repo:organisation/demo#s1', repositoryRule: saved } })
+  ui.change('preset', 'ci-incidents')
+  ui.change('delivery', 'notify')
+  ui.change('sessionMaxWakes', '9')
+  const summary = label(ui.item('rule-summary'))
+  assert.match(summary, /organisation\/demo.*Session s1.*échecs.*main.*Prévenir/)
+  for (const [button, accepted] of [['Exemple exclu sur develop', false], ['Exemple sur main', true]]) {
+    await ui.interact(() => ui.button(button).props.onClick())
+    await ui.interact(() => ui.button('Simuler cet événement').props.onClick())
+    assert.equal(ui.client.stateCalls().find(n => n.next?.decision).next.decision.matched, accepted)
+  }
+  assert.notEqual(await ui.save(), false)
+  assert.equal(ui.posts.at(-1).sessionMaxWakes, 9)
+  assert.ok(!Object.hasOwn(ui.posts.at(-1), 'expectedRepositoryRule'))
+})
+
+test('Une relecture discordante empêche d’annoncer un enregistrement confirmé', async () => {
+  const ui = panel({ draft: { watchKind: 'repository' }, persisted: {
+    id: 'repo:organisation/demo#s1', repositoryRule: repositoryRule({ preset: 'reviews' }),
+  } })
+  ui.change('preset', 'ci-incidents')
+  assert.equal(await ui.save(), false)
+  assert.ok(ui.client.stateCalls().some(n => String(n.next).includes('règle relue')))
+})
+
+test('Les réglages sans modification de la règle n’envoient aucun filtre et les horaires ne sont proposés que pour une livraison', async () => {
+  const entry = watcher('equipe/demo', { id: 'repo:equipe/demo#s1', sessionId: 's1', kind: 'repository',
+    repositoryRule: repositoryRule({ preset: 'all' }), intervalSec: 60 })
+  const ui = panel({ entry })
+  assert.ok(!ui.render().some(n => n.props?.id?.endsWith('-sessionMaxWakes')))
+  ui.change('intervalSec', '240')
+  await ui.save()
+  assert.equal(ui.posts[0].intervalSec, 240)
+  assert.ok(!Object.hasOwn(ui.posts[0], 'repositoryRule'))
+  assert.ok(!Object.hasOwn(ui.posts[0], 'expectedRepositoryRule'))
 })
 
 test('La duplication ouvre une création sans dépôt, session ni écriture. La reprise discrète vise une seule génération', async () => {
@@ -169,6 +247,7 @@ test('Le résumé quotidien conserve son heure et son fuseau lors de la simulati
   const ui = panel({ draft: { repo: 'organisation/demo', watchKind: 'repository' } })
   ui.change('preset', 'conversations')
   ui.change('delivery', 'digest')
+  ui.change('sessionMaxWakes', '7')
   ui.change('digest-at', '17:45')
   ui.change('zone', 'Europe/Paris')
   await ui.interact(() => ui.item('event-family').props.onChange({ target: { value: 'issues' } }))
@@ -178,6 +257,8 @@ test('Le résumé quotidien conserve son heure et son fuseau lors de la simulati
   const rule = repositoryRule(ui.posts[0].repositoryRule)
   assert.deepEqual(rule.families, ['issues', 'comments'])
   assert.deepEqual(rule, repositoryRule(ui.posts[1].repositoryRule))
+  assert.ok(!Object.hasOwn(ui.posts[0], 'sessionMaxWakes'))
+  assert.equal(ui.posts[1].sessionMaxWakes, 7)
   assert.equal(rule.digestAt, '17:45')
   assert.equal(rule.timeZone, 'Europe/Paris')
 })

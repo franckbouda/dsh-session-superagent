@@ -10,6 +10,10 @@ import { pathToFileURL } from 'node:url'
 const START = '5a9bcb00e98cf25b7d29f468b66c19bcfa2fb858'
 const BUNDLE = 'node_modules/@mycf711/dsh-gate/'
 const HAN = /\p{Script=Han}+/gu
+// Les anciennes expressions régulières acceptent encore les signes de saisie
+// pleine largeur. Contrôler leur présence littérale dans les fichiers et les
+// chemins sans interdire ces plages Unicode dans le code de compatibilité.
+const LITERAL = /[\p{Script=Han}\u3000-\u303f\uff01-\uff60\uffe0-\uffee]+/gu
 const png = Buffer.from('89504e470d0a1a0a', 'hex')
 
 function command(name, args, cwd, input) {
@@ -59,7 +63,7 @@ function occurrences(text, source) {
   for (const [mode, input] of [['literal', text], ['decoded', decodeText(text.replace(HAN, ' '))]]) {
     let line = 1
     let pos = 0
-    for (const match of input.matchAll(HAN)) {
+    for (const match of input.matchAll(mode === 'literal' ? LITERAL : HAN)) {
       while (pos < match.index) if (input[pos++] === '\n') line++
       result.push({ key: source + ':' + mode + ':' + match[0], mode, line, length: [...match[0]].length })
     }
@@ -202,7 +206,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       if (!group) continue
       if (!args.includes('--json')) {
         console.log(label + ' — ' + group.files + ' fichiers, ' + group.images.length + ' images à relire, ' +
-          group.affected + ' chemins ou textes concernés, ' + group.literal + ' caractères Han littéraux, ' +
+          group.affected + ' chemins ou textes concernés, ' + group.literal + ' caractères Han ou signes typographiques asiatiques littéraux, ' +
           group.decoded + ' décodés, ' + group.added + ' nouveaux ou remplacés.')
         for (const file of group.details.filter((f) => f.added).slice(0, 30)) {
           console.log('  ' + JSON.stringify(file.path) + ' — lignes ' + file.lines.slice(0, 12).join(', '))

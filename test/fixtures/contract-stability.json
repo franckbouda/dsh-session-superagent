@@ -23,6 +23,7 @@
       "sessionId": "stable",
       "enabled": "stable",
       "intervalSec": "stable",
+      "nextPollAt": "optional",
       "observe": "stable",
       "isolated": "stable",
       "activeHours": "stable",

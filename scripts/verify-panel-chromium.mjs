@@ -312,6 +312,7 @@ function makeFixture(version) {
     state: {
       locale: 'fr', brandName: 'SuperAgent', defaultAckLabels: { github: 'traité', gitlab: 'traité' }, routeBase: '/session-superagent', serverVersion: version,
       runningVersion: version, installedVersion: version,
+      gitlabHosts: { 'git.exemple.fr': { ok: null, skipped: 'Aucun jeton GitLab configuré.' } },
       sessionTitle: 'Session de recette Chromium',
       sessionGoal: { objective: 'Objectif de recette', phase: 'active', revision: 1 },
       defaults: { sessionMaxWakes: 12, maxWakesPerHour: 6, isolateKeepDays: 3, batchLimit: 5 },
@@ -792,6 +793,13 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.dt-list > li.dt-ticket').length === 2, undefined, { timeout: 5000 })
 
   // Modifier le brouillon en ligne sans soumettre la demande.
+  const editHint = await page.evaluate(() => {
+    const hint = document.querySelector('.dt-list .sa-watch-edit')
+    const box = hint?.getBoundingClientRect()
+    const target = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return { label: hint?.textContent, button: target?.closest('button')?.className }
+  })
+  check('L’indication Modifier partage la cible du dépôt', editHint.label === 'Modifier' && editHint.button === 'dt-open', editHint)
   await page.click('.dt-list .dt-open >> nth=0')
   await page.waitForSelector("form[data-mode='edit']", { state: 'visible', timeout: 5000 })
   const editEntry = await page.evaluate(() => ({
@@ -802,6 +810,16 @@ try {
   }))
   check('Le bouton du dépôt ouvre l’éditeur sans perdre le focus', editEntry.expanded === 'true'
     && editEntry.forms === 1 && editEntry.activeIsOpener && editEntry.activeConnected, editEntry)
+  const fixedType = await page.evaluate(() => {
+    const group = document.querySelector("form[data-mode='edit'] [role='radiogroup'][aria-label='Type de suivi']")
+    const controls = [...(group?.querySelectorAll('[role="radio"]') || [])]
+    return {
+      locked: controls.length === 2 && controls.every(button => button.disabled),
+      explanation: document.getElementById(group?.getAttribute('aria-describedby'))?.textContent,
+    }
+  })
+  check('Le type de suivi reste fixe en édition et indique comment en changer',
+    fixedType.locked && fixedType.explanation?.includes('créez un autre suivi'), fixedType)
   await page.fill("form[data-mode='edit'] input[type='number'] >> nth=0", '90')
   const edited = await page.evaluate(() => ({
     value: document.querySelector("form[data-mode='edit'] input[type='number']")?.value,
@@ -941,8 +959,8 @@ try {
   )), priorityInitial)
 
   // Tester le survol, le portail, le clavier et la molette avec la même infobulle.
-  const priorityTipText = "Si toutes les priorités sont désactivées, les éléments suivent l’ordre de GitHub : les plus récemment mis à jour en premier."
-  const priorityTip = '#watcher-new button.dt-info[aria-label="Si toutes les priorités sont désactivées, les éléments suivent l’ordre de GitHub : les plus récemment mis à jour en premier."]'
+  const priorityTipText = "Si toutes les priorités sont désactivées, les éléments les plus récemment mis à jour passent en premier."
+  const priorityTip = '#watcher-new button.dt-info[aria-label="' + priorityTipText + '"]'
   const tooltipState = () => page.evaluate(({ selector, text }) => {
     const trigger = document.querySelector(selector)
     const describedBy = trigger?.getAttribute('aria-describedby') || null
@@ -1293,6 +1311,19 @@ try {
   await page.fill('#watcher-new-repo', 'gitlab:acme/widgets')
   await page.click('#watcher-new button:text-is("Activité du dépôt")')
   await page.selectOption('#watcher-new-preset', 'ci-incidents')
+  const ciChoice = () => page.evaluate(() => ({
+    type: document.querySelector('#watcher-new-ci-type')?.value,
+    preset: document.querySelector('#watcher-new-preset')?.value,
+    summary: document.querySelector('#watcher-new-rule-summary')?.textContent,
+    limit: document.querySelector('#watcher-new-sessionMaxWakes')?.value,
+  }))
+  const pipeline = await ciChoice()
+  await page.selectOption('#watcher-new-ci-type', 'job')
+  const jobs = await ciChoice()
+  check('Le modèle des pipelines peut cibler les tâches sans modifier la règle initiale', pipeline.type === 'pipeline'
+    && pipeline.summary?.includes('échecs et retours au vert des pipelines') && pipeline.limit === undefined
+    && jobs.type === 'job' && jobs.preset === 'custom' && jobs.summary?.includes('Tâches individuelles'), { pipeline, jobs })
+  await page.selectOption('#watcher-new-preset', 'ci-incidents')
   for (const title of ['Autres filtres', 'Détails de l’événement']) {
     const row = `#watcher-new .dt-disclosure-row:has-text("${title}")`
     const inspect = () => page.evaluate(name => {
@@ -1315,6 +1346,7 @@ try {
     if (delivery === 'notify') {
       await page.fill('#watcher-new-delay', '90')
       await page.fill('#watcher-new-zone', 'Europe/Paris')
+      await page.fill('#watcher-new-sessionMaxWakes', '9')
     }
     if (delivery === 'digest') {
       await page.fill('#watcher-new-digest-at', '09:30')
@@ -1323,6 +1355,7 @@ try {
         delayVisible: Boolean(document.querySelector('#watcher-new-delay')),
       }))
       check('Le résumé reprend le fuseau et retire le délai de regroupement', time.zone === 'Europe/Paris' && !time.delayVisible, time)
+      check('Le plafond partagé par la session est conservé dans le résumé', (await ciChoice()).limit === '9')
     }
     await page.click('#watcher-new button:text-is("Simuler cet événement")')
     await page.waitForFunction(text => document.querySelector('#watcher-new p[role="status"]')?.textContent.includes(text), effect, { timeout: 5000 })
@@ -1379,7 +1412,9 @@ try {
   }))
   check('Les sources affichent tous les renseignements attendus', source.current === "Sources" && source.title === "Sources"
     && JSON.stringify(source.keys) === JSON.stringify(["Dépôts", 'gh CLI', 'GitLab', "Identifiants GitHub", "Autorisations du jeton", "Dossiers d’isolation"])
-    && source.values[0]?.includes('acme/widgets') && source.values[1]?.includes('gh version 2.101.0-fixture'), source)
+    && source.values[0]?.includes('github.com/acme/widgets') && source.values[0]?.includes('git.exemple.fr/acme/paused')
+    && source.values[2]?.includes('git.exemple.fr · Aucun jeton GitLab configuré.')
+    && source.values[1]?.includes('gh version 2.101.0-fixture'), source)
   await shot('settings-source')
 
   await openSettings("Identifiants")

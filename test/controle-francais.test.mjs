@@ -28,6 +28,10 @@ test('inventaire du texte, des chemins, des plans Unicode supplémentaires et de
   assert.equal(check.decoded, 7)
   assert.equal(check.added, 9)
   assert.equal(check.affected, 1)
+  const punctuation = String.fromCodePoint(0xff08, 0xff0c, 0xff09, 0x3002)
+  assert.equal(compareFiles(file(punctuation), new Map()).literal, 4)
+  assert.equal(compareFiles(file('exemple', punctuation + '.js'), new Map()).added, 4)
+  assert.equal(compareFiles(file('Échec (test), suite…'), new Map()).added, 0)
 })
 
 test('aucune compensation entre suppressions, substitutions, copies et déplacements de texte', () => {

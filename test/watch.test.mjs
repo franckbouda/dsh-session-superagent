@@ -4900,3 +4900,10 @@ test('mergePollResult : l’arrêt automatique (true→false) doit atterrir sur 
   const stillOff = mergePollResult(storedOff, polledOn)
   assert.equal(stillOff.enabled, false, 'la reprise ne peut venir que d’un humain ; la fin de tick ne doit pas repasser la pause en marche')
 })
+
+test('Dépôt sans tickets, la veille de CI reste pertinente même sur un fork', () => {
+  const access = { repo: 'o/r', hasIssues: false, fork: true, parent: 'a/r', watchKind: 'repository' }
+  assert.equal(repoStructureNote(access), '')
+  assert.match(repoStructureNote({ ...access, watchKind: 'issue' }), /désactivées/)
+  assert.match(repoStructureNote({ ...access, disabled: true }), /désactivé/)
+})

@@ -218,7 +218,7 @@ test('Un bloc de correction js dans un contexte de suggestion explicite doit êt
 })
 
 test('Un bloc js de reproduction qui suit une ligne de localisation dans la source ne compte pas comme contribution, signature non requise', async () => {
-  const body = '`lib/index.js:1494`（`pollOnce` )\n\n```js\nconst current = broken()\n```\n'
+  const body = '`lib/index.js:1494`\uff08`pollOnce` )\n\n```js\nconst current = broken()\n```\n'
     + '`lib/index.js:1286` : \n\n```javascript\nconst alsoCurrent = true\n```'
   const { result } = await checkIssue39('fix #39', {
     issue: {

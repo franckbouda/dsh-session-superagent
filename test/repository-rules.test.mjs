@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { repositoryRule, decideRepositoryEvent, repositoryBatch } from '../lib/repository-rules.js'
+import { collectRepositoryEvents, repositoryCorrelationKey } from '../lib/repository-events.js'
 
 process.env.DSH_SUPERAGENT_STATE = tempDir('surveillance-')
 process.env.DSH_SUPERAGENT_NO_POLL = '1'
@@ -210,4 +211,98 @@ test('Une réédition qui rétablit le texte antérieur reste visible une seule 
       }
     }
   }
+})
+
+test('Chaque envoi Git porte un identifiant propre, même lorsque la forge omet le SHA ou que la branche revient au même commit', async () => {
+  for (const provider of ['github', 'gitlab']) {
+    const data = []
+    let journal = {}
+    const request = async path => ({ status: 200, data: path.includes('/events?') ? data : { id: 8 } })
+    const config = repositoryRule({ families: ['git'], delivery: 'notify' })
+    const poll = async () => {
+      const result = await collectRepositoryEvents({ provider, repo: 'demo/app', request, families: ['git'], state: journal.state })
+      journal = repositoryBatch(journal, result, config, '2026-03-01T10:00:00Z')
+    }
+    await poll()
+    for (const [i, head] of ['abc', 'def', 'abc', '', ''].entries()) {
+      const ref = 'main'
+      data.unshift({ id: 100 + i, ...(provider === 'gitlab' ? { push_data: { ref, commit_to: head } }
+        : { type: 'PushEvent', payload: { ref, head } }) })
+      await poll()
+      await poll()
+      assert.equal(journal.pending.length, i + 1)
+    }
+  }
+})
+
+test('Sur une même ressource, chaque retour à un état antérieur compte une seule fois entre API et relais', () => {
+  const config = repositoryRule({ preset: 'all', delivery: 'notify' })
+  for (const type of ['branch', 'tag', 'pipeline', 'pr', 'mr']) {
+    const make = (source, index) => {
+      const git = type === 'branch' || type === 'tag'
+      const item = { id: source + index, provider: 'gitlab', host: 'local.test', projectId: '4', type, source,
+        resourceId: git ? source + index : '74', sha: 'abc', branch: 'main', tag: 'release',
+        family: git ? 'git' : type === 'pipeline' ? 'ci' : 'reviews',
+        status: index === 1 ? 'running' : 'failed', draft: index === 1,
+        action: git ? index === 1 ? 'deleted' : 'created' : index === 1 ? 'running' : 'failed' }
+      if (type === 'pr' || type === 'mr') item.status = 'open'
+      item.correlationKey = repositoryCorrelationKey(item)
+      return item
+    }
+    const api = [0, 1, 2].map(n => make('event', n))
+    const relay = [0, 1, 2].map(n => make('webhook', n))
+    const add = (previous, events) => repositoryBatch(previous, { events, coverage: {} }, config, '2026-03-01T10:00:00Z')
+    for (const [first, second] of [[api, relay], [relay, api]]) {
+      const a = add({}, first)
+      assert.equal(a.pending.length, 3, type)
+      const b = add(JSON.parse(JSON.stringify(a)), second)
+      assert.equal(b.pending.length, 3, type)
+      assert.equal(b.duplicates, 3)
+      assert.equal(add(b, [...first, ...second, { ...second.at(-1), id: 'bis' }]).pending.length, 3)
+    }
+  }
+})
+
+test('Un filtre CI GitLab reconnaît la référence native et la branche vérifiée, même si le webhook arrive en tête', () => {
+  const nativeBranch = 'refs/merge-requests/7/head'
+  const api = { ...event, provider: 'gitlab', source: 'pipeline', resourceId: '37', host: 'gitlab.example.org',
+    projectId: '55', sha: 'a'.repeat(40), branch: 'essais/recette', nativeBranch, correlationKey: 'pipeline-37' }
+  const hook = { ...api, id: 'relais', source: 'webhook', branch: nativeBranch, nativeBranch: undefined }
+  for (const branch of [nativeBranch, 'essais/*', 'main']) {
+    const config = repositoryRule({ preset: 'ci-incidents', branches: [branch], delivery: 'notify' })
+    const result = repositoryBatch({}, { events: [hook, api], coverage: {} }, config, '2026-03-01T10:00:00Z')
+    assert.equal(result.duplicates, 1)
+    assert.equal(result.decisions[0].branch, 'essais/recette')
+    assert.equal(result.pending.length, branch === 'main' ? 0 : 1)
+    assert.equal(hook.branch, nativeBranch)
+  }
+})
+
+test('Un plafond de session inclut les autres dépôts et les horodatages de la 1.0.1', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('quota-session-')
+  messages.length = 0
+  const start = name => invoke('watch_start', { repo: 'github:demo/' + name, repositoryRule: rule, sessionMaxWakes: 1 })
+  const a = (await start('un')).id
+  const b = (await start('deux')).id
+  const state = () => readState().watchers
+  const poll = id => pollRepository(ctx, state()[id], 60000, brand, {
+    collect: async () => ({ coverage: {}, events: [event], state: {} }),
+  })
+  writeState({ watchers: { [a]: { ...state()[a], wakeTimes: [new Date().toISOString()] } } })
+  await poll(b)
+  assert.equal(messages.length, 0)
+  assert.equal(state()[b].repositoryJournal.pending.length, 1)
+  await invoke('watch_stop', { repo: a })
+  await poll(b)
+  assert.equal(messages.length, 0, 'Suspendre une veille n’efface pas ses notifications récentes')
+  writeState({ watchers: { [a]: { ...state()[a], wakeTimes: [new Date(Date.now() - 3700000).toISOString()] } } })
+  await poll(b)
+  assert.equal(messages.length, 1)
+  assert.equal(state()[b].repositoryJournal.pending.length, 0)
+  assert.ok(Number.isFinite(state()[b].wakeTimes[0]))
+  assert.equal((await invoke('watch_status', {})).session.used, 1)
+  const c = (await start('trois')).id
+  await poll(c)
+  assert.equal(state()[c].repositoryJournal.pending.length, 1)
+  assert.equal(messages.length, 1)
 })
