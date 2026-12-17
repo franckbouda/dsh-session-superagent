@@ -11,13 +11,13 @@ const files = [
 ]
 let actual = process.argv[2]
 if (!actual) {
-  // The CI entry point selects the root suite and sets its offline environment.
+  // La commande utilisée en CI sélectionne la suite principale et active le mode hors ligne.
   const result = spawnSync(process.execPath, ['scripts/test.mjs'], {
     cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 8 * 1024 * 1024,
   })
   const out = result.stdout || ''
   if (result.status !== 0) {
-    // Surface the runner's failure summary instead of reporting a stale README count.
+    // En cas d’échec, afficher le résumé des erreurs. Le total de tests peut être incomplet.
     const summaryAt = out.indexOf('✖ failing tests:')
     process.stderr.write(summaryAt >= 0 ? out.slice(summaryAt) : out)
     if (result.error) console.error(result.error.message)

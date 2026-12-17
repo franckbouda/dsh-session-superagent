@@ -134,7 +134,7 @@ function fullModular(locale = 'zh') {
       counts: { open: 0, assigned: 1, waiting: 0, ended: 1 },
       outbox: {
         records: [
-          { id: 'message-1', ticketId: 'ticket-1', channel: {}, body: 'working', status: 'pending', attempts: 0, nextAt: AT, createdAt: AT, updatedAt: AT },
+          { id: 'message-1', ticketId: 'ticket-1', channel: {}, body: 'working', status: 'pending', lastError: 'worker assignment has changed', attempts: 0, nextAt: AT, createdAt: AT, updatedAt: AT },
           { id: 'message-2', ticketId: 'ticket-2', channel: {}, body: 'done', status: 'sent', attempts: 1, nextAt: AT, createdAt: AT, updatedAt: AT },
         ],
         total: 2,
@@ -273,13 +273,13 @@ function nodeText(node) {
 
 function button(nodes, label) {
   const found = nodes.find((node) => node.type === 'button' && nodeText(node) === label)
-  assert.ok(found, 'missing button: ' + label + '; actual: ' + nodes.filter((node) => node.type === 'button').map(nodeText).join(', '))
+  assert.ok(found, 'Bouton « ' + label + ' » introuvable parmi ' + nodes.filter((node) => node.type === 'button').map(nodeText).join(', '))
   return found
 }
 
 function enabledButton(nodes, label) {
   const found = nodes.find((node) => node.type === 'button' && nodeText(node) === label && !node.props.disabled)
-  assert.ok(found, 'missing enabled button: ' + label)
+  assert.ok(found, 'Aucun bouton actif intitulé « ' + label + ' ».')
   return found
 }
 
@@ -318,9 +318,11 @@ test('La vue modulaire ne s’accroche au panneau principal que lorsque body.mod
   for (const expected of [
     'Liste des tickets', 'Exécution en cours', 'Déploiement et état des services', 'Boîte d’envoi', 'Brouillon',
     'ticket-1', 'ticket-2', 'assignment-ticket-1', 'session-a',
-    'github', 'outbox', 'delivery failed', 'message-1', 'message-2',
+    'GitHub', 'Boîte d’envoi', 'Échec de l’envoi', 'La remise du message a échoué.', 'message-1', 'message-2',
     'Reprendre', 'Arrêter', 'Envoyer les messages en attente', 'Enregistrer le brouillon', 'Vider le brouillon',
-  ]) assert.ok(text.includes(expected), 'modular view missing: ' + expected)
+  ]) assert.ok(text.includes(expected), 'Élément absent de Salles : ' + expected)
+  assert.ok(text.includes('L’affectation à la session dédiée a changé.'))
+  assert.doesNotMatch(text, /worker assignment has changed|delivery failed|sendFailed/)
   const draftInput = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
   assert.ok(draftInput && draftInput.props.value.includes('draft goal'), 'Le textarea du draft doit conserver la valeur structurée')
   assert.ok(!text.includes('[object Object]'), 'Un problem/draft structuré ne doit pas devenir directement [object Object]')
@@ -335,6 +337,8 @@ test('null inconnu affiche inconnu ; une collection explicitement vide affiche 0
   assert.deepEqual(unknownCounts, ['Inconnu', 'Inconnu', 'Inconnu', 'Inconnu'])
   const unknownText = flatText(unknown.nodes)
   assert.ok(unknownText.includes('Liste des tickets indisponible'))
+  assert.equal(unknownText.match(/État de l’exécution indisponible/g)?.length, 1)
+  assert.doesNotMatch(unknownText, /Aucune exécution en cours/)
   assert.ok(unknownText.includes('État des services indisponible'))
   assert.ok(unknownText.includes('Boîte d’envoi indisponible'))
   assert.ok(unknownText.includes('Brouillon indisponible'))
@@ -347,6 +351,12 @@ test('null inconnu affiche inconnu ; une collection explicitement vide affiche 0
   assert.deepEqual(emptyCounts, ['0', '0', '0', '0'])
   const emptyText = flatText(empty.nodes)
   assert.ok(emptyText.includes('Aucun ticket.'))
+  assert.equal(emptyText.match(/Aucune exécution en cours/g)?.length, 1, 'Une seule annonce suffit quand aucune tâche ne tourne.')
+  assert.doesNotMatch(emptyText, /État de l’exécution indisponible/)
+  const emptyFields = empty.nodes.filter((node) => node.type === 'dt').map(nodeText)
+  for (const label of ['Ticket actuel', 'Attribution', 'Session']) {
+    assert.ok(!emptyFields.includes(label), 'Champ inutile sans exécution : ' + label)
+  }
   assert.ok(emptyText.includes('Aucun service à afficher'))
   assert.ok(emptyText.includes('Boîte d’envoi vide'))
   const loadLabels = empty.nodes.filter((node) => node.props && node.props.className === 'dt-lv').map(nodeText)
@@ -435,25 +445,27 @@ test('#149 : rendu successif — vide sain après le premier suivi, puis arrivé
   assert.ok(!arrivedText.includes('Aucun ticket pour l’instant'), 'la première utilisation s’efface devant la liste')
 })
 
-test('La vue modulaire utilise les textes en et conserve les zéros et le draft structuré', () => {
-  const modular = fullModular('en-US')
-  modular.execution.queued = 0
-  modular.records.outbox.counts.failed = 0
-  const { nodes } = renderModular(modular)
-  const text = flatText(nodes)
-  for (const expected of [
-    'Rooms', 'Ticket records', 'Current execution', 'Deployment & health',
-    'Resume', 'Stop', 'Flush outbox', 'Save draft', 'Clear draft',
-  ]) assert.ok(text.includes(expected), 'English modular view missing: ' + expected)
-  assert.ok(nodes.some((node) => node.props && node.props.className === 'dt-lv' && nodeText(node) === 'Queued 0'), 'Queued=0 must remain visible')
-  assert.ok(nodes.some((node) => node.props && node.props.className === 'dt-tag' && nodeText(node) === 'Failed 0'), 'Outbox failed=0 must remain visible')
-  const draftInput = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
-  assert.ok(draftInput && draftInput.props.value.includes('draft goal'), 'English draft must keep its structured value')
-  assert.ok(!text.includes('Exécution en cours'))
-  assert.ok(!text.includes('[object Object]'))
+test('Les anciennes préférences en et en-US affichent Salles en français et préservent les zéros et le brouillon structuré', () => {
+  for (const locale of ['en', 'en-US']) {
+    const modular = fullModular(locale)
+    modular.execution.queued = 0
+    modular.records.outbox.counts.failed = 0
+    const { nodes } = renderModular(modular, { navigator: { language: locale } })
+    const text = flatText(nodes)
+    for (const expected of [
+      'Salles', 'Liste des tickets', 'Exécution en cours', 'Déploiement et état des services',
+      'Reprendre', 'Arrêter', 'Envoyer les messages en attente', 'Enregistrer le brouillon', 'Vider le brouillon',
+    ]) assert.ok(text.includes(expected), 'Élément absent de Salles avec ' + locale + ' : ' + expected)
+    assert.doesNotMatch(text, /Rooms|Ticket records|Current execution|Deployment & health|Flush outbox|Save draft|Clear draft/)
+    assert.ok(nodes.some((node) => node.props?.className === 'dt-lv' && nodeText(node) === 'En attente 0'), 'Le compteur des tâches en attente reste visible à zéro.')
+    assert.ok(nodes.some((node) => node.props?.className === 'dt-tag' && nodeText(node) === 'Échec 0'), 'Le compteur des échecs d’envoi reste visible à zéro.')
+    const draftInput = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
+    assert.deepEqual(JSON.parse(draftInput.props.value), { goal: 'draft goal' }, 'Le contenu du brouillon reste intact.')
+    assert.ok(!text.includes('[object Object]'))
+  }
 })
 
-test('Les callbacks resume/stop/flush/save/clear reçoivent le Ticket réel et la valeur du draft', async () => {
+test('Les actions resume/stop/flush/save/clear reçoivent le bon ticket et la valeur du brouillon', async () => {
   const calls = []
   const actions = {
     resume: (ticketId) => calls.push(['resume', ticketId]),
@@ -466,21 +478,21 @@ test('Les callbacks resume/stop/flush/save/clear reçoivent le Ticket réel et l
   const { client, desk, snap, queue } = rendered
   let nodes = rendered.nodes
 
-  enabledButton(nodes, 'Resume').props.onClick()
-  enabledButton(nodes, 'Stop').props.onClick()
-  assert.deepEqual(calls, [['resume', 'ticket-2']], 'Cliquer sur Stop ne doit ouvre que la couche de confirmation')
+  enabledButton(nodes, 'Reprendre').props.onClick()
+  enabledButton(nodes, 'Arrêter').props.onClick()
+  assert.deepEqual(calls, [['resume', 'ticket-2']], 'Le premier clic sur Arrêter ouvre seulement la confirmation.')
   const opened = client.stateCalls().at(-1)
   prepareModularQueue(queue, opened.index)
   queue[opened.index] = true
   nodes = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
-  const confirmations = nodes.filter((node) => node.type === 'button' && nodeText(node) === 'Stop' && node.props['aria-haspopup'] !== 'dialog')
-  assert.ok(confirmations.length > 0, 'La couche de confirmation doit avoir un bouton Stop')
+  const confirmations = nodes.filter((node) => node.type === 'button' && nodeText(node) === 'Arrêter' && node.props['aria-haspopup'] !== 'dialog')
+  assert.ok(confirmations.length > 0, 'La fenêtre de confirmation propose le bouton Arrêter.')
   await confirmations.at(-1).props.onClick()
-  button(nodes, 'Flush outbox').props.onClick()
+  button(nodes, 'Envoyer les messages en attente').props.onClick()
   assert.deepEqual(calls, [['resume', 'ticket-2'], ['stop', 'ticket-1'], ['flush']])
 
-  const textarea = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
-  assert.ok(textarea, 'draft must be editable')
+  const textarea = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
+  assert.ok(textarea, 'Le brouillon doit être modifiable.')
   client.resetStateCalls()
   textarea.props.onChange({ target: { value: '{"goal":"new goal"}' } })
   const edit = client.stateCalls().at(-1)
@@ -489,30 +501,30 @@ test('Les callbacks resume/stop/flush/save/clear reçoivent le Ticket réel et l
   queue[edit.index] = edit.next
   queue[edit.index + 1] = null
   nodes = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
-  await button(nodes, 'Save draft').props.onClick()
-  button(nodes, 'Clear draft').props.onClick()
+  await button(nodes, 'Enregistrer le brouillon').props.onClick()
+  button(nodes, 'Vider le brouillon').props.onClick()
   assert.equal(JSON.stringify(calls.at(-2)), JSON.stringify(['save', { goal: 'new goal' }, { ticketId: 'ticket-1', body: { goal: 'new goal' }, revision: 3 }]))
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(['clear', { ticketId: 'ticket-1', revision: 3, clear: true }]))
 
   client.resetStateCalls()
-  const invalidInput = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+  const invalidInput = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
   invalidInput.props.onChange({ target: { value: '{invalid' } })
   const invalidEdit = client.stateCalls().at(-1)
   prepareModularQueue(queue, invalidEdit.index)
   queue[invalidEdit.index] = '{invalid'
   queue[invalidEdit.index + 1] = null
   nodes = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
-  await button(nodes, 'Save draft').props.onClick()
-  assert.equal(calls.filter(([name]) => name === 'save').length, 1, 'invalid JSON must not invoke save')
-  const validation = client.stateCalls().filter((call) => call.next === 'Draft must be valid JSON.').at(-1)
-  assert.equal(validation.next, 'Draft must be valid JSON.')
+  await button(nodes, 'Enregistrer le brouillon').props.onClick()
+  assert.equal(calls.filter(([name]) => name === 'save').length, 1, 'Un texte JSON invalide ne doit pas déclencher l’enregistrement.')
+  const validation = client.stateCalls().filter((call) => call.next === 'Le brouillon doit contenir du JSON valide.').at(-1)
+  assert.equal(validation.next, 'Le brouillon doit contenir du JSON valide.')
   queue[validation.index] = validation.next
   nodes = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
-  assert.ok(flatText(nodes).includes('Draft must be valid JSON'))
+  assert.ok(flatText(nodes).includes('Le brouillon doit contenir du JSON valide'))
   assert.ok(nodes.some((node) => node.props && node.props.role === 'alert'))
 })
 
-test('Un draft de production {ticketId,body} n’édite que body ; revision=0 n’est pas pris pour inconnu', async () => {
+test('Le brouillon {ticketId,body} permet de modifier uniquement body et conserve la révision zéro', async () => {
   const modular = emptyModular('en')
   modular.draft = createDraft({ ticketId: 'ticket-1', body: 'old text' }, { revision: 0 })
   const calls = []
@@ -521,7 +533,7 @@ test('Un draft de production {ticketId,body} n’édite que body ; revision=0 n�
     clear: (context) => calls.push({ clear: context }),
   }
   const { client, desk, queue, nodes } = renderModular(modular, { actions })
-  const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+  const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
   assert.equal(input.props.value, 'old text')
   input.props.onChange({ target: { value: 'new text' } })
   const edit = client.stateCalls().at(-1)
@@ -529,24 +541,24 @@ test('Un draft de production {ticketId,body} n’édite que body ; revision=0 n�
   queue[edit.index] = 'new text'
   queue[edit.index + 1] = null
   const edited = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
-  await enabledButton(edited, 'Save draft').props.onClick()
+  await enabledButton(edited, 'Enregistrer le brouillon').props.onClick()
   assert.equal(calls.length, 1)
   assert.equal(calls[0].body, 'new text')
   assert.equal(calls[0].context.revision, 0)
   assert.equal(calls[0].context.body, 'new text')
   assert.equal(calls[0].context.ticketId, 'ticket-1')
-  button(edited, 'Clear draft').props.onClick()
+  button(edited, 'Vider le brouillon').props.onClick()
   assert.equal(JSON.stringify(calls[1].clear), JSON.stringify({ ticketId: 'ticket-1', revision: 0, clear: true }))
 })
 
-test('onModularAction est la sortie de callback unifiée optionnelle ; sans callback, les boutons ne simulent pas qu’ils sont utilisables', () => {
+test('onModularAction centralise les actions et les boutons sont désactivés sans gestionnaire', () => {
   const calls = []
   const unified = renderModular(fullModular('en'), {
     onAction: (name, payload) => calls.push([name, payload]),
   })
-  enabledButton(unified.nodes, 'Resume').props.onClick()
-  button(unified.nodes, 'Flush outbox').props.onClick()
-  button(unified.nodes, 'Clear draft').props.onClick()
+  enabledButton(unified.nodes, 'Reprendre').props.onClick()
+  button(unified.nodes, 'Envoyer les messages en attente').props.onClick()
+  button(unified.nodes, 'Vider le brouillon').props.onClick()
   assert.equal(calls[0][0], 'resume')
   assert.equal(calls[0][1].ticketId, 'ticket-2')
   assert.deepEqual(calls[1], ['flush', undefined])
@@ -554,14 +566,14 @@ test('onModularAction est la sortie de callback unifiée optionnelle ; sans call
   assert.equal(JSON.stringify(calls[2][1]), JSON.stringify({ ticketId: 'ticket-1', revision: 3, clear: true }))
 
   const disabled = renderModular(fullModular('en'))
-  assert.equal(button(disabled.nodes, 'Resume').props.disabled, true)
-  assert.equal(button(disabled.nodes, 'Stop').props.disabled, true)
-  assert.equal(button(disabled.nodes, 'Flush outbox').props.disabled, true)
-  assert.equal(button(disabled.nodes, 'Save draft').props.disabled, true)
-  assert.equal(button(disabled.nodes, 'Clear draft').props.disabled, true)
+  assert.equal(button(disabled.nodes, 'Reprendre').props.disabled, true)
+  assert.equal(button(disabled.nodes, 'Arrêter').props.disabled, true)
+  assert.equal(button(disabled.nodes, 'Envoyer les messages en attente').props.disabled, true)
+  assert.equal(button(disabled.nodes, 'Enregistrer le brouillon').props.disabled, true)
+  assert.equal(button(disabled.nodes, 'Vider le brouillon').props.disabled, true)
 })
 
-test('Quand un autre onglet fait avancer la révision, le draft local non enregistré est conservé', () => {
+test('Quand un autre onglet fait avancer la révision, le brouillon local non enregistré est conservé', () => {
   const modular = fullModular('en')
   modular.draft = {
     base: { ticketId: 'ticket-1', body: 'server-A' },
@@ -569,7 +581,7 @@ test('Quand un autre onglet fait avancer la révision, le draft local non enregi
     revision: 0, phase: 'clean', dirty: false,
   }
   const { client, desk, queue, snap, nodes } = renderModular(modular)
-  const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+  const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
   input.props.onChange({ target: { value: 'client-B-unsaved' } })
   const edit = client.stateCalls().at(-1)
   prepareModularQueue(queue, edit.index)
@@ -585,11 +597,11 @@ test('Quand un autre onglet fait avancer la révision, le draft local non enregi
   }
   queue[0] = { ...snap, body: { ...snap.body, modular: nextModular } }
   const updated = walk(client.render(desk, queue, { sessionId: 'session-a' }))
-  const preserved = updated.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+  const preserved = updated.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
   assert.equal(preserved.props.value, 'client-B-unsaved')
 })
 
-test('Après démontage de l’onglet principal, le draft non enregistré est restauré depuis sessionStorage', () => {
+test('Après démontage de l’onglet principal, le brouillon non enregistré est restauré depuis sessionStorage', () => {
   const values = new Map()
   globalThis.sessionStorage = {
     getItem: (key) => values.has(key) ? values.get(key) : null,
@@ -602,7 +614,7 @@ test('Après démontage de l’onglet principal, le draft non enregistré est re
       revision: 0, phase: 'clean', dirty: false,
     }
     const { client, desk, snap, queue, nodes } = renderModular(modular, { sessionStorage: globalThis.sessionStorage })
-    const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
     input.props.onChange({ target: { value: 'keep-across-tabs' } })
     const edit = client.stateCalls().at(-1)
     prepareModularQueue(queue, edit.index)
@@ -611,7 +623,7 @@ test('Après démontage de l’onglet principal, le draft non enregistré est re
     client.runEffects()
     const remountQueue = deskQueue(snap, null, {}, 'modular')
     const remounted = walk(client.render(desk, remountQueue, { sessionId: 'session-a' }))
-    const restored = remounted.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    const restored = remounted.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
     assert.equal(restored.props.value, 'keep-across-tabs')
   } finally {
     delete globalThis.sessionStorage
@@ -644,7 +656,7 @@ test('#88 : à la réouverture, une copie propre du cache suit la version serveu
     const modular = fullModular('en')
     modular.draft = draftServerB(5)
     const { nodes } = renderModular(modular, { sessionStorage: globalThis.sessionStorage })
-    const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    const input = nodes.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
     assert.equal(input.props.value, 'serveur B', 'une copie propre du cache suit la version serveur')
   } finally {
     delete globalThis.sessionStorage
@@ -673,17 +685,17 @@ test('#88 : brouillon local modifié sur une révision antérieure — conflit, 
     }
     const { client, desk, queue, nodes } = renderModular(modular, { actions, sessionStorage: globalThis.sessionStorage })
     let current = nodes
-    const draftInput = (tree) => tree.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    const draftInput = (tree) => tree.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
 
     // Le texte local A est affiché (pas le serveur B), les deux versions sont visibles,
     // et tout enregistrement ou effacement est bloqué jusqu’à un choix explicite.
     assert.equal(draftInput(current).props.value, 'texte local A', 'le brouillon modifié conserve son texte')
     const bannerText = flatText(current)
     // (la valeur de la zone de saisie est une prop, pas un nœud texte : elle est assertée à part)
-    assert.ok(bannerText.includes('Draft conflict') && bannerText.includes('serveur B'),
+    assert.ok(bannerText.includes('Conflit de brouillon') && bannerText.includes('serveur B'),
       'le conflit doit afficher les deux versions : ' + bannerText.slice(0, 500))
-    assert.equal(button(current, 'Save draft').props.disabled, true, 'enregistrer doit être bloqué tant que le conflit n’est pas résolu')
-    assert.equal(button(current, 'Clear draft').props.disabled, true, 'vider doit être bloqué tant que le conflit n’est pas résolu')
+    assert.equal(button(current, 'Enregistrer le brouillon').props.disabled, true, 'enregistrer doit être bloqué tant que le conflit n’est pas résolu')
+    assert.equal(button(current, 'Vider le brouillon').props.disabled, true, 'vider doit être bloqué tant que le conflit n’est pas résolu')
 
     // La file positionnelle du harnais : remplir les slots de ModularView (ticketFilter,
     // selectedTicketId) avant tout re-rendu — un trou y viderait ticketFilter et ferait
@@ -697,30 +709,30 @@ test('#88 : brouillon local modifié sur une révision antérieure — conflit, 
     const typed = client.stateCalls().at(-1)
     queue[typed.index] = 'serveur B'
     current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
-    assert.ok(flatText(current).includes('Draft conflict'), 'ressaisir le texte serveur ne lève pas le conflit')
-    assert.ok(button(current, 'Keep local text') && button(current, 'Adopt server version'),
+    assert.ok(flatText(current).includes('Conflit de brouillon'), 'ressaisir le texte serveur ne lève pas le conflit')
+    assert.ok(button(current, 'Garder le texte local') && button(current, 'Adopter la version serveur'),
       'les deux choix explicites restent disponibles après la ressaisie')
     // On rétablit le texte local A pour la suite du parcours.
     draftInput(current).props.onChange({ target: { value: 'texte local A' } })
     const retyped = client.stateCalls().at(-1)
     queue[retyped.index] = 'texte local A'
     current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
-    assert.equal(button(current, 'Save draft').props.disabled, true, 'le conflit bloque l’enregistrement tant qu’il n’est pas résolu')
+    assert.equal(button(current, 'Enregistrer le brouillon').props.disabled, true, 'le conflit bloque l’enregistrement tant qu’il n’est pas résolu')
 
     // « Garder le texte local » : conflit levé sans écriture à lui seul.
     client.resetStateCalls()
-    button(current, 'Keep local text').props.onClick()
+    button(current, 'Garder le texte local').props.onClick()
     assert.equal(calls.length, 0, 'garder le texte local ne déclenche aucune écriture')
     const kept = client.stateCalls().at(-1)
     assert.ok(kept, 'le choix « garder le texte local » doit lever le conflit')
     queue[kept.index] = kept.next
     current = walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
-    assert.ok(!flatText(current).includes('Draft conflict'), 'le conflit est levé après le choix')
+    assert.ok(!flatText(current).includes('Conflit de brouillon'), 'le conflit est levé après le choix')
     assert.equal(draftInput(current).props.value, 'texte local A', 'le texte local est conservé')
-    assert.equal(button(current, 'Save draft').props.disabled, false, 'l’enregistrement redevient possible après le choix')
+    assert.equal(button(current, 'Enregistrer le brouillon').props.disabled, false, 'l’enregistrement redevient possible après le choix')
 
     // L’enregistrement conserve la révision de base (4) : le serveur peut détecter l’écrasement de B.
-    await enabledButton(current, 'Save draft').props.onClick()
+    await enabledButton(current, 'Enregistrer le brouillon').props.onClick()
     assert.equal(calls.length, 1)
     assert.equal(calls[0].body, 'texte local A')
     assert.equal(calls[0].context.revision, 4, 'l’enregistrement doit partir de la révision de base du texte local')
@@ -748,15 +760,15 @@ test('#88 : adoption du serveur — confirmation requise, annulation sans effet,
     }
     const { client, desk, queue, nodes } = renderModular(modular, { actions, sessionStorage: globalThis.sessionStorage })
     let current = nodes
-    const draftInput = (tree) => tree.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Draft value')
+    const draftInput = (tree) => tree.find((node) => node.type === 'textarea' && node.props['aria-label'] === 'Contenu du brouillon')
     const rerender = () => walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
 
     // La file du harnais est positionnelle : l'étendre au-delà de sa longueur crée des
     // trous qui ne rejouent plus les initializers. On découvre le slot du conflit via
-    // « Keep local text », puis on remplit explicitement le bloc brouillon avec les
+    // « Garder le texte local », puis on remplit explicitement le bloc brouillon avec les
     // valeurs du premier rendu (ordre des hooks : value, error, busy, conflict, baseRevision).
     client.resetStateCalls()
-    button(current, 'Keep local text').props.onClick()
+    button(current, 'Garder le texte local').props.onClick()
     const conflictSlot = client.stateCalls().at(-1).index
     const conflictValue = { localText: 'texte local A', localRevision: 4, serverText: 'serveur B', serverRevision: 5 }
     const rootSlots = deskQueue().length
@@ -769,30 +781,30 @@ test('#88 : adoption du serveur — confirmation requise, annulation sans effet,
     queue[conflictSlot + 1] = 4
     current = rerender()
     assert.equal(draftInput(current).props.value, 'texte local A', 'le bloc brouillon est bien reconstruit dans la file')
-    assert.ok(flatText(current).includes('Draft conflict'), 'le conflit est reconstruit dans la file')
+    assert.ok(flatText(current).includes('Conflit de brouillon'), 'le conflit est reconstruit dans la file')
 
     // 1) Annulation : ouvrir la confirmation puis annuler — le conflit reste intact.
     client.resetStateCalls()
-    button(current, 'Adopt server version').props.onClick()
+    button(current, 'Adopter la version serveur').props.onClick()
     const opened = client.stateCalls().at(-1)
     queue[opened.index] = true
     current = rerender()
     client.resetStateCalls()
-    button(current, 'Cancel').props.onClick()
+    button(current, 'Annuler').props.onClick()
     const cancelled = client.stateCalls().at(-1)
     queue[cancelled.index] = cancelled.next
     current = rerender()
-    assert.ok(flatText(current).includes('Draft conflict'), 'l’annulation de la confirmation ne lève pas le conflit')
-    assert.equal(button(current, 'Save draft').props.disabled, true, 'l’annulation ne débloque pas l’enregistrement')
+    assert.ok(flatText(current).includes('Conflit de brouillon'), 'l’annulation de la confirmation ne lève pas le conflit')
+    assert.equal(button(current, 'Enregistrer le brouillon').props.disabled, true, 'l’annulation ne débloque pas l’enregistrement')
 
     // 2) Confirmation explicite : la version serveur s’affiche, le conflit tombe.
     client.resetStateCalls()
-    button(current, 'Adopt server version').props.onClick()
+    button(current, 'Adopter la version serveur').props.onClick()
     const opened2 = client.stateCalls().at(-1)
     queue[opened2.index] = true
     current = rerender()
     client.resetStateCalls()
-    await button(current, 'Confirm').props.onClick()
+    await button(current, 'Confirmer').props.onClick()
     for (const call of client.stateCalls()) queue[call.index] = call.next
     // Le conflit résolu : le bandeau (et ses 2 slots) disparaît de l'arbre — on raccourcit
     // la file au dernier slot encore monté, sinon la vérification de position du harnais
@@ -800,14 +812,14 @@ test('#88 : adoption du serveur — confirmation requise, annulation sans effet,
     queue.length = conflictSlot + 2
     current = rerender()
     assert.equal(draftInput(current).props.value, 'serveur B', 'adopter le serveur affiche la version serveur')
-    assert.ok(!flatText(current).includes('Draft conflict'), 'le conflit est levé après adoption')
+    assert.ok(!flatText(current).includes('Conflit de brouillon'), 'le conflit est levé après adoption')
 
     // 3) Une modification post-adoption s’enregistre sur la révision serveur (5).
     draftInput(current).props.onChange({ target: { value: 'texte corrigé' } })
     const edited = client.stateCalls().at(-1)
     queue[edited.index] = 'texte corrigé'
     current = rerender()
-    await enabledButton(current, 'Save draft').props.onClick()
+    await enabledButton(current, 'Enregistrer le brouillon').props.onClick()
     assert.equal(calls.length, 1)
     assert.equal(calls[0].context.revision, 5, 'après adoption, la révision de base est celle du serveur')
   } finally {
@@ -1586,6 +1598,7 @@ test('Issue 147 : le détail affiche le titre, le dépôt, le numéro et l’ide
   const detailNodes = walk(refreshed.client.render(registered(refreshed.client, 'main', GLOBAL_PANEL_ID), refreshed.queue, { sessionId: 'session-a' }))
   const text = flatText(detailNodes)
   assert.ok(text.includes('Corriger le panneau étroit'), 'le titre d’abord dans le détail')
+  assert.ok(text.includes('Fil de discussion'))
   assert.ok(text.includes('Dépôt') && text.includes('acme/widgets'), 'le dépôt dans le détail')
   assert.ok(text.includes('Numéro'), 'le numéro dans le détail')
   assert.ok(text.includes('Identifiant interne') && text.includes('ticket:github:acme/widgets#42'), 'l’identifiant interne reste disponible (diagnostic)')

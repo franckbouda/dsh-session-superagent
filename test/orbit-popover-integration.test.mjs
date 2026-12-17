@@ -456,7 +456,7 @@ test('Orbit natif et local · identifier les homonymes et interdire la vérifica
 })
 
 test('Orbit · les composants de DSH masquent le texte externe sans changer l’identifiant envoyé', async () => {
-  const external = String.fromCodePoint(0x4e01)
+  const external = String.fromCodePoint(0x4e01, 0xff01)
   const entry = watcher('equipe/' + external, { title: 'Session ' + external })
   const client = loadClient()
   const { nodes } = client.renderOrbit({ watchers: [entry], open: true })
@@ -465,6 +465,7 @@ test('Orbit · les composants de DSH masquent le texte externe sans changer l’
   const poll = button(nodes, 'Vérifier maintenant')
   for (const text of [row.props.title, poll.props.title, poll.props['aria-description']]) {
     assert.ok(!text.includes(external))
+    assert.ok(!text.includes(String.fromCodePoint(0xff01)))
     assert.match(text, /Texte externe masqué/)
   }
   await poll.props.onClick()

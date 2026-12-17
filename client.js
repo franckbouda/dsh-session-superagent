@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
     // conservent leur contenu. Seule la présentation de texte est adaptée.
     const displayExternal = value => Array.isArray(value) ? value.map(displayExternal)
       : typeof value === 'string'
-        ? value.replace(/\p{Script=Han}+(?:[\s\u3000-\u303f\uff01-\uff60]*\p{Script=Han}+)*/gu, '[Texte externe masqué, voir la source]')
+        ? value.replace(/[\p{Script=Han}\u3000-\u303f\uff01-\uff60\uffe0-\uffee]+(?:[ \t]+[\p{Script=Han}\u3000-\u303f\uff01-\uff60\uffe0-\uffee]+)*/gu, '[Texte externe masqué, voir la source]')
         : value
     function h(type, props, ...children) {
       if (typeof type === 'string' && !['textarea', 'input', 'style', 'script'].includes(type)) {
@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.2'
+    const CLIENT_VERSION = '1.0.3'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -966,7 +966,11 @@ window.__ModuleLoader__.load({
   padding-top: max(0px, 28px - var(--dsh-frame-top-clearance, 0px));
 }
 /* Les fonds des compteurs restent ceux de DSH, le texte garde un contraste lisible. */
-.dt-page .dt-row-meta.sa-outbox-counts > span { color: var(--dsw-alias-label-primary); }
+.dt-page .dt-row-meta.sa-outbox-counts > span, .dt-page .dt-stat-unit,
+.dt-page .dt-stat-btn[aria-pressed='true'] .dt-stat-unit { color: var(--dsw-alias-label-primary); }
+.dt-page .dt-textlink { color: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary)); }
+.dt-page button.dt-stat-btn { appearance: none; border: 0; border-radius: 6px; font-family: inherit; }
+.dt-page button.dt-stat-btn[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); box-shadow: inset 0 0 0 1px var(--dsw-alias-label-tertiary); }
 .sa-watch-edit { color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 400; text-decoration: underline; pointer-events: none; }
 /* Le formulaire utilise sa propre classe pour rester visible dans le volet de session. */
 .sa-fit-segmented .dt-choice-segment { display: flex; flex-wrap: wrap; max-width: 640px; overflow-x: visible; }
@@ -1577,7 +1581,7 @@ window.__ModuleLoader__.load({
       { key: 'goal', label: 'Objectif ou règles', kind: 'text', placeholder: 'Facultatif. Ce texte sera joint au message de réveil.' },
       { key: 'ackLabel', label: 'Étiquette des éléments traités', kind: 'text',
         placeholder: (defaults, value) => ackLabelFallback({ repo: value.repo, provider: defaults.provider }, defaults.ackLabels),
-        hint: 'watch_ack applique cette étiquette aux issues traitées. Pour le suivi des commentaires d’une PR ou d’une MR, utilisez watch_pr_ack.' },
+        hint: 'watch_ack applique cette étiquette aux tickets traités. Pour le suivi des commentaires d’une PR ou d’une MR, utilisez watch_pr_ack.' },
       { key: 'onlyAssigned', label: 'Éléments attribués uniquement', kind: 'switch', hint: 'Ne traiter que les éléments déjà attribués à quelqu’un.' },
       { key: 'onlyNewComments', label: 'Nouveaux commentaires uniquement', kind: 'switch', when: (value) => value.watchKind !== 'pr', hint: 'Seuls les nouveaux commentaires de discussion ou de revue de pull request réveillent la session. Les envois de commits et les changements d’étiquette ne la réveillent pas. L’option « Priorité aux commentaires » change l’ordre sans filtrer les éléments.' },
       { key: 'assignee', label: 'Limiter aux éléments attribués à', kind: 'text', when: (value) => !!value.onlyAssigned, placeholder: 'Identifiant sur la forge. Laissez vide pour inclure tous les éléments attribués.' },
@@ -1770,7 +1774,7 @@ window.__ModuleLoader__.load({
         : decision.delivery === 'digest' ? 'Cet événement serait inclus dans le prochain résumé quotidien.'
         : decision.delivery === 'notify' ? 'La session serait prévenue pendant les plages actives.'
         : 'Cet événement serait consigné dans le journal sans réveiller la session.'
-      return condition + '. ' + effect
+      return condition + '. Simulation avec un suivi actif. ' + effect
     }
 
     function repositoryScope(rule) {
@@ -2061,7 +2065,8 @@ window.__ModuleLoader__.load({
             value: common.value,
             min: spec.min, max: spec.max, step: spec.kind === 'number' ? 1 : undefined,
             required: !!spec.required,
-            placeholder: placeholderText,
+            placeholder: ({ labels: 'anomalie, urgent', ignoreLabels: 'en attente, interne',
+              allowAuthors: 'alice, marc', assignee: 'alice', goal: 'Résumer les blocages', workdir: '/projets/exemple' })[spec.key] || placeholderText,
             disabled: specDisabled,
             onChange: (event) => change(spec.key, event.target.value),
           })
@@ -2069,7 +2074,9 @@ window.__ModuleLoader__.load({
         // attendu) devient une aide permanente, reliée au contrôle par aria-describedby.
         // Les champs hours ont leurs propres libellés internes — pas de placeholder dédié.
         return h(Field, { key: spec.key, id, label: spec.label, hint: spec.hint, note: spec.note,
-          help: spec.kind === 'hours' ? undefined : placeholderText }, control)
+          help: spec.key === 'repo' ? 'Sur GitHub, indiquez owner/name. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés.'
+            : spec.kind === 'hours' ? undefined : spec.kind === 'number' && placeholderText
+            ? 'Valeur par défaut · ' + placeholderText : placeholderText }, control)
       }
       const schema = WATCHER_FIELD_SCHEMA()
       const basic = schema.filter(spec => repository ? mode === 'create' && ['repo', 'watchKind'].includes(spec.key) : !spec.advanced).map(renderField)
@@ -2140,49 +2147,6 @@ window.__ModuleLoader__.load({
     }
 
     const MODULAR_VIEW_TEXT = {
-      en: {
-        tab: 'Rooms', records: 'Ticket records', execution: 'Current execution', health: 'Deployment & health', outbox: 'Outbox', draft: 'Draft',
-        unknown: 'Unknown', none: 'None', yes: 'Yes', no: 'No', all: 'All', filterEmpty: 'No Tickets match this filter.',
-        searchPlaceholder: 'Search by repo, number, or title', clearSearch: 'Clear search',
-        // Issue 147 : forge title as the primary label; readable fallback for older tickets.
-        internalId: 'Internal identifier', repository: 'Repository', number: 'Number', ordinal: 'Ticket',
-        total: 'Total', open: 'Open', assigned: 'Assigned', waiting: 'Waiting', ended: 'Ended',
-        currentTicket: 'Current Ticket', assignment: 'Assignment', session: 'Session', running: 'Running', queued: 'Queued',
-        active: 'Active Tickets', maxWorkers: 'Worker limit', paused: 'Paused', status: 'Status', stateDir: 'State directory', problem: 'Problem',
-        pending: 'Pending', sending: 'Sending', sent: 'Sent', failed: 'Failed', gone: 'Gone',
-        attempts: 'Attempts', history: 'History', resumes: 'Resumes', workdir: 'Working directory',
-        createdAt: 'Created', updatedAt: 'Updated', endedAt: 'Ended at', endReason: 'End reason',
-        recordsUnknown: 'Ticket records are unknown.', recordsEmpty: 'No Ticket records.',
-        // Issue 149 : first use — the panel explains when Tickets arrive.
-        firstRunRecords: 'No Tickets yet. Tickets arrive when a watched repository sees new activity — add your first watch in “Triggers”.',
-        waitingForTickets: 'No tickets yet. Check your watches in the overview.',
-        openTriggers: 'Open triggers',
-        firstRunDraft: 'A draft will appear with the first Ticket.',
-        executionUnknown: 'Current execution is unknown.', executionEmpty: 'No current execution.',
-        executionIntro: 'Shows the current Ticket, Assignment, and worker load. Stop ends the current Ticket; it is not a global pause.',
-        executorRunning: 'Executor running', processingPaused: 'Worker execution paused', executionIdle: 'No current execution',
-        pauseProcessing: 'Pause workers', resumeProcessing: 'Resume workers', pauseMessage: 'Pause or resume new automatic worker execution only; existing inline wake rules are unchanged.',
-        openSession: 'Open Session',
-        healthUnknown: 'Health entries are unknown.', healthEmpty: 'No health entries.',
-        outboxUnknown: 'Outbox is unknown.', outboxEmpty: 'Outbox is empty.', draftUnknown: 'Draft is unknown.',
-        back: 'Back to Ticket records', identifiers: 'Identifiers & execution',
-        resume: 'Resume', stop: 'Stop', flush: 'Flush outbox', save: 'Save draft', clear: 'Clear draft',
-        confirm: 'Confirm', cancel: 'Cancel', resumeTitle: 'Resume Ticket', stopTitle: 'Stop Ticket',
-        resumeMessage: (id) => 'Resume ' + id + '? A new Assignment is still required before work can continue.',
-        stopMessage: (id) => 'Stop ' + id + '? The current execution will end.',
-        draftValue: 'Draft value', revision: 'Revision', phase: 'Phase', dirty: 'Modified', unsaved: 'Unsaved changes',
-        discard: 'Discard changes', saving: 'Saving…', saveFailed: 'Save failed. Your local draft is preserved.',
-        clearFailed: 'Clear failed. Your draft is preserved.', invalidJson: 'Draft must be valid JSON.',
-        conflictMessage: (localRevision, serverRevision) => 'Draft conflict: the server version (revision ' + serverRevision + ') moved on while this local text (revision ' + localRevision + ') was edited. Choose which version to keep; saving and clearing stay blocked until then.',
-        keepLocal: 'Keep local text', adoptServer: 'Adopt server version',
-        adoptServerMessage: 'Replace the local text with the server version? The local text will no longer be offered.',
-        states: {
-          open: 'Open', assigned: 'Assigned', waiting: 'Waiting', ended: 'Ended',
-          pending: 'Pending', sending: 'Sending', sent: 'Sent', failed: 'Failed', gone: 'Gone',
-          ready: 'Ready', error: 'Error', starting: 'Starting', paused: 'Paused', unknown: 'Unknown',
-          clean: 'Clean', editing: 'Editing',
-        },
-      },
       fr: {
         tab: 'Salles', records: 'Liste des tickets', execution: 'Exécution en cours', health: 'Déploiement et état des services', outbox: 'Boîte d’envoi', draft: 'Brouillon',
         unknown: 'Inconnu', none: 'Aucun', yes: 'Oui', no: 'Non', all: 'Tous', filterEmpty: 'Aucun ticket ne correspond à ce filtre.',
@@ -2202,7 +2166,7 @@ window.__ModuleLoader__.load({
         waitingForTickets: 'Aucun ticket pour l’instant. Vérifiez vos suivis dans la vue d’ensemble.',
         openTriggers: 'Ouvrir les déclencheurs',
         firstRunDraft: 'Un brouillon apparaîtra avec le premier ticket.',
-        executionUnknown: 'État de l’exécution indisponible.', executionEmpty: 'Aucune exécution en cours.',
+        executionUnknown: 'État de l’exécution indisponible.',
         executionIntro: 'Consultez le ticket en cours, son attribution et la charge des exécutants. La commande Arrêter termine l’exécution de ce ticket.',
         executorRunning: 'Exécutant actif', processingPaused: 'Exécution des tâches suspendue', executionIdle: 'Aucune exécution en cours',
         pauseProcessing: 'Suspendre les exécutants', resumeProcessing: 'Relancer les exécutants', pauseMessage: 'Ce réglage commande le lancement automatique de nouvelles tâches dans des sessions dédiées.',
@@ -2229,12 +2193,9 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function modularCopy(locale) {
-      const tag = String(locale || '').trim().toLowerCase().replaceAll('_', '-')
-      // Issue #52 : le français est une locale de première classe (fr, fr-FR, fr_CA…),
-      // plus un repli silencieux vers le chinois.
-      if (tag === 'en' || tag.startsWith('en-')) return MODULAR_VIEW_TEXT.en
-      if (tag === 'fr' || tag.startsWith('fr-')) return MODULAR_VIEW_TEXT.fr
+    // Les anciennes sessions conservent leur locale en stockage.
+    // Les libellés de ce fork restent français dans toutes les vues.
+    function modularCopy() {
       return MODULAR_VIEW_TEXT.fr
     }
 
@@ -2257,6 +2218,30 @@ window.__ModuleLoader__.load({
       if (panelLocale !== 'fr' || value === null || value === undefined || value === '') return modularValue(value, copy)
       const formatted = panelDateText(value, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
       return formatted === null ? modularValue(value, copy) : formatted
+    }
+
+    // Les codes reçus de l’hôte et les messages déjà enregistrés restent stables.
+    const modularLabels = new Map([
+      ['completed', 'Terminé'], ['human-stop', 'Arrêt demandé par l’utilisateur'],
+      ['github', 'GitHub'], ['gitlab', 'GitLab'], ['outbox', 'Boîte d’envoi'],
+      ['sendFailed', 'Échec de l’envoi'], ['delivery failed', 'La remise du message a échoué.'],
+      ['executor', 'Exécution'], ['state', 'État enregistré'], ['worker', 'Session dédiée'],
+      ['inline', 'Session courante'], ['sessionController unavailable for worker', 'Le service de session dédié est indisponible.'],
+      ['worker assignment has changed', 'L’affectation à la session dédiée a changé.'],
+      ['worker assignment is no longer active', 'L’affectation à la session dédiée a pris fin.'],
+      ['legacy worker message has no provable assignment', 'Impossible de confirmer la destination de cet ancien message.'],
+      ['state write lock timed out', 'Le délai d’attente de l’écriture a expiré. Réessayez.'],
+    ])
+    function modularLabel(value) {
+      if (typeof value !== 'string') return value
+      if (value.startsWith('worker busy: ')) return 'La session dédiée est occupée.'
+      return modularLabels.get(value) || value
+    }
+
+    function modularProblem(problem, copy) {
+      if (!problem || typeof problem !== 'object') return modularValue(modularLabel(problem), copy)
+      const details = [problem.code, problem.detail, problem.message].filter(Boolean).map(modularLabel)
+      return details.length ? [...new Set(details)].join(' · ') : modularValue(problem, copy)
     }
 
     function modularState(value, copy) {
@@ -2578,7 +2563,7 @@ window.__ModuleLoader__.load({
               [copy.repository, parts.repo || copy.unknown],
               [copy.number, parts.number || copy.unknown],
               [copy.internalId, h('span', { className: 'dt-mono' }, selectedTicket.id)],
-              ['Thread', h('span', { className: 'dt-mono' }, modularValue(selectedTicket.threadKey, copy))],
+              ['Fil de discussion', h('span', { className: 'dt-mono' }, modularValue(selectedTicket.threadKey, copy))],
               [copy.session, selectedTicket.ownerSessionId ? h('span', null,
                 h('span', { className: 'dt-mono' }, selectedTicket.ownerSessionId), ' ',
                 h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': copy.openSession, disabled: !onOpenSession, onClick: () => onOpenSession(selectedTicket.ownerSessionId) }, copy.openSession)) : modularValue(selectedTicket.ownerSessionId, copy)],
@@ -2589,7 +2574,7 @@ window.__ModuleLoader__.load({
               [copy.createdAt, modularDateText(selectedTicket.createdAt, copy)],
               [copy.updatedAt, modularDateText(selectedTicket.updatedAt, copy)],
               [copy.endedAt, modularDateText(selectedTicket.endedAt, copy)],
-              [copy.endReason, modularValue(selectedTicket.endReason, copy)],
+              [copy.endReason, modularValue(modularLabel(selectedTicket.endReason), copy)],
             ] }),
             h('div', { className: 'dt-danger-zone' },
               h('span', { className: 'dt-hint' }, selectedTicket.id),
@@ -2631,7 +2616,8 @@ window.__ModuleLoader__.load({
           h(Hint, null, copy.executionIntro),
           h('div', { className: 'dt-row-meta dt-status-line' },
             h('span', { className: 'dt-status-text', 'data-state': execution.paused === true ? 'warning' : current ? 'ongoing' : 'idle' },
-              execution.paused === true ? copy.processingPaused : current ? copy.executorRunning : copy.executionIdle),
+              execution.paused === true ? copy.processingPaused
+                : current || assignment ? copy.executorRunning : execution.total == null ? copy.executionUnknown : copy.executionIdle),
             h(LabelValue, { label: copy.running, value: modularCount(execution.running, copy) + ' / ' + modularCount(execution.maxWorkers, copy) }),
             h(LabelValue, { label: copy.queued, value: modularCount(execution.queued, copy) }),
             available('pauseProcessing') ? h(ConfirmButton, {
@@ -2640,13 +2626,12 @@ window.__ModuleLoader__.load({
               message: copy.pauseMessage,
               onConfirm: () => perform('pauseProcessing', [!execution.paused], { paused: !execution.paused }),
             }) : null),
-          !current && !assignment ? h(Hint, null, execution.total === null || execution.total === undefined ? copy.executionUnknown : copy.executionEmpty) : null,
-          h(KeyValues, { rows: [
+          current || assignment || execution.total == null ? h(KeyValues, { rows: [
             [copy.currentTicket, current && current.id ? current.id : execution.total === null || execution.total === undefined ? copy.unknown : copy.none],
             [copy.assignment, assignment && assignment.id ? assignment.id : execution.total === null || execution.total === undefined ? copy.unknown : copy.none],
             [copy.session, assignment ? modularValue(assignment.sessionId, copy) : execution.total === 0 ? copy.none : copy.unknown],
             [copy.paused, execution.paused === true ? copy.yes : execution.paused === false ? copy.no : copy.unknown],
-          ] }),
+          ] }) : null,
           currentTicketId ? h('div', { className: 'dt-actions' }, actionButtons(currentTicketId, (current && current.status) || (assignment && assignment.status))) : null),
 
         h(Section, { title: copy.health, count: modularCount(deployment.counts && deployment.counts.total, copy), hidden: inactive('health') },
@@ -2655,7 +2640,7 @@ window.__ModuleLoader__.load({
             [copy.stateDir, modularValue(deployment.stateDir, copy)],
           ] }),
           deployment.problem !== null && deployment.problem !== undefined
-            ? h('div', { className: 'dt-banner dt-danger' }, copy.problem + ': ' + modularValue(deployment.problem, copy)) : null,
+            ? h('div', { className: 'dt-banner dt-danger' }, copy.problem + ': ' + modularProblem(deployment.problem, copy)) : null,
           deployment.health === null || deployment.health === undefined
             ? h(Hint, null, copy.healthUnknown)
             : healthRows.length === 0
@@ -2666,10 +2651,10 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'dt-row-main' },
                   h('div', { className: 'dt-row-title' },
                     h(StateDot, { state: entry && entry.state === 'ready' ? 'done' : entry && entry.state === 'error' ? 'error' : entry && entry.state === 'starting' ? 'ongoing' : 'idle' }),
-                    h('span', { className: 'dt-row-name' }, (entry && entry.name) || copy.unknown),
+                    h('span', { className: 'dt-row-name' }, modularLabel(entry && entry.name) || copy.unknown),
                     h(Tag, { tone: entry && entry.state === 'error' ? 'danger' : entry && entry.state === 'ready' ? 'success' : 'outline' }, modularState(entry && entry.state, copy))),
                   h('div', { className: 'dt-row-meta' },
-                    h('span', null, (entry && (entry.code || entry.detail)) || copy.none),
+                    h('span', null, modularLabel(entry && (entry.code || entry.detail)) || copy.none),
                     entry && entry.at ? h('time', { dateTime: entry.at, title: entry.at }, entry.at) : null)))))),
 
         h(Section, {
@@ -2694,7 +2679,7 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'dt-row-meta' },
                     h('span', null, (message && message.ticketId) || copy.unknown),
                     h('span', null, copy.attempts + ' ' + modularCount(message && message.attempts, copy))),
-                  message && message.lastError ? h('div', { className: 'dt-error', role: 'alert' }, message.lastError) : null,
+                  message && message.lastError ? h('div', { className: 'dt-error', role: 'alert' }, modularLabel(message.lastError)) : null,
                   message && message.body ? h('div', { className: 'dt-row-quote', title: message.body }, message.body) : null))))),
 
         h(Section, { title: copy.draft, hidden: inactive('draft') },
@@ -3554,7 +3539,7 @@ window.__ModuleLoader__.load({
       if (hostUi) {
         const { item, notify, dismiss } = hostUi.createToastState()
         const view = h(hostUi.Toast, { item, onDone: dismiss })
-        return [view, (text, tone) => notify(displayExternal(text), tone)]
+        return [view, (text, tone) => notify(displayExternal(text), tone), () => { if (item) dismiss(item.id) }]
       }
       const [item, setItem] = useState(null)
       const timer = useRef(null)
@@ -3574,7 +3559,11 @@ window.__ModuleLoader__.load({
           ? { '--dt-toast-hold': TOAST_HOLD_MS + 'ms', borderLeft: '3px solid var(--dsw-alias-state-error-primary)' }
           : { '--dt-toast-hold': TOAST_HOLD_MS + 'ms' },
       }, item.text)
-      return [view, notify]
+      return [view, notify, () => {
+        if (!item) return
+        if (timer.current) clearTimeout(timer.current)
+        setItem(current => dismissToast(current, item.id))
+      }]
     }
 
     /** Construire une chronologie à partir des événements structurés de la décision. */
@@ -4312,7 +4301,7 @@ window.__ModuleLoader__.load({
         busy: 'Session occupée',
       }
       const [snap, setSnap] = useState({ loading: true, error: null, body: null })
-      const [tab, setTab] = useState('overview')
+      const [tab, selectTab] = useState('overview')
       const [notice, setNotice] = useState(null)
       const [form, setForm] = useState({ ...CREATE_WATCHER_VALUES })
       const createSessionId = scope === 'global' ? String(form.createSessionId || '') : sessionId
@@ -4347,7 +4336,14 @@ window.__ModuleLoader__.load({
       const [token, setToken] = useState('')
       const [goalDraft, setGoalDraft] = useState('')
       const [goalTouched, setGoalTouched] = useState(false)
-      const [toastView, notify] = useToast()
+      const [toastView, notify, clearToast] = useToast()
+      const setTab = next => {
+        if (next !== tab) {
+          clearToast()
+          if (notice) setNotice(null)
+        }
+        selectTab(next)
+      }
       const copyText = async (text, successMessage) => {
         try {
           await navigator.clipboard.writeText(text)
@@ -4587,6 +4583,8 @@ window.__ModuleLoader__.load({
         ? glossary.fromKey : null
       const displayedEditing = editing || pendingCollapseKey
       const toggleWatcherEditor = (watcher) => {
+        clearToast()
+        if (notice) setNotice(null)
         const key = watcherKeyOf(watcher)
         const nextKey = editing === key ? null : key
         if (editing && editingDirty) {
@@ -4757,7 +4755,7 @@ window.__ModuleLoader__.load({
           if (action === 'resume' && watcher.enabled) continue
           await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher), createdAt: watcher.createdAt })) })
         }
-      }, action === 'pause' ? 'Tous les suivis ont été suspendus' : 'Tous les suivis ont repris')
+      }, action === 'pause' ? 'Les suivis affichés ont été suspendus' : 'Les suivis affichés ont repris')
 
       // Issue 152 : les actions groupées sont ancrées dans la liste des suivis qu'elles
       // appliquent. Après la disparition de la dernière cible (par exemple « Tout suspendre »
@@ -5462,7 +5460,7 @@ window.__ModuleLoader__.load({
               }, 'Tout suspendre') : null,
               resumable > 0 ? h(Btn, {
                 size: 'sm',
-                title: 'Reprendre les suivis suspendus affichés' + (visible.length !== watchers.length ? ' (filtre : ' + visible.length + '/' + watchers.length + ')' : '') + ' ; suivis à reprendre : ' + resumable + '.',
+                title: 'Reprendre les suivis suspendus affichés' + (visible.length !== watchers.length ? ' (filtre : ' + visible.length + '/' + watchers.length + ')' : '') + ' ; suivis à reprendre : ' + resumable + '. Les changements en attente peuvent réveiller les sessions concernées.',
                 'aria-label': 'Tout reprendre',
                 onClick: (event) => runBulk('resume', event),
               }, 'Tout reprendre') : null)
@@ -5738,7 +5736,7 @@ window.__ModuleLoader__.load({
                 })),
               sessionCatalogMessage
                 ? h('p', { className: sessionCatalog && sessionCatalog.phase === 'error' ? 'dt-error' : 'dt-hint', role: sessionCatalog && sessionCatalog.phase === 'error' ? 'alert' : undefined }, sessionCatalogMessage)
-                : h('p', { className: 'dt-hint' }, 'Ce choix de session ne concerne que les nouveaux suivis.'))) : null,
+                : h('p', { className: 'dt-hint' }, createSessionReady ? 'Ce choix concerne uniquement le nouveau suivi.' : 'Sélectionnez une session pour activer le formulaire.'))) : null,
           onChange: setCreateField,
           onSave: addWatcher,
           onDiscard: () => {
@@ -6429,11 +6427,11 @@ window.__ModuleLoader__.load({
         const openSession = async (id) => {
           const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions
           const uiWorkspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : ctx.uiWorkspace
-          if (!sessions || !uiWorkspace || !sessions.list) throw new Error('Session navigation unavailable')
+          if (!sessions || !uiWorkspace || !sessions.list) throw new Error('La navigation entre les sessions est indisponible.')
           if (sessions.list.getSnapshot().phase !== 'ready' || !sessions.list.getSnapshot().byId[id]) await sessions.refresh()
           const catalog = sessions.list.getSnapshot()
-          if (catalog.phase !== 'ready') throw new Error('Session catalog is not ready')
-          if (!catalog.byId[id]) throw new Error('Session is not listed: ' + id)
+          if (catalog.phase !== 'ready') throw new Error('La liste des sessions est en cours de chargement.')
+          if (!catalog.byId[id]) throw new Error('Session absente de la liste · ' + id)
           uiWorkspace.openSession(id)
         }
         hostOpenSession = openSession

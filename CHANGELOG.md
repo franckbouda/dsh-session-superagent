@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.3] - 2026-12-17
+
+Version en préparation, non publiée.
+
+- L’acquittement contrôle à nouveau le projet et la veille avant chaque écriture. Un groupe de GitLab.com portant le nom d’une instance configurée garde sa propre identité.
+- Les notifications rapprochent les échecs et les rétablissements reçus par l’API et par le relais. Les chemins fournis après une première lecture incomplète peuvent déclencher la règle une seule fois.
+- La boîte de réception attend un verrou occupé sans figer la session. Le contrôle Windows relit les droits des fichiers même si le lanceur utilise une autre version de PowerShell.
+- Le texte externe est aussi masqué dans les messages destinés à une session dédiée. Le formulaire précise les valeurs par défaut et ferme la notification précédente lors d’un changement de vue.
+
 ## [1.0.2] - 2026-12-17
 
 Version en préparation, non publiée.

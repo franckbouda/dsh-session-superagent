@@ -105,9 +105,9 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Choisir la session cible
 - Session de maintenance · s1
 - Session A · session-a
-- Ce choix de session ne concerne que les nouveaux suivis.
+- Ce choix concerne uniquement le nouveau suivi.
 - Dépôt
-- owner/name, gitlab:groupe/projet ou gitee:owner/name
+- Sur GitHub, indiquez owner/name. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés.
 - Type de suivi
 - Tickets et pull requests reçus
 - Pull requests envoyées

@@ -265,7 +265,7 @@ async function startServer(installed, clientSource) {
       if (url.pathname === '/client.js') { response.writeHead(200, {'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'}); return response.end(clientSource) }
       const asset = installed.assets[url.pathname.slice(1)]
       if (asset) { response.writeHead(200, {'content-type':url.pathname.endsWith('.css') ? 'text/css; charset=utf-8':'text/javascript; charset=utf-8','cache-control':'no-store'}); return response.end(asset.body) }
-      return json(response, 404, {error:'not found'})
+      return json(response, 404, {error:'Ressource introuvable.'})
     } catch (error) { return json(response, 500, {error:String(error && error.message || error)}) }
   })
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })

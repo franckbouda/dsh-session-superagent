@@ -59,7 +59,7 @@ async function boot({ tag }) {
 
   const call = (path, { method = 'GET', body } = {}) => {
     const route = routes.get(path)
-    if (!route) throw new Error('route missing: ' + path)
+    if (!route) throw new Error('Route introuvable : ' + path)
     return new Promise((resolve) => {
       const payload = body === undefined ? '' : JSON.stringify(body)
       const req = {

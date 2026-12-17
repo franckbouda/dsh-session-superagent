@@ -37,7 +37,7 @@ for (let i = 0; i < count; i += 1) {
   if (!parsed || parsed.recorded === false) {
     writeFailures += 1
     process.stderr.write('WRITE_NOT_RECORDED subject=' + subject
-      + ' reason=' + String((parsed && (parsed.receipt || parsed.message)) || 'unknown') + '\n')
+      + ' reason=' + String((parsed && (parsed.recordSkippedReason || parsed.receipt || parsed.message)) || 'inconnue') + '\n')
   }
 }
 if (writeFailures > 0) {

@@ -37,6 +37,10 @@ La veille ordinaire se crée avec `watch_start`. Pour recevoir uniquement les no
 
 GitHub peut utiliser le compte connecté à `gh`. Les références GitLab ci-dessus utilisent l’API de GitLab.com. Pour configurer une veille GitLab, ouvrez **Réglages → Identifiants** dans le panneau, renseignez **Jeton GitLab**, puis cliquez sur **Enregistrer les identifiants**. Un champ vide conserve le jeton déjà configuré, même si vous enregistrez un autre identifiant.
 
+Si un groupe GitLab.com porte le nom d’une instance configurée, collez l’adresse HTTPS complète. Par exemple, `https://gitlab.com/git.exemple.fr/equipe/projet` et `https://git.exemple.fr/equipe/projet` désignent deux projets distincts. En cas d’homonymie, le plugin précise l’hôte dans la référence, par exemple `gitlab://gitlab.com/git.exemple.fr/equipe/projet`. Les veilles existantes gardent leur identifiant.
+
+Pour les tickets, `watch_ack` vérifie le projet GitHub ou GitLab avant l’écriture. Une ancienne veille dont le numéro de projet est inconnu le mémorise lors du premier acquittement vérifié. Si vous avez transféré ou remplacé un projet, contrôlez d’abord son adresse et son numéro. Une veille suspendue ou en observation seule refuse les nouveaux acquittements.
+
 ## Suivre tout un dépôt
 
 Choisissez les événements et les conditions du suivi dans le formulaire, puis utilisez la simulation pour vérifier un cas qui doit passer et un cas à exclure. Le mode observation consigne le résultat sans appeler la session. Le mode notification attend la disponibilité de la session.

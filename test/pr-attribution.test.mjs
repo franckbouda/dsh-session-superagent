@@ -7,6 +7,7 @@ import {
   checkPrAttribution,
   coAuthorLogins,
   formatResult,
+  ghApiResponse,
   hasCodeBlock,
   parseAttributionSkips,
   referencedNumbers,
@@ -438,6 +439,13 @@ test('Un échec du transport gh api analyse le statut HTTP et masque le stderr',
   assert.equal(exitCode, 2)
   assert.match(errors.join('\n'), /HTTP 404/)
   assert.equal(errors.join('\n').includes('super-secret-token'), false)
+
+  const sansDetail = await ghApiResponse(`${ROOT}/pulls/49`, {
+    execFileImpl: (_file, _args, _options, callback) => callback(new Error(' '), '', '\n'),
+  })
+  assert.equal(sansDetail.ok, false)
+  assert.equal(sansDetail.status, 0)
+  assert.deepEqual(JSON.parse(await sansDetail.text()), { message: 'Échec de la commande gh api.' })
 })
 
 test('Avec fetchImpl injecté explicitement, le transport fetch d’origine est conservé et gh n’est pas appelé', async () => {

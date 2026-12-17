@@ -36,7 +36,7 @@ const tabs = [['overview', 'Vue d’ensemble'], ['judge', 'Décisions'], ['trigg
 function renderSnapshot(locale) {
   const { registrations, render, context } = loadClient()
   const desk = registrations.find((entry) => entry.opts.name === 'main' && entry.opts.key === 'session-superagent')
-  // Examples come from the simulated host, just like titles and notes entered by users.
+  // L’hôte simulé fournit les exemples, y compris les titres et les notes saisis dans le panneau.
   const body = {
     ...snap.body, locale, sessionTitle: 'Session de maintenance', defaultAckLabels: { github: 'traité' },
     watchers: snap.body.watchers.map((item) => ({
@@ -96,10 +96,10 @@ for (const locale of ['fr']) {
       process.exitCode = 1
     }
     if (!existsSync(target) || readFileSync(target, 'utf8') !== body) {
-      console.error('FAIL ' + name + ' differs. Run node scripts/render-panel-copy.mjs --write and review the diff.')
+      console.error('FAIL ' + name + ' ne correspond plus aux textes du panneau. Exécutez node scripts/render-panel-copy.mjs --write puis relisez les changements.')
       process.exitCode = 1
     } else {
-      console.log('PASS ' + name + ' (' + items.length + ' visible strings)')
+      console.log('PASS ' + name + ' (' + items.length + (items.length === 1 ? ' libellé visible)' : ' libellés visibles)'))
     }
   } else {
     console.log(body)

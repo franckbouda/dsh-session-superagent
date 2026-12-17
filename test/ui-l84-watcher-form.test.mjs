@@ -351,6 +351,7 @@ test('L84c issue 156 : consignes permanentes et aria-describedby avant puis apr�
       assert.ok(helpId, label + ' : le contrôle doit être relié à son aide (aria-describedby)')
       const help = one(container, (node) => node.props.id === helpId, label + ' : l’aide liée est absente du champ')
       assert.ok(hasClass(help, 'dt-field-help'), label + ' : l’aide doit porter sa classe propre (jeton de texte normal)')
+      if (label === 'Dépôt') assert.match(text(help), /sous-groupes/)
       if (expected) assert.ok(text(help).includes(expected), label + ' : l’aide doit porter la consigne attendue')
       else assert.ok(text(help).length > 0, label + ' : l’aide ne doit pas être vide')
     }
@@ -358,6 +359,8 @@ test('L84c issue 156 : consignes permanentes et aria-describedby avant puis apr�
     current.client.resetStateCalls()
     const labelsInput = fieldInput(before, 'Étiquettes à inclure')
     const helpIdBefore = labelsInput.props['aria-describedby']
+    assert.equal(labelsInput.props.placeholder, 'anomalie, urgent')
+    assert.ok(!text(field(before, 'Étiquettes à inclure')).includes('anomalie, urgent'))
     labelsInput.props.onChange({ target: { value: 'bug, urgent' } })
     const after = current.render(applyCalls(current.queue, current.client.stateCalls()))
     const afterInput = fieldInput(after, 'Étiquettes à inclure')

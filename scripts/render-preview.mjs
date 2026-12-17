@@ -426,7 +426,7 @@ const editingHooks = (dirty = false, snap = snapshot) => {
   return hooks
 }
 const deskHooks = ({ snap = snapshot, tab = 'overview', notice = null, glossary = false, update = null, settingsSection = 'source', tabName = 'SuperAgent', search = '' } = {}) => [
-  snap, tab, notice, blankForm, '', '', false, [], null, {}, search, glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // en fin : ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
+  snap, tab, notice, blankForm, '', '', false, null, null, {}, search, glossary, update, false, settingsSection, null, null, false, null, '', '', null, null,  // en fin : ghDir / giteeToken / traceResult / updateResult / tabName / gitlabToken
   tabName,
   '',
 ]
@@ -479,9 +479,9 @@ const scenarios = [
   { name: 'Notification · Enregistrement réussi', hooks: deskHooks({ notice: { id: 't1', text: 'Enregistré : MYCF711/dsh-session-superagent', tone: 'info' } }) },
   { name: 'Notification · Erreur', hooks: deskHooks({ notice: { id: 't2', text: 'Échec de l’enregistrement : gh: Not Found (HTTP 404)', tone: 'error' } }) },
   { name: 'Glossaire', hooks: deskHooks({ glossary: true }) },
-  { name: 'Vue d’ensemble filtrée sur les erreurs', hooks: [{ loading: false, error: null, body: snapshot.body }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null, false, 'error'] },
-  { name: 'Vue d’ensemble sans suivi', hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: 'Nouvelle session', credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] } }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
-  { name: 'Décisions sans suivi', hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: 'Nouvelle session', credentials: {}, watchers: [] } }, 'judge', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
+  { name: 'Vue d’ensemble filtrée sur les erreurs', hooks: [{ loading: false, error: null, body: snapshot.body }, 'overview', null, blankForm, '', '', false, null, null, {}, '', false, null, false, 'source', null, null, false, 'error'] },
+  { name: 'Vue d’ensemble sans suivi', hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: 'Nouvelle session', credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] } }, 'overview', null, blankForm, '', '', false, null, null, {}, '', false, null, false, 'source', null, null] },
+  { name: 'Décisions sans suivi', hooks: [{ loading: false, error: null, body: { sessionGoal: null, sessionTitle: 'Nouvelle session', credentials: {}, watchers: [] } }, 'judge', null, blankForm, '', '', false, null, null, {}, '', false, null, false, 'source', null, null] },
   // États vide / erreur / suspendu : ces trois états n’avaient jamais été capturés ; chacun produit shot-empty / shot-error / shot-paused
   { name: 'Aucun suivi', hooks: deskHooks({ snap: emptySnapshot }) },
   { name: 'Suivi en erreur', hooks: deskHooks({ snap: errorSnapshot }) },
@@ -489,7 +489,7 @@ const scenarios = [
   { name: 'gh non connecté (première vérification)', hooks: deskHooks({ snap: ghMissingSnapshot }) },
   { name: 'Suivi suspendu', hooks: deskHooks({ snap: pausedSnapshot }) },
   { name: 'Vérifications interrompues en mode sans interface', hooks: deskHooks({ snap: stalledSnapshot }) },
-  { name: 'Échec du chargement', hooks: [{ loading: false, error: 'Failed to fetch', body: null }, 'overview', null, blankForm, '', '', false, [], null, {}, '', false, null, false, 'source', null, null] },
+  { name: 'Échec du chargement', hooks: [{ loading: false, error: 'Failed to fetch', body: null }, 'overview', null, blankForm, '', '', false, null, null, {}, '', false, null, false, 'source', null, null] },
 ]
 
 const orbitWatchers = [

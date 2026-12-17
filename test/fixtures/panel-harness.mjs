@@ -332,7 +332,7 @@ export const deskQueue = (snapshot, editing = null, draft = {}, tab = 'overview'
   // Respecter strictement l’ordre des appels useState. Ajouter les nouveaux champs à la fin de la file, après les
   // états de mise à jour, les filtres, le compte gh, la trace, le reçu d’installation, le titre d’onglet et le
   // jeton GitLab (#29).
-  [snapshot, tab, null, deskForm, '', '', false, [], editing, draft, search, glossary, update, false, 'source', null, null, false, null, '', '', null, null, tabName, '']
+  [snapshot, tab, null, deskForm, '', '', false, null, editing, draft, search, glossary, update, false, 'source', null, null, false, null, '', '', null, null, tabName, '']
 
 export const watcher = (repo, extra = {}) => ({
   repo,

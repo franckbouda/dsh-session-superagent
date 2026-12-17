@@ -83,19 +83,36 @@ test('#51 : seule la méthode idempotente autorise la relance automatique', () =
 test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TEXT', () => {
   const catalog = new Function(extractBlock('const MODULAR_VIEW_TEXT = {').replace('const MODULAR_VIEW_TEXT =', 'return'))()
   assert.ok(catalog.fr, 'le catalogue fr doit exister')
-  const enKeys = Object.keys(catalog.en).sort()
-  const frKeys = Object.keys(catalog.fr).sort()
-  assert.deepEqual(frKeys, enKeys, 'parité de clés en/fr (y compris states)')
-  assert.deepEqual(Object.keys(catalog.fr.states).sort(), Object.keys(catalog.en.states).sort(), 'parité des sous-états')
-  assert.notEqual(catalog.fr.tab, catalog.en.tab, 'le fr doit être traduit, pas recopié')
+  // Inventaire de référence avant retrait du catalogue anglais, hormis
+  // l’ancien doublon du message d’exécution vide.
+  const expected = [
+    'active adoptServer adoptServerMessage all assigned assignment attempts',
+    'back cancel clear clearFailed clearSearch confirm conflictMessage',
+    'createdAt currentTicket dirty discard draft draftUnknown draftValue',
+    'endReason ended endedAt execution executionIdle executionIntro executionUnknown',
+    'executorRunning failed filterEmpty firstRunDraft firstRunRecords flush gone',
+    'health healthEmpty healthUnknown history identifiers internalId invalidJson',
+    'keepLocal maxWorkers no none number open openSession',
+    'openTriggers ordinal outbox outboxEmpty outboxUnknown pauseMessage pauseProcessing',
+    'paused pending phase problem processingPaused queued records',
+    'recordsEmpty recordsUnknown repository resume resumeMessage resumeProcessing resumeTitle',
+    'resumes revision running save saveFailed saving searchPlaceholder',
+    'sending sent session stateDir states status stop',
+    'stopMessage stopTitle tab total unknown unsaved updatedAt',
+    'waiting waitingForTickets workdir yes',
+  ].join(' ').split(' ')
+  assert.deepEqual(Object.keys(catalog), ['fr'])
+  assert.deepEqual(Object.keys(catalog.fr).sort(), expected)
+  assert.deepEqual(Object.keys(catalog.fr.states).sort(), 'assigned clean editing ended error failed gone open paused pending ready sending sent starting unknown waiting'.split(' '))
+  assert.equal(catalog.fr.tab, 'Salles')
   assert.deepEqual([catalog.fr.records, catalog.fr.outbox, catalog.fr.assignment, catalog.fr.revision],
     ['Liste des tickets', 'Boîte d’envoi', 'Attribution', 'Révision'])
   const modularCopy = new Function('MODULAR_VIEW_TEXT', extractFunction('modularCopy').replace(/\n    /g, '\n') + '; return modularCopy')(catalog)
   for (const locale of ['fr', 'fr-FR', 'fr_CA', 'FR', 'fr-CA']) {
     assert.equal(modularCopy(locale), catalog.fr, 'locale fr attendue : ' + locale)
   }
-  assert.equal(modularCopy('en'), catalog.en)
-  assert.equal(modularCopy('en-US'), catalog.en)
+  assert.equal(modularCopy('en'), catalog.fr)
+  assert.equal(modularCopy('en-US'), catalog.fr)
   assert.equal(modularCopy('zh'), catalog.fr)
   assert.equal(modularCopy('de'), catalog.fr, 'repli sur le français pour les autres langues')
 })

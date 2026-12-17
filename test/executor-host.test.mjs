@@ -22,6 +22,19 @@ function fixture() {
   return { calls, ctx }
 }
 
+test('La session dédiée masque le texte externe et sa ponctuation sans modifier la cible', async () => {
+  const { ctx, calls } = fixture()
+  const executor = createDshExecutor(ctx)
+  const ticket = { id: 'ticket:github:o/r#1' }
+  await executor.start({ ticket, assignment: { workdir: '/tmp/ticket-1' } })
+  const prompt = 'Objet ' + String.fromCodePoint(0x6f22, 0x5b57, 0xff01) + ' · Été'
+  await executor.prompt({ ticket, prompt, messageId: 'message:7' })
+  const [, message] = calls.at(-1)
+  assert.equal(message.id, 'message:7')
+  assert.equal(message.content[0].text, 'Objet [Texte externe masqué, voir la source] · Été')
+  assert.equal(calls.at(-2)[1], workerSessionId(ticket.id))
+})
+
 test('executor-host : crée une session worker indépendante et réutilise le preset standard', async () => {
   const { ctx, calls } = fixture()
   const executor = createDshExecutor(ctx)

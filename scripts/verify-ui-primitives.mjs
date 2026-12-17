@@ -47,7 +47,7 @@ window.__ModuleLoader__ = {
   create(options) {
     window.__capturedModules = options.staticModules;
     window.__captured = true;
-    throw new Error('intentional-capture-stop: staticModules captured; DSH application boot not started');
+    throw new Error('intentional-capture-stop: modules statiques capturés avant le démarrage de DSH');
   },
 };
 window.addEventListener('error', (event) => {
@@ -387,7 +387,7 @@ async function startServer(installed) {
       return
     }
     response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-    response.end('not found')
+    response.end('Ressource introuvable.')
   })
   await new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -497,7 +497,7 @@ try {
     && snap.tooltip.bubbleParent === 'BODY'
     && snap.tooltip.bubblePortal !== null
     && snap.tooltip.bubble.text.includes('Fermeture au défilement'), snap.tooltip)
-  observe('Tooltip hover DOM/computed style', { tooltip: snap.tooltip, active: snap.active })
+  observe('DOM et styles calculés de l’infobulle au survol', { tooltip: snap.tooltip, active: snap.active })
   await resetPointer()
   await waitTooltip(false)
   check('La sortie du pointeur ferme une infobulle non épinglée', !(await tooltipOpen()), await page.evaluate(() => window.__verify.snapshot().tooltip))

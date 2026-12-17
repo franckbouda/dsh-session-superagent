@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { repositoryRule, decideRepositoryEvent, repositoryBatch } from '../lib/repository-rules.js'
-import { collectRepositoryEvents, repositoryCorrelationKey } from '../lib/repository-events.js'
+import { collectRepositoryEvents, normalizeRepositoryHook, repositoryCorrelationKey } from '../lib/repository-events.js'
 
 process.env.DSH_SUPERAGENT_STATE = tempDir('surveillance-')
 process.env.DSH_SUPERAGENT_NO_POLL = '1'
@@ -18,6 +18,80 @@ mod.apply(ctx, brand)
 const invoke = async (name, args) => JSON.parse(await tools[name].execute({ ...args, format: 'json' }))
 const rule = repositoryRule({ preset: 'ci-incidents', delivery: 'notify' })
 const event = { id: '1', family: 'ci', type: 'pipeline', action: 'failed', branch: 'main' }
+
+const instant = n => new Date(Date.parse('2026-03-01T10:00:00Z') + n * 1000).toISOString()
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const target = { provider, host: provider + '.com', repo: 'demo/app', projectId: '23' }
+  const run = (id, status, branch = 'main', workflow = '7') => ({
+    id, updated_at: instant(id), sha: 'abc', head_sha: 'abc',
+    ...(gl ? { ref: branch, source: workflow, status } : { head_branch: branch, workflow_id: workflow, conclusion: status }),
+  })
+  const hook = row => normalizeRepositoryHook({ row, key: 'pipeline', target, receivedAt: instant(row.id),
+    incidents: {}, delivery: 'exécution-' + row.id })
+  const poll = async (journal, runs, hooks) => {
+    const request = async path => ({ status: 200, data: path.includes('/jobs?') ? gl ? [] : { jobs: [] }
+      : path.includes('/pipelines?') ? runs : path.includes('/actions/runs?') ? { workflow_runs: runs } : { id: 23 } })
+    const result = await collectRepositoryEvents({ ...target, request, families: ['ci'], state: journal.state, now: Date.parse(instant(20)) })
+    result.events.unshift(...hooks)
+    return JSON.parse(JSON.stringify(repositoryBatch(journal, result, rule, instant(20))))
+  }
+  test(provider + ' · l’incident et son retour au vert partagent une chronologie entre les deux sources', async () => {
+    const red = run(2, 'failed'), green = run(5, 'success')
+    const alternative = [run(3, 'success', 'dev'), run(4, 'success', 'main', '8')]
+    const baseline = await poll({}, [run(1, 'success')], [])
+    for (const [failure, recovery] of [
+      [[[], [hook(red)]], [[green], []]],
+      [[[red], []], [[], [hook(green)]]],
+      [[[red], []], [[green], [hook(green)]]],
+      [[[], []], [[red], [hook(green)]]],
+    ]) {
+      const failed = await poll(baseline, ...failure)
+      const unrelated = await poll(failed, alternative, [])
+      assert.equal(unrelated.pending.some(e => e.action === 'recovered'), false)
+      const repaired = await poll(unrelated, ...recovery)
+      const replay = await poll(repaired, [red, green], [hook(red), hook(green), hook(run(6, 'success'))])
+      assert.deepEqual(replay.pending.map(e => e.action), ['failed', 'recovered'])
+      assert.equal(replay.pending[0].incidentKey, replay.pending[1].incidentKey)
+    }
+    const stale = await poll(baseline, [green], [])
+    const older = await poll(stale, [], [hook(red)])
+    const final = await poll(older, [run(6, 'success')], [])
+    assert.equal(final.pending.some(e => e.action === 'recovered'), false)
+  })
+
+  test(provider + ' · un historique antérieur à la veille ne doit ni réveiller ni ouvrir un incident', async () => {
+    const red = run(2, 'failed')
+    const past = await poll({}, [red], [hook(red)])
+    assert.deepEqual(past.pending, [])
+    const current = await poll(past, [], [{ ...hook(run(3, 'success')), action: 'recovered' }])
+    assert.deepEqual(current.pending, [])
+    assert.deepEqual((await poll(current, [], [hook(run(4, 'failed'))])).pending.map(e => e.action), ['failed'])
+  })
+
+  test(provider + ' · un envoi enrichi par le relais complète les chemins sans double notification', () => {
+    const config = repositoryRule({ families: ['git'], paths: ['src/*'], excludeActors: ['robot'], delivery: 'notify' })
+    const payload = { ref: 'refs/heads/main', head: 'abc' }
+    const row = { id: '123', type: 'PushEvent', payload, created_at: instant(1) }
+    const enriched = normalizeRepositoryHook({ target, row, key: 'event', delivery: 'a', receivedAt: instant(2), paths: ['src/test.js'] })
+    const partial = { ...enriched, source: 'event', id: 'api', paths: undefined }
+    const add = (journal, events, r = config) => JSON.parse(JSON.stringify(repositoryBatch(journal, { events, coverage: {} }, r, instant(2))))
+    for (const [first, second] of [[partial, enriched], [enriched, partial]]) {
+      const before = add({}, [first])
+      assert.equal(before.pending.length, first === partial ? 0 : 1)
+      const saved = add(before, [second, first, { ...enriched, id: 'copie' }])
+      assert.equal(saved.pending.length, 1)
+      assert.equal(saved.decisions.length, 1)
+      assert.equal(saved.decisions[0].matched, true)
+      assert.equal(add(saved, [first, second]).pending.length, 1)
+    }
+    for (const change of [{ actor: 'robot' }, { paths: ['docs/a'] }]) {
+      assert.deepEqual(add(add({}, [partial]), [{ ...enriched, ...change }]).pending, [])
+      assert.deepEqual(add(add({}, [{ ...partial, ...change }]), [enriched]).pending, [])
+    }
+    assert.deepEqual(add(add({}, [partial]), [enriched], repositoryRule({ families: ['git'], delivery: 'notify' })).pending, [])
+  })
+}
 
 test('Simulation, cumul et exclusions prioritaires, aucun élargissement silencieux', () => {
   const r = repositoryRule({ families: ['ci'], branches: ['ma*'], paths: ['src/*'], labels: ['correctif'], excludeActors: ['robot'] })
@@ -184,6 +258,33 @@ test('Reprise discrète, choix conservé pendant les pages suivantes sans perdre
   const later = batch(saved, [{ ...first, id: 'b' }, { ...event, id: 'c', at: quietBefore }, { ...event, id: 'd' }])
   assert.deepEqual(later.pending.map(row => row.id), ['envoyable', 'c', 'd'])
   assert.equal(batch({}, [first]).pending[0].id, 'a')
+})
+
+test('Un relais ancien qui renvoie toutes ses pages ne peut alerter sur une livraison antérieure à la veille', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('depart-relais-')
+  messages.length = 0
+  const target = { provider: 'github', host: 'github.com', repo: 'demo/app', projectId: '23' }
+  const created = await invoke('watch_start', { repo: 'github:demo/app', repositoryRule: rule })
+  const live = () => readState().watchers[created.id]
+  const start = live().createdAt
+  const dates = [-100, -1, 0, 100].map(offset => new Date(Date.parse(start) + offset).toISOString())
+  const read = async () => pollRepository(ctx, live(), 60000, brand, {
+    request: async path => ({ status: 200, data: path === 'repos/demo/app' ? { id: 23 } : { workflow_runs: [] } }),
+    relay: { endpoint: 'https://relais.example.test', token: 'lecture-fictive' },
+    fetchImpl: async url => {
+      const { searchParams } = new URL(url)
+      const after = Number(searchParams.get('after'))
+      assert.equal(searchParams.get('since'), after === 0 ? start : null)
+      const events = dates.slice(after, after + 1).map(receivedAt => ({ ...target, ...event, source: 'webhook',
+        receivedAt, at: receivedAt, id: 'livraison-' + after, correlationKey: 'essai-' + after }))
+      return Response.json({ schemaVersion: 1, target, events, after: after + events.length, hasMore: after + events.length < dates.length })
+    },
+  })
+  for (const [i, expected] of [0, 0, 1, 2, 2].entries()) {
+    await read()
+    assert.equal(live().repositoryJournal.hookAfter, Math.min(i + 1, dates.length))
+    assert.equal(messages.length, expected)
+  }
 })
 
 test('Une réédition qui rétablit le texte antérieur reste visible une seule fois par version sur les deux forges', () => {

@@ -182,6 +182,34 @@ test('Le relais signale une lacune de rétention sans faire avancer le lecteur',
   assert.equal((await collectRepositoryHooks({ ...client, after: 1 })).events.length, 2)
 })
 
+test('Le démarrage du relais ignore l’historique avant la création et garde les pages plus récentes', async () => {
+  let time = now
+  const { relay, client } = setup(github, { maxEvents: 28, now: () => time })
+  for (let id = 1; id <= 31; id++) {
+    time = now + id * 1000
+    assert.equal(send(relay, githubPayload(id), 'livraison-' + id).status, 202)
+  }
+  const since = new Date(now + 6000).toISOString()
+  const result = await collectRepositoryHooks({ ...client, since })
+  assert.equal(result.ok, true)
+  assert.equal(result.hasMore, true)
+  assert.equal(result.after, 30)
+  assert.equal(result.events[0].resourceId, '6')
+  const last = await collectRepositoryHooks({ ...client, since, after: result.after })
+  assert.equal(last.after, 31)
+  assert.equal(last.hasMore, false)
+  assert.deepEqual(last.events.map(e => e.resourceId), ['31'])
+  const old = await collectRepositoryHooks({ ...client, since: new Date(now + 1000).toISOString() })
+  assert.equal(old.after, 0)
+  assert.match(old.error, /rétention/)
+  const recent = await collectRepositoryHooks({ ...client, since: new Date(time + 1000).toISOString() })
+  assert.equal(recent.after, 31)
+  assert.deepEqual(recent.events, [])
+  const wrongStart = async () => Response.json({ schemaVersion: 1, target: github, events: [], since: 'incorrect', from: 30, after: 30 })
+  assert.equal((await collectRepositoryHooks({ ...client, since, fetchImpl: wrongStart })).ok, false)
+  assert.equal((await collectRepositoryHooks({ ...client, after: 2, fetchImpl: wrongStart })).ok, false)
+})
+
 test('Un relais non sécurisé ou un lot d’une autre cible ne peut valider la position', async () => {
   const { client } = setup()
   let calls = 0

@@ -605,7 +605,7 @@ test('/state avec ETag : redemander le même contenu renvoie 304 (le polling du 
 
 test('/state avec sessionUsage (combien de fois utilisé dans l’heure, quelle limite, combien de veilles bloquées par la limite)', async () => {
   await call('POST', '/session-superagent/watch', { repo: 'o/usage', sessionId: 'session-usage', intervalSec: 60 })
-  const res = await call('GET', '/session-superagent/state')
+  const res = await call('GET', '/session-superagent/state?sessionId=session-usage')
   const body = JSON.parse(res.body)
   assert.ok(body.sessionUsage, 'sessionUsage doit exister')
   assert.equal(typeof body.sessionUsage.used, 'number')
@@ -680,7 +680,7 @@ test('/state?sessionId renvoie le goal/title/usage de la session courante ; sans
   const anonymous = await getState('/session-superagent/state')
   assert.equal(anonymous.sessionGoal, null, 'sans sessionId, le goal d’une autre session ne doit pas servir de substitut')
   assert.equal(anonymous.sessionTitle, null)
-  assert.equal(anonymous.sessionUsage.used, 0)
+  assert.equal(anonymous.sessionUsage, null, 'la vue globale ne reprend pas le plafond du premier suivi')
 })
 
 async function createSessionScopeFixture(label) {

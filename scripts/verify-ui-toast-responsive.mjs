@@ -49,7 +49,7 @@ window.__ModuleLoader__ = {
   create(options) {
     window.__capturedModules = options.staticModules;
     window.__captured = true;
-    throw new Error('intentional-capture-stop: staticModules captured; DSH application boot not started');
+    throw new Error('intentional-capture-stop: modules statiques capturés avant le démarrage de DSH');
   },
 };
 window.addEventListener('error', (event) => {
@@ -522,7 +522,7 @@ async function startServer(installed) {
       return
     }
     response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-    response.end('not found')
+    response.end('Ressource introuvable.')
   })
   await new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -932,7 +932,7 @@ try {
     )), { width, height }, { timeout: 2500 }).then(() => true).catch(() => false)
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await page.waitForTimeout(80)
-    observe('viewport settled', {
+    observe('Dimensions stabilisées de la zone d’affichage', {
       requested: { width, height },
       resizeObserved,
       events: await page.evaluate(() => window.__resizeEvents.slice()),

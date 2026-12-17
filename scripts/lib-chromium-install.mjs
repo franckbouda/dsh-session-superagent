@@ -1,4 +1,4 @@
-// Read-only installation selection shared by both Chromium harnesses.
+// Les bancs Chromium repèrent l’installation de DSH en lecture seule.
 import { readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
@@ -57,7 +57,7 @@ export function resolveChromiumInstall(env = process.env) {
   }
   const roots = new Set()
   for (const parent of new Set(parents)) {
-    try { for (const name of readdirSync(parent)) roots.add(join(parent, name)) } catch { /* inaccessible scan directory */ }
+    try { for (const name of readdirSync(parent)) roots.add(join(parent, name)) } catch { /* Répertoire inaccessible, poursuivre la recherche. */ }
   }
   const candidates = [...roots].map(candidate).filter(Boolean).sort((a, b) => b.mtimeMs - a.mtimeMs)
   if (candidates.length === 0) {

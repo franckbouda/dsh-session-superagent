@@ -81,6 +81,10 @@ Après la première passe, une lecture supplémentaire des éléments récents e
 
 Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
 
+Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
+
+Un échec de pipeline signalé par le relais et une réussite relevée par sondage peuvent former le même incident, et inversement. Le journal rapproche la forge, l’instance, le projet, la référence native et le processus de CI. Il traite les pipelines datés du lot dans l’ordre chronologique. Une réussite sur une autre branche ou pour un autre processus ne clôt pas l’incident. Si les deux sources ne fournissent pas les mêmes identifiants, le rapprochement reste incertain.
+
 Sur GitLab, un pipeline de demande de fusion peut utiliser une référence telle que `refs/merge-requests/12/head`. Le filtre accepte également le nom de la branche source lorsque la demande, le projet et le commit concordent. La référence native reste la clé de l’incident. En l’absence de preuve, par exemple pour une branche externe ou en cas de quota insuffisant, seule la référence native est utilisée. Une branche de même nom sur un autre projet ne suffit pas.
 
 Pendant l’initialisation, les lectures de tête alternent avec la suite de l’historique. Une panne persistante de la deuxième page ne bloque donc pas toutes les nouvelles entrées. Les détails d’une contribution ou d’un pipeline modifié sont prioritaires, en alternance avec les listes les plus anciennes. Un détail non daté peut laisser une lacune de couverture au premier passage. La collecte le signale.
@@ -104,6 +108,8 @@ Pour une [tâche GitLab](https://docs.gitlab.com/user/project/integrations/webho
 ## Configurer le relais facultatif
 
 Prévoir un processus autonome par cible sur un hôte disponible pendant le sommeil du Mac. Le [programme](../scripts/webhooks.mjs) écoute exclusivement sur `127.0.0.1`. Une passerelle HTTPS administrée par l’opérateur peut relayer les deux chemins ci-dessous. Conserver l’interface et les routes de DSH à l’écart. Ne pas enregistrer les corps ou en-têtes d’authentification dans les journaux de la passerelle.
+
+La première lecture envoie `after=0` et la date de création de la veille dans `since`. Les livraisons reçues par le relais avant cette date restent silencieuses. La réponse rappelle `since`, la position de départ `from` et la position suivante `after`. Pour un relais plus ancien, le plugin vérifie lui-même les dates de réception de chaque page. Synchroniser les horloges du Mac et du relais. Une fois la lecture engagée, seule la position enregistrée sert à reprendre le flux. Si la rétention ne permet plus de prouver que le début est couvert, la lecture signale une lacune.
 
 | Variable du processus | Valeur |
 |---|---|

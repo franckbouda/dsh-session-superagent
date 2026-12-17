@@ -240,7 +240,7 @@ export async function ghApiResponse(path, options = {}) {
     return {
       ok: false,
       status,
-      text: async () => JSON.stringify({ message: detail || 'gh api failed' }),
+      text: async () => JSON.stringify({ message: detail || 'Échec de la commande gh api.' }),
     }
   }
 }

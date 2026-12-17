@@ -2385,6 +2385,12 @@ test('Un onglet cliqué amène à l’onglet (T38 M6 : avec onChange vidé en fo
   const calls = stateCalls()
   assert.equal(calls.length, 1, 'Le clic sur l’onglet doit déclencher un setter une fois')
   assert.ok(['queue', 'judge', 'trace', 'trigger', 'settings'].includes(calls[0].next), 'Le nom d’onglet doit être écrit, obtenu ' + JSON.stringify(calls[0].next))
+  const queue = deskQueue(snap, null, {}, 'overview')
+  queue[7] = { id: 'ancien', text: 'Conflit en cours', tone: 'error' }
+  const withToast = walk(render(desk, queue))
+  resetStateCalls()
+  withToast.find(n => n.type === 'button' && (n.props.children || []).join('') === 'Décisions').props.onClick()
+  assert.deepEqual(stateCalls().map(({ index, next }) => [index, next]), [[7, null], [1, 'judge']])
 })
 
 test('La couche se positionne selon l’anchor et reste clampée aux bords de la fenêtre (T38 : ces 5 if n’avaient jamais tourné, anchor étant toujours null)', async () => {

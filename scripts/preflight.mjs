@@ -77,17 +77,15 @@ export function summarizeProfileCheck(out) {
 
 if (IS_MAIN) {
 
-// CI : un crash de preflight (plutôt qu'un contrôle en échec) doit aussi devenir
-// une annotation lisible — sinon les logs bruts (séquences d'échappement de
-// terminal) sont le seul indice et les outils de lecture les refusent. Sans ce
-// handler Node sort aussi 1 sur une exception non attrapée — même sémantique,
-// plus la visibilité.
+// En CI, signaler aussi les exceptions qui interrompent le contrôle préalable.
+// Les outils de lecture peuvent refuser les séquences d’échappement du terminal.
+// L’annotation conserve un extrait lisible et le processus garde le code de sortie 1.
 process.on('uncaughtException', (error) => {
   if (process.env.GITHUB_ACTIONS === 'true') {
     const stack = String((error && error.stack) || error)
       .split(String.fromCharCode(10)).slice(0, 6).join(' | ')
       .replace(/%/g, '%25').slice(0, 400)
-    console.log('::error title=preflight crash::' + stack)
+    console.log('::error title=preflight interrompu par une exception::' + stack)
   }
   console.error(error)
   process.exit(1)

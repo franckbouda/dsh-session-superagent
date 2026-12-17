@@ -73,7 +73,7 @@ window.__ModuleLoader__ = {
   create(options) {
     window.__capturedModules = options.staticModules;
     window.__captured = true;
-    throw new Error('intentional-capture-stop: staticModules captured; DSH application boot not started');
+    throw new Error('intentional-capture-stop: modules statiques capturés avant le démarrage de DSH');
   },
   load(options) {
     window.__clientFactory = options.factory;
@@ -271,7 +271,7 @@ async function startServer(installed, clientSource, fixture) {
         })
         return response.end(asset.body)
       }
-      return json(response, 404, { error: 'not found', path: url.pathname })
+      return json(response, 404, { error: 'Ressource introuvable.', path: url.pathname })
     } catch (error) {
       return json(response, 500, { error: String(error && error.message || error) })
     }
