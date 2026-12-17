@@ -8,6 +8,8 @@ Ouvrez d’abord `$DSH_HOME/DSH-UI-official.md` et les ressources `$DSH_HOME/dsh
 
 ### Formulaire de surveillance, DSH 0.3.0-rc.3
 
+Dans les bannières d’erreur et le pied du formulaire, les alias DSH `label-primary` et `state-error-primary` servent respectivement au texte et au liseré. Dans le thème clair, le rouge appliqué au texte descendait sous le rapport de contraste de 4,5 pour 1. Le formulaire porte un nom accessible. Après une modification concurrente, seule la barre d’enregistrement annonce le conflit, à côté de la commande de reprise.
+
 La 1.0.4 reprend les champs, sélecteurs, pastilles et fenêtres de confirmation de DSH. La pastille d’un dépôt dont tous les suivis sont suspendus utilise l’état neutre `idle`. Le conflit de modification propose de recharger les données, puis rend le focus au modèle. Dans `.dt-form`, le titre `.dt-section-name` accepte les retours à la ligne. Le titre de la fréquence dépassait la largeur du formulaire à 314 px. Vérifier ce cas dans les deux thèmes, au zoom normal et à 200 %, ainsi que la lecture avec VoiceOver.
 
 ## 1. Couleurs et variables du thème

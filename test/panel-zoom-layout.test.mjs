@@ -2,11 +2,27 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { loadClient } from './fixtures/panel-harness.mjs'
 
-test('À 200 % dans une fenêtre de 314 à 480 px, les titres et commandes du panneau global peuvent se replier', () => {
+function injectedStyles() {
   let css = ''
   loadClient({ document: { head: { appendChild(style) {
     if (style.id === 'dsh-zhuli-ported-css') css = style.textContent
   } } } })
+  return css
+}
+
+test('Les alertes de formulaire et les bannières conservent le contraste du texte principal de DSH', () => {
+  const css = injectedStyles()
+  // Le paragraphe d'erreur imbriqué dans une bannière a sa propre couleur dans la feuille native.
+  for (const selector of ['.dt-page .dt-error', '.dt-page .dt-banner.dt-danger']) {
+    const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, list]) => list.includes(selector))
+    assert.ok(rule, selector)
+    assert.match(rule[2], /\bcolor:\s*var\(--dsw-alias-label-primary\);/)
+  }
+  assert.match(css, /\.dt-page \.dt-savebar \.dt-error[^{}]*\{[^}]*border-inline-start:[^;]+var\(--dsw-alias-state-error-primary\)/)
+})
+
+test('À 200 % dans une fenêtre de 314 à 480 px, les titres et commandes du panneau global peuvent se replier', () => {
+  const css = injectedStyles()
 
   // Le champ natif avait un minimum de 160 px et le titre de Décisions restait sur 278 px.
   const narrow = css.match(/@container\s*\(max-width:\s*256px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/)?.[1]

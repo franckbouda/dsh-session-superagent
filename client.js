@@ -960,6 +960,14 @@ window.__ModuleLoader__.load({
     const DOCK_CSS = `
 /* Le sélecteur conserve un contraste minimal de 3:1 avec les couleurs de DSH. */
 .dt-page .dt-select { border-color: var(--dsw-alias-label-tertiary); }
+/* Le rouge de DSH seul passe sous 4,5:1 sur fond clair. */
+.dt-page .dt-error, .dt-page .dt-banner.dt-danger {
+  color: var(--dsw-alias-label-primary);
+}
+.dt-page .dt-savebar .dt-error, .dt-page .dt-banner.dt-danger {
+  border-inline-start: 3px solid var(--dsw-alias-state-error-primary);
+  padding-inline-start: 8px;
+}
 /* Laisser la barre native macOS hors de la zone défilante, même après un défilement. */
 [data-platform='darwin'] .dt-page[data-scope='global'] {
   margin-top: var(--dsh-frame-top-clearance, 0px);
@@ -2114,6 +2122,8 @@ window.__ModuleLoader__.load({
       const submitFromClick = (event) => submit(event)
       return h('form', {
         id: idPrefix, ref: formRef, className: 'dt-form dt-card', 'data-mode': mode, onSubmit: submit,
+        'aria-label': mode === 'create' ? 'Créer une surveillance'
+          : 'Modifier la surveillance' + (repositoryTarget?.label ? ' · ' + repositoryTarget.label : ''),
         onFocusCapture: () => { formFocusedRef.current = true },
         onBlurCapture: (event) => {
           const next = event.relatedTarget
@@ -2141,7 +2151,7 @@ window.__ModuleLoader__.load({
           recovery: error?.code === 'watcher_changed' && onReload ? h(ConfirmButton, {
             label: 'Actualiser la règle', variant: 'outline', size: 'sm', danger: false,
             confirmLabel: 'Charger la dernière version', title: 'Remplacer votre saisie ?',
-            message: (repositoryTarget?.label ? repositoryTarget.label + '\n' : '') +
+            message: (repositoryTarget?.label ? repositoryTarget.label + '.\n' : '') +
               'Les modifications non enregistrées de ce formulaire seront remplacées par les réglages actuels du serveur.',
             disabled: disabled || busy, preventDismissOnBusy: true, busyLabel: 'Actualisation…',
             busyHint: 'Lecture de la dernière règle enregistrée.', error: error.reloadError,
@@ -4685,8 +4695,13 @@ window.__ModuleLoader__.load({
           return true
         } catch (error) {
           const text = String((error && error.message) || error)
-          setNotice({ ok: false, text })
-          notify(text, 'error')
+          // Le formulaire annonce déjà le conflit à côté de la commande de reprise.
+          if (options.rethrow && error?.code === 'watcher_changed') {
+            clearToast()
+          } else {
+            setNotice({ ok: false, text })
+            notify(text, 'error')
+          }
           try { await load() } catch {   }
           if (options.rethrow) throw error
           return false
