@@ -84,6 +84,16 @@ test('GitHub authentifie le corps brut, persiste avant réponse, reprend sans do
   assert.deepEqual((await collectRepositoryHooks({ ...client, after: 2 })).events, [])
 })
 
+test('Un commentaire édité sans date de modification ne prend pas sa date de création pour celle de l’édition', async () => {
+  const { relay, client } = setup()
+  const payload = { repository: githubPayload().repository, action: 'edited', issue: { number: 7 },
+    comment: { id: 17, body: 'Révision', created_at: '2026-01-02T00:00:00Z' } }
+  assert.equal(send(relay, payload, 'modification-17', { 'x-github-event': 'issue_comment' }).status, 202)
+  const batch = await collectRepositoryHooks(client)
+  assert.equal(batch.events[0].action, 'edited')
+  assert.equal(batch.events[0].commentAt, '')
+})
+
 test('Un échec de signature, de cible ou de jeton ne donne aucun accès', async () => {
   const { relay, client } = setup()
   assert.equal(send(relay, githubPayload(), 'test', { 'x-hub-signature-256': 'sha256=1234' }).status, 401)

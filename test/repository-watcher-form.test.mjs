@@ -71,7 +71,7 @@ test('Surveillance complète du dépôt · le modèle par défaut journalise et 
   await ui.save()
   assert.equal(ui.posts.length, 1)
   const { repositoryRule: rule, ...body } = ui.posts[0]
-  assert.deepEqual(body, { repo: 'organisation/demo', sessionId: 's1', watchKind: 'repository', intervalSec: 60, activeHours: '08:00-17:00' })
+  assert.deepEqual(body, { repo: 'organisation/demo', sessionId: 's1', watchKind: 'repository', createOnly: true, intervalSec: 60, activeHours: '08:00-17:00' })
   assert.deepEqual(repositoryRule(rule), repositoryRule({ preset: 'all' }))
 })
 
@@ -147,6 +147,22 @@ test('Édition GitLab · préserver la cible, la date de création, les exclusio
     id: entry.id, createdAt: entry.createdAt, watchKind: 'repository', sessionId: 's1',
     repo: 'gitlab:' + repo, repositoryRule: { ...rule, delivery: 'notify' },
   }])
+})
+
+test('La duplication ouvre une création sans dépôt, session ni écriture. La reprise discrète vise une seule génération', async () => {
+  const entry = watcher('groupe/projet', { id: 'repo:groupe/projet#s1', kind: 'repository',
+    sessionId: 's1', repositoryRule: repositoryRule({ preset: 'ci-incidents', delivery: 'notify' }),
+    enabled: false, createdAt: '2026-01-02T00:00:00Z' })
+  const ui = panel({ entry })
+  await ui.interact(() => ui.button('Dupliquer la règle').props.onClick())
+  const copy = ui.client.stateCalls().find(c => c.index === 3)?.next
+  assert.equal(copy.repo, '')
+  assert.ok(!copy.createSessionId && !copy.id)
+  assert.deepEqual(JSON.parse(JSON.stringify(copy.repositoryRule)), entry.repositoryRule)
+  assert.equal(ui.posts.length, 0)
+  const second = panel({ entry })
+  await second.interact(() => second.button('Reprise discrète').props.onClick())
+  assert.deepEqual(second.posts, [{ action: 'resume', id: entry.id, createdAt: entry.createdAt, catchUp: 'journal', sessionId: 's1' }])
 })
 
 test('Le résumé quotidien conserve son heure et son fuseau lors de la simulation et de la sauvegarde', async () => {

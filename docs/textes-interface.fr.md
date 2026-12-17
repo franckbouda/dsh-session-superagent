@@ -49,7 +49,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Vérifier maintenant
 - Suspendre
 - Supprimer
-- Maintenance des composants · acme/wid · toutes les 30 s · dernière vérification : 68 h plus tôt
+- Maintenance des composants · acme/widgets · toutes les 30 s · dernière vérification : 68 h plus tôt
 - Réveil : 47 h plus tôt
 - Requête API GitHub : EOF
 - Par dépôt

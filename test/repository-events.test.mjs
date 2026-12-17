@@ -140,6 +140,88 @@ test('Un échec de transport, une réponse mal formée ou un état futur ne vali
 
 const instant = n => new Date(Date.UTC(2026, 2, 1, 0, 0, n)).toISOString()
 const ticket = id => ({ id, iid: id, number: id, title: 'Ticket ' + id, created_at: instant(id), updated_at: instant(id) })
+
+function delayedGitlabJobs() {
+  const pipelines = Array.from({ length: 6 }, (_, index) => ({
+    id: 6 - index, ref: 'main', source: 'push', status: 'running', updated_at: instant(6 - index),
+  }))
+  const h = harness('gitlab', REPOSITORY_EVENT_FAMILIES, {
+    '/pipelines': pipelines, '/issues': [ticket(1)], '/merge_requests': [ticket(1)],
+    '/merge_requests/1/approvals': { approved_by: [] },
+  })
+  for (const { id } of pipelines) {
+    h.replies.set('/pipelines/' + id + '/jobs', [{ id: id * 100 + 1, status: 'running', started_at: instant(7) }])
+  }
+  return { ...h, pipelines, turn: index => h.poll({ now: Date.parse(instant(index * 10)) }) }
+}
+
+test('GitLab lit les six listes de tâches à tour de rôle et retient les changements datés même sans modification du pipeline', async () => {
+  const h = delayedGitlabJobs()
+  const reads = [], events = []
+  for (let turn = 1; turn <= 13; turn++) {
+    if (turn === 2) h.replies.set('/pipelines/6/jobs', [
+      { id: 601, status: 'failed', created_at: instant(5), finished_at: instant(15) },
+      { id: 602, status: 'pending', created_at: instant(16) },
+    ])
+    const result = await h.turn(turn)
+    assert.ok(result.requests <= 12)
+    reads.push(...h.calls.map(path => path.match(/pipelines\/(\d+)\/jobs/)?.[1]).filter(Boolean))
+    events.push(...result.events)
+    assert.equal(result.coverage.ci.status, 'partial')
+    assert.ok(result.coverage.ci.reason.startsWith(result.state.queues.job.length + ' listes de tâches en attente'))
+    if (turn === 1) assert.match(result.coverage.ci.reason, /5 pour l’initialisation/)
+    if (turn === 8) assert.equal(result.coverage.ci.reason, '5 listes de tâches en attente')
+    if (turn >= 6) assert.doesNotMatch(result.coverage.ci.reason, /initialisation/)
+  }
+  assert.equal(reads.join(''), '123456123456')
+  assert.deepEqual(events.map(e => [e.resourceId, e.action, e.at]), [
+    ['601', 'failed', instant(15)], ['602', 'pending', instant(16)],
+  ])
+})
+
+test('GitLab ne rejoue pas les autres tâches du pipeline modifié avant la première lecture', async () => {
+  const h = delayedGitlabJobs()
+  assert.deepEqual((await h.turn(1)).events, [])
+  Object.assign(h.pipelines[0], { status: 'failed', updated_at: instant(15) })
+  h.replies.set('/pipelines/6/jobs', [
+    { id: 601, status: 'failed', finished_at: instant(14) },
+    { id: 602, status: 'success', finished_at: instant(8) },
+  ])
+  const events = []
+  for (let i = 2; i <= 13; i++) events.push(...(await h.turn(i)).events)
+  assert.deepEqual(events.map(e => [e.type, e.resourceId, e.action]), [
+    ['pipeline', '6', 'failed'], ['job', '601', 'failed'],
+  ])
+})
+
+test('GitHub tient compte de la date de fin de la tâche lors de la reprise du premier relevé', async () => {
+  const h = harness('github', ['ci'], { '/actions/runs': { workflow_runs: [
+    { id: 2, status: 'in_progress', head_branch: 'main' }, { id: 1, status: 'in_progress', head_branch: 'main' },
+  ] } })
+  assert.deepEqual((await h.poll({ maxRequests: 3, now: Date.parse(instant(10)) })).events, [])
+  h.replies.set('/actions/runs/2/jobs', { jobs: [
+    { id: 201, status: 'completed', conclusion: 'failure', created_at: instant(3), completed_at: instant(14) },
+    { id: 202, status: 'completed', conclusion: 'success', completed_at: instant(9) },
+  ] })
+  const fresh = await h.poll({ now: Date.parse(instant(20)) })
+  assert.deepEqual(fresh.events.map(e => [e.resourceId, e.action, e.at]), [['201', 'failed', instant(14)]])
+  assert.equal(fresh.coverage.ci.status, 'active')
+  assert.deepEqual((await h.poll({ now: Date.parse(instant(30)) })).events, [])
+})
+
+test('Une tâche dont la fin reste indatable pendant la reprise ne produit pas de fausse alerte', async () => {
+  const h = harness('gitlab', ['ci'], { '/pipelines': [{ id: 1, status: 'running' }] })
+  await h.poll({ maxRequests: 3, now: Date.parse(instant(10)) })
+  h.replies.set('/pipelines/1/jobs', [{ id: 101, status: 'failed', created_at: instant(2) }])
+  const result = await h.poll({ now: Date.parse(instant(20)) })
+  assert.deepEqual(result.events, [])
+  assert.equal(result.state.queues.job.length, 0)
+  assert.equal(result.coverage.ci.status, 'partial')
+  assert.match(result.coverage.ci.reason, /dater/)
+  h.replies.set('/pipelines/1/jobs', [{ id: 101, status: 'success', created_at: instant(2), finished_at: instant(28) }])
+  assert.deepEqual((await h.poll({ now: Date.parse(instant(30)) })).events.map(e => e.action), ['success'])
+})
+
 const listing = (rows, gl = false) => page => {
   const offset = (page - 1) * 100
   const headers = offset + 100 >= rows.length ? {} : gl
@@ -203,6 +285,7 @@ test('GitHub traite immédiatement la création puis l’édition d’un comment
   notes[0] = { ...notes[0], body: 'Corrigé', updated_at: instant(722) }
   const edited = await poll(724)
   assert.deepEqual(edited.events.map(e => e.action), ['edited', 'edited'])
+  assert.deepEqual(edited.events.map(e => e.commentAt), [instant(722), instant(722)])
   assert.deepEqual((await poll(736)).events, [])
   // En cas d’égalité à la frontière, la page suivante doit encore être lue.
   const burst = Array.from({ length: 121 }, (_, i) => ({ ...ticket(900 - i),

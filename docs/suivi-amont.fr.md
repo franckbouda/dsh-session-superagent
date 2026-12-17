@@ -26,6 +26,12 @@ Le code de sortie vaut zéro pour `changes` et `unchanged`. Un échec de collect
 
 Le premier examen couvre les 16 commits depuis `4dbfba7` jusqu’à [la 2.0.127](https://github.com/MYCF711/dsh-session-superagent/commit/e6e2b1b0fb84463c21cc93ced3804ed4ccd0d352). La correction de lecture des chemins figure dans la [PR nº 211](https://github.com/MYCF711/dsh-session-superagent/pull/211), la nº 212 prépare la publication. La [PR nº 205 du fork](https://github.com/franckbouda/dsh-session-superagent/pull/205) couvre déjà les hôtes GitLab personnalisés. Vérifier les différences de traitement des tickets et demandes de fusion avant toute adaptation de la nº 218.
 
+## Adaptations dans la version locale 1.0.1
+
+Les contributions nº 207, 215, 225 et 227 ont été adaptées ensemble. Le service de persistance du profil DSH donne la présence d’une session. Le repli par fichiers distingue un journal exploitable d’un dossier vide ou d’un simple verrou. Une base SQLite commune ne prouve pas l’existence de la session. La reprise attend une notification à livrer. Une veille en observation ne recharge aucun agent. Voir les [tests du stockage](../test/session-on-disk.test.mjs) et les [tests de reprise](../test/session-on-disk-recovery.test.mjs).
+
+La contribution nº 221 a été adaptée pour que le tableau réserve les conseils de connexion GitHub aux veilles concernées. L’état de la commande locale et l’accès authentifié du compte sont vérifiés séparément. Les décisions initiales du registre restent consultables. La reprise de code ne prouve ni la qualification des comptes réels ni la publication.
+
 ## Reproduire et contrôler
 
 Depuis un clone de maintenance complet, lancer le [script](../scripts/sync-upstream.mjs) pour collecter les objets Git dans ce clone. La récupération actualise `FETCH_HEAD`. Pour comparer une copie locale de l’amont, préciser `--upstream` et indiquer explicitement le registre. Sans registre avec une source locale, la base est le dernier ancêtre commun.

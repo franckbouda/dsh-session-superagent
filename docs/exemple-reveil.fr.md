@@ -55,7 +55,7 @@ Badges : aucun
 · Panneau (notfound)
     HTTP 404: Not Found
 · Conseil
-    (HTTP 404. Vérifiez owner/name et les droits du jeton.)
+    (Vérifiez le chemin du dépôt et les droits du compte.)
 
 · Session occupée, réveil différé
     Session occupée (running). Le réveil est différé.

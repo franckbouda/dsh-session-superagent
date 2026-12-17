@@ -33,62 +33,62 @@ function makeCtx({ self = 'session-self', live = ['session-self'] } = {}) {
   }
 }
 
-test('Sans targetSessionId : la cible est l’appelant lui-même, routed=false', () => {
-  const r = __test.resolveSessionTarget(makeCtx(), {})
+test('Sans targetSessionId : la cible est l’appelant lui-même, routed=false', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx(), {})
   assert.equal(r.error, undefined)
   assert.equal(r.target, 'session-self')
   assert.equal(r.owner, 'session-self')
   assert.equal(r.routed, false, 'le chemin sans configuration ne doit jamais être marqué « délégué »')
 })
 
-test('Avec son propre id : équivalent à ne rien passer (l’écrire explicitement ne doit pas le rendre routed)', () => {
-  const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-self' })
+test('Avec son propre id : équivalent à ne rien passer (l’écrire explicitement ne doit pas le rendre routed)', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-self' })
   assert.equal(r.routed, false)
   assert.equal(r.target, 'session-self')
 })
 
-test('Avec une autre session vivante : la cible la désigne, le owner reste l’appelant', () => {
-  const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: 'session-other' })
+test('Avec une autre session vivante : la cible la désigne, le owner reste l’appelant', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: 'session-other' })
   assert.equal(r.error, undefined)
   assert.equal(r.target, 'session-other')
   assert.equal(r.owner, 'session-self', 'le créateur de la veille doit rester, sinon elle sera impossible à arrêter après création')
   assert.equal(r.routed, true)
 })
 
-test('La cible n’est pas dans l’hôte : refus, aucune cible exploitable en retour', () => {
-  const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-gone' })
+test('La cible n’est pas dans l’hôte : refus, aucune cible exploitable en retour', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-gone' })
   assert.ok(r.error, 'une erreur doit être renvoyée')
   assert.match(r.error, /absente de l’hôte/)
   assert.equal(r.target, undefined, 'ne pas retomber sur l’appelant lui-même — cela enverrait la tâche à la mauvaise personne')
 })
 
-test('Les sous-sessions worker- sont refusées (elles entrent en concurrence avec executor/assignment sur la même session)', () => {
-  const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'worker-abc'] }), { targetSessionId: 'worker-abc' })
+test('Les sous-sessions worker- sont refusées (elles entrent en concurrence avec executor/assignment sur la même session)', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'worker-abc'] }), { targetSessionId: 'worker-abc' })
   assert.ok(r.error)
   assert.match(r.error, /worker-/)
 })
 
-test('Le préfixe worker- est refusé quelle que soit la casse (le critère de refus ne doit pas dépendre de la casse)', () => {
+test('Le préfixe worker- est refusé quelle que soit la casse (le critère de refus ne doit pas dépendre de la casse)', async () => {
   for (const id of ['worker-abc', 'WORKER-abc', 'Worker-abc']) {
-    const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', id] }), { targetSessionId: id })
+    const r = await __test.resolveSessionTarget(makeCtx({ live: ['session-self', id] }), { targetSessionId: id })
     assert.ok(r.error, id + ' doit être refusé')
     assert.match(r.error, /worker-/i)
   }
 })
 
-test('Un targetSessionId trop long est refusé (éviter de gonfler le fichier d’état)', () => {
-  const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'x'.repeat(201) })
+test('Un targetSessionId trop long est refusé (éviter de gonfler le fichier d’état)', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'x'.repeat(201) })
   assert.ok(r.error)
   assert.match(r.error, /200 caractères/)
 })
 
-test('Refus quand aucune session active (l’outil ne peut être appelé que depuis un tour de session)', () => {
-  const r = __test.resolveSessionTarget(makeCtx({ self: null }), {})
+test('Refus quand aucune session active (l’outil ne peut être appelé que depuis un tour de session)', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx({ self: null }), {})
   assert.ok(r.error)
 })
 
-test('Les espaces autour sont coupés : le modèle entoure souvent l’id d’espaces', () => {
-  const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: '  session-other  ' })
+test('Les espaces autour sont coupés : le modèle entoure souvent l’id d’espaces', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: '  session-other  ' })
   assert.equal(r.target, 'session-other')
 })
 // ── Équivalence du fichier d’état : voici la preuve dure du « zéro changement pour l’utilisateur léger » ─────────────────────

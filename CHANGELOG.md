@@ -1,14 +1,24 @@
 # Journal des versions
 
-## [1.0.0] - 2026-12-17
+## [1.0.1] - 2026-12-17
 
 Version en préparation, non publiée.
+
+- Une vérification manuelle juste après la création remplace la première lecture programmée. Les vérifications périodiques continuent ensuite.
+- Un commentaire modifié puis rétabli est reconnu comme une nouvelle édition. Le journal rapproche les versions reçues par notification et par interrogation de la forge, y compris si une source arrondit les dates à la seconde.
+- Les réglages d’une surveillance de dépôt peuvent être dupliqués ou copiés en JSON. La reprise discrète conserve les changements antérieurs dans le journal. Le panneau s’adapte aux très petites largeurs après agrandissement du texte.
+- Sur GitHub et GitLab, la veille détecte une tâche modifiée pendant la première lecture des pipelines, même quand son pipeline conserve le même état. Elle distingue les listes à découvrir des listes à relire. Une date manquante peut empêcher de dater une transition et laisse la couverture partielle.
+- Le panneau tient compte de la connexion de `gh`. Une veille GitLab seule ne propose plus de connecter GitHub. Adaptation de la [contribution nº 221 de MYCF711](https://github.com/MYCF711/dsh-session-superagent/pull/221).
+- Une session enregistrée peut recevoir sa prochaine notification après déchargement. SuperAgent vérifie le stockage actif de DSH et diffère la reprise jusqu’à la livraison. L’observation reste sans réveil. Adaptation des contributions de MYCF711 [nº 207](https://github.com/MYCF711/dsh-session-superagent/pull/207), [nº 215](https://github.com/MYCF711/dsh-session-superagent/pull/215), [nº 225](https://github.com/MYCF711/dsh-session-superagent/pull/225) et [nº 227](https://github.com/MYCF711/dsh-session-superagent/pull/227).
+
+## [1.0.0] - 2026-12-17
+
+Version de recette locale, non publiée.
 
 - La nouvelle surveillance du dépôt suit sept familles. Le modèle d’incident signale un échec puis le rétablissement de la branche choisie. Le journal distingue la collecte partielle de l’absence de changement.
 - Le formulaire permet de choisir le dépôt, les activités, les filtres et la réaction, puis de simuler la règle sans envoyer de message.
 - L’outil `gitlab` lit les tickets, les demandes de fusion, les conversations et les pipelines. Les commentaires et les étiquettes demandent une confirmation explicite.
 - L’interface, les outils, les notifications et les réglages utilisent le français par défaut. Les identifiants d’intégration restent stables.
-
 - La cible d’une action comprend désormais la forge et l’instance. Les actions ambiguës sont refusées avant envoi. Le profil Web utilise son propre état. Desktop conserve l’état historique.
 - Les dates et les pluriels français reprennent la contribution de dabou-dsh-superagent dans la [PR nº 204](https://github.com/franckbouda/dsh-session-superagent/pull/204), avec ses tests et la conservation de la variante régionale du navigateur.
 - La recherche de mises à jour du dépôt d’origine distingue l’absence de changement, les apports à examiner et les erreurs de collecte.

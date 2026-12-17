@@ -541,7 +541,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.0'
+    const CLIENT_VERSION = '1.0.1'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -963,6 +963,24 @@ window.__ModuleLoader__.load({
 .sa-fit-segmented .dt-choice-segment > .dt-segment { flex: 1 1 auto; height: auto; min-height: 28px; padding: 4px 10px; white-space: normal; }
 /* Plages horaires alignées sur les lignes et boutons DSH. */
 .sa-hours-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* À 200 %, une fenêtre de 314 px ne laisse que 157 px CSS. Garder si possible
+   160 px utiles pour la recherche et au moins 8 px pour les marges de la liste. */
+.dt-page[data-scope='global'] { padding-inline: clamp(8px, 50% - 80px, clamp(24px, 4vw, 48px)); }
+@container (min-width: 481px) and (max-width: 760px) {
+  .dt-tabs-arena > [role='tablist'] > [role='tab'] { padding-inline: 5px; line-height: 16px; }
+}
+@container (max-width: 256px) {
+  .dt-page[data-scope='global'] > * { overflow-wrap: anywhere; }
+  .dt-page[data-scope='global'] .dt-page-title { font-size: 19px; line-height: 26px; }
+  .dt-page[data-scope='global'] .dt-page-head :is(.dt-toolbar, .dt-toolbar > *, .dt-toolbar input) { min-width: 0; max-width: 100%; }
+  .dt-page[data-scope='global'] :is(.dt-section-name, .dt-disclosure-title) { white-space: normal; }
+  .dt-page[data-scope='global'] .dt-disclosure-row { flex-wrap: wrap; }
+  .dt-page[data-scope='global'] .dt-tabs-arena > [role='tablist'] > [role='tab'] { min-width: 0; white-space: normal; height: auto; min-height: 28px; padding: 4px; }
+  .dt-page[data-scope='global'] .dt-stats { grid-template-columns: minmax(0, 1fr); }
+  .dt-page[data-scope='global'] :is(.dt-hours .dt-btn, .dt-ticket-meta > span) { max-width: 100%; height: auto; white-space: normal; padding-block: 4px; }
+  .dt-page[data-scope='global'] :is(.dt-actions, .dt-ticket-actions, .dt-row-meta, .dt-subhead-actions) > button { height: auto; min-height: 28px; max-width: 100%; padding: 4px; white-space: normal; }
+  .dt-page[data-scope='global'] .dt-status-line .dt-status-text { flex-shrink: 1; }
+}
 /* Le bouton de saisie mesure 20 px et reprend le focus DSH. */
 .dt-btn.sa-orbit-trigger { display: inline-flex; align-items: center; justify-content: center; height: 20px; min-width: 20px; padding: 0 2px; margin: 0 2px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; color: inherit; font: inherit; opacity: 1; }
 .dt-btn.sa-orbit-trigger:hover { background: var(--dsw-alias-interactive-bg-hover); }
@@ -2907,7 +2925,7 @@ window.__ModuleLoader__.load({
     const sessionTag = (id) => {
       const raw = String(id || '')
       const core = raw.indexOf('session-') === 0 ? raw.slice(8) : raw
-      return core.slice(0, 8) || '—'
+      return (core.length > 16 ? core.slice(0, 8) + '…' + core.slice(-4) : core) || '—'
     }
     const watcherHost = w => w.host || ({ gitlab: 'gitlab.com', gitee: 'gitee.com' }[w.provider] || 'github.com')
     const watcherAddress = w => watcherHost(w) + '/' + w.repo
@@ -4613,8 +4631,9 @@ window.__ModuleLoader__.load({
         editSnapshotRef.current = null
       }, 'Enregistré : ' + watcher.repo, { rethrow: true })
 
-      const act = (watcher, action) => action === 'poll' && watcher.enabled === false ? false : run(async () => {
-        await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher), createdAt: watcher.createdAt })) })
+      const act = (watcher, action, catchUp) => action === 'poll' && watcher.enabled === false ? false : run(async () => {
+        await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher),
+          createdAt: watcher.createdAt, ...(catchUp ? { catchUp, sessionId: watcher.sessionId } : {}) })) })
       }, action === 'delete' ? 'Supprimé : ' + watcher.repo
         : action === 'poll' ? 'Vérification lancée : ' + watcher.repo
         : action === 'pause' ? 'Suspendu : ' + watcher.repo
@@ -4668,7 +4687,7 @@ window.__ModuleLoader__.load({
             const payload = { repo: value.repo.trim(), sessionId: createSessionId }
             if (value.watchKind === 'repository') {
               return {
-                ...payload, watchKind: 'repository', repositoryRule: repositoryPayload(value.repositoryRule),
+                ...payload, watchKind: 'repository', createOnly: true, repositoryRule: repositoryPayload(value.repositoryRule),
                 intervalSec: numberOrUndefined(value.intervalSec) ?? 60, activeHours: value.activeHours || '',
                 ...(value.repositoryRule.delivery === 'notify' ? {
                   batchLimit: numberOrUndefined(value.batchLimit), maxWakesPerHour: numberOrUndefined(value.maxWakesPerHour),
@@ -4787,8 +4806,12 @@ window.__ModuleLoader__.load({
 
       const DEFER_CALM = new Set(['active-hours', 'ratelimit', 'quota', 'unchanged', 'observe',
         'cap-session', 'cap-watcher', 'busy', 'etag-stale'])
+      const canResumeQuietly = watcher => watcher.enabled === false && watcher.kind === 'repository'
+        && watcher.repositoryRule?.delivery !== 'observe' && !watcher.repositoryStatus?.uncertain
       const pauseNote = (watcher) => {
         if (watcher.enabled === false) {
+          if (canResumeQuietly(watcher)) return h('div', { className: 'dt-ticket-note' },
+            '« Reprendre » inclut le rattrapage. « Reprise discrète » garde les changements antérieurs dans le journal uniquement. Les notifications déjà en file restent prévues.')
           return h('div', { className: 'dt-ticket-note' }, 'Suivi suspendu : aucune vérification et aucun réveil. Cliquez sur « Reprendre » pour continuer.')
         }
         const raw = String(watcher.lastDeferred || '').trim()
@@ -4802,6 +4825,27 @@ window.__ModuleLoader__.load({
       }
 
       const STAGE_STATE = { active: undefined, paused: 'warning', error: 'error', dormant: 'warning' }
+      const duplicateRepository = w => {
+        if (busyRef.current || createTouchedRef.current.size || form.repo) {
+          notify('Terminez ou annulez la création en cours avant de dupliquer une règle.', 'error')
+          return
+        }
+        // Une copie n’a ni cible ni historique. L’utilisateur choisit sa
+        // destination et valide le formulaire avant toute création.
+        setForm({ ...CREATE_WATCHER_VALUES, watchKind: 'repository', repositoryRule: repositoryPayload(w.repositoryRule),
+          intervalSec: watcherNumberText(w.intervalSec ?? 60), activeHours: w.activeHours || '',
+          batchLimit: watcherNumberText(w.batchLimit), maxWakesPerHour: watcherNumberText(w.maxWakesPerHour) })
+        createTouchedRef.current = new Set(['watchKind', 'repositoryRule'])
+        openTriggersTab()
+        notify('Règle copiée. Choisissez le dépôt et la session avant de l’enregistrer.')
+      }
+      const exportRepository = w => run(async () => {
+        const result = await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({
+          action: 'export-rule', id: watcherId(w), createdAt: w.createdAt, sessionId: w.sessionId,
+        })) })
+        if (!result?.repositoryRule) throw new Error('Export de la règle indisponible.')
+        await copyText(JSON.stringify(result.repositoryRule, null, 2), 'Règle copiée en JSON, sans dépôt ni session.')
+      })
       const repositorySummary = w => {
         if (w.kind !== 'repository' || !w.repositoryRule) return null
         const rule = w.repositoryRule
@@ -4825,6 +4869,11 @@ window.__ModuleLoader__.load({
             status.lastDeliveredAt ? h('div', null, 'Dernière notification · ' + ageText(status.lastDeliveredAt)) : null,
             status.duplicates ? h('div', null, 'Doublons écartés · ' + status.duplicates) : null,
             status.hookStatus ? h('div', null, 'Relais · ' + status.hookStatus) : null,
+            h('div', { className: 'dt-actions' },
+              h(Btn, { size: 'sm', variant: 'outline', ...watcherAction(w, 'Dupliquer la règle'),
+                onClick: () => duplicateRepository(w) }, 'Dupliquer la règle'),
+              h(Btn, { size: 'sm', variant: 'outline', ...watcherAction(w, 'Copier la règle en JSON'),
+                onClick: () => exportRepository(w) }, 'Copier la règle en JSON')),
             ...rule.families.map(f => h('div', { key: f },
               [REPOSITORY_FAMILIES[f], stateNames[coverage[f]?.status] || 'À vérifier', coverage[f]?.reason].filter(Boolean).join(' · '))),
             ...(status.decisions || []).map(d => h('div', { key: d.id }, [ageText(d.at), REPOSITORY_FAMILIES[d.family], d.title, d.reason].filter(Boolean).join(' · ')))))
@@ -4938,6 +4987,8 @@ window.__ModuleLoader__.load({
               label: watcher.enabled ? 'Suspendre' : 'Reprendre',
               onClick: () => act(watcher, watcher.enabled ? 'pause' : 'resume'),
             }, watcher.enabled ? 'Suspendre' : 'Reprendre'),
+            canResumeQuietly(watcher) ? h(Btn, { size: 'sm', variant: 'outline', ...watcherAction(watcher, 'Reprise discrète'),
+              onClick: () => act(watcher, 'resume', 'journal') }, 'Reprise discrète') : null,
             h(ConfirmButton, {
               watcher,
               size: 'sm', variant: 'ghost', icon: h(Icon, { name: 'trash' }), label: 'Supprimer',
@@ -5021,11 +5072,13 @@ window.__ModuleLoader__.load({
           })
         }
       }
-      if (body.gh && body.gh.ok === false && credentials.token === 'none') {
-        problems.push({ key: 'gh', rank: 0, kind: 'gh', text: 'Aucun jeton configuré et gh CLI indisponible : toutes les vérifications échoueront. Connectez-vous avec gh auth login ou renseignez un jeton dans Réglages → Identifiants.' })
-      }
-      if (watchers.length > 0 && credentials.token === 'none') {
-        problems.push({ key: 'cred', rank: 7, kind: 'cred', text: 'Aucun jeton configuré : le plugin utilise le compte déjà connecté dans gh CLI. Vous pouvez définir un jeton distinct dans les réglages.' })
+      // La présence de gh n’atteste pas l’accès au dépôt. L’échec d’une
+      // requête authentifiée est déjà détaillé sur la ligne correspondante.
+      const needsGithub = watchers.some(w => watcherHost(w) === 'github.com' && w.enabled !== false)
+      if (needsGithub && body.gh?.ok === false) {
+        problems.push({ key: 'gh', rank: 0, kind: 'gh', text: 'gh CLI indisponible. Les vérifications GitHub sont bloquées. Installez ou réparez la commande gh, puis vérifiez le compte dans Réglages → Identifiants.' })
+      } else if (needsGithub && credentials.token === 'none' && body.gh?.ok !== true) {
+        problems.push({ key: 'cred', rank: 7, kind: 'cred', text: 'Aucun jeton configuré. Vérifiez le compte utilisé par gh dans Réglages → Identifiants.' })
       }
 
       const needle = search.trim().toLowerCase()
@@ -5597,7 +5650,7 @@ window.__ModuleLoader__.load({
                 ? 'Inutile ici : aucun dépôt GitHub suivi' + (body.gh.skipped ? ' · ' + String(body.gh.skipped) : '')
                 : body.gh.ok
                   ? 'Disponible · ' + (body.gh.version || '')
-                  : 'Indisponible. Exécutez gh auth login (ou installez gh CLI). Vous pouvez aussi saisir un jeton dans « Identifiants ». ' + String(body.gh.error || '').slice(0, 80)],
+                  : 'Indisponible. Installez ou réparez la commande gh. Pour vous connecter ensuite, utilisez gh auth login. Vous pouvez aussi saisir un jeton dans « Identifiants ». ' + String(body.gh.error || '').slice(0, 80)],
             // #36 : ligne GitLab — même tri-état que gh CLI (sonde GET /user, cache 5 min).
             // Les deux forges ont leur propre sonde ; une session sans watcher GitLab
             // n'est pas promptée à configurer un jeton GitLab.

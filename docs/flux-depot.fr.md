@@ -39,6 +39,16 @@ Définir `timeZone` sur un fuseau tel que `Europe/Paris` pour les heures actives
 }
 ```
 
+### Réutiliser une règle et choisir le rattrapage
+
+Dépliez la couverture de la veille. **Dupliquer la règle** préremplit le formulaire, sans choisir le nouveau dépôt ni la session globale. Vérifiez la destination et la réaction avant d’enregistrer. Si un suivi du dépôt entier existe déjà pour cette session, la création est refusée. Pour le changer, ouvrez ses réglages.
+
+**Copier la règle en JSON** place uniquement la règle dans le presse-papiers. Les noms de branches et les autres filtres peuvent être privés. Vérifiez-les avant de partager le texte. Le serveur refuse les motifs reconnaissables de jetons. L’export exclut la connexion, la destination, le journal et les secrets du profil.
+
+**Reprendre** traite aussi les changements que la forge permet de retrouver. **Reprise discrète** journalise sans les notifier les changements datés d’avant la reprise, y compris ceux récupérés plusieurs pages plus tard. Les messages déjà en attente restent prévus. Les changements sans date fiable ou datés à partir de la reprise suivent la règle normale. Les événements absents de l’historique de la forge ne peuvent pas toujours être reconstitués.
+
+Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour la création, `action: "export-rule"` pour la copie et `action: "resume"` avec `catchUp: "journal"` pour la reprise discrète. La copie et la reprise précisent l’identifiant de la veille, sa date de création et la session. Ces opérations n’écrivent rien sur la forge.
+
 ## Ce que chaque flux observe
 
 | Sélection | GitHub | GitLab | Limite importante |
@@ -60,6 +70,16 @@ Le collecteur utilise au plus douze requêtes par défaut, dont une pour vérifi
 Sur les listes triées par date de modification, le collecteur garde séparément la date la plus récente de la première page et le numéro de la prochaine page à lire. À la reprise, il relit d’abord les premiers tickets, contributions ou commentaires GitHub de ticket et de revue. Les changements observés pendant la collecte initiale sont transmis sans attendre la fin de l’historique. Une interruption ou un quota ne valide pas la page manquante. Si le budget n’autorise qu’une lecture après la vérification d’identité, la consultation des nouveautés alterne avec la progression dans l’historique.
 
 Après la première passe, une lecture supplémentaire des éléments récents est effectuée dès que le budget le permet. Pour les tickets et les flux de commentaires GitHub triés par modification, le collecteur peut s’arrêter à une date **strictement antérieure** à celle du dernier relevé terminé. Il continue à parcourir les résultats de même date. Les demandes de fusion et les tickets auxquels sont rattachées les notes GitLab restent parcourus pour vérifier les détails, qui peuvent changer indépendamment de leur parent. Sans date ou tri fiable, la lecture reste paginée. Les suppressions, un ordre instable et plusieurs changements entre deux requêtes peuvent toujours masquer une version intermédiaire.
+
+### Commentaires modifiés plusieurs fois
+
+Chaque version reçue par le relais peut correspondre à une seule lecture dans l’API. Le rapprochement compare l’instance, le projet, le canal, l’identifiant du commentaire, l’empreinte du contenu et la date native si elle est fournie. Une édition qui rétablit le texte antérieur reste visible si la version intermédiaire a été observée. La date de réception locale ne remplace pas une date native manquante pour cette comparaison.
+
+Le journal conserve jusqu’à 2 000 rapprochements en attente et les dernières empreintes de 2 000 commentaires par veille. Une édition non observée, des notifications identiques sans révision distincte ou la sortie de cette fenêtre peuvent rendre le rapprochement incertain.
+
+### Première lecture des tâches de CI
+
+Le nombre de listes en attente inclut les listes déjà connues à vérifier de nouveau. Pendant le premier parcours, le panneau précise combien restent à découvrir. Un échec de tâche intervenu depuis le premier sondage peut être signalé à la première lecture de la tâche, même si le pipeline n’a pas changé. Une ancienne réussite antérieure au démarrage reste silencieuse. Si la forge ne fournit aucune date permettant de départager ces cas, le diagnostic indique une couverture partielle. La lecture ultérieure de l’état courant ne permet pas de retrouver toutes les transitions intermédiaires.
 
 ### Notifications prises en charge
 

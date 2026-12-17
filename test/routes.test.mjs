@@ -1680,7 +1680,7 @@ test('quand l’outil github échoue, il apporte la « prochaine étape » et ki
   const { formatGhCall, classifyGhError } = await import('../lib/gh-format.js')
 
   const notFound = formatGhCall({ code: 1, text: 'gh: HTTP 404 Not Found', classify: classifyGhError })
-  assert.ok(notFound.includes('owner/name'), 'un 404 doit indiquer la prochaine étape : ' + notFound)
+  assert.match(notFound, /Vérifiez le chemin du dépôt et les droits du compte/)
   assert.ok(notFound.includes('[kind: notfound]'), 'un kind lisible par machine doit être donné')
 
   const auth = formatGhCall({ code: 1, text: 'gh: HTTP 401 Bad credentials', classify: classifyGhError })
@@ -2419,10 +2419,24 @@ test('POST /watch resume : rattrapage réel d’un cycle, et un seul ; pas d’e
     await call('POST', '/session-superagent/watch', { action: 'delete', id })
     assert.equal(__test.bootTimerPending(id), false, 'après suppression, il ne faut pas laisser de boot tick')
     assert.equal(__test.watchTimerPending(id), false, 'après suppression, l’intervalle doit être arrêté')
+
+    // Reproduction Desktop. Une vérification manuelle entre la création
+    // et la première échéance remplace cette dernière, sans arrêter la suite.
+    const immediate = await call('POST', '/session-superagent/watch', {
+      repo: 'o/revive', sessionId: 's1', watchKind: 'repository', repositoryRule: { preset: 'ci-incidents' },
+    })
+    const key = immediate.json().id
+    assert.equal(__test.bootTimerPending(key), true)
+    assert.equal((await call('POST', '/session-superagent/watch', { action: 'poll', id: key })).statusCode, 202)
+    assert.equal(__test.bootTimerPending(key), false)
+    assert.equal(__test.watchTimerPending(key), true)
+    assert.deepEqual(calls, [id, key])
+    await call('POST', '/session-superagent/watch', { action: 'delete', id: key })
   } finally {
     restore()
     // si une assertion lève en cours de route, ne pas laisser la veille dans le STATE_DIR partagé (la route delete elle-même est idempotente)
     await call('POST', '/session-superagent/watch', { action: 'delete', id: 'pr:o/revive#s1' }).catch(() => {})
+    await call('POST', '/session-superagent/watch', { action: 'delete', id: 'repo:o/revive#s1' }).catch(() => {})
     if (previousNoPoll === undefined) delete process.env.DSH_SUPERAGENT_NO_POLL
     else process.env.DSH_SUPERAGENT_NO_POLL = previousNoPoll
     if (previousOffline === undefined) delete process.env.DSH_SUPERAGENT_OFFLINE
@@ -2591,4 +2605,45 @@ test('#116 : deux formulaires ouverts sur le même état — les modifications c
   assert.equal(entry.priority.labels, true)
   assert.equal(entry.priority.unassigned, false)
   await call('POST', '/session-superagent/watch', { action: 'delete', id })
+})
+
+test('Une copie de règle ne remplace jamais une veille. Export limité aux filtres validés et reprise ciblée', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('copie-regle-')
+  const post = data => call('POST', '/session-superagent/watch', data)
+  const data = { watchKind: 'repository', createOnly: true, sessionId: 's1', repo: 'o/r',
+    repositoryRule: { preset: 'ci-incidents', delivery: 'notify' }, enabled: false }
+  const created = await post(data)
+  assert.equal(created.statusCode, 200, created.body)
+  const id = created.json().id
+  const get = () => __test.readState().watchers[id]
+  const target = { id, createdAt: get().createdAt, sessionId: 's1' }
+  assert.equal((await post({ ...data, repositoryRule: { preset: 'all' } })).statusCode, 409)
+  const before = get()
+  const operation = { ...target, action: 'export-rule' }
+  assert.equal((await post({ ...operation, sessionId: 's2' })).statusCode, 403)
+  const exported = await post(operation)
+  assert.equal(exported.statusCode, 200)
+  assert.deepEqual(Object.keys(exported.json()).sort(), ['ok', 'repositoryRule'])
+  assert.deepEqual(exported.json().repositoryRule, before.repositoryRule)
+  assert.deepEqual(get(), before)
+  const resume = { ...target, action: 'resume', catchUp: 'journal' }
+  assert.equal((await post({ ...resume, catchUp: 'autre' })).statusCode, 400)
+  assert.equal((await post({ ...resume, sessionId: 's2' })).statusCode, 403)
+  assert.equal((await post({ ...resume, createdAt: 'périmé' })).statusCode, 409)
+  assert.equal(get().enabled, false)
+  assert.equal((await post(resume)).statusCode, 200)
+  assert.ok(Date.parse(get().repositoryJournal.quietBefore))
+  assert.equal((await post(resume)).statusCode, 409)
+  assert.equal((await post({ ...target, action: 'delete' })).statusCode, 200)
+})
+
+test('Un filtre contenant un identifiant ne sort pas dans un export de règle', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('export-regle-')
+  const post = data => call('POST', '/session-superagent/watch', data)
+  const res = await post({ repo: 'o/r', watchKind: 'repository', sessionId: 's2', enabled: false,
+    repositoryRule: { preset: 'custom', labels: ['glpat-' + 'v'.repeat(28)] } })
+  const out = await post({ action: 'export-rule', sessionId: 's2', id: res.json().id })
+  assert.equal(out.statusCode, 400)
+  assert.doesNotMatch(out.body, /glpat-/)
+  assert.match(out.body, /export/i)
 })

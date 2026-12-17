@@ -132,7 +132,7 @@ test('Les erreurs GitHub ne doivent pas être détournées par les règles Gitee
   for (const text of ['HTTP 404: Not Found', '{"message":"Not Found"}']) {
     const why = classifyGhError(text)
     assert.equal(why.kind, 'notfound', text + ' → ' + why.kind)
-    assert.ok(why.hint.includes('owner/name'), 'Le 404 GitHub doit quand même pointer vers owner/name : ' + why.hint)
+    assert.match(why.hint, /Vérifiez le chemin du dépôt et les droits du compte/)
     assert.ok(!why.hint.includes('Gitee'), 'Le 404 GitHub ne doit pas mentionner Gitee : ' + why.hint)
   }
 

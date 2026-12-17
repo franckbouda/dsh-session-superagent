@@ -454,7 +454,7 @@ test('classifyGhError : transforme les erreurs brutes de gh en langage humain (E
   const cases = [
     ['Get "https://api.github.com/repos/a/b/issues?per_page=20": EOF', 'network', 'Connexion à GitHub interrompue'],
     ['HTTP 401: Bad credentials', 'auth', 'gh auth login'],
-    ['HTTP 404: Not Found', 'notfound', 'owner/name'],
+    ['HTTP 404: Not Found', 'notfound', 'Vérifiez le chemin du dépôt et les droits du compte'],
     ['gh: command not found', 'nogh', 'PATH'],
     ['HTTP 403: API rate limit exceeded', 'ratelimit', 'Limite de requêtes'],
     ['something odd', 'other', ''],
@@ -1597,7 +1597,7 @@ test('la liste blanche doit couvrir tous les champs « résultat de sondage » (
   // ces champs sont tous calculés par le sondage : un oubli et la fonction correspondante cesse silencieusement
   const must = [
     'etag', 'needsReauth', 'lastErrorAt', 'deferReason', 'silentWakes', 'prevWakeAt',
-    'dailyWakes', 'absorbedLog', 'filterCounts', 'repoAccess', 'sessionMissingSince',
+    'dailyWakes', 'absorbedLog', 'filterCounts', 'repoAccess', 'sessionMissingSince', 'sessionRecoveredAt',
     'minIntervalSec', 'lastCleanupAt', 'lastReopened', 'lastStates',
     // la bulle « quelle a été la dernière entrée réveillée » : calculé seulement en mémoire ; hors liste blanche, il ne sera jamais écrit dans le fichier d’état
     'lastWakeItem',

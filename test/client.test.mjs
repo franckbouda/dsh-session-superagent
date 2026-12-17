@@ -958,10 +958,11 @@ test('gh indisponible : les conséquences et l’étape suivante doivent être c
   assert.ok(text.includes('saisir un jeton'), 'Une solution de repli doit être donnée')
 
   const overviewText = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(overviewText.includes('toutes les vérifications échoueront'), 'La vue d’ensemble doit expliquer les conséquences : ' + overviewText.slice(0, 300))
+  assert.match(overviewText, /Les vérifications GitHub sont bloquées\. Installez ou réparez la commande gh/)
+  assert.doesNotMatch(overviewText, /toutes les vérifications échoueront/)
 })
 
-test('L’alerte token et l’guide source pointent tous vers « identifiants », plus vers « sources » par erreur', () => {
+test('L’alerte et le guide de connexion GitHub renvoient à la rubrique Identifiants', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -7015,4 +7016,25 @@ test('Hub trois colonnes : ne pas rendre quand tout est sain (l’état sain n�
 
   // Le non routé n’est pas sain : c’est « quelqu’un a parlé, mais aucune règle ne l’a revendiqué », ce qui demande le plus d’attention humaine.
   assert.equal(hasHub(healthy(2)), true, 'S’il y a des événements non routés, cela doit apparaître (ce n’est pas un état sain)')
+})
+
+// Adaptation française de la contribution amont nº 221 de MYCF711, avec cas GitLab et identité dédiée.
+test('Un gh disponible évite une alerte de jeton, seul un suivi GitHub signale une CLI indisponible', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const textOf = (gh, provider = 'github', token = 'none') => {
+    const snapshot = { loading: false, error: null, body: {
+      sessionGoal: null, sessionTitle: 'Session', gh,
+      credentials: { token, sshKeyPath: 'none' },
+      watchers: [watcher('a/b', { provider, id: (provider === 'github' ? '' : provider + ':') + 'a/b#s1', enabled: true })],
+    } }
+    return walk(render(desk, deskQueue(snapshot))).filter(n => n.type === '#text').map(n => n.text).join(' ')
+  }
+  assert.doesNotMatch(textOf({ ok: true, version: 'gh version 2.101.0' }), /Aucun jeton configuré/)
+  assert.match(textOf({ ok: false }), /gh CLI indisponible/)
+  assert.doesNotMatch(textOf({ ok: true }, 'github', 'configured'), /Aucun jeton configuré/)
+  for (const provider of ['gitlab', 'gitee']) {
+    assert.doesNotMatch(textOf({ ok: false }, provider), /Aucun jeton configuré|gh CLI indisponible/)
+    assert.doesNotMatch(textOf({ ok: null }, provider), /Aucun jeton configuré|gh CLI indisponible/)
+  }
 })

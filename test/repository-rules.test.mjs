@@ -22,6 +22,8 @@ test('Simulation, cumul et exclusions prioritaires, aucun élargissement silenci
   const r = repositoryRule({ families: ['ci'], branches: ['ma*'], paths: ['src/*'], labels: ['correctif'], excludeActors: ['robot'] })
   const hit = { ...event, paths: ['src/test.js'], labels: ['correctif'] }
   assert.equal(decideRepositoryEvent(r, hit).delivery, 'observe')
+  assert.equal(decideRepositoryEvent(r, { ...hit, branch: 'dev' }).reason, 'Branche hors de la sélection.')
+  assert.equal(decideRepositoryEvent(r, { ...hit, branch: '' }).reason, 'Information manquante pour le filtre « Branche ».')
   assert.equal(decideRepositoryEvent(r, { ...hit, actor: 'robot', branch: 'autre' }).reason, 'Auteur exclu.')
   for (const patch of [{ paths: [] }, { labels: [] }, { branch: 'dev' }, { family: 'issues' }]) {
     assert.equal(decideRepositoryEvent(r, { ...hit, ...patch }).matched, false)
@@ -166,4 +168,46 @@ test('Le relais attend la confirmation de la cible à chaque sondage et reprend 
   assert.equal(status.hookStatus, 'À jour')
   assert.equal(status.decisions.length, 1)
   assert.equal(status.decisions[0].matched, true)
+})
+
+test('Reprise discrète, choix conservé pendant les pages suivantes sans perdre la file déjà constituée', () => {
+  const quietBefore = '2026-12-17T10:00:00Z'
+  const first = { ...event, id: 'a', at: '2026-12-17T09:59:58Z' }
+  const queued = { ...first, id: 'envoyable' }
+  const batch = (last, events) => repositoryBatch(last, { events, state: {}, coverage: {} }, rule, '2026-12-17T10:02:12Z')
+  const saved = batch({ quietBefore, pending: [queued] }, [first])
+  assert.equal(saved.quietBefore, quietBefore)
+  assert.deepEqual(saved.pending, [queued])
+  assert.equal(saved.decisions[0].delivery, 'observe')
+  assert.match(saved.decisions[0].reason, /reprise/)
+  const later = batch(saved, [{ ...first, id: 'b' }, { ...event, id: 'c', at: quietBefore }, { ...event, id: 'd' }])
+  assert.deepEqual(later.pending.map(row => row.id), ['envoyable', 'c', 'd'])
+  assert.equal(batch({}, [first]).pending[0].id, 'a')
+})
+
+test('Une réédition qui rétablit le texte antérieur reste visible une seule fois par version sur les deux forges', () => {
+  const conversations = repositoryRule({ preset: 'conversations', delivery: 'notify' })
+  for (const provider of ['github', 'gitlab']) {
+    for (const precision of ['seconde', 'précise', 'absente']) {
+      const events = (source, mirror) => ['premier', 'autre', 'premier'].map((body, index) => {
+        const at = '2026-12-17T10:00:00.' + (100 + 10 * index) + 'Z'
+        const date = !mirror || precision === 'précise' ? at : precision === 'seconde' ? at.slice(0, 19) + '.000Z' : ''
+        return { id: [provider, source, index].join('-'), provider, family: 'comments', type: 'comment',
+          source, channel: 'issueNote', resourceId: '51', correlationKey: provider + body, at: date || '2026-12-17T10:00:01.000Z', commentAt: date }
+      })
+      const rest = events('issueNote', false)
+      const relay = events('webhook', true)
+      const add = (journal, content) => repositoryBatch(journal, { events: content, coverage: {}, state: {} }, conversations, '2026-12-17T10:02:12Z')
+      for (const [first, second] of [[rest, relay], [relay, rest]]) {
+        const firstRead = add({}, first)
+        assert.equal(firstRead.pending.length, 3)
+        const both = add(JSON.parse(JSON.stringify(firstRead)), second)
+        assert.equal(both.pending.length, 3)
+        assert.equal(both.duplicates, 3)
+        assert.equal(add(both, [...rest, ...relay]).duplicates, 9)
+        assert.equal(add(both, [{ ...rest.at(-1), id: 'autre-livraison' }]).pending.length, 3)
+        assert.equal(both.commentPairs.length, 0)
+      }
+    }
+  }
 })
