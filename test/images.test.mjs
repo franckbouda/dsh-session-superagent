@@ -643,25 +643,25 @@ test('imageNoteLines : maxInText explicite 0 / invalide retombe sur le défaut, 
   assert.equal((three[0].match(/\.png/g) || []).length, 3, 'maxInText=3 explicite doit lister exactement 3 images')
 })
 
-test('Une raison de dépassement de moins d’une seconde s’écrit « moins d’une seconde », pas « 0 seconde » (audit L2)', async () => {
+test('Un délai de téléchargement inférieur à une seconde est indiqué en millisecondes (audit L2)', async t => {
   const dir = tempDir('zhuli-img-secs-')
   const url = 'https://user-images.githubusercontent.com/1/slow.png'
-  // Le bouchon ne répond qu’à 40 ms ; deadlineMs=1 → budget restant < 500 ms, l’ancienne formulation écrirait « délai de téléchargement dépassé (0 seconde) »
-  const fetchImpl = (target, init = {}) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => resolve(pngResponse()), 40)
-    const signal = init && init.signal
-    if (signal) signal.addEventListener('abort', () => { clearTimeout(timer); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })) }, { once: true })
-  })
-  // deadlineMs=1 fait que Date.now() >= budgetAt est vrai aussitôt : on prend la branche « budget épuisé » (sans entrer dans downloadOne).
-  // Pour déclencher un « dépassement d’une seule image » avec moins d’une seconde restante, il faut une valeur qui passe le budget précédent
-  // et laisse moins d’une seconde : le traitement des URL prend lui-même quelques millisecondes ; avec deadlineMs=30, ce qui entre dans
-  // downloadOne laisse environ 20 à 29 ms (< 1000).
+  // La création du dossier sur un serveur chargé peut à elle seule épuiser le
+  // budget du lot. Faire avancer l’horloge uniquement une fois la requête partie.
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const aborted = []
+  const fetchImpl = async (_target, { signal }) => {
+    t.mock.timers.tick(29)
+    aborted.push(signal.aborted)
+    t.mock.timers.tick(1)
+    aborted.push(signal.aborted)
+    signal.throwIfAborted()
+    return pngResponse()
+  }
   const result = await downloadImages({ urls: [url], dir, fetchImpl, deadlineMs: 30 })
+  assert.deepEqual(aborted, [false, true])
   assert.equal(result.files.length, 0)
-  assert.equal(result.failures.length, 1)
-  assert.ok(/Délai de téléchargement écoulé/.test(result.failures[0].reason), result.failures[0].reason)
-  assert.equal(/\b0 s\b/.test(result.failures[0].reason), false, 'Moins d’une seconde ne doit pas s’écrire « 0 seconde » : ' + result.failures[0].reason)
-  assert.ok(/\b[1-9]\d{0,2} ms\b/.test(result.failures[0].reason), 'Doit s’écrire « moins d’une seconde » : ' + result.failures[0].reason)
+  assert.deepEqual(result.failures, [{ url, reason: 'Délai de téléchargement écoulé (30 ms)' }])
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
