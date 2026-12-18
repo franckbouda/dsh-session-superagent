@@ -48,6 +48,12 @@ Les nouvelles pages peuvent reprendre les familles suivantes. Les valeurs chiffr
 
 La feuille importée contient aussi les familles `dt-ticket*`, `dt-admission*`, `dt-changed-*`, `dt-prompt*` et `dt-rule*` du système officiel de tickets, de distribution et d’évaluation. La fiche initiale les recensait comme disponibles pour de futurs écrans. Leur présence dans la feuille ne suffit pas à déterminer si une vue de la version examinée les utilise.
 
+### Saisie des listes dans les formulaires de surveillance
+
+La 1.0.35 réutilise le champ de DSH 0.3.0-rc.4 et le contour d’erreur du formulaire des réglages. Le liseré utilise `state-error-primary` et le focus reste visible à l’extérieur du champ. Le texte en `label-primary` est placé sous le contrôle avec `role="alert"`. Le champ signale son état par `aria-invalid` et référence le message puis l’aide par `aria-describedby`.
+
+L’adaptation du lien d’action de DSH sert à revenir au premier champ en erreur depuis la barre d’enregistrement ou l’exemple. La commande ouvre le groupe si nécessaire et centre le contrôle à la demande. Vérifier les deux thèmes, la largeur de 320 px, deux erreurs simultanées et l’annonce par VoiceOver. Le contrôle automatique des attributs ne vérifie pas cette annonce.
+
 ### Focus après ajout et vérification des accès
 
 La version 1.0.30 conserve le composant de confirmation de DSH et le sélecteur de session existant. Dans DSH 0.3.0-rc.4, la confirmation en haut du panneau pouvait masquer le nom de la session. Après un ajout réussi, le formulaire centre uniquement le champ qui a effectivement repris le focus. Une modification, un abandon, une erreur ou un déplacement volontaire du focus ne déclenchent pas ce recentrage. La carte de résultat utilise son titre visible comme nom accessible grâce à `aria-labelledby`.

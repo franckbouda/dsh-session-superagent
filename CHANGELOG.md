@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.35] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Une liste dont les guillemets sont incomplets affiche l’erreur sous le champ concerné. Le champ conserve son aide et signale son état aux outils d’accessibilité.
+- La commande Corriger de la barre d’enregistrement ramène au premier filtre en erreur, même après avoir replié le groupe. Une erreur dans les détails de l’exemple bloque uniquement la simulation.
+
 ## [1.0.34] - 2026-12-18
 
 Version en préparation, non publiée.

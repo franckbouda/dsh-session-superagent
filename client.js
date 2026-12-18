@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.34'
+    const CLIENT_VERSION = '1.0.35'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -964,9 +964,23 @@ window.__ModuleLoader__.load({
 .dt-page .dt-error, .dt-page .dt-banner.dt-danger {
   color: var(--dsw-alias-label-primary);
 }
-.dt-page .dt-savebar .dt-error, .dt-page .dt-banner.dt-danger {
+.dt-page .dt-savebar .dt-error, .dt-page .dt-banner.dt-danger,
+.dt-page .dt-field > .dt-error {
   border-inline-start: 3px solid var(--dsw-alias-state-error-primary);
   padding-inline-start: 8px;
+}
+.dt-page .dt-field .dt-input:has(input[aria-invalid="true"]),
+.dt-page .dt-field input.dt-input[aria-invalid="true"] {
+  border-color: var(--dsw-alias-state-error-primary);
+  outline: 1px solid var(--dsw-alias-state-error-primary);
+}
+.dt-page .dt-field .dt-input:has(input[aria-invalid="true"]):focus-within,
+.dt-page .dt-field input.dt-input[aria-invalid="true"]:focus {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.dt-page .dt-textlink.sa-correct-list {
+  max-width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere;
 }
 /* Laisser la barre native macOS hors de la zone défilante, même après un défilement. */
 [data-platform='darwin'] .dt-page[data-scope='global'] {
@@ -1536,7 +1550,13 @@ window.__ModuleLoader__.load({
     }
     const repositoryList = value => parseRepositoryList(value) ?? [String(value)]
     const invalidRepositoryFilter = rule => REPOSITORY_FILTERS.find(([key]) => !parseRepositoryList(rule[key]))
-    const listError = 'Vérifiez les guillemets. Écrivez "urgent, projet" pour conserver une seule valeur.'
+    function listError(key) {
+      const example = key === 'branches' ? 'release/lot,1' : key === 'paths' ? 'docs/lot,1' : 'urgent, projet'
+      return 'Vérifiez les guillemets. Exemple pour une seule valeur · "' + example + '".'
+    }
+    function correctList(label, disabled, onClick) {
+      return h('button', { type: 'button', className: 'dt-textlink sa-correct-list', disabled: !!disabled, onClick }, label)
+    }
     const repositoryPayload = rule => {
       const payload = { ...rule }
       if (rule.delivery !== 'digest') delete payload.digestAt
@@ -1675,7 +1695,7 @@ window.__ModuleLoader__.load({
      * jeton de texte normal, et le contrôle y est relié par aria-describedby. Le placeholder seul
      * disparaît dès la saisie et son contraste mesuré (1,26:1 en clair) le rendait illisible. */
     let watcherFieldSerial = 0
-    function Field({ id, label, hint, note, help, children }) {
+    function Field({ id, label, hint, note, help, error, children }) {
       const generated = useRef(null)
       if (!generated.current) {
         watcherFieldSerial += 1
@@ -1687,14 +1707,20 @@ window.__ModuleLoader__.load({
       const bare = child && typeof child === 'object'
         ? { ...child, props: { ...(child.props || {}), id: (child.props && child.props.id) || fieldId } }
         : child
-      const control = bare && helpId
-        ? { ...bare, props: { ...bare.props, 'aria-describedby': bare.props['aria-describedby'] || helpId } }
+      const errorId = error ? fieldId + '-error' : undefined
+      const control = bare && (helpId || errorId)
+        ? { ...bare, props: {
+          ...bare.props,
+          ...(errorId ? { 'aria-invalid': true } : {}),
+          'aria-describedby': [errorId, bare.props['aria-describedby'] || helpId].filter(Boolean).join(' '),
+        } }
         : bare
       return h('div', { className: 'dt-field' },
         h('span', { className: 'dt-field-head' },
           h('label', { htmlFor: fieldId }, label),
           hint ? h(InfoTip, { text: hint }) : null),
         control,
+        errorId ? h('p', { className: 'dt-error', id: errorId, role: 'alert' }, error) : null,
         helpId ? h('small', { className: 'dt-field-help', id: helpId }, help) : null,
         note ? h('small', null, note) : null)
     }
@@ -1890,7 +1916,7 @@ window.__ModuleLoader__.load({
       return [target?.label, events, branches.length ? 'Branches · ' + branches.join(', ') : '', effect, when].filter(Boolean).join(' · ')
     }
 
-    function RepositorySettings({ rule, onChange, idPrefix, disabled, schedule, target, activeHours, creating }) {
+    function RepositorySettings({ rule, onChange, idPrefix, disabled, schedule, target, activeHours, creating, revealRule }) {
       const [filtersOpen, setFiltersOpen] = useState(false)
       const [detailsOpen, setDetailsOpen] = useState(false)
       const types = repositoryList(rule.types)
@@ -1910,8 +1936,33 @@ window.__ModuleLoader__.load({
         if (rect.bottom > bottom || rect.top < 0) node.scrollIntoView({ block: 'center', inline: 'nearest' })
       }, [result])
       const update = patch => onChange({ ...rule, ...patch })
-      const namedField = (key, label, value, change, help) => h(Field, {
-        key, id: idPrefix + '-' + key, label, help,
+      // Ne déplacer le focus que sur demande. Une section repliée doit
+      // d’abord monter ses champs avant de pouvoir les centrer.
+      const pendingFocus = useRef(null)
+      const focusList = id => {
+        const node = document.getElementById(id)
+        if (!node) return
+        node.focus({ preventScroll: true })
+        node.scrollIntoView({ block: 'center', inline: 'nearest' })
+      }
+      const reveal = (kind, key) => {
+        const id = idPrefix + '-' + kind + '-' + key
+        if (document.getElementById(id)) return focusList(id)
+        pendingFocus.current = id
+        if (kind === 'rule') setFiltersOpen(true)
+        else setDetailsOpen(true)
+      }
+      useEffect(() => {
+        revealRule.current = key => reveal('rule', key)
+        return () => { revealRule.current = null }
+      }, [idPrefix, revealRule])
+      useEffect(() => {
+        if (!pendingFocus.current) return
+        focusList(pendingFocus.current)
+        pendingFocus.current = null
+      }, [filtersOpen, detailsOpen])
+      const namedField = (key, label, value, change, help, error) => h(Field, {
+        key, id: idPrefix + '-' + key, label, help, error,
       }, h(Input, {
         type: 'text', disabled, value: Array.isArray(value) ? repositoryListText(value) : value || '',
         onChange: event => change(event.target.value),
@@ -1946,14 +1997,15 @@ window.__ModuleLoader__.load({
             [...repositoryList(rule[key])].sort().join(','), next => update({ preset: 'custom', pushKinds: repositoryList(next) })),
           h(Hint, null, 'La forge doit indiquer si l’envoi est forcé. Sans cette information, seul « Sans restriction » accepte le changement.'))
         return namedField('rule-' + key, label, rule[key], next =>
-          update({ preset: 'custom', [key]: next }), 'Exemple · ' + example + (explanation ? ' — ' + explanation : ''))
+          update({ preset: 'custom', [key]: next }), 'Exemple · ' + example + (explanation ? ' — ' + explanation : ''),
+        !parseRepositoryList(rule[key]) ? listError(key) : undefined)
       }
       const enabledFilters = REPOSITORY_FILTERS.filter(([key]) => repositoryList(rule[key]).length).map(([, label]) => label)
       const invalidFilter = invalidRepositoryFilter(rule)
       const sample = { ...example, provider: target?.provider }
-      const listFields = ['labels', 'paths', 'assignees', 'mentions']
-      const invalidExample = listFields.some(key => !parseRepositoryList(example[key]))
-      for (const key of listFields) sample[key] = repositoryList(example[key])
+      const listFields = { labels: 'Étiquettes', paths: 'Chemins', assignees: 'Responsables', mentions: 'Mentions' }
+      const invalidExample = Object.keys(listFields).find(key => !parseRepositoryList(example[key]))
+      for (const key of Object.keys(listFields)) sample[key] = repositoryList(example[key])
       const request = JSON.stringify({ action: 'simulate', repositoryRule: repositoryPayload(rule), event: sample,
         ...(sample.family === 'ci' && sample.type === 'pipeline' && sample.action === 'recovered' ? { previousFailure: true } : {}) })
       const simulate = async () => {
@@ -1990,7 +2042,8 @@ window.__ModuleLoader__.load({
           }, example.action, next => changeExample(key, next))
         }
         return namedField('event-' + key, label, example[key], next => changeExample(key, next),
-          key === 'action' ? 'Exemples · created (création), updated (modification), deleted (suppression).' : undefined)
+          key === 'action' ? 'Exemples · created (création), updated (modification), deleted (suppression).' : undefined,
+          listFields[key] && !parseRepositoryList(example[key]) ? listError(key) : undefined)
       }
       return h(React.Fragment, null,
         h(Section, { title: '1. Choisir les événements', hint: 'Disponible pour GitHub et GitLab, selon les droits d’accès au dépôt.' },
@@ -2011,7 +2064,6 @@ window.__ModuleLoader__.load({
           !rule.families.length ? h('p', { className: 'dt-error', role: 'alert' }, 'Sélectionnez au moins une famille d’événements.') : null),
         h(Section, { title: '2. Affiner la sélection', hint: 'Séparez par des virgules. * remplace du texte. Un champ vide accepte tout.' },
           filterField(REPOSITORY_FILTERS[0]),
-          invalidFilter ? h('p', { className: 'dt-error', role: 'alert' }, invalidFilter[1] + ' · ' + listError) : null,
           simpleCi ? choice('ci-type', 'Éléments d’intégration continue à suivre',
             { '': 'Tous les éléments disponibles', pipeline: 'Pipelines uniquement', job: 'Tâches individuelles uniquement' },
             types[0] || '', selectCiType) : null,
@@ -2062,17 +2114,19 @@ window.__ModuleLoader__.load({
               ? 'Un échec fictif précède cette réussite sur la même branche. Seul un échec retenu par la règle permet un retour au vert.'
               : 'Une réussite isolée ne déclenche pas d’alerte de retour au vert.') : null,
           extra('event', 'Détails de l’événement', detailsOpen, setDetailsOpen, [
-            ...[['type', 'Ressource'], ...(example.family === 'ci' ? [] : [['status', 'État']]), ['actor', 'Auteur'], ['labels', 'Étiquettes'],
-              ['paths', 'Chemins'], ['tag', 'Tag'], ['assignees', 'Responsables'], ['mentions', 'Mentions']].map(eventField),
+            ...[['type', 'Ressource'], ...(example.family === 'ci' ? [] : [['status', 'État']]), ['actor', 'Auteur'],
+              ['labels', listFields.labels], ['paths', listFields.paths], ['tag', 'Tag'],
+              ['assignees', listFields.assignees], ['mentions', listFields.mentions]].map(eventField),
             ...(example.family === 'ci' && example.type === 'job' ? [['title', 'Nom de tâche'], ['stage', 'Étape de CI']].map(eventField) : []),
             example.family === 'git' ? choice('event-pushKind', 'Type d’envoi à tester', { '': 'Non précisé', ...pushChoices },
               example.pushKind || '', next => setExample({ ...example, pushKind: next, action: 'pushed' })) : null,
             toggle('event-bot', 'Émis par un robot', example.bot, next => changeExample('bot', next)),
             toggle('event-draft', 'Brouillon', example.draft, next => changeExample('draft', next)),
           ]),
-          invalidExample ? h('p', { className: 'dt-error', role: 'alert' }, 'Détails de l’événement · ' + listError) : null,
+          invalidExample ? correctList('Corriger l’exemple « ' + listFields[invalidExample] + ' »',
+            disabled, () => reveal('event', invalidExample)) : null,
           h('div', { className: 'dt-actions' }, h(Btn, {
-            type: 'button', disabled: disabled || testing || !rule.families.length || !!invalidFilter || invalidExample, onClick: simulate,
+            type: 'button', disabled: disabled || testing || !rule.families.length || !!invalidFilter || !!invalidExample, onClick: simulate,
           }, testing ? 'Simulation en cours…' : 'Simuler cet événement'),
           !invalidFilter && !invalidExample && result && result.request === request ? h('p', {
             ref: simulationOutput, className: result.error ? 'dt-error' : 'dt-hint',
@@ -2114,6 +2168,8 @@ window.__ModuleLoader__.load({
       const dirty = watcherDirty(values, opening)
       const repository = values.watchKind === 'repository'
       const repositoryRule = values.repositoryRule || CREATE_WATCHER_VALUES.repositoryRule
+      const invalidFilter = repository && invalidRepositoryFilter(repositoryRule)
+      const revealRule = useRef(null)
       const [access, setAccess] = useState(null)
       const destination = repositoryTarget?.sessionId || sessionId
       const sessionLabel = repositoryTarget?.sessionName || (destination ? 'Session ' + destination : 'Session à choisir')
@@ -2186,7 +2242,7 @@ window.__ModuleLoader__.load({
           return false
         }
         if (busyRef.current || disabled || (mode === 'edit' && !dirty)) return false
-        if (repository && invalidRepositoryFilter(repositoryRule)) return false
+        if (invalidFilter) return false
         if (repository && !repositoryRule.families.length) {
           setError('Sélectionnez au moins une famille d’événements avant d’enregistrer.')
           return false
@@ -2305,7 +2361,7 @@ window.__ModuleLoader__.load({
           repository ? h(RepositoryAccess, { check: verifyAccess, disabled: busy || disabled || !accessKey,
             busy: verifying, result: checked, destination: sessionLabel, idPrefix }) : null,
           repository ? h(RepositorySettings, {
-            idPrefix, rule: repositoryRule, disabled: busy || disabled, target: repositoryTarget,
+            idPrefix, rule: repositoryRule, disabled: busy || disabled, target: repositoryTarget, revealRule,
             creating: mode === 'create', activeHours: values.activeHours,
             onChange: next => change('repositoryRule', next),
             schedule: schema.filter(spec => spec.key === 'intervalSec'
@@ -2320,11 +2376,13 @@ window.__ModuleLoader__.load({
             collapsedContent: collapsedAdvanced, bodyId: idPrefix + '-advanced-body',
           }, h('div', { className: 'dt-disclosure-body' }, advanced))),
         h(SaveBar, { dirty, busy, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel,
-          saveDisabled: repository && !!invalidRepositoryFilter(repositoryRule),
+          saveDisabled: !!invalidFilter,
           error: error && repository && mode === 'create' && repositoryTarget?.label
             ? (error.message || error) + ' · ' + repositoryTarget.label : error?.message || error,
           busyLabel: verifying ? 'Vérification…' : 'Enregistrement…',
-          status: busy ? undefined : repository && anchor ? 'Lecture vérifiée · ' + checked.host + '/' + checked.repo + ' · ' + sessionLabel
+          status: busy ? undefined
+            : invalidFilter ? correctList('Corriger « ' + invalidFilter[1] + ' »', disabled, () => revealRule.current?.(invalidFilter[0]))
+            : repository && anchor ? 'Lecture vérifiée · ' + checked.host + '/' + checked.repo + ' · ' + sessionLabel
             : mode === 'create' && repo && repositoryTarget?.destination
               ? 'Modifications non enregistrées · ' + repositoryTarget.destination + ' · ' + sessionLabel : undefined,
           recovery: error?.code === 'watcher_changed' && onReload ? h(ConfirmButton, {
