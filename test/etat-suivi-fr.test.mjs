@@ -248,3 +248,33 @@ test('Une liste filtrée annonce les cibles de chaque action avant le clic', () 
   assert.equal(only.button('Suspendre 1 suivi')?.props['aria-label'], 'Suspendre 1 suivi')
   assert.equal(only.button('Tout reprendre'), undefined)
 })
+
+for (const mode of ['déplacé', 'visible', 'autre cible', 'démonté']) {
+  test('Après retrait du filtre, défilement conditionnel du titre · ' + mode, () => {
+    const { ui, nodes } = filterView('defer:unchanged', [watcher('a/b')], 'overview')
+    const title = nodes.find(n => n.props?.id === 'sa-followup-list')
+    const clear = nodes.find(n => n.type === 'button' && n.props.children.some(t => typeof t === 'string' && t.endsWith(' ✕')))
+    const frames = []
+    const moves = []
+    let top = 320
+    ui.document.defaultView = { innerHeight: 560, requestAnimationFrame: fn => frames.push(fn) }
+    const node = {
+      ownerDocument: ui.document, isConnected: true,
+      focus() { ui.document.activeElement = node },
+      getBoundingClientRect: () => ({ top, bottom: top + 32 }),
+      scrollIntoView: options => moves.push([options.block, options.inline]),
+    }
+    title.props.ref(node)
+    ui.document.activeElement = clear
+    clear.props.onClick({ currentTarget: clear })
+    assert.equal(ui.document.activeElement, node)
+    assert.equal(moves.length, 0)
+    // Quand le filtre disparaît, le tableau des actions revient au-dessus du titre.
+    if (mode !== 'visible') top = 762
+    if (mode === 'autre cible') ui.document.activeElement = {}
+    if (mode === 'démonté') node.isConnected = false
+    for (const frame of frames) frame()
+    assert.deepEqual(moves, mode === 'déplacé' ? [['nearest', 'nearest']] : [])
+    if (mode === 'autre cible') assert.notEqual(ui.document.activeElement, node)
+  })
+}

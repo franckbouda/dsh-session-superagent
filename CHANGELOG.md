@@ -1,5 +1,11 @@
 # Journal des versions
 
+## [1.0.47] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Dans une petite fenêtre, le retour des sections masquées par un filtre pouvait pousser le titre sélectionné hors de la zone visible. Le panneau défile juste assez pour le retrouver si le focus est resté sur ce titre.
+
 ## [1.0.46] - 2026-12-18
 
 Version en préparation, non publiée.

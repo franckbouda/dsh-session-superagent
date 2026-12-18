@@ -546,7 +546,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.46'
+    const CLIENT_VERSION = '1.0.47'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -5818,8 +5818,21 @@ window.__ModuleLoader__.load({
       const returnFilterFocus = (event, journal = false) => {
         const button = event?.currentTarget
         if (!button || typeof document === 'undefined' || document.activeElement !== button) return
-        if (journal && focusIfConnected(button.parentElement?.querySelector('[aria-pressed="true"]'))) return
-        focusIfConnected(journal ? journalTitleRef.current : bulkListTitleRef.current)
+        let target = journal && button.parentElement?.querySelector('[aria-pressed="true"]')
+        if (!focusIfConnected(target)) {
+          target = journal ? journalTitleRef.current : bulkListTitleRef.current
+          if (!focusIfConnected(target)) return
+        }
+        // Le tableau peut se réinsérer au-dessus du titre après le rendu.
+        // Ne pas reprendre le focus si la personne a déjà poursuivi sa navigation.
+        const view = target.ownerDocument?.defaultView
+        view?.requestAnimationFrame?.(() => {
+          if (!target.isConnected || target.ownerDocument.activeElement !== target) return
+          const rect = target.getBoundingClientRect()
+          if (rect.top < 0 || rect.bottom > view.innerHeight) {
+            target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          }
+        })
       }
       const clearJournalFilter = (event) => {
         returnFilterFocus(event, true)
