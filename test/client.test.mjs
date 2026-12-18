@@ -3253,16 +3253,130 @@ test('/state 200→500→304 : avec un snapshot déjà présent, le 304 le plus 
   assert.equal(panel.snap().error, 'temporary failure')
   assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('temporary failure')),
     'stale+500 doit avoir un alert indépendant')
+  assert.ok(panel.nodes().some(node => node.props?.role === 'alert' && a11yText(node).includes('dernière lecture réussie')))
 
-  // Re-rendre pour que hasBodyRef voie le snapshot laissé par le 200 ; le troisième coup porte sur la branche de sortie anticipée 304.
+  // Re-rendre après la mise en cache de la réponse 200 ; le troisième coup porte sur la branche de sortie anticipée 304.
   const retry = panel.button('Réessayer')
   await retry.props.onClick()
   assert.equal(panel.snap().body.marker, 'fresh')
   assert.equal(panel.snap().error, null, 'Un 304 avec snapshot est la relecture réussie la plus récente, l’ancienne erreur du 500 ne doit pas rester')
   assert.equal(panel.snap().loading, false)
+  assert.ok(!panel.nodes().some(node => node.type === '#text' && node.text.includes('dernière lecture réussie')))
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('temporary failure')).length, 0,
     'Après rétablissement par 304, l’alert de lecture doit être retiré')
   assert.deepEqual(requests.map((request) => request.etag), [null, 'W/"v1"', 'W/"v1"'])
+})
+
+test('Deux panneaux de la même session gardent chacun la version de leur propre affichage', async () => {
+  const calls = []
+  let current = '"a"'
+  const client = loadClient({ fetch: async (url, init) => {
+    if (!url.includes('/state')) return raceResponse({ ok: true })
+    const tag = init.headers['if-none-match'] || null
+    calls.push(tag)
+    if (tag === current) return raceResponse(null, 304, current)
+    return raceResponse({ watchers: [], version: current }, 200, current)
+  } })
+  const desk = client.registrations.find(r => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === 'dsh-session-superagent/session')
+  const refresh = () => {
+    const tree = client.render(desk, deskQueue({ loading: true, error: null, body: null }), { sessionId: 'session' })
+    return walk(tree).find(n => typeof n.props?.onClick === 'function'
+      && walk(n).some(t => t.type === '#text' && t.text === 'Actualiser')).props.onClick
+  }
+  const first = refresh()
+  assert.equal((await first()).version, '"a"')
+  current = '"b"'
+  const second = refresh()
+  assert.equal((await second()).version, '"b"')
+  assert.equal((await first()).version, '"b"')
+  assert.equal((await second()).notModified, true)
+  assert.deepEqual(calls, [null, '"a"', '"a"', '"b"'])
+})
+
+test('Deux réponses croisées ne séparent pas le contenu affiché de son ETag', async () => {
+  const slow = raceDeferred()
+  const requests = []
+  const visible = raceSnapshot().body
+  const hidden = { ...visible, watchers: [] }
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: async (url, init) => {
+      if (!url.includes('/state')) return raceResponse({ ok: true })
+      const tag = init.headers['if-none-match'] || null
+      requests.push(tag)
+      if (requests.length === 1) return slow.promise
+      if (requests.length === 2) return raceResponse(visible, 200, '"ancien"')
+      return tag === '"actuel"' ? raceResponse(null, 304, tag) : raceResponse(hidden, 200, '"actuel"')
+    },
+  })
+  const refresh = () => panel.button('Actualiser').props.onClick()
+  const first = refresh()
+  await refresh()
+  slow.resolve(raceResponse(hidden, 200, '"actuel"'))
+  await first
+  assert.equal(panel.snap().body.watchers.length, 1)
+  await refresh()
+  assert.equal(requests.at(-1), '"ancien"')
+  assert.equal(panel.snap().body.watchers.length, 0)
+  await refresh()
+  assert.equal(requests.at(-1), '"actuel"')
+  assert.equal(panel.snap().body.watchers.length, 0)
+})
+
+for (const status of [401, 403]) {
+  test('Un refus HTTP ' + status + ' retire les données et le cache du panneau jusqu’à la prochaine lecture valide', async () => {
+    const requests = []
+    const visible = raceSnapshot().body
+    const panel = loadStatefulPanel({
+      queue: deskQueue({ loading: true, error: null, body: null }),
+      fetch: async (url, init) => {
+        if (!url.includes('/state')) return raceResponse({ ok: true })
+        requests.push(init.headers['if-none-match'] || null)
+        if (requests.length === 1) return raceResponse(visible, 200, '"ancien"')
+        if (requests.length === 2) return { status, text: async () => { throw new Error('Détail privé') } }
+        if (requests.length === 3) return raceResponse({}, 500)
+        return raceResponse({ ...visible, watchers: [] }, 200, '"nouveau"')
+      },
+    })
+    await panel.button('Actualiser').props.onClick()
+    const mentionsRepo = () => panel.nodes().some(n => n.type === '#text' && n.text.includes('a/b'))
+    assert.ok(mentionsRepo())
+    await panel.button('Actualiser').props.onClick()
+    assert.equal(panel.snap().body, null)
+    assert.equal(mentionsRepo(), false)
+    assert.match(panel.snap().error, /DSH/)
+    assert.doesNotMatch(panel.snap().error, /Détail privé/)
+    await panel.button('Réessayer').props.onClick()
+    assert.equal(panel.snap().body, null)
+    await panel.button('Réessayer').props.onClick()
+    assert.deepEqual(requests, [null, '"ancien"', null, null])
+    assert.equal(panel.snap().error, null)
+    assert.equal(panel.snap().body.watchers.length, 0)
+  })
+}
+
+test('Une réponse sans ETag efface le précédent et deux réponses 304 sans corps arrêtent la relance', async () => {
+  const requests = []
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: async (url, init) => {
+      if (!url.includes('/state')) return raceResponse({ ok: true })
+      requests.push(init.headers['if-none-match'] || null)
+      if (requests.length === 1) return raceResponse(raceSnapshot().body, 200, '"ancien"')
+      if (requests.length === 2) return raceResponse(null)
+      if (requests.length < 5) return raceResponse(null, 304, '"absent"')
+      return raceResponse(raceSnapshot().body)
+    },
+  })
+  const refresh = () => panel.button('Actualiser').props.onClick()
+  await refresh()
+  await refresh()
+  await refresh()
+  assert.deepEqual(requests, [null, '"ancien"', null, null])
+  assert.match(panel.snap().error, /DSH/)
+  assert.equal(panel.snap().body, null)
+  await refresh()
+  assert.equal(panel.snap().error, null)
 })
 
 test('#107 : une lecture de /state interrompue conserve le dernier corps valide et ne fait pas avancer l’ETag', async () => {

@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.57] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si DSH refuse la lecture, le panneau et la barre d’état retirent les suivis de l’écran jusqu’au retour des droits. La confirmation de suppression se ferme. Lors d’une panne temporaire, un avertissement précise que les données affichées datent de la dernière lecture réussie. Le titre reste lisible sur deux lignes en vue étroite.
+- Chaque panneau vérifie la version des données qu’il affiche. Une réponse arrivée en retard ou destinée à une autre vue ne bloque plus l’actualisation. Une réponse sans données réutilisables entraîne au plus une nouvelle lecture sans condition.
+
 ## [1.0.56] - 2026-12-18
 
 Version en préparation, non publiée.

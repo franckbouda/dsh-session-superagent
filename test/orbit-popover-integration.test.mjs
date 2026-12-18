@@ -759,6 +759,27 @@ test('Orbit : après un échec d’écriture, busy est libéré, l’erreur rest
   assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 2)
 })
 
+test('Anneau · une panne conserve la dernière liste, un refus retire aussi la confirmation ouverte', async () => {
+  const values = [response({}, false, 500), response({}, false, 403), response({ watchers: [watcher('nouveau/depot')] })]
+  const client = loadClient({
+    fetch: async url => String(url).endsWith('/state') ? values.shift() : response({ ok: true }),
+  })
+  const before = watcher('ancien/depot')
+  client.renderOrbit({ watchers: [before], open: true, anchor: before })
+  client.commitEffects()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(client.slots[0].value[0].repo, 'ancien/depot')
+  await client.intervals[0].callback()
+  assert.equal(client.slots[0].value, null)
+  assert.equal(client.slots[3].value, null)
+  const hidden = textOf(client.renderOrbit().nodes)
+  assert.ok(!hidden.includes('ancien/depot'))
+  assert.match(hidden, /DSH/)
+  await client.intervals[0].callback()
+  assert.equal(client.slots[0].value[0].repo, 'nouveau/depot')
+  assert.equal(client.slots[1].value, null)
+})
+
 test('Orbit /state concurrent : une ancienne réponse ne doit pas écraser le nouveau watcher, le dernier succès efface l’erreur de lecture', async () => {
   const older = deferred()
   const newer = deferred()

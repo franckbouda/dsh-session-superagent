@@ -44,6 +44,12 @@ Pour un serveur accessible sans session, `node scripts/verify-live.mjs http://12
 | Serveur inaccessible | Vérifier l’adresse, le port et le mode de l’hôte. |
 | Versions différentes | Identifier le profil et l’installation réellement chargée. Si seul le serveur conserve une ancienne version, organiser le rechargement avec l’opérateur. |
 
+## Contrôler la confidentialité du panneau
+
+Sur un profil de test, ouvrez le panneau et la liste de la barre d’état. Simulez un refus de lecture de la route `/state` par DSH. Avec une réponse 401 ou 403, les noms et compteurs disparaissent. La confirmation de suppression se ferme. Une réponse 500 isolée conserve le dernier affichage valide avec un avertissement. Après un refus, même une panne temporaire ne doit pas faire revenir l’ancien contenu. Rétablissez les droits et cliquez sur **Réessayer**.
+
+Ouvrez deux vues de la même session, puis actualisez-les dans un ordre différent de celui des réponses. Chaque vue conserve l’ETag de sa propre réponse acceptée. Une réponse 304 ne peut réutiliser que le contenu correspondant. En son absence, le panneau tente une seule lecture sans condition avant de proposer un nouvel essai. Les réponses aux requêtes obsolètes ne modifient pas la version de la vue.
+
 ## Exercer la session en français
 
 - Ouvrez la page globale dans les deux thèmes, puis la colonne de droite d’une session. Faites le même essai en fenêtre étroite.
