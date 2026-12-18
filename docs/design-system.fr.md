@@ -154,6 +154,12 @@ Les étiquettes conservent le fond de leur état. Leur texte utilise la couleur 
 
 La vue d’ensemble réutilise la section de SuperAgent, le compteur, les cartes, les liens et le bouton de DSH. La liste par dépôt reprend le volet dépliable natif du navigateur utilisé pour la couverture. L’adaptation se limite au retour à la ligne, à la séparation des alertes et au contraste des heures avec `--dsw-alias-label-primary`. La date de l’historique utilise le libellé secondaire, également appliqué au titre de la liste des éléments filtrés par surcharge locale du jeton tertiaire de DSH. La couleur d’origine de ces deux textes donnait un contraste de 3,71 pour 1 en thème clair. Le message d’ajout utilise la notification de DSH. Il rappelle le dépôt, la session et la réaction choisie. En cas de refus, la barre du formulaire conserve la cible. Les primitives et le thème de référence sont ceux de DSH 0.3.0-rc.4 installés sur le Mac. Contrôler le retour du focus après lecture, les deux thèmes, le zoom et la largeur du volet de session.
 
+### Partage entre profils de la version 1.0.12
+
+Le volet de session utilise une carte dépliable comme celle des notifications. Le sélecteur et son aide permanente rappellent le dépôt et le type de suivi même lorsque la largeur tronque le choix. Le champ, les boutons et la fenêtre de confirmation reprennent les composants de DSH 0.3.0-rc.4. Les phrases restent distinctes quand la fenêtre native réduit les sauts de ligne à des espaces. La liste en lecture seule forme une section indépendante, sans commande de modification.
+
+Le banc de session contrôle la largeur de 314 px dans les deux thèmes, la vérification au clavier, la fermeture avec Échap, la restitution du focus, l’autorisation puis le retrait de l’accès. Dans les deux profils de DSH, vérifier également la session et le dépôt, la disparition après retrait et l’absence de second sondage.
+
 ### Captures de référence
 
 | Vue | Thème clair | Thème sombre |

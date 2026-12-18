@@ -118,6 +118,62 @@
         "code": "stable",
         "error": "stable"
       }
+    },
+    "state": {
+      "response": {
+        "sharing": "optional",
+        "shared": "optional"
+      },
+      "sharing": {
+        "ownerProfile": "stable",
+        "readerProfile": "stable"
+      }
+    },
+    "share-preview": {
+      "request": {
+        "action": "stable",
+        "sessionId": "stable",
+        "id": "stable",
+        "createdAt": "stable",
+        "viewer": "stable"
+      },
+      "response": {
+        "ok": "stable",
+        "operation": "stable",
+        "ownerProfile": "stable",
+        "readerProfile": "stable",
+        "applied": "stable",
+        "confirmation": "stable"
+      },
+      "failure": {
+        "ok": "stable",
+        "code": "stable",
+        "error": "stable"
+      }
+    },
+    "share-apply": {
+      "request": {
+        "action": "stable",
+        "sessionId": "stable",
+        "id": "stable",
+        "createdAt": "stable",
+        "viewer": "stable",
+        "operation": "stable",
+        "confirmation": "stable",
+        "confirm": "stable"
+      },
+      "response": {
+        "ok": "stable",
+        "operation": "stable",
+        "ownerProfile": "stable",
+        "readerProfile": "stable",
+        "applied": "stable"
+      },
+      "failure": {
+        "ok": "stable",
+        "code": "stable",
+        "error": "stable"
+      }
     }
   },
   "watch_status": {

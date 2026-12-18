@@ -561,6 +561,66 @@ Pour un pipeline, `previousFailure: true` ajoute un échec antérieur sur la mê
 
 Seule la décision pour l’événement courant est renvoyée. `reason` explique le résultat en français. `delivery` indique l’exclusion (`ignore`), le journal seul (`observe`), le panneau sans réveil (`inbox`), le réveil de la session (`notify`) ou le résumé (`digest`). Le champ `action` est propre à la simulation d’un pipeline.
 
+### Partager l’état d’une veille entre Desktop et Web
+
+#### Consulter les états partagés
+
+Le tableau ci-dessous décrit les champs de partage de `GET /session-superagent/state?sessionId=…`. Ils sont absents de la page globale. Le serveur réserve ces champs aux sessions vérifiées dans un profil Desktop ou Web compatible. DSH contrôle l’accès au panneau. L’identifiant de session sert à délimiter la vue et ne constitue pas un justificatif d’identité.
+
+| Emplacement | Stable | Facultatif |
+|---|---|---|
+| Réponse HTTP 200 | — | `sharing`, `shared` |
+| `sharing` | `ownerProfile`, `readerProfile` | — |
+
+Dans `sharing`, `ownerProfile` désigne le profil local et `readerProfile` l’autre profil du même répertoire DSH. Les valeurs sont `desktop` et `web`. L’objet indique que le panneau peut proposer le partage des veilles locales admissibles.
+
+Le tableau facultatif `shared` recense les états reçus de l’autre profil. Chaque entrée reprend les champs de la rubrique `shared[]` de [`watch_status`](#watch_status). Ici, `ownerProfile` désigne le profil distant qui surveille le dépôt. Ces entrées en lecture seule (`readOnly: true`) restent séparées de `watchers` et ne déclenchent aucun sondage ni réveil. Un retrait modifie l’ETag de la vue du lecteur. Après une réponse HTTP 200, remplacez la liste précédente, même si `shared` est désormais absent.
+
+#### Préparer un ajout ou un retrait
+
+Dans la session de la veille, envoyez les deux requêtes de partage à `POST /session-superagent/watch`, sans paramètre dans l’URL. Utilisez uniquement les champs du tableau correspondant. Commencez par `share-preview` en reprenant `id`, `createdAt` et `sessionId` de la veille. Pour `viewer`, saisissez l’identifiant exact de la session sur l’autre profil. Le panneau n’accède pas à la liste des sessions de cet autre profil.
+
+La clé `id` comprend au maximum 1 024 caractères et se termine par `#` suivi de `sessionId`. Recopiez la date `createdAt` sans la reformater. Elle permet de distinguer deux veilles successives qui portent la même clé.
+
+Les identifiants `sessionId` et `viewer` acceptent de 1 à 200 caractères ASCII parmi les lettres, les chiffres et les signes `_ . : @ -`. Le serveur refuse les valeurs `.` et `..`, les sessions internes préfixées par `worker-` et les valeurs ressemblant à des secrets.
+
+```json
+{
+  "action": "share-preview",
+  "sessionId": "suivi",
+  "id": "repo:demo/app#suivi",
+  "createdAt": "2026-12-18T07:00:00.000Z",
+  "viewer": "lecture"
+}
+```
+
+| Emplacement | Stable | Facultatif |
+|---|---|---|
+| Requête | `action`, `sessionId`, `id`, `createdAt`, `viewer` | — |
+| Réponse HTTP 200 | `ok`, `operation`, `ownerProfile`, `readerProfile`, `applied`, `confirmation` | — |
+| Refus de l’opération | `ok`, `code`, `error` | — |
+
+L’aperçu laisse les droits intacts (`applied: false`). Le serveur propose `operation: "grant"` pour autoriser la lecture ou `operation: "revoke"` si cette session dispose déjà du droit. Vérifiez le dépôt, le profil, la session et le sens de l’opération avant de confirmer.
+
+#### Confirmer le partage ou son retrait
+
+Après accord, conservez la même cible, remplacez `action` par `share-apply`, ajoutez `confirm: true` et recopiez les champs `operation` et `confirmation` de l’aperçu. L’empreinte `confirmation` comporte 64 caractères hexadécimaux en minuscules. Utilisez celle du panneau, distincte de celle de la commande locale. Une réponse avec `applied: true` confirme le changement pour cette seule session. Les autres lecteurs conservent leurs droits.
+
+| Emplacement | Stable | Facultatif |
+|---|---|---|
+| Requête | `action`, `sessionId`, `id`, `createdAt`, `viewer`, `operation`, `confirmation`, `confirm` | — |
+| Réponse HTTP 200 | `ok`, `operation`, `ownerProfile`, `readerProfile`, `applied` | — |
+| Refus de l’opération | `ok`, `code`, `error` | — |
+
+| HTTP | Code | Suite à donner |
+|---|---|---|
+| 400 | `invalid_share` | Vérifiez les champs JSON et les identifiants de session. Retirez les paramètres de l’URL. |
+| 403 | `cross_session_write` | Ouvrez la session de la veille. |
+| 403 | `sharing_unavailable` | Vérifiez que Desktop et Web utilisent le même répertoire DSH et les chemins d’état standard. |
+| 409 | `share_changed` | Relisez la veille et vérifiez le compte, le projet et les droits. Si l’état est accessible, demandez un nouvel aperçu. |
+
+Le [guide du partage](migration-etat.fr.md#consulter-une-veille-depuis-lautre-profil) détaille les limites et la commande locale équivalente.
+
 ### Marquer des notifications comme lues
 
 Avec `delivery: "inbox"`, `watch_status` et la route `state` donnent le nombre total de notifications non lues dans `repositoryStatus.unread` et les douze plus anciennes au maximum dans `repositoryStatus.notifications`. Ces deux champs sont absents si la liste est vide. `lastNotifiedAt` indique la dernière remise au panneau. `at` date le changement sur la forge et `notifiedAt` son arrivée dans le panneau.

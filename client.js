@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.11'
+    const CLIENT_VERSION = '1.0.12'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -985,7 +985,13 @@ window.__ModuleLoader__.load({
 .dt-page .dt-event-foot { color: var(--dsw-alias-label-secondary); }
 /* Adapter la couleur du titre officiel dans cette seule liste. */
 .dt-page .sa-filtered { --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary); }
-.dt-page .sa-inbox { overflow-wrap: anywhere; min-width: 0; }
+.dt-page .sa-inbox, .dt-page .sa-sharing, .dt-page .sa-shared { overflow-wrap: anywhere; min-width: 0; }
+.dt-page .sa-sharing summary { cursor: pointer; color: var(--dsw-alias-label-primary); }
+.dt-page .sa-sharing .dt-form { padding-top: 12px; }
+.dt-page .sa-sharing .dt-select { min-width: 0; max-width: 100%; }
+.dt-page .sa-sharing .dt-actions { flex-wrap: wrap; }
+.dt-page .sa-sharing button { white-space: normal; height: auto; min-height: 28px; }
+.dt-page .sa-sharing code { user-select: text; }
 .dt-page .sa-inbox summary { cursor: pointer; color: var(--dsw-alias-label-primary); }
 .dt-page .sa-inbox .dt-actions { flex-wrap: wrap; }
 .dt-page .sa-inbox li { padding-block: 8px; border-bottom: 1px solid var(--dsw-alias-border-l3); }
@@ -1674,7 +1680,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Restituer le focus après la disparition de la barre uniquement si celle-ci le détenait encore. */
-    function restoreSaveBarFocus({ form, saveBar, opener, wasFocused = false, shouldRestore }) {
+    function restoreSaveBarFocus({ form, saveBar, opener, wasFocused = false, shouldRestore, newRepository }) {
       if (typeof document === 'undefined') return
       const active = document.activeElement
       const inSaveBar = (node) => Boolean(node && saveBar && typeof saveBar.contains === 'function' && saveBar.contains(node))
@@ -1691,6 +1697,7 @@ window.__ModuleLoader__.load({
             : null
         if (!target || target.isConnected === false || typeof target.focus !== 'function') return
         try { target.focus({ preventScroll: true }) } catch { try { target.focus() } catch {} }
+        if (newRepository) form?.scrollIntoView?.({ block: 'start' })
       }, 0)
     }
 
@@ -2145,7 +2152,7 @@ window.__ModuleLoader__.load({
           const result = await onSave(values, anchor)
           if (result === false) throw new Error(SAVE_FAILURE)
           setAccess(null)
-          restoreSaveBarFocus(focus)
+          restoreSaveBarFocus({ ...focus, newRepository: repository && mode === 'create' })
           return result
         } catch (failure) {
           setAccess(null)
@@ -4456,6 +4463,121 @@ window.__ModuleLoader__.load({
           : null)
     }
 
+    const profileLabel = profile => profile === 'desktop' ? 'Desktop' : 'Web'
+    const shareKey = watcher => watcher.id + '|' + watcher.createdAt
+    const shareStatus = {
+      paused: 'En pause', error: 'En erreur', partial: 'Collecte partielle',
+      complete: 'Dernière collecte complète', checked: 'Vérifié', waiting: 'En attente du premier relevé',
+    }
+
+    // Les lectures distantes restent hors des listes de veilles et de leurs commandes.
+    function SharedWatches({ rows, profile }) {
+      return h(Section, { titleId: 'sa-shared-title', title: 'Suivis en lecture seule', count: rows.length,
+        hint: 'Seul le profil ' + profileLabel(profile) + ' interroge la forge. Aucun réveil dans cette session.' },
+      h('ul', { className: 'dt-plain-list sa-shared' }, rows.map((row, i) =>
+        h('li', { key: [row.host, row.repo, row.kind, i].join('|') },
+          h('strong', null, watcherAddress(row)),
+          h('div', null, watcherKind(row) + ' · ' + (shareStatus[row.status] || 'État inconnu')),
+          row.lastPoll ? h(Hint, null, 'Dernière vérification · ', h('time', {
+            title: row.lastPoll, dateTime: row.lastPoll,
+          }, ageText(row.lastPoll))) : null,
+          row.status === 'partial' && row.lastCompleteAt
+            ? h(Hint, null, 'Dernière collecte complète · ' + ageText(row.lastCompleteAt)) : null))))
+    }
+
+    function WatchSharing({ profiles, sessionId, watchers, copyText }) {
+      const [selection, select] = useState('')
+      const [input, setInput] = useState('')
+      const [preview, setPreview] = useState(null)
+      const [feedback, setFeedback] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const lock = useRef(false)
+      const from = profileLabel(profiles.ownerProfile)
+      const to = profileLabel(profiles.readerProfile)
+      const own = watchers.filter(w => w.sessionId === sessionId && w.id && w.createdAt && !w.foreign
+        && !w.needsReauth && ['github', 'gitlab'].includes(w.provider))
+      const watcher = own.find(w => shareKey(w) === selection)
+      const viewer = input.trim()
+      const valid = watcher && /^[a-zA-Z0-9_.:@-]{1,200}$/.test(viewer) && !/^(?:worker-|\.{1,2}$)/i.test(viewer)
+      const key = valid ? JSON.stringify([profiles.ownerProfile, sessionId, selection, viewer]) : null
+      const current = key && preview?.key === key ? preview : null
+      const revoke = current?.operation === 'revoke'
+      const clear = () => { setPreview(null); setFeedback(null) }
+      useEffect(() => {
+        if (selection && !watcher) { select(''); clear() }
+      }, [selection, Boolean(watcher)])
+      const request = async apply => {
+        if (!key || lock.current || (apply && !current)) return false
+        lock.current = true
+        setBusy(true)
+        setFeedback(null)
+        const payload = {
+          action: apply ? 'share-apply' : 'share-preview',
+          id: watcher.id, createdAt: watcher.createdAt, sessionId, viewer,
+          ...(apply ? { operation: current.operation, confirmation: current.confirmation, confirm: true } : {}),
+        }
+        try {
+          const result = await call('/watch', { method: 'POST', body: JSON.stringify(payload) })
+          if (result?.ok !== true || result.ownerProfile !== profiles.ownerProfile || result.readerProfile !== profiles.readerProfile
+            || result.applied !== apply || !['grant', 'revoke'].includes(result.operation)
+            || (apply ? result.operation !== current.operation : !/^[0-9a-f]{64}$/.test(result.confirmation || ''))) {
+            throw new Error('Résultat du partage incertain. Vérifiez de nouveau le partage.')
+          }
+          if (apply) {
+            setFeedback({ key, text: (revoke ? 'Accès retiré' : 'Lecture autorisée') + ' · ' + watcherAddress(watcher)
+              + ' · ' + watcherKind(watcher) + ' · ' + to + ' · ' + viewer })
+          } else {
+            setPreview({ key, operation: result.operation, confirmation: result.confirmation })
+          }
+          return true
+        } catch (error) {
+          setPreview(null)
+          setFeedback({ key, error: true, text: apply && error?.resultUnknown
+            ? 'La réponse a été interrompue. Vérifiez de nouveau le partage avant de poursuivre.'
+            : error?.message || 'Impossible de vérifier le partage. Réessayez.' })
+          return false
+        } finally {
+          lock.current = false
+          setBusy(false)
+        }
+      }
+      return h('details', { className: 'dt-card sa-sharing' },
+        h('summary', null, 'Partage entre profils'),
+        h('div', { className: 'dt-form' },
+          h('div', null, 'Identifiant de cette session ' + from + ' · ', h('code', { id: 'sa-share-session' }, sessionId)),
+          h('div', { className: 'dt-actions' }, h(Btn, { variant: 'outline', size: 'sm',
+            onClick: () => copyText(sessionId, 'Identifiant de cette session copié.') }, 'Copier mon identifiant de session')),
+          h(Hint, null, 'Pour consulter ici un suivi de ' + to + ', indiquez cet identifiant dans le volet de la session qui le gère.'),
+          own.length ? h(React.Fragment, null,
+            h('strong', null, 'Gérer l’accès d’une session ' + to),
+            h(Field, { id: 'sa-share-watch', label: 'Suivi de cette session',
+              help: watcher ? watcherAddress(watcher) + ' · ' + watcherKind(watcher) : undefined },
+              h('select', { className: 'dt-select', value: watcher ? selection : '', disabled: busy,
+                onChange: event => { select(event.target.value); clear() } },
+                h('option', { value: '' }, 'Choisir un suivi'),
+                own.map(w => h('option', { key: shareKey(w), value: shareKey(w) }, watcherAddress(w) + ' · ' + watcherKind(w))))),
+            h(Field, { id: 'sa-share-viewer', label: 'Identifiant de la session ' + to,
+              help: 'Copiez-le dans « Partage entre profils » sur ' + to + '. Utilisez le même identifiant pour retirer l’accès.' },
+              h(Input, { value: input, autoComplete: 'off', spellCheck: false, disabled: busy,
+                onChange: event => { setInput(event.target.value); clear() } })),
+            viewer && !valid && watcher ? h(Hint, null, 'Utilisez l’identifiant exact, sans espace ni barre oblique.') : null,
+            h('div', { className: 'dt-actions' },
+              h(Btn, { size: 'sm', variant: 'outline', disabled: !valid, 'aria-busy': busy,
+                onClick: () => request(false) }, 'Vérifier le partage')),
+            feedback && feedback.key === key
+              ? h('p', { className: feedback.error ? 'dt-error' : 'dt-hint', role: feedback.error ? 'alert' : 'status' }, feedback.text) : null,
+            current ? h(ConfirmDialog, {
+              open: true, title: revoke ? 'Retirer cet accès ?' : 'Autoriser la lecture seule ?',
+              message: watcherAddress(watcher) + ' · ' + watcherKind(watcher) + '.\n'
+                + 'De ' + from + ' (' + sessionId + ') vers ' + to + ' (' + viewer + ').\n'
+                + (revoke ? 'Cette session ne verra plus l’état de ce suivi. La surveillance continuera sur ' + from + '.'
+                  : 'La session pourra voir le dépôt, le type de suivi, son état et les dates de vérification. Elle ne recevra aucune alerte et ne pourra rien modifier. Vérifiez son identifiant sur ' + to + '.'),
+              confirmLabel: revoke ? 'Retirer l’accès' : 'Autoriser la lecture',
+              danger: revoke, preventDismissOnBusy: true, busyLabel: 'Enregistrement…', busyHint: 'Mise à jour du partage.',
+              onConfirm: () => request(true), onClose: () => setPreview(null),
+            }) : null) : null))
+    }
+
     function SessionGoalEntry({ sessionId, children }) {
       const [open, setOpen] = useState(false)
       return h(DisclosureRow, {
@@ -5043,14 +5165,14 @@ window.__ModuleLoader__.load({
         })
         // On ne réinitialise que les champs liés au dépôt choisi ; limites, politique d’isolation et plages horaires sont conservés, pour ajouter sans tout ressaisir.
         const nextForm = value.watchKind === 'repository'
-          ? { ...CREATE_WATCHER_VALUES, createSessionId: form.createSessionId }
+          ? { ...CREATE_WATCHER_VALUES, watchKind: 'repository', createSessionId: form.createSessionId }
           : { ...form, repo: '', goal: '', labels: '', onlyAssigned: false, onlyNewComments: false, allowAuthors: '' }
         setForm(nextForm)
         // Issue 114 : la référence redevient les VALEURS PAR DÉFAUT — les options reconduites
         // restent affichées et seront donc transmises à la veille suivante. Les fondre dans la
         // référence les rendrait « propres » et ferait disparaître du POST suivant les valeurs
         // que le formulaire affiche (réglage fantôme).
-        createSnapshotRef.current = { ...CREATE_WATCHER_VALUES }
+        createSnapshotRef.current = value.watchKind === 'repository' ? { ...nextForm } : { ...CREATE_WATCHER_VALUES }
         createTouchedRef.current = new Set()
         const warnings = (created && Array.isArray(created.warnings)) ? created.warnings : []
         const destination = repositoryTarget(value.repo, createSessionId, watchers).destination
@@ -5058,6 +5180,7 @@ window.__ModuleLoader__.load({
           ? ' · Session ' + createSessionId + ' · ' + reactions[value.repositoryRule.delivery] : ''
         const added = 'Suivi ajouté · ' + destination + context + (warnings.length
           ? ' · ' + warnings.join(' / ') : ' · Première vérification en cours.')
+          + (value.watchKind === 'repository' ? ' Le formulaire est prêt pour un autre suivi.' : '')
         if (value.watchKind === 'repository' && created?.id) {
           return { id: created.id, verifyRule: value.repositoryRule, added, warning: warnings.length > 0 }
         }
@@ -5655,9 +5778,17 @@ window.__ModuleLoader__.load({
               onClick: event => markRead(w, notifications, event) }, 'Marquer les ' + notifications.length + ' affichées comme lues')) : null)
       })) : null
 
+      // Ne pas conserver une projection sur erreur ou l’exposer dans la vue globale.
+      const profiles = scope === 'session' && !snap.error && !snap.loading && body.sharing
+      const canShare = profiles && ['desktop', 'web'].includes(profiles.ownerProfile)
+        && profiles.readerProfile === (profiles.ownerProfile === 'desktop' ? 'web' : 'desktop')
+      const shared = canShare && Array.isArray(body.shared) ? body.shared.filter(row =>
+        row?.readOnly === true && row.ownerProfile === profiles.readerProfile && ['github', 'gitlab'].includes(row.provider)) : []
       const overview = [
         filterSummary,
         inboxView,
+        shared.length ? h(SharedWatches, { key: 'shared', rows: shared, profile: profiles.readerProfile }) : null,
+        canShare ? h(WatchSharing, { key: 'sharing-' + profiles.ownerProfile + '-' + sessionId, profiles, sessionId, watchers, copyText }) : null,
         h('div', { className: 'dt-stats', key: 'stats', style: scope === 'session' ? { display: 'none' } : undefined },
           h(Stat, {
             key: 'all', value: watchers.length, unit: (watchers.length > 1 ? 'suivis ' : 'suivi ') + BRAND,
@@ -5748,7 +5879,8 @@ window.__ModuleLoader__.load({
             : undefined,
         },
           watchers.length === 0
-            ? h(Onboarding, { onStart: () => setTab('trigger'), sessionScope: scope === 'session' })
+            ? (shared.length ? h(Hint, null, 'Aucun suivi géré dans cette session.')
+              : h(Onboarding, { onStart: () => setTab('trigger'), sessionScope: scope === 'session' }))
             : visible.length === 0
               ? h('div', { className: 'dt-empty' },
                 h(Hint, null, needle

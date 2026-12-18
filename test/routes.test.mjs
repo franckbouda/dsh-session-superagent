@@ -531,7 +531,13 @@ test('contrat de champs /state : chaque champ référencé par client.js doit vr
   assert.equal((await call('POST', '/session-superagent/watch', { action: 'delete', id: other.id, sessionId: 's8' })).statusCode, 200)
 
   // call() contient un `body.error` générique (réponse d’erreur de n’importe quelle route) ; il n’appartient pas au contrat /state
+  // Le partage est réservé à la session. Les deux sens, la lecture autorisée
+  // et la révocation sont contrôlés par watch-sharing.test.mjs avec DSH_HOME.
   const allowedTop = new Set(['error'])
+  for (const field of ['sharing', 'shared']) {
+    assert.equal(field in state, false, 'Le tableau global ne doit jamais recevoir ' + field)
+    allowedTop.add(field)
+  }
   const missingTop = [...topLevel].filter((key) => !allowedTop.has(key) && !(key in state))
   assert.deepEqual(missingTop, [], 'champs manquants au top : ' + missingTop.join(', '))
   assert.ok(state.gh !== undefined, 'gh doit être renvoyé')

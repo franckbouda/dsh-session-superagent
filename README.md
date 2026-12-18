@@ -12,7 +12,7 @@
 Le plugin s’ouvre en français. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.md) · [Dépôt d’origine](https://github.com/MYCF711/dsh-session-superagent)
 
 <p align="center">
-  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-1.0.11-green.svg" alt="Version du fork"></a>
+  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-1.0.12-green.svg" alt="Version du fork"></a>
   <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="Version publiée sur npm"></a>
   <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="Licence MIT">
 </p>
@@ -32,6 +32,8 @@ En mode `inline`, le travail a lieu dans votre session courante, sans instance d
 Dans **Déclencheurs**, choisissez le dépôt et la session, puis le suivi du dépôt complet. Le modèle **Échecs et rétablissements** suit la branche `main`. Simulez un événement avant d’activer les notifications. En observation, le journal justifie les décisions sans réveiller la session.
 
 Une vérification périodique peut manquer un changement annulé entre deux passages. Un récepteur de webhooks peut compléter les lectures. Consultez la couverture de chaque famille dans le panneau, surtout pour les projets privés et les instances GitLab auto-hébergées.
+
+Pour consulter un suivi depuis l’autre profil sur ce Mac, ouvrez **Partage entre profils** dans la vue d’ensemble du volet de session. Copiez l’identifiant de la session qui doit recevoir la vue. Dans la session qui gère le suivi, choisissez le dépôt et le type de suivi, collez l’identifiant, vérifiez le partage et confirmez. Répétez ces étapes avec le même identifiant pour retirer l’accès. Seuls le dépôt, le type de suivi, l’état et les dates de vérification sont visibles dans l’autre profil. Les alertes et les commandes restent dans la session d’origine.
 
 ## Ce qu'il sait faire
 
@@ -214,7 +216,7 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 ## Vérification
 
-La suite du projet comporte 2453 tests unitaires.
+La suite du projet comporte 2469 tests unitaires.
 
 <a name="controle-dattribution-des-contributions"></a>
 

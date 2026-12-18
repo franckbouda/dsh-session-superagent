@@ -111,6 +111,8 @@ const snapshot = {
   body: {
     locale: previewLocale,
     sessionTitle: 'Finalisation du README et publication',
+    sharing: null,
+    shared: [],
     sessionGoal: null,
     // Les éléments sans destination sont fournis depuis la version 2.0.12 et visibles depuis la 2.0.19.
     // Deux entrées permettent de vérifier à la fois le signalement et la liste des éléments récents.

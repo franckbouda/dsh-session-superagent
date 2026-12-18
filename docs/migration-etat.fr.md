@@ -70,16 +70,29 @@ Au redémarrage, contrôlez que `repositoryStatus.uncertain` vaut `false`, puis 
 
 ## Consulter une veille depuis l’autre profil
 
-Le partage est facultatif. Pour une veille GitHub ou GitLab avec un projet identifié, relevez sa clé exacte et l’identifiant de sa session. Indiquez aussi la session qui doit voir son état dans l’autre profil du même répertoire DSH. Dans cet exemple Desktop reste propriétaire et la session Web `lecture` reçoit le droit de consultation.
+Seul le profil propriétaire interroge la forge. Pour consulter depuis l’autre profil l’état d’une veille GitHub ou GitLab, les deux profils doivent utiliser le même répertoire DSH et le projet doit être identifié. Un chemin d’état personnalisé via `DSH_SUPERAGENT_STATE` désactive le partage.
+
+### Depuis le volet de session
+
+1. Dans le profil lecteur, ouvrez le volet de la session qui doit recevoir l’état de la veille. Dans « Partage entre profils », choisissez « Copier mon identifiant de session ». Plusieurs sessions peuvent porter le même titre.
+2. Revenez dans la session de la veille sur le profil propriétaire. Ouvrez « Partage entre profils », choisissez le dépôt et le type dans « Suivi de cette session », puis collez l’identifiant copié. Le panneau ne consulte pas la liste des sessions de l’autre profil.
+3. Sélectionnez « Vérifier le partage ». Contrôlez le dépôt, le profil lecteur et la session avant de choisir « Autoriser la lecture ». En cas de doute, choisissez « Annuler ».
+4. Dans la vue d’ensemble de la session lectrice, consultez « Suivis en lecture seule » ou demandez `watch_status`.
+
+Pour retirer le droit à cette seule session, recommencez avec le même suivi et le même identifiant. Le panneau propose alors « Retirer l’accès ». Après confirmation, l’état partagé disparaît à la prochaine actualisation.
+
+La rubrique facultative `shared` indique le profil propriétaire, la forge, le chemin du projet, le type, l’état et les dates de sondage. Elle exclut les contenus, les messages, le compte, les règles et les secrets. La lecture ne réveille aucun agent et ne permet pas de modifier la veille. DSH contrôle l’accès au panneau. Le fichier privé `partages-lecture.json` ne protège pas contre un programme disposant déjà des mêmes accès aux fichiers que l’utilisateur.
+
+### Depuis la ligne de commande
+
+La commande locale reste disponible. Relevez la clé exacte de la veille et les identifiants des deux sessions. Dans cet exemple, Desktop reste propriétaire et la session Web `lecture` reçoit le droit de consultation.
 
 ```sh
 node scripts/partager-veille.mjs --home "$DSH_HOME" --profil desktop \
   --veille 'repo:demo/app#suivi' --session suivi --lecteur lecture
 ```
 
-Vérifiez l’aperçu puis répétez la commande en ajoutant `--confirmer` suivi de la valeur du champ `confirmation`. Conservez la référence `partage` pour la révocation. Avec `--profil web`, le lecteur se trouve sur Desktop. Les chemins d’état personnalisés par `DSH_SUPERAGENT_STATE` ne prennent pas en charge ce partage.
-
-Dans la session lectrice, demandez `watch_status`. La rubrique JSON facultative `shared` indique le profil propriétaire, la forge, le chemin du projet, le type, l’état et les dates de sondage. Elle ne contient ni contenus, ni messages, ni compte, ni règle, ni secret. Aucun sondage ou réveil supplémentaire ne démarre. Seul le propriétaire gère la veille. Le fichier privé `partages-lecture.json` est tenu à jour avec son état. Il ne protège pas contre un autre programme qui aurait déjà accès aux fichiers du même utilisateur du système.
+Vérifiez l’aperçu puis répétez la commande en ajoutant `--confirmer` suivi de la valeur du champ `confirmation`. Conservez la référence `partage` pour la révocation. Avec `--profil web`, le lecteur se trouve sur Desktop.
 
 Pour retirer le droit, simulez d’abord la révocation avec la référence conservée. Remplacez `REFERENCE` par sa valeur.
 

@@ -215,12 +215,14 @@ window.__uiPaths = ${JSON.stringify(Object.keys(installed.assets).filter((name) 
 }
 
 function watcher(repo, sessionId) {
-  return { id:`${repo}#${sessionId}`, repo, sessionId, provider:'github', intervalSec:60, enabled:true, observe:false,
+  return { id:`${repo}#${sessionId}`, repo, sessionId, createdAt:'2026-12-01T10:00:00Z', provider:'github', intervalSec:60, enabled:true, observe:false,
     title:sessionId === SESSION_A ? 'Suivi du projet actuel' : 'Suivi du projet cible', note:'', ackLabel:'SuperAgent:traité',
     filters:{labels:[],ignoreLabels:[],onlyAssigned:false,onlyNewComments:false,assignee:null,allowAuthors:[]},
     priority:{reopened:true,comments:true,labels:true,unassigned:false,stale:false}, history:[],filteredLog:[],events:[] }
 }
 const goals = new Map([[SESSION_A, 'Vérifier le parcours de publication'], [SESSION_B, 'Réviser le guide']])
+const sharing = { ownerProfile: 'desktop', readerProfile: 'web' }
+let granted = false
 const fixture = { watchers:[watcher('fixture/current', SESSION_A), watcher('fixture/target', SESSION_B)] }
 function stateFor(url) {
   const global = url.searchParams.get('scope') === 'global'
@@ -229,6 +231,10 @@ function stateFor(url) {
   return { routeBase:'/session-superagent', serverVersion:repoPackage.version, runningVersion:repoPackage.version, installedVersion:repoPackage.version,
     brandName:'SuperAgent', locale:'fr', modular:{locale:'fr',records:{},execution:{},health:[]}, sessionTitle:sessionId === SESSION_A ? 'Session courante' : sessionId === SESSION_B ? 'Session cible' : null,
     sessionGoal:goals.has(sessionId) ? { objective:goals.get(sessionId) } : null, defaults:{sessionMaxWakes:12,maxWakesPerHour:6,isolateKeepDays:3,batchLimit:5},
+    ...(!global && sessionId === SESSION_A ? { sharing, shared: [{
+      readOnly: true, ownerProfile: 'web', repo: 'equipe/lecture', host: 'gitlab.exemple.fr',
+      provider: 'gitlab', kind: 'repository', status: 'partial', lastPoll: '2026-12-12T12:00:00Z',
+    }] } : {}),
     credentials:{token:'configured',sshKeyPath:'none'}, gh:{ok:true,version:'fixture'}, watchers }
 }
 function json(response, status, body) {
@@ -255,6 +261,18 @@ async function startServer(installed, clientSource) {
       }
       if (method === 'POST' && url.pathname === '/session-superagent/watch') {
         const next = JSON.parse(body || '{}')
+        if (['share-preview', 'share-apply'].includes(next.action)) {
+          const operation = granted ? 'revoke' : 'grant'
+          const confirmation = (granted ? 'b' : 'a').repeat(64)
+          if (next.sessionId !== SESSION_A || next.viewer !== 'lecture-web' || next.id !== fixture.watchers[0].id ||
+              next.createdAt !== fixture.watchers[0].createdAt) return json(response, 403, {error:'Cible de partage incorrecte'})
+          if (next.action === 'share-preview') return json(response, 200, { ok:true, ...sharing, applied:false, operation, confirmation })
+          if (next.confirm !== true || next.operation !== operation || next.confirmation !== confirmation) {
+            return json(response, 409, {error:'Aperçu de partage périmé'})
+          }
+          granted = !granted
+          return json(response, 200, { ok:true, ...sharing, applied:true, operation })
+        }
         if (!next.repo || ![SESSION_A,SESSION_B].includes(next.sessionId)) return json(response, 400, {error:'Le test requiert un dépôt et une session valides'})
         let entry = fixture.watchers.find((item) => item.repo === next.repo && item.sessionId === next.sessionId)
         if (!entry) { entry = watcher(next.repo, next.sessionId); fixture.watchers.push(entry) }
@@ -571,6 +589,60 @@ try {
     && rightReads.some((row) => row.path === '/session-superagent/state?sessionId=session-a')
     && !rightReads.some((row) => row.path.includes('scope=global')), {right,rightReads})
 
+  const shared = await page.evaluate(() => ({
+    name: document.querySelector('#sa-shared-title')?.textContent,
+    label: document.querySelector('.sa-shared')?.textContent,
+    commands: document.querySelectorAll('.sa-shared button, .sa-shared a, .sa-shared input').length,
+  }))
+  check('La session consulte le suivi partagé sans commande de modification',
+    shared.name?.includes('Suivis en lecture seule') && shared.label?.includes('gitlab.exemple.fr/equipe/lecture')
+    && shared.label.includes('Collecte partielle') && shared.commands === 0, shared)
+  const toggle = '#right-panel .sa-sharing summary'
+  const verify = '#right-panel .sa-sharing button:text-is("Vérifier le partage")'
+  // Le clic sur l’en-tête de DSH peut avoir épinglé son infobulle.
+  await page.mouse.move(20, 200)
+  await page.keyboard.press('Escape')
+  await page.focus(toggle)
+  await page.keyboard.press('Enter')
+  await page.selectOption('#sa-share-watch', fixture.watchers[0].id + '|' + fixture.watchers[0].createdAt)
+  await page.fill('#sa-share-viewer', 'lecture-web')
+  await page.focus(verify)
+  await page.keyboard.press('Enter')
+  const allow = 'button:text-is("Autoriser la lecture")'
+  await page.waitForSelector(allow)
+  await page.waitForFunction(() => document.querySelector('[role=dialog][aria-modal=true]')?.contains(document.activeElement))
+  observe('Focus initial du partage', await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 230)))
+  await page.keyboard.press('Escape')
+  await page.waitForSelector(allow, { state:'hidden' })
+  const focus = await page.evaluate(() => document.activeElement?.textContent)
+  check('Échap ferme le partage sans autorisation et restitue le focus', !granted && focus === 'Vérifier le partage', { granted, focus })
+  for (const dark of [false, true]) {
+    const suffix = dark ? 'dark' : 'light'
+    await theme(dark)
+    await page.cdp('Emulation.setDeviceMetricsOverride', {width:628,height:1000,deviceScaleFactor:1,mobile:false})
+    await page.evaluate(() => document.querySelector('.sa-sharing')?.scrollIntoView({block:'center'}))
+    const layout = await measure('#right-panel .dt-page')
+    check('Partage dans un volet de 314 px · ' + suffix, !layout.rootOverflow && !layout.documentOverflow, layout)
+    await shot('session-partage-314-' + suffix)
+    await page.click(verify)
+    const command = dark ? 'button:text-is("Retirer l’accès")' : allow
+    await page.waitForSelector(command)
+    await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      await Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect?.getTiming().iterations))
+        .map(animation => animation.finished.catch(() => undefined)))
+    })
+    const summary = await page.evaluate(() => document.querySelector('[role=dialog][aria-modal=true]')?.innerText)
+    check('La confirmation précise le projet et les deux sessions · ' + suffix,
+      summary?.includes('github.com/fixture/current') && summary.includes('De Desktop (session-a) vers Web (lecture-web).'), summary)
+    await shot('session-partage-confirmation-' + suffix)
+    await page.click(command)
+    await page.waitForFunction(text => document.querySelector('.sa-sharing [role=status]')?.textContent.includes(text),
+      dark ? 'Accès retiré' : 'Lecture autorisée')
+    check(dark ? 'Retrait de la lecture Web' : 'Octroi de la lecture Web', granted === !dark)
+  }
+  await page.cdp('Emulation.setDeviceMetricsOverride', {width:1440,height:1000,deviceScaleFactor:1,mobile:false})
+  await page.click(toggle)
   const goalToggle = '#right-panel .dt-disclosure-row:has-text("Objectif de la session")'
   const goalField = '#right-panel textarea[aria-label="Objectif de la session"]'
   await page.focus(goalToggle)

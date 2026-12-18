@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.12] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Le volet de session permet de partager l’état d’un suivi entre Desktop et Web sur le même Mac. Chaque autorisation et chaque retrait demandent une vérification puis une confirmation.
+- La session de lecture voit le dépôt et son état sans ajouter de surveillance ni de réveil. Les informations partagées sont masquées en cas d’erreur de lecture.
+- Après l’ajout d’un suivi de dépôt, le formulaire reste sur ce type de suivi et revient au choix de la prochaine cible.
+
 ## [1.0.11] - 2026-12-18
 
 Version en préparation, non publiée.
