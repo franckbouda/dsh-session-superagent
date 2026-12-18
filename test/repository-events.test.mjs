@@ -277,7 +277,9 @@ for (const provider of ['github', 'gitlab']) {
     const result = await h.poll({ includeInitial: true })
     assert.deepEqual(result.events.map(e => e.resourceId), ['21'])
     assert.equal(result.coverage.activity.status, 'partial')
-    assert.equal(result.requests, 2)
+    assert.equal(result.requests, 3)
+    assert.deepEqual(h.calls.map(path => path.split('?')[0]), [h.base, h.base + '/events',
+      h.base + (gl ? '/members/all' : '/collaborators')])
   })
 
   test(provider + ' ne récupère pas le titre d’un ticket refusé par le détour du journal', async () => {

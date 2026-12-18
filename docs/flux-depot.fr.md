@@ -99,7 +99,7 @@ Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour
 | `reviews` | PR de tous les auteurs et revues | MR de tous les auteurs et [approbations](https://docs.gitlab.com/api/merge_request_approvals/) | Les ajouts et retraits sont suivis par personne. Le statut global de la MR reste distinct. |
 | `git` | [Journal du dépôt](https://docs.github.com/en/rest/activity/events), [branches](https://docs.github.com/en/rest/branches/branches) et [tags](https://docs.github.com/en/rest/repos/repos#list-repository-tags) | [Journal du projet](https://docs.gitlab.com/api/events/), [branches](https://docs.gitlab.com/api/branches/) et [tags](https://docs.gitlab.com/api/tags/) | Les envois groupés peuvent omettre des références. Les relevés retrouvent les changements persistants. Un envoi suivi de son annulation entre deux lectures peut leur échapper. |
 | `releases` | Versions, déploiements, statuts, environnements et paquets par relais | Versions, déploiements, environnements et paquets | L’accès aux registres peut nécessiter un droit supplémentaire. |
-| `activity` | Autres événements du dépôt | Autres événements du projet | Les journaux d’audit privés, les réglages et certaines alertes requièrent des intégrations supplémentaires. |
+| `activity` | Membres et autres événements du dépôt | Membres et autres événements du projet | Les journaux d’audit privés, les réglages et certaines alertes requièrent des intégrations supplémentaires. |
 
 Les flux spécialisés restent responsables des tickets, contributions, commentaires, livraisons et tâches de CI. Le journal d’activité général écarte leurs copies même si le flux spécialisé est décoché ou inaccessible. Une note de commit GitLab peut être lue dans le journal si le projet, le commentaire, le commit et le texte de la note sont vérifiables. Les notes internes, confidentielles ou système n’empruntent pas ce chemin. Le relais d’envoi conserve au plus cent identifiants de commits valides transmis par la forge. Le journal de décision en affiche au plus trois sous forme abrégée.
 
@@ -141,6 +141,26 @@ Un filtre de chemin déclenche une comparaison des deux commits d’un déplacem
 Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
 
 Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
+
+### Membres et changements de droits
+
+Dans **Autres activités du dépôt**, indiquez `member` dans **Ressources** pour ne suivre que les accès. Le premier relevé établit la liste de référence en silence. Par la suite, les changements apparaissent dans le journal selon votre règle. La personne dont l’accès change n’est pas nécessairement celle qui l’a changé.
+
+| Action | Interprétation |
+|---|---|
+| `added` | Le compte apparaît dans la liste ou GitHub annonce son ajout. Un changement des droits de lecture peut rendre visible un membre déjà présent. |
+| `edited` | Changement du rôle, du compte ou de l’expiration observée sur GitLab, ou modification annoncée par GitHub. |
+| `unavailable` | Le compte n’est plus visible sur deux listes complètes consécutives. Sa suppression reste incertaine. |
+| `available` | Un compte précédemment invisible figure à nouveau dans la liste. |
+| `removed` | GitHub annonce explicitement le retrait. Il peut subsister un autre moyen d’accès au dépôt. |
+
+**GitHub.** La [liste des collaborateurs](https://docs.github.com/en/rest/collaborators/collaborators#list-repository-collaborators) inclut les accès visibles du compte, y compris par équipe. Le niveau effectif peut résulter de plusieurs attributions. Vérifiez les droits sur le dépôt et l’organisation si la liste renvoie une erreur 403. Le journal du dépôt et le [webhook de membre](https://docs.github.com/en/webhooks/webhook-events-and-payloads#member) peuvent fournir l’auteur. Un même changement peut arriver par les trois sources. Pour le rapprocher, le plugin compare la forge, le projet, l’identifiant du membre, l’action, les droits et l’auteur disponibles dans une fenêtre de quinze minutes. Un retard supérieur ou des renseignements contradictoires peuvent entraîner deux alertes. Les changements intermédiaires entre deux sondages peuvent manquer.
+
+**GitLab.** La [liste des membres du projet](https://docs.gitlab.com/api/project_members/#list-all-members-of-a-project) couvre les accès directs et hérités visibles par le compte. L’offre, la version de GitLab et la confidentialité des groupes peuvent en limiter le contenu. Un événement de groupe seul ne prouve aucune modification des accès au projet.
+
+**Filtres.** Pour filtrer sur un niveau, utilisez le champ des états avec le rôle GitHub, par exemple `write`, ou le niveau numérique GitLab, par exemple `30`. Une liste seule ne fournit pas l’auteur de la décision. Une règle qui exige un auteur identifiable ou qui exclut un compte ou les robots reste alors silencieuse. Sur GitHub, une seconde source peut apporter le renseignement manquant pour le même changement et la même règle.
+
+**Reprise.** Les listes sont lues par pages de 100. Quand le budget de requêtes est épuisé, la lecture continue au passage suivant. Une erreur de page, une identité invérifiable ou un changement des droits connus interrompt la confirmation d’absence. Le dernier inventaire complet reste disponible. Au-delà de 5 000 membres, la couverture reste partielle et le relevé ne remplace pas la référence. Un passage traite au plus 300 changements d’inventaire. Le profil conserve les identifiants, les pseudonymes et les informations d’accès utiles à la comparaison, sans recopier les noms civils, courriels ni avatars. Les cas de régression sont dans `test/repository-members.test.mjs` et `test/repository-member-hooks.test.mjs`.
 
 ### Paquets du dépôt
 

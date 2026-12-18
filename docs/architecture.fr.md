@@ -25,6 +25,10 @@ Lors d’un sondage de dépôt, `lib/index.js` transmet la règle active au coll
 
 `watch.js`, `redact.js` et `body.js` ne dépendent d’aucun paquet `@deepseek-ai/*`. Le moteur de tests de Node peut les exercer sans hôte DSH. Les autres contrôles vérifient les routes, le rendu du client, le rechargement entre instances et les métadonnées. Utilisez `npm test` pour activer le mode hors ligne du dépôt.
 
+### Inventaire des membres
+
+Le serveur de `lib/index.js` utilise le même compte pour l’identité et les pages de membres. Une suspension de la connexion ou une erreur de vérification annule les absences en cours de confirmation sans modifier la dernière liste validée. Le collecteur de `lib/repository-events.js` interroge la nouvelle source dans le budget existant. Le module `lib/repository-members.js` prépare les listes par pages et rapproche les annonces de même origine fonctionnelle. Le journal, la position du relais et la liste sont enregistrés par la même transaction. Aucun minuteur supplémentaire. Recharger le serveur et le relais après la mise à jour. Voir les [limites de la surveillance des accès](flux-depot.fr.md#membres-et-changements-de-droits).
+
 ## Compte et profil propriétaire
 
 Après mise à jour, recharger le serveur DSH de chaque profil pour utiliser les contrôles de `lib/index.js`. Le serveur interroge le compte effectif sur `/user` avant la collecte authentifiée. La connexion GitLab anonyme ne fait pas cet appel. Le serveur compare le numéro de compte et l’hôte à l’identité de la veille, indépendamment du contrôle du numéro de projet. Le premier rattachement se fait sous verrou. Une réponse ancienne ne remplace jamais l’identité déjà associée. Le contrôle s’applique aussi à la reprise des envois et aux mutations après lecture du projet. Les points de contrôle ne rendent pas atomiques deux appels réseau distincts.

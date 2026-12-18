@@ -149,9 +149,9 @@ for (const provider of ['github', 'gitlab']) {
   const ci = gl ? [pipeline, '/pipelines-enfants', job] : [pipeline, job]
   const other = gl
     ? ['/merge_requests', '/issues/1/notes', '/merge_requests/2/notes', '/merge_requests/2/approvals',
-      '/repository/branches', '/repository/tags', '/packages']
+      '/repository/branches', '/repository/tags', '/packages', '/members/all']
     : ['/pulls', '/issues/comments', '/pulls/comments', '/comments', '/pulls/2/reviews',
-      '/branches', '/tags', '/deployments/3/statuses']
+      '/branches', '/tags', '/deployments/3/statuses', '/collaborators']
   for (const quota of [2, ci.length + 1]) {
     test(provider + ' répartit les lectures si le quota tombe à zéro à la requête ' + quota, async () => {
       const h = fixture(provider)

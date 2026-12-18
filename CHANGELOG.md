@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.18] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La surveillance des autres activités du dépôt compare désormais les accès visibles sur GitHub et GitLab. Une règle de type `member` peut suivre les arrivées et les changements de droits.
+- Une absence doit être constatée sur deux listes complètes avant de signaler qu’un membre est devenu invisible. Seul un retrait explicite de la forge est annoncé comme tel.
+- Les annonces GitHub du relais, du journal et de la liste des collaborateurs sont rapprochées par compte et par changement. Un compte concerné par une décision ne désigne pas son auteur.
+- Recharger le serveur DSH des deux profils et mettre à jour le relais pour activer cette collecte. Le budget de douze requêtes par passage reste inchangé.
+
 ## [1.0.17] - 2026-12-18
 
 Version en préparation, non publiée.
