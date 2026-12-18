@@ -3,7 +3,8 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
-import { repositoryRule } from '../lib/repository-rules.js'
+import { repositoryRule, repositoryStatus } from '../lib/repository-rules.js'
+import { normalizeRepositoryHook } from '../lib/repository-events.js'
 
 process.env.DSH_SUPERAGENT_STATE = tempDir('suivi-connexion-')
 process.env.DSH_HOME = tempDir('suivi-connexion-hote-')
@@ -214,3 +215,230 @@ for (const provider of ['github', 'gitlab']) {
     await fixture.checkRecovery()
   })
 }
+
+// L’identité du projet et le droit de consulter ses tickets peuvent évoluer
+// séparément. Éprouver le cycle complet, y compris la relecture depuis le disque.
+for (const provider of ['github', 'gitlab']) {
+  for (const withRelay of [false, true]) {
+    const source = withRelay ? 'nouveau ticket du relais' : 'alerte en attente'
+    test(provider + ' · ' + source + ' · après un refus du flux, seul un relevé autorisé permet la remise', async () => {
+      process.env.DSH_SUPERAGENT_STATE = tempDir('suivi-connexion-flux-')
+      process.env.GH_CONFIG_DIR = tempDir('suivi-connexion-gh-')
+      assertTempStateDir('suivi-connexion-flux')
+      const gl = provider === 'gitlab'
+      const host = gl ? brand.gitlabHosts[0] : 'github.com'
+      const root = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+      const id = gl ? 'repo:gitlab:' + host + '/demo/app#suivi' : 'repo:demo/app#suivi'
+      const target = { provider, host, repo: 'demo/app', projectId: '12' }
+      const watcher = {
+        id, kind: 'repository', provider, repo: target.repo, projectId: 12, sessionId: 'suivi',
+        ...(gl ? { host } : {}), enabled: true, batchLimit: 5, createdAt: new Date(Date.now() - 60000).toISOString(),
+        repositoryRule: repositoryRule({ families: ['issues'], delivery: 'notify' }),
+      }
+      assert.equal(__test.writeState({ watchers: { [id]: watcher } }).writeError, undefined)
+      const live = () => __test.readState().watchers[id]
+      const messages = []
+      const agent = { id: 'suivi', status: 'running', followup: message => messages.push(message.content[0].text) }
+      const ctx = { agents: { get: sid => sid === agent.id ? agent : undefined } }
+      const timestamp = new Date().toISOString()
+      const ticket = { ...original, title: 'Ticket à accès restreint', created_at: timestamp, updated_at: timestamp }
+      const event = normalizeRepositoryHook({ target, key: 'issue', row: ticket, delivery: 'livraison-1',
+        actor: 'auteur', action: 'created', receivedAt: timestamp })
+      const relay = {
+        relay: { token: 'lecture-fictive', endpoint: 'https://relais.example.org' },
+        fetchImpl: async url => {
+          const after = new URL(url).searchParams.get('after')
+          return Response.json({ schemaVersion: 1, target, events: after === '0' ? [event] : [], after: 1 })
+        },
+      }
+
+      async function poll({ initial = false, denied = false, quota = false } = {}) {
+        const reduced = denied || quota
+        const permissions = gl ? { project_access: { access_level: reduced ? 10 : 40 } }
+          : { pull: true, push: !reduced, admin: !reduced }
+        const project = { id: 12, [gl ? 'path_with_namespace' : 'full_name']: target.repo, permissions }
+        const headers = quota ? { 'x-ratelimit-remaining': '0', 'retry-after': '60' } : {}
+        const reads = []
+        await __test.pollRepository(ctx, live(), 60000, brand, {
+          ...(withRelay && !initial ? relay : {}),
+          accountRequest: async () => ({ status: 200, data: { id: 35, login: 'membre', username: 'membre' } }),
+          request: async path => {
+            reads.push(path.split('?')[0])
+            if (path === root) return { status: 200, headers, data: project }
+            if (!path.startsWith(root + '/issues?')) throw new Error('Lecture inattendue ' + path)
+            return denied ? { status: 403 } : { status: 200, data: initial ? [] : [ticket] }
+          },
+        })
+        assert.deepEqual(reads, quota ? [root] : [root, root + '/issues'])
+        assert.equal(live().forgeAccount.id, '35')
+        return live().repositoryJournal
+      }
+
+      await poll({ initial: true })
+      if (!withRelay) await poll()
+      const before = live().repositoryJournal
+      assert.equal(before.pending.length, withRelay ? 0 : 1)
+      agent.status = 'idle'
+      for (const step of [{ denied: true }, { quota: true }]) {
+        const journal = await poll(step)
+        if (step.denied) assert.match(journal.coverage.issues.reason, /403/)
+        assert.notEqual(journal.coverage.issues.status, 'active')
+        assert.deepEqual(messages, [])
+        assert.deepEqual(journal.pending, before.pending)
+        assert.deepEqual(journal.receipts, before.receipts)
+        assert.equal(journal.hookAfter, before.hookAfter)
+        assert.ok(!journal.reservation)
+        if (withRelay) assert.ok(!JSON.stringify(live()).includes(ticket.title))
+      }
+
+      await poll()
+      const after = await poll()
+      assert.equal(messages.length, 1)
+      assert.ok(messages[0].includes(ticket.title))
+      assert.equal(after.receipts.length, 1)
+      assert.equal(after.receipts[0].ids.length, 1)
+      assert.deepEqual(after.pending, [])
+      if (withRelay) assert.equal(after.hookAfter, 1)
+      else assert.deepEqual(after.receipts[0].ids, before.pending.map(row => row.id))
+    })
+  }
+}
+
+for (const provider of ['github', 'gitlab']) {
+  for (const delivery of ['notify', 'inbox', 'digest']) {
+    test(provider + ' · ' + delivery + ' · un refus antérieur ne doit pas exposer un ticket dans un lot mixte', async () => {
+      process.env.DSH_SUPERAGENT_STATE = tempDir('suivi-connexion-mixte-')
+      process.env.GH_CONFIG_DIR = tempDir('suivi-connexion-gh-')
+      const gl = provider === 'gitlab'
+      const host = gl ? brand.gitlabHosts[0] : 'github.com'
+      const target = { provider, host, repo: 'demo/app', projectId: '12' }
+      const root = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+      const id = 'repo:demo/app#suivi'
+      const createdAt = new Date(Date.now() - 60000).toISOString()
+      const watcher = { id, kind: 'repository', provider, repo: target.repo, projectId: 12, sessionId: 'suivi',
+        ...(gl ? { host } : {}), enabled: true, batchLimit: 5, createdAt,
+        repositoryRule: repositoryRule({ families: ['issues', 'reviews'], delivery, digestAt: '00:00' }) }
+      const make = (key, number, title) => normalizeRepositoryHook({ target, key,
+        row: { id: number, iid: number, number, title, state: 'open' },
+        delivery: String(number), receivedAt: new Date().toISOString(), action: 'created', actor: 'membre' })
+      const events = [make('issue', 7, 'Ticket masqué'), make('pull', 8, 'Contribution visible')]
+      const pending = events.map(e => ({ id: e.id, type: e.type, family: e.family, title: e.title,
+        at: e.at, matched: true, action: e.action, delivery }))
+      watcher.repositoryJournal = { revision: 1, pendingSince: createdAt, pending, decisions: pending, hookAfter: 0 }
+      assert.equal(__test.writeState({ watchers: { [id]: watcher } }).writeError, undefined)
+      const live = () => __test.readState().watchers[id]
+      const messages = []
+      const agent = { id: 'suivi', status: 'idle', followup: m => messages.push(m.content[0].text) }
+      async function poll(status) {
+        await __test.pollRepository({ agents: { get: () => agent } }, live(), 60000, brand, {
+          accountRequest: async () => ({ status: 200, data: { id: 35, login: 'membre', username: 'membre' } }),
+          request: async path => {
+            if (path === root) return { status: 200, data: { id: 12, full_name: target.repo, path_with_namespace: target.repo } }
+            return { status: path.startsWith(root + '/issues?') ? status : 200, data: [] }
+          },
+          relay: { token: 'fictif', endpoint: 'https://relais.example.org' },
+          fetchImpl: async url => Response.json({
+            schemaVersion: 1, target, events: new URL(url).searchParams.get('after') === '0' ? events : [], after: 2,
+          }),
+        })
+        return live().repositoryJournal
+      }
+      for (const status of [403, 503]) {
+        const journal = await poll(status)
+        assert.equal(journal.hookAfter, 0)
+        assert.match(journal.hookStatus, /droits/)
+        const shown = repositoryStatus(live())
+        assert.deepEqual(shown.decisions.map(e => e.id), [events[1].id])
+        assert.ok(!JSON.stringify(shown).includes('Ticket masqué'))
+        assert.deepEqual(journal.pending.map(e => e.id), events.slice(0, delivery === 'digest' ? 2 : 1).map(e => e.id))
+        if (delivery === 'notify') {
+          assert.equal(messages.length, 1)
+          assert.match(messages[0], /Contribution visible/)
+          assert.doesNotMatch(messages[0], /Ticket masqué/)
+        } else assert.equal(messages.length, 0)
+        if (delivery === 'inbox') assert.deepEqual(shown.notifications.map(e => e.id), [events[1].id])
+      }
+      await poll(200)
+      const after = await poll(200)
+      assert.equal(after.hookAfter, 2)
+      assert.deepEqual(after.pending, [])
+      assert.deepEqual(repositoryStatus(live()).decisions.map(e => e.id), pending.map(e => e.id))
+      const ids = delivery === 'inbox' ? after.inbox.map(e => e.id) : after.receipts.flatMap(r => r.ids)
+      assert.deepEqual(ids.sort(), events.map(e => e.id).sort())
+      assert.equal(messages.length, delivery === 'notify' ? 2 : delivery === 'digest' ? 1 : 0)
+      if (delivery === 'inbox') {
+        await poll(401)
+        assert.equal(repositoryStatus(live()).unread, 1)
+        assert.ok(!JSON.stringify(repositoryStatus(live())).includes('Ticket masqué'))
+        assert.equal(live().repositoryJournal.inbox.length, 2)
+        await poll(200)
+        assert.equal(repositoryStatus(live()).unread, 2)
+      }
+    })
+  }
+}
+
+test('GitHub · file pleine · un refus reste acquis après annulation du lot et épuisement du quota', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('suivi-connexion-saturation-')
+  process.env.GH_CONFIG_DIR = tempDir('suivi-connexion-gh-')
+  assertTempStateDir('suivi-connexion-saturation')
+  const id = 'repo:demo/app#suivi'
+  const root = 'repos/demo/app'
+  const createdAt = new Date(Date.now() - 60000).toISOString()
+  const pending = Array.from({ length: 2000 }, (_, i) => ({
+    id: 'ticket-' + i, at: createdAt, title: 'Ticket confidentiel nº ' + i,
+    family: 'issues', type: 'issue', action: 'created', matched: true, delivery: 'notify',
+  }))
+  const watcher = { id, kind: 'repository', provider: 'github', repo: 'demo/app', projectId: 12, sessionId: 'suivi',
+    enabled: true, batchLimit: 5, createdAt, repositoryRule: repositoryRule({
+      families: ['issues', 'releases'], types: ['issue', 'release'], delivery: 'notify',
+    }),
+    repositoryJournal: { revision: 1, pendingSince: createdAt, pending, decisions: [pending[0]], hookAfter: 7 } }
+  assert.equal(__test.writeState({ watchers: { [id]: watcher } }).writeError, undefined)
+  const live = () => __test.readState().watchers[id]
+  const messages = []
+  const agent = { id: 'suivi', status: 'running', followup: m => messages.push(m.content[0].text) }
+  const release = { id: 81, name: 'Version stable', tag_name: 'v2', published_at: new Date().toISOString() }
+  async function poll({ initial = false, denied = false, quota = false } = {}) {
+    const reads = []
+    const entry = live()
+    await __test.pollRepository({ agents: { get: () => agent } }, entry, 60000, brand, {
+      accountRequest: async () => ({ status: 200, data: { id: 35, login: 'membre' } }),
+      request: async path => {
+        reads.push(path.split('?')[0])
+        if (path === root) return { status: 200, data: { id: 12, full_name: 'demo/app' },
+          headers: quota ? { 'x-ratelimit-remaining': '0', 'retry-after': '60' } : {} }
+        if (path.startsWith(root + '/issues?')) return denied ? { status: 403 } : { status: 200, data: [] }
+        if (path.startsWith(root + '/releases?')) return { status: 200, data: initial ? [] : [release] }
+        throw new Error('Lecture inattendue ' + path)
+      },
+    })
+    assert.deepEqual(reads.sort(), quota ? [root] : [root, root + '/issues', root + '/releases'])
+    return live().repositoryJournal
+  }
+  const before = await poll({ initial: true })
+  assert.equal(repositoryStatus(live()).decisions[0].title, pending[0].title)
+  agent.status = 'idle'
+  for (const step of [{ denied: true }, { quota: true }]) {
+    const journal = await poll(step)
+    assert.deepEqual(messages, [])
+    assert.doesNotMatch(JSON.stringify(repositoryStatus(live())), /Ticket confidentiel/)
+    assert.deepEqual(journal.pending, before.pending)
+    assert.deepEqual(journal.receipts, before.receipts)
+    assert.deepEqual(journal.seen, before.seen)
+    assert.equal(journal.hookAfter, before.hookAfter)
+    assert.equal(journal.state.streams.issue.page, before.state.streams.issue.page)
+    assert.deepEqual(journal.state.streams.release, before.state.streams.release)
+  }
+  const restored = await poll()
+  assert.equal(messages.length, 1)
+  assert.match(messages[0], /Ticket confidentiel/)
+  assert.deepEqual(restored.receipts.map(row => row.ids), [pending.slice(0, 5).map(row => row.id)])
+  assert.deepEqual(restored.pending.slice(0, -1), pending.slice(5))
+  assert.equal(restored.pending.at(-1).type, 'release')
+  agent.status = 'running'
+  const replay = await poll()
+  assert.deepEqual(replay.pending, restored.pending)
+  assert.deepEqual(replay.receipts, restored.receipts)
+  assert.equal(messages.length, 1)
+})

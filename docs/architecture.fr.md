@@ -103,6 +103,14 @@ Le panneau envoie les actions `previewAccess` et `simulate` à `POST /session-su
 
 Après installation de la version 1.0.10, rechargez le serveur de chaque profil DSH pour activer ces actions, puis rouvrez le panneau. Le diagnostic et la simulation ne changent pas la fréquence des relevés.
 
+### Refus de lecture et remise différée
+
+Dans la version 1.0.21, le collecteur associe chaque refus de lecture au flux et, pour les détails, à une empreinte de la référence du parent. Le serveur inscrit les nouveaux refus sous verrou avant de remettre les notifications ou de valider le reste du lot. Une file pleine ne peut ainsi effacer un refus ni avancer la position de lecture. En cas de conflit de révision sur la même veille, seules les restrictions supplémentaires peuvent être reportées sur le journal actuel. Le sondage périmé s’arrête. Un refus ne disparaît qu’à la validation du lot de reprise.
+
+La sélection des entrées autorisées est commune au relais, aux réactions et aux projections de statut. Dans un lot mixte, les alertes autorisées précèdent les alertes suspendues dans la file réservée, de manière à préserver le contrôle des reçus après redémarrage. Le relais ne progresse pas au-delà d’un élément interdit. Le journal garde au plus les identifiants autorisés de sa page de 25 événements pour éviter leur réémission pendant cette attente.
+
+La vérification du compte partage le budget du sondage. Elle transmet le délai de reprise séparément de l’identité. Après un contrôle manuel, le minuteur de la même génération reprend l’état du sondage manuel. Il retient la plus tardive des échéances du quota et de l’intervalle minimal. Le nombre de requêtes par passage reste inchangé. Rechargez le serveur de chaque profil pour appliquer ces contrôles. Les [conditions de reprise](flux-depot.fr.md#reprendre-après-un-refus-de-lecture) précisent les limites.
+
 ## Cycle d’interrogation d’une veille d’issues
 
 Ces onze étapes décrivent les décisions prises à chaque période `intervalSec`. Certains contrôles interviennent également avant la requête pour économiser un appel, notamment la plage horaire.

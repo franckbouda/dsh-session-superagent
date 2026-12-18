@@ -2474,6 +2474,58 @@ test('POST /watch resume : rattrapage réel d’un cycle, et un seul ; pas d’e
   }
 })
 
+test('Le minuteur respecte le quota du dernier contrôle manuel et revient ensuite au rythme normal', async t => {
+  tools.length = 0
+  apply(ctx)
+  process.env.DSH_SUPERAGENT_OFFLINE = '1'
+  delete process.env.DSH_SUPERAGENT_NO_POLL
+  const path = '/session-superagent/watch'
+  const original = globalThis.setInterval
+  let tick
+  t.mock.method(globalThis, 'setInterval', (fn, delay, ...args) => {
+    if (delay === 31000) tick = fn
+    return original(fn, delay, ...args)
+  })
+  let limited = true
+  const stamp = '2026-01-02T03:04:05.000Z'
+  const until = new Date(Date.now() + 137000).toISOString()
+  const restore = __test.setManualPoller(async (_, row) => {
+    row.lastPoll = stamp
+    if (limited) {
+      row.nextAt = until
+      row.deferReason = 'ratelimit'
+    }
+  })
+  let id
+  try {
+    const created = await call('POST', path, {
+      repo: 'o/delai', sessionId: 's1', watchKind: 'repository', intervalSec: 31,
+      repositoryRule: { families: ['issues'], delivery: 'observe' },
+    })
+    id = created.json().id
+    assert.ok(id)
+    assert.equal(typeof tick, 'function')
+    const live = () => readWatchers().watchers[id]
+    const manual = async () => {
+      assert.equal((await call('POST', path, { action: 'poll', id })).statusCode, 202)
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    await manual()
+    assert.equal(live().nextAt, until)
+    await tick()
+    assert.equal(live().lastPoll, stamp, 'aucune lecture automatique avant la fin du quota')
+    assert.equal(live().nextAt, until)
+    limited = false
+    await manual()
+    assert.equal(live().nextAt, null)
+    await tick()
+    assert.notEqual(live().lastPoll, stamp, 'le minuteur doit reprendre après une vérification autorisée')
+  } finally {
+    restore()
+    if (id) await call('POST', path, { action: 'delete', id })
+  }
+})
+
 test('POST /watch resume : l’interrupteur hors ligne s’applique, le rattrapage manuel doit aussi être bloqué (review Low 1)', async () => {
   // dans tout ce fichier, `DSH_SUPERAGENT_NO_POLL=1` (`startWatcher` enregistre sans sonder ; les tests de routes s’en servent pour éviter les vraies requêtes).
   // le « rattrapage après reprise » nouvellement ajouté est un appel indépendant qui contourne startWatcher — il doit lui aussi respecter cet interrupteur,

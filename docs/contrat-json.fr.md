@@ -668,7 +668,9 @@ Le [guide du partage](migration-etat.fr.md#consulter-une-veille-depuis-lautre-pr
 
 ### Marquer des notifications comme lues
 
-Avec `delivery: "inbox"`, `watch_status` et la route `state` donnent le nombre total de notifications non lues dans `repositoryStatus.unread` et les douze plus anciennes au maximum dans `repositoryStatus.notifications`. Ces deux champs sont absents si la liste est vide. `lastNotifiedAt` indique la dernière remise au panneau. `at` date le changement sur la forge et `notifiedAt` son arrivée dans le panneau.
+Avec `delivery: "inbox"`, `watch_status` et la route `state` donnent le nombre de notifications non lues visibles dans `repositoryStatus.unread` et les douze plus anciennes au maximum dans `repositoryStatus.notifications`. Ces deux champs sont absents si la liste est vide. `lastNotifiedAt` indique la dernière remise au panneau. `at` date le changement sur la forge et `notifiedAt` son arrivée dans le panneau.
+
+En cas de refus de lecture, les listes de décisions et de notifications omettent les ressources concernées. Le compteur `unread` porte sur les entrées visibles. Une ancienne sélection désormais masquée renvoie HTTP 409. Les notifications qui restent sur disque retrouvent leur identifiant au retour des droits.
 
 Envoyez `action: "mark-read"` à `POST /session-superagent/watch` avec la session, l’identifiant et la date de création de la veille. Le tableau `notificationIds` contient de un à douze `notificationId` distincts issus de la vue. Le champ `id` de la ligne désigne l’événement sur la forge et ne convient pas à cette opération.
 
@@ -678,7 +680,7 @@ Envoyez `action: "mark-read"` à `POST /session-superagent/watch` avec la sessio
 | Réponse HTTP 200 | `ok`, `read`, `unread` | — |
 | Refus de l’opération | `ok`, `code`, `error` | — |
 
-Le serveur renvoie le nombre de lignes retirées (`read`) et le total restant (`unread`). Il refuse toute la sélection si une ligne est déjà lue, si la veille a été remplacée ou si un envoi est réservé (409). Une sélection invalide reçoit 400, une session étrangère 403 et un échec de sauvegarde 500. Un clic ne modifie aucun ticket et ne déclenche aucun réveil.
+Le serveur renvoie le nombre de lignes retirées (`read`) et le total visible restant (`unread`). Il refuse toute la sélection si une ligne est déjà lue, si la veille a été remplacée ou si un envoi est réservé (409). Une sélection invalide reçoit 400, une session étrangère 403 et un échec de sauvegarde 500. Un clic ne modifie aucun ticket et ne déclenche aucun réveil.
 
 ---
 

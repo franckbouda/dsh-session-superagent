@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.21] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Un refus de lecture sur un flux de dépôt suspend les alertes concernées, y compris celles du relais. Le panneau et les outils masquent les notifications et les décisions correspondantes jusqu’au retour des droits.
+- La file conserve les alertes en cas de refus, même si elle est pleine ou qu’une lecture concurrente modifie le journal. Le résumé quotidien reste groupé.
+- Si GitHub ou GitLab demande de différer la vérification du compte, le sondage automatique attend le délai communiqué sans demander une reconnexion injustifiée.
+
 ## [1.0.20] - 2026-12-18
 
 Version en préparation, non publiée.

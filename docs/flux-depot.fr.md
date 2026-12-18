@@ -121,6 +121,16 @@ Une suppression explicite de ticket ou de version reste distincte d’une modifi
 
 Le filtre d’action `failed` inclut les déploiements en échec, y compris si le premier statut reçu annonce déjà cet échec. La valeur native du statut reste disponible dans `status`. Une erreur de vérification de commit GitHub entre dans les échecs de vérification. Le modèle « Échecs de CI » reste limité aux pipelines.
 
+### Reprendre après un refus de lecture
+
+Si le compte peut encore consulter le projet mais que la forge refuse un flux (HTTP 401 ou 403 sans indication de quota), SuperAgent suspend les alertes concernées et masque les décisions et notifications associées. Les éléments déjà enregistrés restent sur le disque. Les messages déjà envoyés aux sessions ne peuvent pas être retirés.
+
+Un relevé du projet seul, une erreur temporaire et un tour sans budget ne lèvent pas ce refus. Après avoir corrigé les droits, attendez un relevé valide de la liste refusée, jusqu’à sa dernière page. Pour un détail, le même parent doit être relu. Si une ancienne notification ne distingue pas plusieurs sources possibles, la restriction s’applique par précaution au type concerné. Les autres types autorisés continuent d’arriver. Un résumé quotidien contenant un élément suspendu attend le retour des droits.
+
+Le relais conserve une position commune. Si une page mélange des tickets interdits et des contributions autorisées, seules les contributions sont traitées. Le plugin relit cette page jusqu’au rétablissement des droits. Les pages suivantes attendent. Un refus prolongé peut dépasser la durée de conservation du relais. Consultez alors son état avant de conclure que la période a été couverte. Si le nombre de parents refusés par source dépasse 500, vérifiez les droits puis recréez la veille après avoir rapproché les événements encore en attente.
+
+Le report annoncé pendant la lecture du compte vaut aussi pour les veilles de tickets et de demandes de fusion. Lorsqu’il reste zéro requête, le plugin diffère la lecture du projet, même si la dernière réponse du compte était valide. Le prochain passage automatique tient compte de l’échéance annoncée. Un contrôle manuel reste une demande de vérification immédiate.
+
 ### Quand le premier relevé dure plusieurs cycles
 
 Sur les listes triées par date de modification, le collecteur garde séparément la date la plus récente de la première page et le numéro de la prochaine page à lire. À la reprise, il relit d’abord les premiers tickets, contributions ou commentaires GitHub de ticket et de revue. Les changements observés pendant la collecte initiale sont transmis sans attendre la fin de l’historique. Une interruption ou un quota ne valide pas la page manquante. Si le budget n’autorise qu’une lecture après la vérification d’identité, la consultation des nouveautés alterne avec la progression dans l’historique.

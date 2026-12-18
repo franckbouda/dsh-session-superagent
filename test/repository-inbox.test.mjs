@@ -304,3 +304,45 @@ test('Passer de la boîte aux réveils puis revenir annule seulement les éléme
   assert.equal((await f.box()).unread, 1)
   assert.deepEqual(f.calls, [])
 })
+
+for (const provider of ['github', 'gitlab']) {
+  for (const step of ['compte', 'projet', 'flux']) {
+    test(provider + ' · refus du ' + step + ' pendant une lecture concurrente du panneau', async () => {
+      const f = await fixture({ provider })
+      await f.poll(2)
+      await f.poll(3)
+      const [first, second] = f.journal().inbox
+      assert.equal((await f.box()).unread, 2)
+      let marked
+      const markFirst = async () => { marked = await post(f.mark([first.notificationId])) }
+      const account = { status: 'verified', provider, id: '35',
+        host: provider === 'github' ? 'github.com' : 'gitlab.com', login: 'membre' }
+      const saved = __test.writeState({}, { ackWatcher: { id: f.id, settle: w => ({ ...w, forgeAccount: account }) } })
+      assert.ok(!saved.writeError)
+      const entry = f.live()
+      await pollRepository({}, entry, 60000, brand, {
+        accountRequest: async () => {
+          if (step === 'compte') await markFirst()
+          return { status: 200, data: { id: step === 'compte' ? 99 : Number(account.id), login: 'membre', username: 'membre' } }
+        },
+        request: async path => {
+          if (path === 'projects/demo%2Fapp' || path === 'repos/demo/app') {
+            if (step === 'projet') { await markFirst(); return { status: 403 } }
+            return { status: 200, data: { id: 12, full_name: 'demo/app', path_with_namespace: 'demo/app' } }
+          }
+          if (!marked) await markFirst()
+          return { status: 403 }
+        },
+      })
+      assert.equal(marked?.status, 200)
+      assert.deepEqual(f.journal().inbox, [second])
+      assert.equal(f.journal().complete, false)
+      const hidden = await f.box()
+      assert.equal(hidden.notifications, undefined)
+      assert.equal(hidden.decisions.length, 0)
+      assert.equal((await post(f.mark([second.notificationId]))).status, 409)
+      assert.deepEqual(f.journal().inbox, [second])
+      if (step !== 'flux') assert.equal(f.live().needsReauth, true)
+    })
+  }
+}

@@ -781,3 +781,12 @@ test('#117 : erreur de page intermédiaire → ok:false (watermark non avancé, 
   const res = await fetchGitlabMrComments({ repo: 'o/r', number: 7, fetchImpl })
   assert.equal(res.ok, false, 'échec page 2 → ok:false : le caller saute la MR et relit (pas de perte silencieuse)')
 })
+
+test('GitLab · après le refus du compte, ne conserver que le délai annoncé par le quota', async () => {
+  const reset = Math.ceil(Date.now() / 1000) + 243
+  const reply = await gitlabWhoami({ token: 'exemple', fetchImpl: async () => new Response('{}', { status: 403,
+    headers: { 'RateLimit-Remaining': '0', 'RateLimit-Reset': String(reset), 'Set-Cookie': 'prive=fictif' } }) })
+  assert.equal(reply.status, 403)
+  assert.ok(reply.retryAfter >= 242 && reply.retryAfter <= 244)
+  assert.ok(!JSON.stringify(reply).includes('fictif'))
+})
