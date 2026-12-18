@@ -99,7 +99,7 @@ Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour
 | `reviews` | PR de tous les auteurs et revues | MR de tous les auteurs et [approbations](https://docs.gitlab.com/api/merge_request_approvals/) | Les ajouts et retraits sont suivis par personne. Le statut global de la MR reste distinct. |
 | `git` | [Journal du dépôt](https://docs.github.com/en/rest/activity/events), [branches](https://docs.github.com/en/rest/branches/branches) et [tags](https://docs.github.com/en/rest/repos/repos#list-repository-tags) | [Journal du projet](https://docs.gitlab.com/api/events/), [branches](https://docs.gitlab.com/api/branches/) et [tags](https://docs.gitlab.com/api/tags/) | Les envois groupés peuvent omettre des références. Les relevés retrouvent les changements persistants. Un envoi suivi de son annulation entre deux lectures peut leur échapper. |
 | `releases` | Versions, déploiements, statuts, environnements et paquets par relais | Versions, déploiements, environnements et paquets | L’accès aux registres peut nécessiter un droit supplémentaire. |
-| `activity` | Membres et autres événements du dépôt | Membres et autres événements du projet | Les journaux d’audit privés, les réglages et certaines alertes requièrent des intégrations supplémentaires. |
+| `activity` | Membres, pages du wiki et autres événements du dépôt | Membres, pages du wiki et autres événements du projet | Les journaux d’audit privés, les réglages et certaines alertes requièrent des intégrations supplémentaires. |
 
 Les flux spécialisés restent responsables des tickets, contributions, commentaires, livraisons et tâches de CI. Le journal d’activité général écarte leurs copies même si le flux spécialisé est décoché ou inaccessible. Une note de commit GitLab peut être lue dans le journal si le projet, le commentaire, le commit et le texte de la note sont vérifiables. Les notes internes, confidentielles ou système n’empruntent pas ce chemin. Le relais d’envoi conserve au plus cent identifiants de commits valides transmis par la forge. Le journal de décision en affiche au plus trois sous forme abrégée.
 
@@ -161,6 +161,37 @@ Dans **Autres activités du dépôt**, indiquez `member` dans **Ressources** pou
 **Filtres.** Pour filtrer sur un niveau, utilisez le champ des états avec le rôle GitHub, par exemple `write`, ou le niveau numérique GitLab, par exemple `30`. Une liste seule ne fournit pas l’auteur de la décision. Une règle qui exige un auteur identifiable ou qui exclut un compte ou les robots reste alors silencieuse. Sur GitHub, une seconde source peut apporter le renseignement manquant pour le même changement et la même règle.
 
 **Reprise.** Les listes sont lues par pages de 100. Quand le budget de requêtes est épuisé, la lecture continue au passage suivant. Une erreur de page, une identité invérifiable ou un changement des droits connus interrompt la confirmation d’absence. Le dernier inventaire complet reste disponible. Au-delà de 5 000 membres, la couverture reste partielle et le relevé ne remplace pas la référence. Un passage traite au plus 300 changements d’inventaire. Le profil conserve les identifiants, les pseudonymes et les informations d’accès utiles à la comparaison, sans recopier les noms civils, courriels ni avatars. Les cas de régression sont dans `test/repository-members.test.mjs` et `test/repository-member-hooks.test.mjs`.
+
+### Pages du wiki
+
+Dans **Autres activités du dépôt**, ouvrez **Autres filtres** et indiquez `wiki` dans **Ressources**. Pour recevoir les changements dans le panneau sans réveiller la session, choisissez **Afficher dans le panneau**. La règle équivalente pour `repositoryRule` est la suivante.
+
+```json
+{
+  "version": 1,
+  "families": ["activity"],
+  "types": ["wiki"],
+  "delivery": "inbox"
+}
+```
+
+Le premier sondage prend l’historique visible comme référence silencieuse. Les notifications suivantes indiquent la page concernée et proposent un lien vers le wiki du projet. Deux pages modifiées par le même commit peuvent donc donner deux notifications. Pour suivre un auteur, renseignez **Auteurs**. Un inventaire sans auteur ne suffit pas à satisfaire ce filtre.
+
+| Action | Interprétation |
+|---|---|
+| `created` | La forge annonce une création ou une page apparaît dans le wiki GitLab. Une extension des droits peut rendre visible une page ancienne. |
+| `edited` | La forge annonce une modification ou la version observée change. Deux éditions de la même page peuvent survenir à la même seconde. |
+| `unavailable` | Une page GitLab manque dans deux inventaires complets consécutifs. Elle peut encore exister. |
+| `available` | Une page GitLab précédemment indisponible redevient visible. |
+| `deleted` | GitLab signale explicitement la suppression au relais. |
+
+**GitHub.** Le sondage lit les [événements du wiki dans le journal du dépôt](https://docs.github.com/en/rest/using-the-rest-api/github-event-types#gollumevent). Pour compléter cette source, abonnez le relais aux [notifications de création et de modification](https://docs.github.com/en/webhooks/webhook-events-and-payloads#gollum). Une application GitHub doit disposer au minimum du droit de lecture des contenus pour cet abonnement. La veille rapproche les deux sources par projet, page, action et révision, même si les pages arrivent dans un ordre différent. Ces sources ne fournissent pas de signal de suppression. Une ancienne notification sans liste de pages reste une activité générale et ne déclenche pas la règle limitée à `wiki`.
+
+**GitLab.** Le compte doit pouvoir lire le wiki du projet. La [liste des pages](https://docs.gitlab.com/api/wikis/#list-all-wiki-pages) inclut leur contenu à la demande du plugin. Le plugin en calcule une empreinte pour détecter les éditions à titre inchangé. Le journal conserve les informations de comparaison, sans le corps de la page, le message d’édition ni le courriel de l’auteur. Le relais peut compléter le sondage grâce aux [événements des pages du wiki](https://docs.gitlab.com/user/project/integrations/webhook_events/#wiki-page-events). Le rapprochement entre les deux sources se limite à quinze minutes. Dans cette fenêtre, une absence constatée après une suppression explicite ne provoque pas de seconde alerte. Si l’absence est connue en premier, une suppression explicite ultérieure reste une information utile.
+
+**Limites et reprise.** Le sondage GitLab ne voit pas un changement annulé entre deux relevés. Un inventaire peut contenir jusqu’à 5 000 pages de wiki. Il traite au plus 300 changements par passage et reporte les suivants. Si le budget de requêtes est épuisé, la lecture reprend au passage suivant. Un refus d’accès, une erreur de lecture ou une pagination incohérente interrompt la confirmation des absences. Le dernier inventaire validé reste la référence. Vérifiez la couverture du suivi avant de conclure à l’absence de changement.
+
+Après la mise à jour, rechargez le plugin et, si vous l’utilisez, le relais. Les [contrats de collecte et de reprise du wiki](architecture.fr.md#pages-du-wiki) précisent les contrôles de cible et de confidentialité.
 
 ### Paquets du dépôt
 
@@ -257,7 +288,7 @@ La première lecture envoie `after=0` et la date de création de la veille dans 
 | `SUPERAGENT_HOOK_SECRET` | Secret de signature de la forge, distinct des identifiants de lecture. |
 | `SUPERAGENT_HOOK_TOKEN` | Jeton de lecture réservé au Mac, indépendant du secret précédent. |
 | `SUPERAGENT_HOOK_PORT` | Port local, 8789 par défaut. |
-| `SUPERAGENT_HOOK_CAPACITY` | Nombre de livraisons conservées, 500 par défaut, de 1 à 5 000. |
+| `SUPERAGENT_HOOK_CAPACITY` | Nombre d’événements conservés, 500 par défaut, de 1 à 5 000. Une livraison GitHub peut compter pour plusieurs pages de wiki. |
 
 Dans le fichier de secrets du profil, ajouter à `repositoryRelays` une entrée par projet. La clé suit le format `forge:hôte:identifiant`, par exemple `gitlab:git.exemple.fr:123` ou `github:github.com:456`. La valeur est un objet avec `endpoint` (URL HTTPS de base, sans le suffixe /events) et `token` (jeton de lecture réservé au Mac). Ne pas y copier la clé de signature. Le panneau affiche la progression du relais dans les détails de la couverture, sans exposer l’URL ni le jeton.
 

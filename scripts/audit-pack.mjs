@@ -43,7 +43,7 @@ const commands = new Set(['scripts/migrer-etat.mjs', 'scripts/partager-veille.mj
 const required = [
   ...commands,
   'lib/index.js', 'lib/watch.js', 'lib/gh-format.js', 'lib/gitee.js', 'lib/redact.js', 'lib/body.js',
-  'lib/gitlab.js', 'lib/gitlab-actions.js', 'lib/repository-rules.js', 'lib/repository-events.js', 'lib/git-references.js', 'lib/repository-ci.js', 'lib/repository-deliveries.js', 'lib/repository-members.js', 'lib/repository-comments.js', 'lib/status-pages.js', 'lib/forge-access.js', 'lib/profile-files.js', 'lib/watch-sharing.js',
+  'lib/gitlab.js', 'lib/gitlab-actions.js', 'lib/repository-rules.js', 'lib/repository-events.js', 'lib/git-references.js', 'lib/repository-ci.js', 'lib/repository-deliveries.js', 'lib/repository-inventory.js', 'lib/repository-wiki.js', 'lib/repository-members.js', 'lib/repository-comments.js', 'lib/status-pages.js', 'lib/forge-access.js', 'lib/profile-files.js', 'lib/watch-sharing.js',
   'lib/repository-webhooks.js', 'lib/rooms/skill-pack.js',
   'skills/dsh-session-superagent-github/SKILL.md', 'skills/dsh-session-superagent-github/SKILL.en.md',
   'client.js', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE',

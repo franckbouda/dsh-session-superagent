@@ -24,6 +24,7 @@ function fixture(provider) {
     const url = new URL(path.slice(base.length + 1), 'https://test.invalid/')
     if (url.pathname === '/events') return { status: 200, data: env.events }
     if (url.pathname === (gl ? '/members/all' : '/collaborators')) return { status: 200, data: [] }
+    if (gl && url.pathname === '/wikis') return { status: 200, data: [] }
     if (url.pathname.includes('compare')) return env.comparison
     const page = Number(url.searchParams.get('page'))
     if (env.fail && page === 2) return { status: 503 }
@@ -65,12 +66,18 @@ for (const provider of ['github', 'gitlab']) {
     assert.equal(j.pending.length, 12)
     assert.equal(j.duplicates, 0)
     // Hors de la famille Git, aucune lecture des branches ou des tags.
-    // Seule la règle qui inclut les membres demande aussi leur inventaire.
-    const activity = await h.poll({ families: ['activity'] })
-    assert.deepEqual(activity.events, [])
-    assert.equal(h.calls.length, 3)
-    assert.match(h.calls[1], /\/events\?/)
-    assert.ok(h.calls[2].includes(provider === 'gitlab' ? '/members/all?' : '/collaborators?'))
+    // Sans filtre ou avec une liste vide, consulter aussi les membres et le wiki GitLab.
+    for (const comparisonRule of [undefined, { types: [] }]) {
+      const activity = await h.poll({ families: ['activity'], comparisonRule })
+      assert.deepEqual(activity.events, [])
+      assert.equal(h.calls.length, provider === 'gitlab' ? 4 : 3)
+      assert.match(h.calls[1], /\/events\?/)
+      assert.ok(h.calls[2].includes(provider === 'gitlab' ? '/members/all?' : '/collaborators?'))
+      if (provider === 'gitlab') {
+        assert.match(h.calls[3], /\/wikis\?/)
+        assert.equal(new URLSearchParams(h.calls[3].split('?')[1]).get('with_content'), '1')
+      }
+    }
     await h.poll({ families: ['activity'], comparisonRule: { types: ['activity'] } })
     assert.equal(h.calls.length, 2)
     assert.match(h.calls.at(-1), /\/events\?/)

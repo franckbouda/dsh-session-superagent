@@ -8,6 +8,9 @@
 | `lib/forge-access.js` | Identifie le compte, vérifie le projet et distingue les droits constatés des possibilités déduites du rôle. |
 | `lib/repository-events.js` | Répartit le budget de requêtes entre les flux sélectionnés et reprend les pages interrompues. |
 | `lib/git-references.js` | Compare des listes complètes de branches et de tags. Conserve les positions antérieures tant que le relevé est incomplet. |
+| `lib/repository-inventory.js` | Compare les listes complètes des membres et des pages du wiki GitLab. |
+| `lib/repository-members.js` | Identifie les membres et rapproche les changements de droits. |
+| `lib/repository-wiki.js` | Identifie les pages et rapproche les révisions du wiki signalées par les deux sources. |
 | `lib/repository-deliveries.js` | Compare les inventaires complets des environnements et rattache chaque statut de déploiement à sa cible. |
 | `lib/repository-ci.js` | Rattrape les tentatives GitHub intermédiaires et retrouve une tâche en échec dans les derniers relevés des deux forges. |
 | `lib/repository-rules.js` | Rapproche le journal de la forge, le relais et les relevés. Applique une règle commune à la simulation et aux alertes. |
@@ -25,9 +28,29 @@ Lors d’un sondage de dépôt, `lib/index.js` transmet la règle active au coll
 
 `watch.js`, `redact.js` et `body.js` ne dépendent d’aucun paquet `@deepseek-ai/*`. Le moteur de tests de Node peut les exercer sans hôte DSH. Les autres contrôles vérifient les routes, le rendu du client, le rechargement entre instances et les métadonnées. Utilisez `npm test` pour activer le mode hors ligne du dépôt.
 
+### Inventaires des membres et du wiki GitLab
+
+Le serveur de `lib/index.js` utilise le même compte pour identifier le projet et lire ses ressources. Le collecteur de `lib/repository-events.js` répartit le budget existant entre les sources demandées, sans ajouter de minuteur. Les lectures du wiki GitLab sont réservées aux règles qui incluent la famille `activity` et acceptent le type `wiki`.
+
+`lib/repository-inventory.js` prépare chaque inventaire séparément. La comparaison porte sur des listes complètes, avec une limite de 5 000 entrées et de 300 changements traités par passage. L’épuisement du budget de requêtes permet de reprendre une lecture paginée. Une erreur de page, une identité invérifiable ou des droits modifiés interrompent la confirmation des absences sans remplacer le dernier relevé validé. Le journal, la position du relais et l’état de collecte sont enregistrés dans la même transaction.
+
 ### Inventaire des membres
 
-Le serveur de `lib/index.js` utilise le même compte pour l’identité et les pages de membres. Une suspension de la connexion ou une erreur de vérification annule les absences en cours de confirmation sans modifier la dernière liste validée. Le collecteur de `lib/repository-events.js` interroge la nouvelle source dans le budget existant. Le module `lib/repository-members.js` prépare les listes par pages et rapproche les annonces de même origine fonctionnelle. Le journal, la position du relais et la liste sont enregistrés par la même transaction. Aucun minuteur supplémentaire. Recharger le serveur et le relais après la mise à jour. Voir les [limites de la surveillance des accès](flux-depot.fr.md#membres-et-changements-de-droits).
+`lib/repository-members.js` distingue le compte concerné de la personne qui modifie ses accès et rapproche les annonces d’une même transition. Voir les [limites de la surveillance des accès](flux-depot.fr.md#membres-et-changements-de-droits). Recharger le serveur et le relais après la mise à jour des modules.
+
+### Pages du wiki
+
+`lib/repository-wiki.js` prépare les métadonnées des pages pour la famille `activity` et rapproche les révisions d’un même projet. Le titre et le lien servent à identifier la page dans la décision. Les résumés, les corps de page, les messages d’édition et les courriels des auteurs restent hors du journal. Les [sources et limites par forge](flux-depot.fr.md#pages-du-wiki) distinguent les changements explicites des variations de visibilité.
+
+**GitHub.** Le journal du dépôt fournit `GollumEvent.payload.pages` et le relais reçoit `pages` dans le corps signé de `gollum`. Une livraison peut contenir plusieurs pages. Le collecteur vérifie le dépôt et le lien HTTPS de chaque page avant d’accepter le lot. Si une page est invalide, le lot entier doit être refusé avant enregistrement. L’identité d’un changement tient compte de la page, de l’action et de la révision du wiki. Ni la position dans le tableau ni le seul identifiant du commit ne suffisent.
+
+Le relais conserve une position par événement. Une livraison de 26 pages produit deux lectures de `GET /events`, la première pour 25 événements et la seconde pour le dernier. Le consommateur reprend à la position `after` enregistrée. Une répétition de la livraison d’origine ne doit ajouter aucune position. Réutiliser son identifiant pour un corps différent provoque un conflit. Les tests de régression GitHub du fichier `test/repository-wiki-github.test.mjs` couvrent ces cas, l’inversion des deux sources et le maintien de la notification générique en l’absence du champ `pages`.
+
+**GitLab.** La lecture de `GET /projects/:id/wikis?with_content=1` permet de comparer le contenu sans le conserver en clair. En l’absence d’en-têtes de pagination, le tableau reçu constitue la liste, même s’il contient 100 éléments ou davantage. Si l’instance indique une suite, le collecteur construit la requête sur l’hôte du projet. Un total variable ou un chevauchement de pages invalide le relevé.
+
+Le chemin de la page (`slug`) distingue les pages homonymes dans des dossiers différents. Le lien se construit à partir de la cible vérifiée et de ce chemin. Le sondage ne déduit aucun auteur de la liste. Une notification `wiki_page` peut fournir son identifiant de connexion et signaler une suppression explicite. Le rapprochement accepte au plus une copie de l’autre source dans les quinze minutes. Pour les créations et modifications, il compare l’empreinte du titre, du format et du contenu. Deux textes identiques observés de part et d’autre d’une édition restent des transitions distinctes. Un changement de chemin peut apparaître comme l’apparition d’une nouvelle page et la perte de visibilité de l’ancienne.
+
+Les tests de régression GitLab du fichier `test/repository-wiki-gitlab.test.mjs` distinguent notamment les éditions du seul contenu, le retour au texte précédent, les interruptions en cours de collecte et le rapprochement des deux sources.
 
 ## Compte et profil propriétaire
 

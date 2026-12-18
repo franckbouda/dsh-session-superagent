@@ -252,6 +252,9 @@ for (const provider of ['github', 'gitlab']) {
       .map((target_type, i) => ({ id: i + 1, target_type, action_name: 'created', target_title: 'Copie du journal' }))
     : ['IssuesEvent', 'IssueCommentEvent', 'PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent',
       'CommitCommentEvent', 'ReleaseEvent', 'DeploymentEvent'].map((type, i) => ({ id: i + 1, type }))
+  // Le wiki a son propre inventaire. Sans identifiant de page, la ligne
+  // minimale du journal reste toutefois la seule trace de cette activité.
+  if (gl) echoes.push({ id: 20, target_type: 'WikiPage', target_id: 7, action_name: 'updated', target_title: 'Copie du wiki' })
   const activity = gl ? { id: 21, target_type: 'WikiPage', action_name: 'updated' } : { id: 21, type: 'ForkEvent' }
   const push = gl ? { id: 22, push_data: { ref: 'main', commit_to: 'abc' } }
     : { id: 22, type: 'PushEvent', payload: { ref: 'refs/heads/main', head: 'abc' } }
@@ -277,9 +280,17 @@ for (const provider of ['github', 'gitlab']) {
     const result = await h.poll({ includeInitial: true })
     assert.deepEqual(result.events.map(e => e.resourceId), ['21'])
     assert.equal(result.coverage.activity.status, 'partial')
-    assert.equal(result.requests, 3)
+    assert.equal(result.requests, gl ? 4 : 3)
     assert.deepEqual(h.calls.map(path => path.split('?')[0]), [h.base, h.base + '/events',
-      h.base + (gl ? '/members/all' : '/collaborators')])
+      h.base + (gl ? '/members/all' : '/collaborators'), ...(gl ? [h.base + '/wikis'] : [])])
+    if (gl) {
+      assert.equal(new URLSearchParams(h.calls[3].split('?')[1]).get('with_content'), '1')
+      const wiki = harness(provider, ['activity'])
+      const selected = await wiki.poll({ comparisonRule: { types: ['wiki'] } })
+      assert.equal(selected.requests, 3)
+      assert.deepEqual(wiki.calls.map(path => path.split('?')[0]), [wiki.base, wiki.base + '/events', wiki.base + '/wikis'])
+      assert.equal(new URLSearchParams(wiki.calls[2].split('?')[1]).get('with_content'), '1')
+    }
   })
 
   test(provider + ' ne récupère pas le titre d’un ticket refusé par le détour du journal', async () => {

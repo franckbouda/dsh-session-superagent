@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.19] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La règle de type `wiki` distingue les pages créées et modifiées sur GitHub, même si plusieurs pages partagent un commit. Une livraison invalide reste à reprendre sans bloquer les autres.
+- Sur GitLab, la surveillance repère les éditions du texte sans conserver le corps des pages. Deux inventaires complets permettent de signaler une page devenue invisible. Seul un événement explicite confirme sa suppression.
+- Le relais et le sondage rapprochent leurs observations par page afin de limiter les notifications en double. Les [sources et limites des wikis](docs/flux-depot.fr.md#pages-du-wiki) précisent la portée de chaque signal.
+
 ## [1.0.18] - 2026-12-18
 
 Version en préparation, non publiée.
