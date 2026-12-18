@@ -385,3 +385,46 @@ test('#48 : nextAt surface l\'échéance du bail intact (reprise planifiable)', 
   assert.equal(report.sent, 0)
   assert.equal(report.nextAt, later(60_000), 'nextAt doit porter l\'échéance du bail (#48)')
 })
+
+for (const outcome of ['success','failure']) {
+  test('Un ancien accusé reste périmé après succès de la tentative suivante · ' + outcome, async () => {
+    const store = modularStore()
+    let release, started
+    const pending = new Promise(resolve => { release = resolve })
+    const begun = new Promise(resolve => { started = resolve })
+    const old = hostFor(store, async () => {
+      started()
+      await pending
+      if (outcome === 'failure') throw new Error('Retour tardif')
+      return { ok: true }
+    })
+    await old.enqueue(draft('fence'), { at: T0 })
+    const p = old.flush({ at: T0, leaseMs: 1 })
+    await begun
+    const current = hostFor(store, async () => ({ ok: true, alreadySent: true }))
+    const n = await current.flush({ at: later(20) })
+    assert.equal(n.sent, 1)
+    assert.equal(n.alreadySent, 1)
+    assert.deepEqual(n.recoveredIds, ['fence'])
+    const before = structuredClone(store.current)
+    release()
+    const result = await p
+    assert.deepEqual(store.current, before)
+    assert.equal(result.stale, 1)
+    assert.equal(result.sent, 0)
+    assert.equal(result.failed, 0)
+  })
+}
+
+test('Un rapport filtré ne contient que les messages autorisés, même après récupération et envoi limité', async () => {
+  const store = modularStore()
+  const host = hostFor(store)
+  await host.enqueue(draft('autre'), { at: T0 })
+  await host.enqueue(draft('visible'), { at: T0 })
+  const select = (_root, message) => message.id === 'visible'
+  const report = await host.flush({ at: T0, limit: 1, select })
+  assert.deepEqual(report.state.outbox.map(message => message.id), ['visible'])
+  assert.deepEqual(report.recovery.state.outbox.map(message => message.id), ['visible'])
+  assert.deepEqual(report.results.map(result => result.id), ['visible'])
+  assert.deepEqual((await host.read()).outbox.map(row => row.status), ['pending', 'sent'])
+})

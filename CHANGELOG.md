@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.38] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Deux sessions qui suivent le même ticket peuvent relancer leurs envois séparément. Chaque session reçoit ses propres résultats et ne peut plus clôturer le travail de l’autre par acquittement.
+- La reprise d’une session dédiée ne déclenche aucun acquittement sur la forge. En cas d’échec, le message d’erreur ne contient plus la boîte d’envoi.
+- Une relance pendant la pause d’une veille conserve la demande en attente. Quand une autre tentative a repris le travail, une réponse tardive de la première tentative ne modifie plus le bilan.
+
 ## [1.0.37] - 2026-12-18
 
 Version en préparation, non publiée.

@@ -329,6 +329,14 @@ L’hôte fournit les opérations de l’exécuteur, `start`, `prompt`, `status`
 
 Le port `commit(nextState, expectedState)` utilise en production la transaction à un seul rédacteur. Un identifiant de message stable prévient les doubles envois. L’opération de prise en charge inscrit l’identifiant de l’hôte et l’échéance `leaseUntil`. Un autre processus peut reprendre le travail après expiration du bail. Les commentaires GitHub et Gitee portent un marqueur invisible. Le message envoyé à une session d’exécution réutilise le même `messageId`.
 
+Deux sessions peuvent suivre le même ticket. Pour une relance depuis le volet, `lib/index.js` vérifie chaque message sur l’état courant. La récupération des baux expirés, l’ordre de traitement et le calcul de la prochaine échéance ne concernent que les messages autorisés. Le rapport d’une autre relance ne peut être réutilisé que si les critères de sélection sont identiques. Une relance globale explicite de la boîte garde accès aux deux files. La reprise du traitement des sessions dédiées concerne uniquement leurs messages.
+
+Un acquittement ne relance que les envois de la veille sélectionnée. Le champ `assignmentId` du canal d’acquittement identifie l’affectation en cours au moment de la demande, ou vaut `null` en son absence. Un ancien message dépourvu de ce champ ne permet pas de clôturer une nouvelle affectation. Le serveur vérifie la destination à chaque nouvelle tentative de clôture et juste avant l’annulation de l’agent. Une pause conserve les demandes existantes. Une veille supprimée ou remplacée ne permet plus d’envoyer ses anciens messages. Après réattribution du bail, le numéro de tentative permet d’ignorer une réponse tardive même si le nouvel envoi est déjà terminé.
+
+La nouvelle affectation d’une session dédiée conserve en interne la session du projet (`originSessionId`), même si le mode de la veille change ensuite. Si cette information manque dans un état ancien, le serveur recherche une session unique parmi les veilles du même fil qui existaient déjà à la création du ticket. En cas d’ambiguïté, aucune de ces sessions ne peut arrêter le travail en cours par acquittement. Les réponses publiques de `POST /tickets` exposent uniquement les champs de l’affectation documentés dans le [contrat JSON](contrat-json.fr.md#modular_records). Le refus de reprise d’une session dédiée (HTTP 409) renvoie l’erreur sans joindre la file.
+
+Ces contrôles s’appliquent après rechargement du serveur DSH. La fréquence des interrogations périodiques et le format des identifiants de messages restent inchangés.
+
 #### Admission
 
 Les contrôles déterministes s’exécutent en premier. Leur accord autorise une évaluation complémentaire par le modèle. Un refus déterministe s’impose au résultat final. La réponse communique `stage`, `disposition` et `reason`.

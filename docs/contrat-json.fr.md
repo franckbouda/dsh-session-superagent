@@ -522,6 +522,29 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | `history` | Stable |
 | `historyCount` | Stable |
 
+**`assignment`**
+
+| Champ | Stabilité |
+|---|---|
+| `id` | Stable |
+| `ticketId` | Stable |
+| `sessionId` | Stable |
+| `workdir` | Stable |
+| `status` | Stable |
+| `attempts` | Stable |
+
+**`ackChannel`**
+
+| Champ | Stabilité |
+|---|---|
+| `assignmentId` | Facultatif |
+
+**`workerResumeFailure`**
+
+| Champ | Stabilité |
+|---|---|
+| `error` | Stable |
+
 ## gitlab
 
 **Racine**

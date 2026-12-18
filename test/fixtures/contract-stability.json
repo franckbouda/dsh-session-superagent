@@ -577,6 +577,20 @@
       "title": "stable",
       "history": "stable",
       "historyCount": "stable"
+    },
+    "assignment": {
+      "id": "stable",
+      "ticketId": "stable",
+      "sessionId": "stable",
+      "workdir": "stable",
+      "status": "stable",
+      "attempts": "stable"
+    },
+    "ackChannel": {
+      "assignmentId": "optional"
+    },
+    "workerResumeFailure": {
+      "error": "stable"
     }
   },
   "gitlab": {
