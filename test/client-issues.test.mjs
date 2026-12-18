@@ -158,3 +158,51 @@ test('#51 e2e : le serveur a appliqué la mutation avant la perte de la réponse
   assert.equal(body.ok, true, 'la lecture idempotente finit par revenir')
   assert.equal(getSeen, 2, 'lecture relancée une fois')
 })
+
+function clientRequest(fetch, discoverBase) {
+  return new Function(
+    'BASE', 'fetch', 'discoverBase', 'writeStateEtag', 'displayedError', 'syncTabNameBrand',
+    extractFunction('isIdempotentMethod') + '; async ' + extractFunction('call') + '; return call',
+  )('http://host', fetch, discoverBase, () => {}, body => body?.error, () => {})
+}
+
+test('Une erreur 404 ne doit rejouer aucune écriture du panneau', async () => {
+  for (const method of ['POST', 'put', 'PATCH', 'DELETE']) {
+    let calls = 0, probes = 0
+    const call = clientRequest(async () => {
+      calls++
+      return { status: 404, ok: false, text: async () => JSON.stringify({ error: 'Suivi introuvable.' }) }
+    }, async () => { probes++ })
+    await assert.rejects(call('/watch', { method }), /Suivi introuvable/)
+    assert.deepEqual([calls, probes], [1, 0])
+  }
+})
+
+test('Réponse interrompue ou JSON tronqué après une écriture · signaler le doute sans réémettre', async () => {
+  for (const path of ['/watch', '/update']) {
+    for (const text of [async () => { throw new TypeError('Failed to fetch') }, async () => '{"ok":']) {
+      let calls = 0
+      const call = clientRequest(async () => {
+        calls++
+        return { status: 200, ok: true, text }
+      }, () => assert.fail('Redécouverte inattendue'))
+      await assert.rejects(call(path, { method: 'POST' }), error => {
+        assert.equal(error[path === '/update' ? 'updateResultUnknown' : 'resultUnknown'], true)
+        assert.match(error.message, /réponse|connexion/i)
+        assert.doesNotMatch(error.message, /Failed to fetch/)
+        return true
+      })
+      assert.equal(calls, 1)
+    }
+  }
+})
+
+test('Une lecture peut réessayer une fois et explique les pannes du navigateur en français', async () => {
+  for (const [failure, expected] of [['Failed to fetch', /connexion/i], ['Load failed', /connexion/i],
+    ['NetworkError when attempting to fetch resource.', /connexion/i], ['The operation timed out', /délai/i]]) {
+    let calls = 0, probes = 0
+    const call = clientRequest(async () => { calls++; throw new TypeError(failure) }, async () => { probes++ })
+    await assert.rejects(call('/state'), error => !error.message.includes(failure) && expected.test(error.message))
+    assert.deepEqual([calls, probes], [2, 1])
+  }
+})

@@ -6,6 +6,14 @@ Le panneau SuperAgent réutilise la feuille de style officielle intégrée à `c
 
 Ouvrez d’abord `$DSH_HOME/DSH-UI-official.md` et les ressources `$DSH_HOME/dsh-ui-official/`. Cherchez le composant officiel, puis vérifiez les adaptateurs existants. Pour chaque adaptation, consignez la source, la version ou l’empreinte, la raison et la vérification restante.
 
+### Erreurs de connexion, DSH 0.3.0-rc.4
+
+La 1.0.54 conserve les messages d’alerte de la barre d’enregistrement et de la simulation. La simulation place le résultat sous le bouton et reprend le liseré des erreurs de champ. Le choix actif de la commande de sélection de SuperAgent utilise le premier niveau de texte de DSH pour son trait intérieur. La taille des commandes et les composants DSH restent inchangés. Pour la simulation et la vérification des accès, le message précise que la saisie est conservée et nomme la commande à relancer. Le client traduit les pannes de connexion, les délais dépassés et les interruptions de requête. Si la réponse arrive incomplète après une écriture, actualisez le panneau pour vérifier si la modification a été enregistrée avant de la demander à nouveau. Une réponse HTTP 404 ne doit pas provoquer un second envoi de la commande. Les lectures peuvent toujours chercher l’adresse active du plugin et réessayer une fois.
+
+En création, le refus invalide la confirmation précédente. « Vérifier avant d’ajouter » relance seulement le contrôle des accès. Le message occupe une ligne entière pour garder les deux actions côte à côte quand leur largeur le permet. En édition, « Vérifier mes accès » reste distinct de l’enregistrement.
+
+Pour vérifier la récupération, interrompez la vérification des accès puis la simulation dans un profil de test. Vérifiez le message en français, les champs saisis et l’absence de création. Rétablissez la connexion et relancez chaque vérification. Le résultat doit remplacer l’erreur. Contrôlez les deux thèmes, le clavier et la restitution avec un lecteur d’écran.
+
 ### Aperçu et relecture, DSH 0.3.0-rc.4
 
 La 1.0.50 réutilise le bouton de `dsh-client-ui-primitives/src/client/Button.tsx` et les sélecteurs et zones de texte du panneau. Le bouton de chargement reste dans l’ordre de tabulation durant la requête. Les attributs `aria-busy` et `aria-disabled` annoncent l’attente et le gestionnaire ignore toute activation supplémentaire. Désactiver le bouton par l’attribut HTML `disabled` faisait perdre le focus sur les deux hôtes.

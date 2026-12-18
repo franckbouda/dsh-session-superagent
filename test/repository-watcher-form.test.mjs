@@ -6,7 +6,7 @@ import { repositoryRule, simulateRepositoryEvent } from '../lib/repository-rules
 const label = node => walk(node).map(n => n.text || '').join('')
 
 const anchor = { expectedProjectId: '51', expectedAccountId: '24', expectedTarget: 'identite-opaque' }
-function panel({ draft, entry, persisted, others = [], preview } = {}) {
+function panel({ draft, entry, persisted, others = [], preview, beforePost } = {}) {
   const posts = []
   const checks = []
   const snap = { loading: false, error: null, body: {
@@ -19,6 +19,7 @@ function panel({ draft, entry, persisted, others = [], preview } = {}) {
       if (options?.method === 'POST') {
         assert.match(String(url), /\/watch$/)
         const body = JSON.parse(options.body)
+        beforePost?.(body)
         if (body.action === 'previewAccess') {
           checks.push(body)
           const gitlab = body.repo.startsWith('gitlab:')
@@ -601,4 +602,31 @@ test('Création · une valeur isolée comportant des guillemets reste distincte 
   assert.equal(ui.button('Simuler cet événement').props.disabled, true)
   assert.equal(await ui.submit(), false)
   assert.equal(ui.posts.length, 0)
+})
+
+test('La vérification et la simulation guident en français après une coupure, sans créer de suivi', async () => {
+  for (const [action, command] of [['previewAccess', 'Vérifier mes accès'], ['simulate', 'Simuler cet événement']]) {
+    const calls = []
+    const ui = panel({ draft: { watchKind: 'repository' }, beforePost: body => {
+      calls.push(body.action)
+      if (calls.length === 1) throw new TypeError('Failed to fetch')
+    } })
+    // Le banc conserve les états par position. Initialiser l’exemple
+    // avant tout changement des états de simulation qui le suivent.
+    if (action === 'simulate') {
+      await ui.interact(() => ui.item('event-family').props.onChange({ target: { value: 'ci' } }))
+    }
+    const messages = () => ui.render().filter(n => n.props?.role === 'alert').map(label).join(' ')
+    await ui.interact(() => ui.button(command).props.onClick())
+    assert.deepEqual(calls, [action])
+    assert.match(messages(), /connexion.*DSH.*saisie est conservée/i)
+    const retry = action === 'previewAccess' ? 'Vérifier avant d’ajouter' : command
+    assert.ok(messages().includes('« ' + retry + ' »'))
+    assert.doesNotMatch(messages(), /actualisez/i)
+    assert.doesNotMatch(messages(), /Failed to fetch|NetworkError|Load failed/)
+    assert.equal(ui.button(retry).props.disabled, false)
+    await ui.interact(() => ui.button(retry).props.onClick())
+    assert.deepEqual(calls, [action, action])
+    assert.doesNotMatch(messages(), /connexion.*DSH/i)
+  }
 })

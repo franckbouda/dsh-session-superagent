@@ -88,6 +88,9 @@ window.__ModuleLoader__.load({
         return count > 1 ? plural : singular
       }
     }
+    function retryFormAction(command) {
+      return 'Connexion à DSH interrompue. Votre saisie est conservée. Réessayez avec « ' + command + ' ».'
+    }
     function displayedError(value) {
       return value && ((panelLocale === 'fr' && value.displayError) || value.error)
     }
@@ -546,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.53'
+    const CLIENT_VERSION = '1.0.54'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -871,25 +874,49 @@ window.__ModuleLoader__.load({
         failure.updateResultUnknown = true
         return failure
       }
+      // Ne pas promettre une relance automatique dans les formulaires.
+      // Les données saisies et les erreurs métier de DSH restent distinctes.
+      const transportFailure = error => {
+        const message = String(error?.message || error)
+        if (error?.name === 'TimeoutError' || /timed? ?out|ETIMEDOUT/i.test(message)) {
+          return new Error('Délai de réponse dépassé. Vérifiez que DSH est disponible.')
+        }
+        if (error?.name === 'AbortError' || /request was aborted|operation was aborted/i.test(message)) {
+          return new Error('Requête interrompue. Vérifiez l’état du panneau.')
+        }
+        if (error?.name === 'TypeError' || /failed to fetch|fetch failed|network ?error|load failed|ECONNRESET|ECONNREFUSED/i.test(message)) {
+          const failure = new Error('Connexion à DSH impossible. Une fois la connexion rétablie, actualisez le panneau avant de réessayer.')
+          failure.connectionUnavailable = true
+          return failure
+        }
+        return error instanceof Error ? error : new Error(message)
+      }
+      const unreadable = () => {
+        const failure = new Error('Réponse de DSH illisible. Actualisez le panneau pour vérifier le résultat.')
+        if (updatePost) return unknownUpdateError(failure)
+        if (!isIdempotentMethod(init)) failure.resultUnknown = true
+        return failure
+      }
       let res
       try {
         res = await fetch(BASE + path, init)
       } catch (error) {
-        if (updatePost) throw unknownUpdateError(error)
+        const failure = transportFailure(error)
+        if (updatePost) throw unknownUpdateError(failure)
         // Issue #51 : relance automatique réservée aux actions idempotentes. Une mutation
         // dont la réponse a été perdue a pu déjà prendre effet côté hôte — la renvoyer
         // pourrait facturer deux fois. On lève une erreur « résultat inconnu » ; l'UI
         // relit l'état au lieu de rejouer.
         if (!isIdempotentMethod(init)) {
-          const failure = error instanceof Error ? error : new Error(String(error))
           failure.resultUnknown = true
           throw failure
         }
-        if (retried) throw error
+        if (retried) throw failure
         await discoverBase()
         return call(path, options, true)
       }
-      if (res.status === 404 && !retried && !updatePost) {
+      // Une route absente ne justifie pas de renvoyer une écriture.
+      if (res.status === 404 && !retried && isIdempotentMethod(init)) {
         await discoverBase()
         return call(path, options, true)
       }
@@ -900,7 +927,8 @@ window.__ModuleLoader__.load({
       }
       const freshEtag = res.headers && res.headers.get ? res.headers.get('etag') : null
       const isStatePath = path.startsWith('/state')
-      const text = await res.text()
+      let text
+      try { text = await res.text() } catch { throw unreadable() }
       let body = null
       let decoded = true
       try { body = text ? JSON.parse(text) : null } catch { body = { raw: text }; decoded = false }
@@ -910,6 +938,7 @@ window.__ModuleLoader__.load({
         if (updatePost && res.status === 404) throw unknownUpdateError(error)
         throw error
       }
+      if (!decoded && !isIdempotentMethod(init)) throw unreadable()
       // Issue 107 : l'ETag de /state n'avance qu'après lecture, décodage et réponse OK.
       // (Écrire « Issue 107 » et non le motif dièse + numéro : ui-audit compte tout
       // hexadécimal de 3 chiffres ou plus comme une couleur écrite en dur.)
@@ -979,8 +1008,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 .dt-page .dt-error, .dt-page .dt-banner.dt-danger {
   color: var(--dsw-alias-label-primary);
 }
+.dt-page .dt-savebar > .dt-error {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .dt-page .dt-savebar .dt-error, .dt-page .dt-banner.dt-danger,
-.dt-page .dt-field > .dt-error {
+.dt-page .dt-actions + .dt-error, .dt-page .dt-field > .dt-error {
   border-inline-start: 3px solid var(--dsw-alias-state-error-primary);
   padding-inline-start: 8px;
 }
@@ -1029,6 +1063,9 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 .dt-page button.dt-stat-btn[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); box-shadow: inset 0 0 0 1px var(--dsw-alias-label-tertiary); }
 .sa-watch-edit { color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 400; text-decoration: underline; pointer-events: none; }
 /* Le formulaire utilise sa propre classe pour rester visible dans le volet de session. */
+.sa-fit-segmented .dt-choice-segment > .dt-segment[aria-checked="true"] {
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-label-primary);
+}
 .sa-fit-segmented .dt-choice-segment { display: flex; flex-wrap: wrap; max-width: 640px; overflow-x: visible; }
 .sa-fit-segmented .dt-choice-segment > .dt-segment { flex: 1 1 auto; height: auto; min-height: 28px; padding: 4px 10px; white-space: normal; }
 .dt-page .dt-form .dt-section-name { white-space: normal; overflow-wrap: anywhere; }
@@ -2041,7 +2078,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           if (!response?.ok || typeof response.decision?.matched !== 'boolean') throw new Error('Résultat de simulation indisponible.')
           setResult({ request, decision: response.decision })
         } catch (error) {
-          setResult({ request, error: 'Échec de la simulation. ' + String(error.message || error) })
+          setResult({ request, error: error?.connectionUnavailable ? retryFormAction('Simuler cet événement')
+            : 'Échec de la simulation. ' + String(error.message || error) })
         } finally {
           setTesting(false)
         }
@@ -2151,11 +2189,11 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             disabled, () => reveal('event', invalidExample)) : null,
           h('div', { className: 'dt-actions' }, h(Btn, {
             type: 'button', disabled: disabled || testing || !rule.families.length || !!invalidFilter || !!invalidExample, onClick: simulate,
-          }, testing ? 'Simulation en cours…' : 'Simuler cet événement'),
+          }, testing ? 'Simulation en cours…' : 'Simuler cet événement')),
           !invalidFilter && !invalidExample && result && result.request === request ? h('p', {
             ref: simulationOutput, className: result.error ? 'dt-error' : 'dt-hint',
             role: result.error ? 'alert' : 'status',
-          }, result.error || describeSimulation(sample, result.decision)) : null)))
+          }, result.error || describeSimulation(sample, result.decision)) : null))
     }
 
     function RepositoryAccess({ check, disabled, busy, result, destination, idPrefix }) {
@@ -2236,7 +2274,11 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           setAccess({ key: accessKey, result })
         } catch (failure) {
           setAccess(null)
-          setError('Vérification impossible. ' + (failure?.message || 'Vérifiez votre connexion à la forge.'))
+          // Après un échec, la création perd sa confirmation. La commande
+          // visible près de l’erreur relance alors uniquement la vérification.
+          const retryLabel = mode === 'create' && dirty && !invalidFilter ? 'Vérifier avant d’ajouter' : 'Vérifier mes accès'
+          setError(failure?.connectionUnavailable ? retryFormAction(retryLabel)
+            : 'Vérification impossible. ' + (failure?.message || 'Vérifiez votre connexion à la forge.'))
         } finally {
           busyRef.current = false
           setBusy(false)
@@ -6748,7 +6790,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       function humanizeError(text) {
         const raw = String(text == null ? '' : text)
         if (!raw) return ''
-        if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) {
+        if (/Failed to fetch|NetworkError|Load failed|^Connexion à DSH impossible/i.test(raw)) {
           return 'Connexion à DSH impossible. L’application ou le plugin est peut-être en cours de redémarrage. Un nouvel essai aura lieu automatiquement. Si le problème persiste, copiez le diagnostic dans Réglages → Version et mises à jour.'
         }
         if (/HTTP 401|HTTP 403/i.test(raw)) return 'Requête refusée (401/403). L’interface du plugin doit peut-être être reconnectée : redémarrez DSH.'

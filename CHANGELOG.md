@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.54] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si DSH est inaccessible, la vérification des accès et la simulation expliquent la panne en français. Après une réponse incomplète, le panneau invite à vérifier le résultat. L’erreur de simulation se lit sous la commande. Le choix actif du formulaire est entouré dans les deux thèmes.
+- Une réponse 404 ne provoque plus le renvoi automatique d’une commande d’écriture. Les lectures peuvent toujours retrouver le service et réessayer une fois.
+
 ## [1.0.53] - 2026-12-18
 
 Version en préparation, non publiée.
