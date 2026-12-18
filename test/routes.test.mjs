@@ -2787,3 +2787,76 @@ test('Une règle modifiée depuis une autre fenêtre reste intacte, même en cas
   assert.equal((await entry()).nextPollAt, null, 'Aucune échéance annoncée en mode sans sondage')
   await post({ action: 'delete', id })
 })
+
+async function actionTarget() {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('revision-action-')
+  const post = data => call('POST', '/session-superagent/watch', { sessionId: 's1', ...data })
+  const base = { repo: 'o/r', watchKind: 'repository', enabled: false }
+  const created = await post({ ...base, repositoryRule: { preset: 'ci-incidents' } })
+  assert.equal(created.statusCode, 200, created.body)
+  const { id } = created.json()
+  const read = async () => (await call('GET', '/session-superagent/state?sessionId=s1')).json().watchers.find(w => w.id === id)
+  const original = await read()
+  assert.match(original.actionRevision, /^[a-f0-9]{64}$/)
+  const target = { id, createdAt: original.createdAt }
+  const update = patch => {
+    const saved = __test.writeState({}, { ackWatcher: { id, settle: w => ({ ...w, ...patch }) } })
+    assert.equal(saved.writeError, undefined)
+  }
+  return { post, base, read, target, original, update }
+}
+
+test('Une règle remplacée entre la lecture et la commande invalide les quatre actions sans changer la date de création', async () => {
+  const { post, base, read, target, original } = await actionTarget()
+  const changed = await post({ ...base, ...target, repositoryRule: { preset: 'all' } })
+  assert.equal(changed.statusCode, 200, changed.body)
+  const current = await read()
+  assert.equal(current.createdAt, original.createdAt)
+  assert.notEqual(current.actionRevision, original.actionRevision)
+  const before = __test.readState()
+  for (const action of ['pause', 'resume', 'poll', 'delete']) {
+    const command = { action, ...target, expectedActionRevision: original.actionRevision }
+    const foreign = await post({ ...command, sessionId: 's2' })
+    assert.equal(foreign.statusCode, 403, action)
+    assert.equal(foreign.json().code, 'cross_session_write', action)
+    const stale = await post(command)
+    assert.equal(stale.statusCode, 409, action)
+    assert.equal(stale.json().code, 'watcher_changed', action)
+    assert.deepEqual(__test.readState(), before, action)
+  }
+  assert.equal((await post({ action: 'delete', ...target, expectedActionRevision: current.actionRevision })).statusCode, 200)
+})
+
+test('Un changement de projet ou de compte invalide une suppression déjà proposée', async () => {
+  const { post, read, target, update } = await actionTarget()
+  const account = { provider: 'github', host: 'github.com', status: 'verified', id: '12' }
+  update({ projectId: 31, forgeAccount: account })
+  for (const change of [{ projectId: 32 }, { forgeAccount: { ...account, id: '15' } }]) {
+    const opened = await read()
+    update(change)
+    const current = await read()
+    assert.equal(current.createdAt, target.createdAt)
+    assert.notEqual(current.actionRevision, opened.actionRevision)
+    const response = await post({ action: 'delete', ...target, expectedActionRevision: opened.actionRevision })
+    assert.equal(response.statusCode, 409)
+    assert.equal(response.json().code, 'watcher_changed')
+    assert.equal((await read()).actionRevision, current.actionRevision)
+  }
+})
+
+test('Une lecture périodique préserve la révision des actions et les clients sans révision restent compatibles', async () => {
+  const { post, read, target, original, update } = await actionTarget()
+  const now = '2026-12-10T12:15:00.000Z'
+  update({ cursor: now, lastPoll: now })
+  const current = await read()
+  assert.equal(current.lastPoll, now)
+  assert.equal(current.cursor, now)
+  assert.equal(current.actionRevision, original.actionRevision)
+  const resumed = await post({ action: 'resume', ...target, expectedActionRevision: original.actionRevision })
+  assert.equal(resumed.statusCode, 200, resumed.body)
+  assert.equal((await read()).enabled, true)
+  assert.equal((await post({ action: 'pause', ...target })).statusCode, 200)
+  assert.equal((await read()).enabled, false)
+  assert.equal((await post({ action: 'delete', ...target })).statusCode, 200)
+  assert.equal(await read(), undefined)
+})

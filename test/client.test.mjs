@@ -331,6 +331,16 @@ test('#152 : l\'action groupée n\'envoie que les identifiants visibles et élig
     watcher('c/d', { id: 'c/d#s2', enabled: false }),
     watcher('e/f', { id: 'e/f#s3', enabled: true }),
   ])
+  for (const [i, row] of snapshot.body.watchers.entries()) row.actionRevision = String(i).repeat(64)
+  snapshot.error = 'Lecture interrompue'
+  const stale = bulkButtons(walk(render(desk, deskQueue(snapshot), { scope: 'global' })))
+  assert.equal(stale.length, 2)
+  for (const button of stale) {
+    assert.equal(button.props.disabled, true)
+    assert.equal(await button.props.onClick({ currentTarget: button }), false)
+  }
+  assert.ok(!requests.some(r => r.options.method === 'POST'))
+  snapshot.error = null
   const clickBulk = async (scopeProps, search, label) => {
     requests.length = 0
     const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', search), scopeProps))
@@ -344,6 +354,7 @@ test('#152 : l\'action groupée n\'envoie que les identifiants visibles et élig
   const paused = await clickBulk({ scope: 'global' }, '', 'Tout suspendre')
   assert.deepEqual(paused.map((body) => body.id).sort(), ['a/b#s1', 'e/f#s3'], 'pause : uniquement les suivis actifs visibles')
   assert.ok(paused.every((body) => body.action === 'pause'))
+  assert.deepEqual(paused.map(p => p.expectedActionRevision).sort(), ['0'.repeat(64), '2'.repeat(64)])
   const resumed = await clickBulk({ scope: 'global' }, '', 'Tout reprendre')
   assert.deepEqual(resumed.map((body) => body.id), ['c/d#s2'], 'reprise : uniquement le suivi suspendu visible')
   assert.ok(resumed.every((body) => body.action === 'resume'))
@@ -3226,6 +3237,33 @@ test('Après une erreur de trace, il est possible de réessayer ; une ancienne e
   assert.equal(panel.trace().error, undefined)
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && /first failed|stale failed/.test(a11yText(node))).length, 0,
     'Après rétablissement de la trace, l’ancien alert doit être retiré')
+})
+
+test('Panneau · une liste ancienne reste consultable, les actions attendent le retour du serveur', async () => {
+  const posts = []
+  const row = watcher('ancien/depot', { actionRevision: 'a'.repeat(64), createdAt: '2026-12-01T10:00:00Z' })
+  const values = [raceResponse({ watchers: [row] }, 200, '"bon"'), raceResponse({}, 500),
+    raceResponse(null, 304, '"bon"'), raceResponse({ watchers: [row] })]
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') posts.push(JSON.parse(init.body))
+      return new URL(url, 'http://fixture.local').pathname.endsWith('/state') ? values.shift() : raceResponse({ ok: true })
+    },
+  })
+  await panel.button('Actualiser').props.onClick()
+  const old = panel.button('Suspendre')
+  await panel.button('Actualiser').props.onClick()
+  assert.equal(await old.props.onClick(), false)
+  assert.equal(panel.snap().body.watchers[0].repo, 'ancien/depot')
+  assert.ok(panel.nodes().some(n => n.props?.['aria-label'] === 'Voir les réglages · ancien/depot'))
+  assert.ok(!panel.nodes().some(n => n.type === '#text' && n.text.includes('Pour essayer, cliquez sur')))
+  for (const name of ['Suspendre', 'Supprimer', 'Vérifier maintenant']) assert.equal(panel.button(name).props.disabled, true, name)
+  assert.deepEqual(posts, [])
+  await panel.button('Réessayer').props.onClick()
+  assert.ok(!panel.button('Suspendre').props.disabled)
+  assert.equal(await panel.button('Suspendre').props.onClick(), true)
+  assert.deepEqual(posts.map(p => [p.action, p.expectedActionRevision]), [['pause', row.actionRevision]])
 })
 
 test('/state 200→500→304 : avec un snapshot déjà présent, le 304 le plus récent est un succès, l’ancienne erreur de lecture doit être effacée', async () => {

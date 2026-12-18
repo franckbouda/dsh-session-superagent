@@ -119,8 +119,19 @@
         "error": "stable"
       }
     },
+    "watcherAction": {
+      "request": {
+        "action": "stable",
+        "id": "stable",
+        "sessionId": "optional",
+        "createdAt": "optional",
+        "expectedActionRevision": "optional",
+        "catchUp": "optional"
+      }
+    },
     "state": {
       "watchers[]": {
+        "actionRevision": "optional",
         "migrationPending": "optional"
       },
       "response": {

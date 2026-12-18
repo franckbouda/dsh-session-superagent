@@ -672,13 +672,23 @@ Seule la décision pour l’événement courant est renvoyée. `reason` explique
 
 ### Partager l’état d’une veille entre Desktop et Web
 
-#### Consulter les états partagés
+#### Agir sur la version affichée d’un suivi
 
-Le tableau ci-dessous rassemble les champs de migration et de partage de `GET /session-superagent/state?sessionId=…`. Seuls les champs de partage sont absents de la page globale. Le serveur réserve le partage aux sessions vérifiées dans un profil Desktop ou Web compatible. DSH contrôle l’accès au panneau. L’identifiant de session sert à délimiter la vue et ne constitue pas un justificatif d’identité.
+Pour les commandes `pause`, `resume`, `poll` et `delete` de `POST /session-superagent/watch`, le panneau recopie le champ opaque `actionRevision` reçu dans `watchers[]` de `GET /session-superagent/state` vers `expectedActionRevision`. Une modification de la cible, de la règle, des filtres ou de l’état de pause invalide cette valeur. Le passage du minuteur seul la conserve.
 
 | Emplacement | Stable | Facultatif |
 |---|---|---|
-| `watchers[]` | — | `migrationPending` |
+| Requête | `action`, `id` | `sessionId`, `createdAt`, `expectedActionRevision`, `catchUp` |
+
+En cas de réponse HTTP 409 avec `code: "watcher_changed"`, relisez la liste et faites confirmer la nouvelle cible. Ne rejouez pas la commande automatiquement. Le serveur accepte les anciens clients sans ce champ. Ils ne bénéficient pas de ce contrôle entre affichage et commande.
+
+#### Consulter les états partagés
+
+Le tableau ci-dessous rassemble les champs de révision, de migration et de partage de `GET /session-superagent/state?sessionId=…`. Seuls les champs de partage sont absents de la page globale. Le serveur réserve le partage aux sessions vérifiées dans un profil Desktop ou Web compatible. DSH contrôle l’accès au panneau. L’identifiant de session sert à délimiter la vue et ne constitue pas un justificatif d’identité.
+
+| Emplacement | Stable | Facultatif |
+|---|---|---|
+| `watchers[]` | — | `actionRevision`, `migrationPending` |
 | Réponse HTTP 200 | — | `sharing`, `shared` |
 | `sharing` | `ownerProfile`, `readerProfile` | — |
 

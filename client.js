@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.57'
+    const CLIENT_VERSION = '1.0.58'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -1014,7 +1014,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
   outline-offset: 2px;
 }
 /* Le rouge de DSH seul passe sous 4,5:1 sur fond clair. */
-.dt-page .dt-error, .dt-page .dt-banner.dt-danger {
+.dt-page .dt-error, .dt-page .dt-banner.dt-danger, .dt-error.sa-confirm-error {
   color: var(--dsw-alias-label-primary);
 }
 .dt-page .dt-savebar > .dt-error {
@@ -1022,7 +1022,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.dt-page .dt-savebar .dt-error, .dt-page .dt-banner.dt-danger,
+.dt-error.sa-confirm-error, .dt-page .dt-savebar .dt-error, .dt-page .dt-banner.dt-danger,
 .dt-page .dt-actions + .dt-error, .dt-page .dt-field > .dt-error {
   border-inline-start: 3px solid var(--dsw-alias-state-error-primary);
   padding-inline-start: 8px;
@@ -2226,7 +2226,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           !['anonymous', 'verified'].includes(account?.status) ? h(Hint, null, 'Vérifiez votre connexion avant d’activer ce suivi.') : null) : null)
     }
 
-    function WatcherForm({ mode = 'edit', idPrefix = 'watcher', value, snapshot, defaults = {}, disabled = false,
+    function WatcherForm({ mode = 'edit', idPrefix = 'watcher', value, snapshot, defaults = {}, disabled = false, stale = false,
       onChange, onSave, onDiscard, onReload, submitLabel = 'Enregistrer', sessionId, targetControl = null, repositoryTarget }) {
       const [advancedOpen, setAdvancedOpen] = useState(false)
       const [busy, setBusy] = useState(false)
@@ -2316,7 +2316,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           if (invalid && typeof invalid.focus === 'function') invalid.focus()
           return false
         }
-        if (busyRef.current || disabled || (mode === 'edit' && !dirty)) return false
+        if (busyRef.current || disabled || stale || (mode === 'edit' && !dirty)) return false
         if (invalidFilter) return false
         if (repository && !repositoryRule.families.length) {
           setError('Sélectionnez au moins une famille d’événements avant d’enregistrer.')
@@ -2451,11 +2451,12 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             collapsedContent: collapsedAdvanced, bodyId: idPrefix + '-advanced-body',
           }, h('div', { className: 'dt-disclosure-body' }, advanced))),
         h(SaveBar, { dirty, busy, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel,
-          saveDisabled: !!invalidFilter,
+          saveDisabled: stale || !!invalidFilter,
           error: error && repository && mode === 'create' && repositoryTarget?.label
             ? (error.message || error) + ' · ' + repositoryTarget.label : error?.message || error,
           busyLabel: verifying ? 'Vérification…' : 'Enregistrement…',
           status: busy ? undefined
+            : stale ? staleAction
             : invalidFilter ? correctList('Corriger « ' + invalidFilter[1] + ' »', disabled, () => revealRule.current?.(invalidFilter[0]))
             : repository && anchor ? 'Lecture vérifiée · ' + checked.host + '/' + checked.repo + ' · ' + sessionLabel
             : mode === 'create' && repo && repositoryTarget?.destination
@@ -2483,7 +2484,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         mode === 'create' && !dirty && !busy && !error
           ? h('div', { className: 'dt-actions' }, h(Btn, {
             variant: 'primary', icon: h(Icon, { name: 'plus' }), type: 'submit', onClick: submitFromClick,
-            'aria-label': saveLabel, disabled: disabled || !String(values.repo || '').trim(),
+            'aria-label': saveLabel, disabled: stale || disabled || !String(values.repo || '').trim(),
           }, saveLabel))
           : null)
     }
@@ -3148,7 +3149,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
     const PanelModal = hostUi ? hostUi.Modal : Modal
 
     /** La confirmation doit rester montée lorsque la fermeture du menu Orbit détruit son déclencheur. */
-    function ConfirmDialog({ open, label, confirmLabel = 'Confirmer', cancelLabel = 'Annuler', title = confirmLabel, message, onConfirm, onClose, modalContext = 'panel', ButtonComponent = Btn, danger = true, preventDismissOnBusy = false, error = null, busyLabel = confirmLabel, busyHint = 'Installation en cours. Vous pourrez fermer cette fenêtre une fois l’installation terminée.' }) {
+    function ConfirmDialog({ open, disabled = false, label, confirmLabel = 'Confirmer', cancelLabel = 'Annuler', title = confirmLabel, message, onConfirm, onClose, modalContext = 'panel', ButtonComponent = Btn, danger = true, preventDismissOnBusy = false, error = null, busyLabel = confirmLabel, busyHint = 'Installation en cours. Vous pourrez fermer cette fenêtre une fois l’installation terminée.' }) {
       const [busy, setBusy] = useState(false)
       const busyRef = useRef(false)
       const dismiss = () => {
@@ -3157,7 +3158,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         return true
       }
       const confirm = async () => {
-        if (busyRef.current) return false
+        if (busyRef.current || disabled) return false
         busyRef.current = true
         setBusy(true)
         try {
@@ -3172,7 +3173,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const ModalView = modalContext === 'orbit' ? Modal : PanelModal
       const feedback = error || (preventDismissOnBusy && busy)
         ? h(React.Fragment, null,
-          error ? h('div', { className: 'dt-error', role: 'alert' }, error) : null,
+          error ? h('div', { className: 'dt-error sa-confirm-error', role: 'alert' }, error) : null,
           preventDismissOnBusy && busy ? h(Hint, null, busyHint) : null)
         : null
       return h(ModalView, {
@@ -3185,7 +3186,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           h(ButtonComponent, {
             variant: 'primary',
             className: cx(danger && 'dt-danger', busy && 'dt-btn-busy'),
-            disabled: busy,
+            disabled: busy || disabled,
             'aria-label': confirmLabel,
             'aria-busy': busy ? 'true' : undefined,
             onClick: confirm,
@@ -3194,9 +3195,20 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
     }
 
     /** Utiliser le même dialogue pour les opérations de confirmation de la page et du menu. */
-    function ConfirmButton({ label, confirmLabel = 'Confirmer', cancelLabel = 'Annuler', title = confirmLabel, message, onConfirm, variant = 'ghost', icon, size, disabled = false, modalContext = 'panel', ButtonComponent = Btn, danger = true, preventDismissOnBusy = false, error = null, busyLabel = confirmLabel, busyHint, onOpen, watcher }) {
+    function ConfirmButton({ label, confirmLabel = 'Confirmer', cancelLabel = 'Annuler', title = confirmLabel, message, onConfirm, variant = 'ghost', icon, size, disabled = false, modalContext = 'panel', ButtonComponent = Btn, danger = true, preventDismissOnBusy = false, error = null, busyLabel = confirmLabel, busyHint, onOpen, watcher, fallbackFocus }) {
       const [open, setOpen] = useState(false)
-      const close = useCallback(() => setOpen(false), [])
+      const opening = useRef(null)
+      const close = useCallback(() => {
+        opening.current = null
+        setOpen(false)
+        // Le dialogue DSH tente de revenir au déclencheur. S’il est
+        // désactivé ou retiré, rendre le focus à la liste du même panneau.
+        if (fallbackFocus && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => {
+          if (document.activeElement === document.body) focusIfConnected(fallbackFocus.current)
+        })
+      }, [fallbackFocus])
+      // Une relecture ne peut pas donner un autre sens au bouton déjà ouvert.
+      const changed = open && opening.current && changedTarget(opening.current, watcher)
       return h(React.Fragment, null,
         h(ButtonComponent, {
           ...(watcher ? watcherAction(watcher, label) : {}),
@@ -3208,10 +3220,15 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           onClick: () => {
             if (disabled) return
             if (typeof onOpen === 'function') onOpen()
+            if (watcher) opening.current = {
+              id: watcherId(watcher), createdAt: watcher.createdAt, actionRevision: watcher.actionRevision, message,
+            }
             setOpen(true)
           },
         }, label),
-        h(ConfirmDialog, { open, label, confirmLabel, cancelLabel, title, message, onConfirm, onClose: close, modalContext, ButtonComponent, danger, preventDismissOnBusy, error, busyLabel, busyHint }))
+        h(ConfirmDialog, { open, disabled: disabled || Boolean(changed), label, confirmLabel, cancelLabel, title,
+          message: opening.current?.message || message, onConfirm, onClose: close, modalContext, ButtonComponent, danger, preventDismissOnBusy,
+          error: changed ? changedAction : error, busyLabel, busyHint }))
     }
 
     const watcherRepoSpec = (watcher) => {
@@ -3225,6 +3242,14 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
     }
     const watcherKeyOf = (watcher) => watcher?.id || (watcher?.kind === 'repository' ? 'repo:' : watcher?.kind === 'pr' ? 'pr:' : '') + watcherRepoSpec(watcher) + '#' + (watcher?.sessionId || '')
     const watcherId = watcherKeyOf
+    const actionTarget = w => ({
+      id: watcherId(w), createdAt: w.createdAt, expectedActionRevision: w.actionRevision,
+    })
+    const changedTarget = (before, now) => !now || watcherId(before) !== watcherId(now)
+      || before.createdAt !== now.createdAt || before.actionRevision !== now.actionRevision
+    const staleAction = 'Actualisez la liste avant de modifier un suivi.'
+    const staleConfirm = 'Suppression indisponible. Cliquez sur « Annuler », puis sur « Réessayer » dans la liste.'
+    const changedAction = 'Ce suivi a changé. Annulez puis vérifiez ses réglages avant de le supprimer.'
     // Rappeler la destination sans recopier une URL contenant des identifiants.
     function repositoryTarget(input, sessionId, watchers, current, sessionName) {
       const raw = String(input || '').trim().replace(/\/+$/, '').replace(/\.git$/i, '')
@@ -3577,6 +3602,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const actionLocks = useRef(new Set())
       const stateSequence = useRef(0)
       const orbitAlive = useRef(true)
+      const orbitStale = useRef(false)
       const orbitConfirm = useOrbitConfirm({
         orbitRef: btnRef,
         onCloseOrbit: () => setOpen(false),
@@ -3590,12 +3616,14 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         try {
           const body = await call('/state')
           if (!orbitAlive.current || sequence !== stateSequence.current) return { applied: false, ok: true }
+          orbitStale.current = !Array.isArray(body?.watchers)
           setWatchers(Array.isArray(body && body.watchers) ? body.watchers : [])
           setBrandName(displayBrand(typeof (body && body.brandName) === 'string' && body.brandName.trim()))
           setOrbitError((current) => isReadError(current) ? null : current)
           return { applied: true, ok: true }
         } catch (error) {
           if (orbitAlive.current && sequence === stateSequence.current) {
+            orbitStale.current = true
             if (error?.stateDenied) {
               setWatchers(null)
               setAnchor(null)
@@ -3714,7 +3742,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const bottom = !hostOrbit && anchor ? Math.max(8, (window.innerHeight || 800) - anchor.y + 8) : 64
 
       const act = async (w, action) => {
-        if (action === 'poll' && w.enabled === false) return false
+        if (orbitStale.current || (action === 'poll' && w.enabled === false)) return false
         const key = orbitActionKey(w, action)
         if (actionLocks.current.has(key)) return false
         actionLocks.current.add(key)
@@ -3724,7 +3752,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         }
         try {
           try {
-            await call('/watch', { method: 'POST', body: JSON.stringify({ action, id: watcherId(w), createdAt: w.createdAt }) })
+            await call('/watch', { method: 'POST', body: JSON.stringify({ action, ...actionTarget(w) }) })
           } catch (error) {
             const message = String((error && error.message) || error).slice(0, 160)
             setOrbitError(action === 'delete' ? 'Échec de la suppression : ' + message : message)
@@ -3806,33 +3834,33 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         const actions = h('div', { className: 'sa-dock-actions' },
           h(Btn, {
             ...watcherAction(w, 'Vérifier maintenant', w.enabled === false && pauseHelp(w)),
-            size: 'sm', variant: 'ghost', disabled: pollPending || w.enabled === false,
+            size: 'sm', variant: 'ghost', disabled: Boolean(readError) || pollPending || w.enabled === false,
             className: cx(pollPending && 'dt-btn-busy'), 'aria-busy': pollPending ? 'true' : undefined,
             onClick: () => act(w, 'poll'),
           }, pollPending ? 'Vérification…' : 'Vérifier maintenant'),
           migrationPending(w) ? null : h(Btn, {
             ...watcherAction(w, w.enabled ? 'Suspendre' : 'Reprendre'),
-            size: 'sm', variant: 'ghost', disabled: togglePending,
+            size: 'sm', variant: 'ghost', disabled: Boolean(readError) || togglePending,
             className: cx(togglePending && 'dt-btn-busy'), 'aria-busy': togglePending ? 'true' : undefined,
             onClick: () => act(w, toggleAction),
           }, togglePending ? (toggleAction === 'pause' ? 'Suspension…' : 'Reprise…') : (w.enabled ? 'Suspendre' : 'Reprendre')),
           hostOrbit
             ? h(Btn, {
               variant: 'ghost', size: 'sm', icon: h(Icon, { name: 'trash' }),
-              ...watcherAction(w, 'Supprimer'),
+              ...watcherAction(w, 'Supprimer'), disabled: Boolean(readError),
               'aria-label': 'Supprimer', 'aria-haspopup': 'dialog',
               // Fermer Orbit avant d’ouvrir la confirmation pour conserver la cible.
-              onClick: () => orbitConfirm.onRequestConfirm({ watcher: w }),
+              onClick: () => !orbitStale.current && orbitConfirm.onRequestConfirm({ watcher: w }),
             }, 'Supprimer')
             : h(ConfirmButton, {
-              watcher: w,
+              watcher: w, disabled: Boolean(readError),
               label: 'Supprimer', confirmLabel: 'Confirmer la suppression', variant: 'ghost', size: 'sm', modalContext: 'orbit',
               icon: h(Icon, { name: 'trash' }),
               // Issue 151 : la confirmation de l'anneau nomme sa cible (dépôt, type, session).
               message: deleteConfirmMessage(w),
               // À l’ouverture de la confirmation, on efface l’échec de suppression précédent (les erreurs de lecture ne sont pas touchées) ; l’échec de cette fois est réécrit par act().
               onOpen: clearDeleteError,
-              onConfirm: () => act(w, 'delete'), error: deleteError,
+              onConfirm: () => act(w, 'delete'), error: readError ? staleConfirm : deleteError,
               preventDismissOnBusy: true, busyLabel: 'Suppression…', busyHint: DELETE_HINT,
             }))
 
@@ -3880,7 +3908,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           })),
         bar,
         readError ? h('div', { className: 'sa-dock-err', role: 'alert' },
-          list.length ? 'La liste peut être périmée. ' + readError : readError) : null,
+          list.length ? 'La liste peut être périmée. ' + readError : readError,
+          h(Btn, { size: 'sm', variant: 'outline', onClick: () => loadState() }, 'Réessayer')) : null,
         !canOpenRight ? h('div', { className: 'sa-dock-foot', role: 'status' },
           !hostSidebarRight || typeof hostSidebarRight.openTab !== 'function'
             ? 'Le volet droit de DSH est indisponible. Le menu reste disponible.'
@@ -3913,6 +3942,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           style: { position: 'fixed', left, bottom, width, zIndex: 2147483000 },
         }, panelBody)
 
+      const changed = hostOrbit && anchor && changedTarget(anchor, list.find(w => watcherId(w) === watcherId(anchor)))
       const confirmation = hostOrbit && anchor
         ? h(ConfirmDialog, {
           open: true,
@@ -3924,7 +3954,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           modalContext: 'orbit',
           onConfirm: () => act(anchor, 'delete'),
           onClose: closeConfirm,
-          error: deleteError,
+          disabled: Boolean(readError || changed),
+          error: readError ? staleConfirm : changed ? changedAction : deleteError,
           preventDismissOnBusy: true,
           busyLabel: 'Suppression…',
           busyHint: DELETE_HINT,
@@ -5044,7 +5075,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           const hasBody = sameView && (previous ? previous.hasBody : Boolean(snap.body))
           const etag = force === true || !sameView ? null : previous ? previous.etag : readStateEtag(statePath)
           function remember(tag, hasBody) {
-            stateCache.current = { path: statePath, etag: tag, hasBody }
+            stateCache.current = { path: statePath, etag: tag, hasBody, stale: !hasBody }
             writeStateEtag(statePath, tag)
           }
           try {
@@ -5053,6 +5084,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             if (seq !== loadSeqRef.current) return await (latestLoadRef.current || null)
             if (meta.notModified) {
               if (hasBody && etag && (!meta.etag || meta.etag === etag)) {
+                remember(etag, true)
                 setSnap((prev) => prev.error || prev.loading
                   ? { loading: false, error: null, body: prev.body }
                   : prev)
@@ -5079,6 +5111,10 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
               clearToast()
               setSnap({ loading: false, error: message, body: null, denied: true })
             } else {
+              const last = stateCache.current
+              stateCache.current = last?.path === statePath
+                ? { ...last, stale: true }
+                : { path: statePath, hasBody, etag, stale: true }
               setSnap((prev) => prev.denied || (prev.error === message && !prev.loading)
                 ? prev
                 : { ...prev, loading: false, error: message })
@@ -5223,7 +5259,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       }, [goalTouched, sessionGoal])
 
       const busyRef = useRef(false)
+      const stale = Boolean(snap.error)
+      const staleView = () => stateCache.current?.stale ?? stale
       const run = async (work, done, options = {}) => {
+        if (options.watcher && staleView()) {
+          if (options.rethrow) throw new Error(staleAction)
+          return false
+        }
         if (busyRef.current) {
           const error = new Error('Une action est déjà en cours. Attendez la fin avant de réessayer.')
           setNotice({ ok: false, text: error.message })
@@ -5360,16 +5402,15 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         touchedRef.current = new Set()
         editSnapshotRef.current = null
         if (verifyRule && saved?.id) return { id: saved.id, verifyRule }
-      }, 'Enregistré : ' + watcher.repo, { rethrow: true })
+      }, 'Enregistré : ' + watcher.repo, { rethrow: true, watcher: true })
 
       const act = (watcher, action, catchUp) => action === 'poll' && watcher.enabled === false ? false : run(async () => {
-        await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher),
-          createdAt: watcher.createdAt, ...(catchUp ? { catchUp, sessionId: watcher.sessionId } : {}) })) })
+        await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, ...actionTarget(watcher), ...(catchUp ? { catchUp, sessionId: watcher.sessionId } : {}) })) })
       }, action === 'delete' ? 'Supprimé : ' + watcher.repo
         : action === 'poll' ? 'Vérification lancée : ' + watcher.repo
         : action === 'pause' ? 'Suspendu : ' + watcher.repo
         : action === 'resume' ? 'Repris : ' + watcher.repo
-        : null)
+        : null, { watcher: true })
 
       const actBulk = (action, list) => {
         const targets = list.filter(w => action === 'pause' ? w.enabled : !w.enabled && !migrationPending(w))
@@ -5381,9 +5422,10 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           ? ' Les suivis en attente de migration restent suspendus.' : ''
         return run(async () => {
           for (const watcher of targets) {
-            await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher), createdAt: watcher.createdAt })) })
+            if (staleView()) throw new Error(staleAction)
+            await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, ...actionTarget(watcher) })) })
           }
-        }, result + reminder)
+        }, result + reminder, { watcher: true })
       }
 
       // Issue 152 : les actions groupées sont ancrées dans la liste des suivis qu'elles
@@ -5392,6 +5434,20 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       // démonte : s'il avait le focus, on le rend au titre de la liste (tabindex=-1) pour
       // que le clavier ne tombe pas sur <body>.
       const bulkListTitleRef = useRef(null)
+      const pageTitleRef = useRef(null)
+      // En cas de remontage, ne pas voler le focus si l’utilisateur a déjà
+      // poursuivi la navigation pendant la requête.
+      const restoreListFocus = async (event, work) => {
+        const button = event?.currentTarget
+        const focused = button && typeof document !== 'undefined' && document.activeElement === button
+        const result = await work()
+        if (focused && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => {
+          if (document.activeElement === document.body && !button.isConnected) {
+            if (!focusIfConnected(bulkListTitleRef.current)) focusIfConnected(pageTitleRef.current)
+          }
+        })
+        return result
+      }
       const runBulk = (action, event) => {
         const button = event && event.currentTarget
         const hadFocus = Boolean(button && typeof document !== 'undefined' && document.activeElement === button)
@@ -5493,7 +5549,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         }
         notify(added, warnings.length ? 'error' : 'info')
         return warnings
-      }, null, { rethrow: true })
+      }, null, { rethrow: true, watcher: true })
 
       const credentialsDirty = Boolean(token.trim() || giteeToken.trim() || gitlabToken.trim() || ghDir.trim())
       const saveCredentials = () => {
@@ -5667,7 +5723,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         // Dans React, key identifie le composant et ne fait pas partie de ses propriétés.
         const key = watcherKeyOf(watcher)
         const state = orbitStateOf(watcher)
-        const editAction = displayedEditing === key ? 'Fermer les réglages' : 'Modifier'
+        const editAction = displayedEditing === key ? 'Fermer les réglages' : stale ? 'Voir les réglages' : 'Modifier'
         const rowBody = h('div', { className: 'dt-ticket-body' },
           h('div', { className: 'dt-row-title dt-watch-title' },
             h('button', {
@@ -5730,7 +5786,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             const parts = splitErrorText(watcher.lastError)
             const retry = {
               label: 'Réessayer maintenant', onClick: () => act(watcher, 'poll'),
-              disabled: watcher.enabled === false,
+              disabled: stale || watcher.enabled === false,
             }
             const FIX = {
               auth: { label: 'Renseigner un jeton', onClick: () => openSettings('creds') },
@@ -5768,19 +5824,19 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             h(Btn, {
               size: 'sm', variant: 'outline', icon: h(Icon, { name: 'refresh' }),
               ...watcherAction(watcher, 'Vérifier maintenant', watcher.enabled === false && pauseHelp(watcher)),
-              ...(watcher.enabled === false ? { disabled: true } : {}), onClick: () => act(watcher, 'poll'),
+              ...(stale || watcher.enabled === false ? { disabled: true } : {}), onClick: () => act(watcher, 'poll'),
             }, 'Vérifier maintenant'),
             migrationPending(watcher) ? null : h(Btn, {
               size: 'sm', variant: 'ghost',
               ...watcherAction(watcher, watcher.enabled ? 'Suspendre' : 'Reprendre'),
               icon: h(Icon, { name: watcher.enabled ? 'pause' : 'play' }),
               label: watcher.enabled ? 'Suspendre' : 'Reprendre',
-              onClick: () => act(watcher, watcher.enabled ? 'pause' : 'resume'),
+              ...(stale ? { disabled: true } : {}), onClick: event => restoreListFocus(event, () => act(watcher, watcher.enabled ? 'pause' : 'resume')),
             }, watcher.enabled ? 'Suspendre' : 'Reprendre'),
             canResumeQuietly(watcher) ? h(Btn, { size: 'sm', variant: 'outline', ...watcherAction(watcher, 'Reprise discrète'),
-              onClick: () => act(watcher, 'resume', 'journal') }, 'Reprise discrète') : null,
+              disabled: stale, onClick: event => restoreListFocus(event, () => act(watcher, 'resume', 'journal')) }, 'Reprise discrète') : null,
             h(ConfirmButton, {
-              watcher,
+              watcher, disabled: stale, error: stale ? staleConfirm : null, fallbackFocus: bulkListTitleRef,
               size: 'sm', variant: 'ghost', icon: h(Icon, { name: 'trash' }), label: 'Supprimer',
               confirmLabel: 'Confirmer la suppression', onConfirm: () => act(watcher, 'delete'),
               // Issue 151 : nommer dépôt, type et session — l'ancien dialogue se réduisait
@@ -5793,7 +5849,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         const editorValue = { ...opening, ...draft }
         const editor = displayedEditing === key
           ? h(WatcherForm, {
-            mode: 'edit', idPrefix: 'watcher-edit-' + encodeURIComponent(key),
+            mode: 'edit', stale, idPrefix: 'watcher-edit-' + encodeURIComponent(key),
             value: editorValue, snapshot: opening, defaults: { ...DEFAULTS, provider: watcher.provider }, sessionId,
             repositoryTarget: watcher.kind === 'repository' ? repositoryTarget(watcher.repo, watcher.sessionId, watchers, watcher,
               watcher.title || sessionCatalog?.byId?.[watcher.sessionId]?.title) : undefined,
@@ -6105,7 +6161,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           })) })
           if (!receipt?.ok || receipt.read !== rows.length) throw new Error('Lecture non confirmée. Actualisez le panneau.')
         }, rows.length === 1 ? 'Notification marquée comme lue.' : 'Notifications affichées marquées comme lues.', {
-          requireReload: true,
+          requireReload: true, watcher: true,
         }).then(ok => {
           if (ok && hadFocus) {
             const restore = () => {
@@ -6147,11 +6203,11 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
                 link ? h('a', { className: 'dt-textlink', href: link, target: '_blank', rel: 'noopener noreferrer',
                   'aria-label': 'Ouvrir sur la forge · ' + description }, 'Ouvrir sur la forge') : null,
                 h(Btn, { size: 'sm', variant: 'outline', 'aria-label': 'Marquer comme lue · ' + description,
-                  'aria-description': destination, onClick: event => markRead(w, [row], event) }, 'Marquer comme lue')))
+                  'aria-description': destination, disabled: stale, onClick: event => markRead(w, [row], event) }, 'Marquer comme lue')))
           })),
           notifications.length > 1 ? h('div', { className: 'dt-actions' },
             h(Btn, { variant: 'outline', size: 'sm', 'aria-description': destination,
-              onClick: event => markRead(w, notifications, event) }, 'Marquer les ' + notifications.length + ' affichées comme lues')) : null)
+              disabled: stale, onClick: event => markRead(w, notifications, event) }, 'Marquer les ' + notifications.length + ' affichées comme lues')) : null)
       })) : null
 
       // Ne pas conserver une projection sur erreur ou l’exposer dans la vue globale.
@@ -6220,7 +6276,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
               item.text,
               item.action ? h(Btn, { variant: 'link', size: 'sm', 'aria-label': item.action.label, onClick: item.action.onClick }, item.action.label) : null))))
           : null,
-        (visible.some(canWake) && watchers.every((w) => !w.lastWake))
+        (!stale && visible.some(canWake) && watchers.every((w) => !w.lastWake))
           ? h('div', { className: 'sa-dock-foot', key: 'waiting' },
             'Aucun réveil pour l’instant. Une activité correspondant à vos règles peut réveiller la session. Pour essayer, cliquez sur « Vérifier maintenant » sur un suivi actif.')
           : null,
@@ -6248,13 +6304,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
                 size: 'sm',
                 title: 'Suspendre les suivis affichés' + (visible.length !== watchers.length ? ' (filtre : ' + visible.length + '/' + watchers.length + ')' : '') + ' ; suivis à suspendre : ' + pausable + '.',
                 'aria-label': pauseLabel,
-                onClick: (event) => runBulk('pause', event),
+                disabled: stale, onClick: (event) => runBulk('pause', event),
               }, pauseLabel) : null,
               resumable > 0 ? h(Btn, {
                 size: 'sm',
                 title: (pendingMigration ? 'Seuls les suivis sans conflit de migration reprendront' : 'Reprendre les suivis suspendus affichés') + (visible.length !== watchers.length ? ' (filtre : ' + visible.length + '/' + watchers.length + ')' : '') + ' ; suivis à reprendre : ' + resumable + '. Les changements en attente peuvent réveiller les sessions concernées.',
                 'aria-label': resumeLabel,
-                onClick: (event) => runBulk('resume', event),
+                disabled: stale, onClick: (event) => runBulk('resume', event),
               }, resumeLabel) : null)
             : undefined,
         },
@@ -6513,7 +6569,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 
       const trigger = h(Section, { title: 'Ajouter un suivi · ' + BRAND },
         h(WatcherForm, {
-          mode: 'create', idPrefix: 'watcher-new', value: { ...CREATE_WATCHER_VALUES, ...form },
+          mode: 'create', stale, idPrefix: 'watcher-new', value: { ...CREATE_WATCHER_VALUES, ...form },
           snapshot: createSnapshotRef.current, defaults: DEFAULTS, disabled: !createSessionReady, sessionId: createSessionId,
           repositoryTarget: repositoryTarget(form.repo, createSessionId, watchers, null,
             scope === 'global' ? sessionCatalog?.byId?.[createSessionId]?.title || sessionCatalog?.byId?.[createSessionId]?.name : body.sessionTitle),
@@ -6957,8 +7013,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           h('div', { className: 'dt-card-head' }, h('span', { className: 'dt-card-title' }, 'Impossible de lire les données du panneau')),
           h('p', { className: 'dt-error', role: 'alert', 'aria-atomic': 'true' },
             humanizeError(snap.error),
-            snap.body ? ' Les données affichées datent de la dernière lecture réussie. Actualisez le panneau avant de modifier un suivi.' : null),
-          h('div', { className: 'dt-actions' }, h(Btn, { size: 'sm', variant: 'primary', onClick: () => load() }, 'Réessayer')))
+            snap.body ? ' Les données affichées datent de la dernière lecture réussie. Vous pouvez consulter les réglages. Pour enregistrer des modifications, cliquez sur « Réessayer ».' : null),
+          h('div', { className: 'dt-actions' }, h(Btn, { size: 'sm', variant: 'primary', onClick: event => restoreListFocus(event, () => load()) }, 'Réessayer')))
         : null
       if (snap.denied) {
         return h('div', { className: 'dt-page', 'data-scope': scope }, h('div', { className: 'dt-column' }, readFailure))
@@ -6967,7 +7023,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       return h('div', { className: 'dt-page', 'data-scope': scope },
         h('div', { className: 'dt-page-head' },
           h('div', null,
-            h('h1', { className: 'dt-page-title' }, BRAND),
+            h('h1', { className: 'dt-page-title', tabIndex: -1, ref: pageTitleRef }, BRAND),
             scope === 'session' && hostLayout && typeof hostLayout.selectPanel === 'function'
               ? h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': 'Ouvrir le panneau complet à gauche',
                   onClick: () => { try { hostLayout.selectPanel(GLOBAL_PANEL_ID) } catch {} } }, 'Panneau complet')

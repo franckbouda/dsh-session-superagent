@@ -759,6 +759,53 @@ test('Orbit : après un échec d’écriture, busy est libéré, l’erreur rest
   assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 2)
 })
 
+test('Anneau · une commande ancienne et sa confirmation attendent une lecture réussie', async () => {
+  const row = watcher('a/b', { actionRevision: 'b'.repeat(64) })
+  const posts = []
+  const client = loadClient({
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') posts.push(JSON.parse(init.body))
+      return String(url).endsWith('/state') && offline ? response({}, false, 500) : response({ watchers: [row] })
+    },
+  })
+  let offline = true
+  const opened = client.renderOrbit({ watchers: [row], open: true, anchor: row })
+  client.commitEffects()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(await button(opened.nodes, 'Confirmer la suppression').props.onClick(), false)
+  const stale = client.renderOrbit()
+  assert.equal(button(stale.nodes, 'Confirmer la suppression').props.disabled, true)
+  assert.ok(!button(stale.nodes, 'Annuler').props.disabled)
+  assert.deepEqual(posts, [])
+  offline = false
+  await client.intervals[0].callback()
+  const fresh = client.renderOrbit()
+  assert.equal(await button(fresh.nodes, 'Confirmer la suppression').props.onClick(), true)
+  assert.deepEqual(posts.map(p => [p.action, p.expectedActionRevision]), [['delete', row.actionRevision]])
+})
+
+test('Anneau · la confirmation ouverte avant un changement de règle reste liée à la révision initiale', async () => {
+  const before = watcher('a/b', { createdAt: '2026-12-01T10:00:00Z', actionRevision: 'b'.repeat(64) })
+  const after = { ...before, actionRevision: 'c'.repeat(64) }
+  const posts = []
+  const client = loadClient({
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') posts.push(JSON.parse(init.body))
+      return response({ watchers: [after] })
+    },
+  })
+  client.renderOrbit({ watchers: [before], open: true, anchor: before })
+  client.commitEffects()
+  await new Promise(resolve => setImmediate(resolve))
+  const { nodes } = client.renderOrbit()
+  const confirm = button(nodes, 'Confirmer la suppression')
+  assert.equal(confirm.props.disabled, true)
+  assert.match(textOf(nodes), /Ce suivi a changé/)
+  assert.equal(await confirm.props.onClick(), false)
+  assert.deepEqual(posts, [])
+  assert.ok(!button(nodes, 'Annuler').props.disabled)
+})
+
 test('Anneau · une panne conserve la dernière liste, un refus retire aussi la confirmation ouverte', async () => {
   const values = [response({}, false, 500), response({}, false, 403), response({ watchers: [watcher('nouveau/depot')] })]
   const client = loadClient({

@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.58] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si la liste ne peut plus être actualisée, les commandes de modification des suivis attendent le retour du serveur. Les réglages en cours de saisie restent disponibles pendant une panne temporaire. La confirmation d’une suppression reste annulable.
+- Si une autre fenêtre modifie la règle avant le clic, le serveur refuse la commande sur l’ancienne version. Le passage du minuteur seul ne bloque aucune commande.
+
 ## [1.0.57] - 2026-12-18
 
 Version en préparation, non publiée.

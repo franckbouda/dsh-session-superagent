@@ -50,6 +50,12 @@ Sur un profil de test, ouvrez le panneau et la liste de la barre d’état. Simu
 
 Ouvrez deux vues de la même session, puis actualisez-les dans un ordre différent de celui des réponses. Chaque vue conserve l’ETag de sa propre réponse acceptée. Une réponse 304 ne peut réutiliser que le contenu correspondant. En son absence, le panneau tente une seule lecture sans condition avant de proposer un nouvel essai. Les réponses aux requêtes obsolètes ne modifient pas la version de la vue.
 
+### Vérifier la cible d’une commande
+
+1. Dans le panneau et la barre d’état, ouvrez la confirmation de suppression d’un suivi de test. Faites échouer la prochaine lecture avec HTTP 500. Vérifiez que la suppression est indisponible et que vous pouvez annuler. Vérifiez aussi les commandes individuelles et groupées. Aucune commande ne doit partir pendant la panne.
+2. Conservez une saisie en cours. Cliquez sur **Réessayer** et vérifiez que le focus reste dans le panneau. Une nouvelle lecture valide ou une réponse 304 correspondant à la copie affichée permet à nouveau l’enregistrement.
+3. Depuis une autre fenêtre, modifiez la règle avant de confirmer la suppression. La confirmation ouverte sur l’ancienne règle doit être bloquée. Si le changement n’est pas encore visible, le serveur doit refuser la commande avec HTTP 409. Relisez la liste et vérifiez que la nouvelle règle existe toujours.
+
 ## Exercer la session en français
 
 - Ouvrez la page globale dans les deux thèmes, puis la colonne de droite d’une session. Faites le même essai en fenêtre étroite.
