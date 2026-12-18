@@ -30,7 +30,7 @@ function harness(provider, families, initial = {}) {
       // Les mesures de pagination des tâches isolent les exécutions Actions.
       // Les scénarios multi-familles gardent l’ensemble des sources.
       const comparisonRule = families.length === 1 && families[0] === 'ci' ? { types: ['pipeline', 'job'] } : undefined
-      const result = await collectRepositoryEvents({ provider, host, repo, request, families, comparisonRule, state, ...options })
+      const result = await collectRepositoryEvents({ provider, accountId: '35', host, repo, request, families, comparisonRule, state, ...options })
       assert.equal(JSON.stringify(state), previous, 'aucune mutation avant validation par le moteur')
       assert.equal(result.requests, calls.length)
       assert.equal(result.schemaVersion, 1)

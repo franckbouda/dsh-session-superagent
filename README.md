@@ -12,7 +12,7 @@
 Le plugin s’ouvre en français. [Guide pratique](docs/guide.fr.md) · [Installation](SETUP.md) · [Dépôt d’origine](https://github.com/MYCF711/dsh-session-superagent)
 
 <p align="center">
-  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-1.0.23-green.svg" alt="Version du fork"></a>
+  <a href="https://github.com/franckbouda/dsh-session-superagent/releases"><img src="https://img.shields.io/badge/version-1.0.24-green.svg" alt="Version du fork"></a>
   <a href="https://www.npmjs.com/package/dabou-dsh-superagent"><img src="https://img.shields.io/npm/v/dabou-dsh-superagent?color=4D6BFE" alt="Version publiée sur npm"></a>
   <img src="https://img.shields.io/badge/license-MIT-4D6BFE" alt="Licence MIT">
 </p>
@@ -32,6 +32,8 @@ En mode `inline`, le travail a lieu dans votre session courante, sans instance d
 Dans **Déclencheurs**, choisissez le dépôt et la session, puis le suivi du dépôt complet. Le modèle **Échecs et rétablissements** suit la branche `main`. Simulez un événement avant d’activer les notifications. En observation, le journal justifie les décisions sans réveiller la session.
 
 Une vérification périodique peut manquer un changement annulé entre deux passages. Un récepteur de webhooks peut compléter les lectures. Consultez la couverture de chaque famille dans le panneau, surtout pour les projets privés et les instances GitLab auto-hébergées.
+
+Pour un résumé quotidien contenant plusieurs alertes de sécurité, le plugin vérifie les accès ensemble. Si la forge limite les lectures, le résumé attend un passage où tous les accès peuvent être confirmés. Les autres sources continuent de progresser. [Comprendre un résumé en attente](docs/flux-depot.fr.md#résumé-en-attente-et-quota-de-la-forge)
 
 Pour surveiller les [alertes de sécurité et le journal d’audit](docs/flux-depot.fr.md#alertes-de-sécurité-et-journal-daudit), utilisez **Autres activités du dépôt**. Le compte doit pouvoir consulter chaque liste concernée. Un refus ou une source indisponible ne signifie pas que le projet ne présente aucune alerte.
 
@@ -222,7 +224,7 @@ Le suivi interroge l’API de GitLab.com à chaque vérification. Il peut limite
 
 ## Vérification
 
-La suite du projet comporte 2897 tests unitaires.
+La suite du projet comporte 2915 tests unitaires.
 
 <a name="controle-dattribution-des-contributions"></a>
 

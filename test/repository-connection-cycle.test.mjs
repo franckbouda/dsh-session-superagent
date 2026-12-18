@@ -489,3 +489,123 @@ for (const provider of ['github', 'gitlab']) {
     assert.equal(repositoryStatus(live()).unread, 1)
   })
 }
+
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const root = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+  const id = 'repo:demo/app#suivi'
+  const routes = gl ? { vulnerability: '/vulnerabilities', audit: '/audit_events' }
+    : { codeAlert: '/code-scanning/alerts', dependencyAlert: '/dependabot/alerts', secretAlert: '/secret-scanning/alerts' }
+  const sources = Object.keys(routes)
+
+  function prepare(delivery, ci = true) {
+    process.env.DSH_SUPERAGENT_STATE = tempDir('suivi-connexion-')
+    process.env.GH_CONFIG_DIR = tempDir('suivi-connexion-gh-')
+    assertTempStateDir('suivi-connexion')
+    const createdAt = new Date(Date.now() - 60000).toISOString()
+    const rows = [...sources, 'issue'].map(type => ({ id: 'attente-' + type, type, at: createdAt, action: 'created',
+      family: type === 'issue' ? 'issues' : 'activity', title: 'Avis ' + type, matched: true, delivery }))
+    const forgeAccount = { provider, host: gl ? brand.gitlabHosts[0] : 'github.com', id: '35', status: 'verified' }
+    const selection = ci ? { preset: 'all' } : { families: ['activity', 'issues', 'comments', 'git', 'releases', 'reviews'] }
+    const watcher = { id, kind: 'repository', provider, repo: 'demo/app', projectId: 12, sessionId: 'suivi',
+      ...(gl ? { host: brand.gitlabHosts[0] } : {}), enabled: true, batchLimit: 5, createdAt, forgeAccount,
+      repositoryRule: repositoryRule({ ...selection, delivery, digestAt: '00:00', timeZone: 'UTC' }),
+      repositoryJournal: { revision: 1, pendingSince: createdAt, pending: rows, decisions: rows } }
+    assert.equal(__test.writeState({ watchers: { [id]: watcher } }).writeError, undefined)
+    const live = () => __test.readState().watchers[id]
+    const messages = []
+    const agent = { id: 'suivi', status: 'idle', followup: m => messages.push(m.content[0].text) }
+    const calls = []
+    const reports = []
+    async function poll(quota, refused) {
+      const paths = []
+      calls.push(paths)
+      const entry = live()
+      await __test.pollRepository({ agents: { get: () => agent } }, entry, 60000, brand, {
+        accountRequest: async () => ({ status: 200, data: { id: 35, login: 'membre', username: 'membre' } }),
+        request: async path => {
+          if (path === root) return { status: 200, data: { id: 12, permissions: { project_access: { access_level: 40 } } } }
+          const route = path.slice(root.length).split('?')[0]
+          paths.push(route)
+          const data = route === '/actions/runs' ? { workflow_runs: [] }
+            : route === '/environments' && !gl ? { environments: [] } : []
+          const headers = paths.length === quota ? { 'x-ratelimit-remaining': '0', 'retry-after': '60' } : {}
+          return { status: route === refused ? 403 : 200, headers, data }
+        },
+      })
+      reports.push(entry.lastDeferred)
+      const journal = live().repositoryJournal
+      assert.equal(journal.requests, paths.length + 2)
+      assert.ok(paths.length <= Math.min(quota, 10))
+      return journal
+    }
+    return { calls, messages, live, poll, rows, agent, reports }
+  }
+
+  for (const ci of [true, false]) {
+    test(provider + ' · résumé en attente avec le budget exact des autorisations, ' + (ci ? 'avec CI' : 'sans CI'), async () => {
+      const h = prepare('digest', ci)
+      for (let turn = 0; turn < 6 && !h.messages.length; turn++) await h.poll(sources.length)
+      assert.equal(h.messages.length, 1)
+      assert.deepEqual(h.calls.at(-1).slice().sort(), Object.values(routes).sort())
+      for (const row of h.rows) assert.ok(h.messages[0].includes(row.title))
+      const after = await h.poll(10)
+      assert.deepEqual(after.receipts.map(r => r.ids), [h.rows.map(r => r.id)])
+      assert.deepEqual(after.pending, [])
+      assert.equal(h.messages.length, 1)
+    })
+  }
+
+  test(provider + ' · un quota insuffisant ne valide pas les droits de tours différents et ne bloque pas la rotation', async () => {
+    const h = prepare('digest')
+    for (let turn = 0; turn < 90; turn++) await h.poll(1)
+    const seen = new Set(h.calls.flat())
+    for (const route of ['/issues', '/events', '/releases', gl ? '/pipelines' : '/actions/runs', ...Object.values(routes)]) {
+      assert.ok(seen.has(route), 'Source ignorée ' + route)
+    }
+    assert.equal(h.messages.length, 0)
+    assert.deepEqual(h.live().repositoryJournal.pending, h.rows)
+    for (let turn = 0; turn < 4 && !h.messages.length; turn++) await h.poll(sources.length)
+    assert.equal(h.messages.length, 1)
+  })
+
+  test(provider + ' · le résumé indivisible attend après refus, puis reprend en un seul envoi', async () => {
+    const h = prepare('digest')
+    const refused = routes[sources[0]]
+    for (let i = 0; i < 7; i++) await h.poll(sources.length, refused)
+    assert.equal(h.messages.length, 0)
+    assert.deepEqual(h.live().repositoryJournal.pending, h.rows)
+    assert.doesNotMatch(JSON.stringify(repositoryStatus(h.live())), new RegExp(h.rows[0].title))
+    for (let i = 0; i < 5 && !h.messages.length; i++) await h.poll(sources.length)
+    assert.equal(h.messages.length, 1)
+    assert.deepEqual(h.live().repositoryJournal.pending, [])
+  })
+
+  test(provider + ' · une session libérée ne masque plus le motif du report du résumé', async () => {
+    const h = prepare('digest')
+    h.agent.status = 'running'
+    await h.poll(10)
+    assert.match(h.reports.at(-1), /disponibilité de la session/)
+    h.agent.status = 'idle'
+    await h.poll(10, routes[sources[0]])
+    assert.match(h.reports.at(-1), /Résumé.*vérification des accès/)
+    assert.doesNotMatch(h.reports.at(-1), /Avis|disponibilité/)
+    assert.equal(h.messages.length, 0)
+    await h.poll(10)
+    assert.equal(h.messages.length, 1)
+    assert.equal(h.reports.at(-1), null)
+  })
+
+  test(provider + ' · une veille étendue sans CI conserve les autorisations du panneau en régime normal', async () => {
+    const h = prepare('inbox', false)
+    for (let i = 0; i < 8; i++) {
+      await h.poll(10)
+      const status = repositoryStatus(h.live())
+      assert.equal(status.unread, h.rows.length)
+      assert.equal(status.pending, 0)
+    }
+    const seen = new Set(h.calls.flat())
+    for (const route of ['/issues', '/events', '/releases', ...Object.values(routes)]) assert.ok(seen.has(route))
+    assert.equal(h.messages.length, 0)
+  })
+}

@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.24] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Un résumé quotidien vérifie ensemble les accès nécessaires à son envoi. Si ces lectures épuisent le quota, les autres sources reprennent au tour suivant. Une session libérée ne reste plus indiquée comme occupée quand le résumé attend ses autorisations.
+- Les alertes du panneau restent visibles après vérification des droits, même pour une surveillance étendue sans CI.
+- Une ancienne surveillance sans compte vérifié peut continuer à lire les tickets ordinaires. Les sources de sécurité et le journal d’audit attendent la vérification du compte. Les anciennes alertes sans identité restent isolées, y compris après restauration.
+
 ## [1.0.23] - 2026-12-18
 
 Version en préparation, non publiée.

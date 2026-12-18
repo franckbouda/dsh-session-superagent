@@ -43,7 +43,7 @@ function fixture(provider) {
   env.poll = async (options = {}) => {
     const original = copy(state)
     env.calls.length = 0
-    const result = await collectRepositoryEvents({ provider, repo, request, state, families: ['git'], ...options })
+    const result = await collectRepositoryEvents({ provider, accountId: '35', repo, request, state, families: ['git'], ...options })
     assert.deepEqual(state, original)
     assert.equal(result.requests, env.calls.length)
     state = copy(result.state)

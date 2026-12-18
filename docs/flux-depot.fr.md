@@ -152,7 +152,15 @@ Deux créations de la même branche au même commit peuvent être séparées par
 
 Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
 
+### Résumé en attente et quota de la forge
+
+Un résumé quotidien est envoyé en une seule fois. À l’heure prévue, si plusieurs alertes protégées sont en attente, SuperAgent vérifie leurs accès pendant le même passage. Il ne réutilise pas une autorisation du passage précédent. Par exemple, pour trois listes protégées GitHub, le compte et le projet utilisent deux requêtes. Il en faut encore au moins trois pour vérifier ces listes, parfois davantage après un refus sur une liste paginée.
+
+Si ces lectures consomment le dernier appel disponible, le prochain passage laisse d’abord avancer les autres sources. L’heure de reprise demandée par la forge reste prioritaire. La session ne reçoit qu’un résumé une fois les vérifications terminées. Un refus prolongé ou un quota toujours insuffisant peut donc retarder tout le résumé. Consultez la **couverture** de la surveillance et les droits du compte. Pour recevoir séparément les changements accessibles, choisissez la notification immédiate ou l’affichage dans le panneau.
+
 ### Alertes de sécurité et journal d’audit
+
+**Compte à vérifier.** Les listes protégées nécessitent une identité vérifiée sur la forge. Une ancienne surveillance sans compte confirmé peut encore lire les tickets ordinaires. Le premier relevé des listes protégées après vérification établit une nouvelle référence silencieuse. Les anciennes alertes sans compte identifiable restent à l’écart des livraisons. La restauration d’une sauvegarde applique la même règle.
 
 Dans **Autres activités du dépôt**, ouvrez **Autres filtres** et indiquez les types voulus dans **Ressources**. Par exemple, pour suivre les alertes GitHub dans le panneau sans réveiller la session, utilisez cette règle.
 
