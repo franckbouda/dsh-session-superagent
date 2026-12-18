@@ -97,6 +97,14 @@ Le [partage depuis le panneau](contrat-json.fr.md#partager-létat-dune-veille-en
 
 Pour modifier un droit, le serveur déduit les profils du contexte DSH. Il ne consulte pas le catalogue de sessions de l’autre profil. L’aperçu `share-preview` indique si la session lectrice recevra ou perdra l’accès. Lors de `share-apply`, le serveur revérifie sous verrou la session de la veille, sa date de création, le projet, le compte, le lecteur et l’opération confirmée. Un aperçu périmé ne peut pas rétablir un droit révoqué. La commande locale conserve sa propre procédure de confirmation.
 
+### Diagnostics de stockage et de collecte
+
+Après rechargement du serveur DSH, `lib/index.js` traite les erreurs de stockage avant de limiter la longueur des messages. Le panneau, les outils et le journal utilisent des indications françaises. Un code système connu permet de distinguer, par exemple, le manque d’espace sur le disque (`ENOSPC`) d’un refus d’écriture (`EACCES`) ou d’une connexion interrompue (`ECONNRESET`). Une erreur de collecte non identifiée ne doit pas transmettre le corps de la réponse du serveur.
+
+Le journal des décisions conserve les 20 dernières entrées. Le sondage regroupe les répétitions consécutives, puis applique uniquement les nouvelles entrées à la liste relue sous verrou. Le lot reste en mémoire sur la veille courante jusqu’à la réussite de l’écriture. Une panne persistante suivie de la fermeture du processus peut donc faire perdre ces diagnostics non enregistrés. La position de collecte et les reçus restent gérés par leur propre transaction.
+
+La lecture de l’état principal et de sa sauvegarde traite aussi les anciens diagnostics reconnaissables. Cette mesure ne réécrit pas les sauvegardes déjà conservées. Un ancien message libre dépourvu de code ou de marqueur reconnaissable peut subsister. Les titres des tickets et les chemins configurés par l’utilisateur ne sont pas des diagnostics. Les délais de sondage, les codes de reprise et les positions enregistrées restent inchangés.
+
 ### Vérifications du panneau avant activation
 
 Le panneau envoie les actions `previewAccess` et `simulate` à `POST /session-superagent/watch`. Le serveur les traite avant toute opération sur une veille. Les [champs et exemples du panneau](contrat-json.fr.md#modification-depuis-le-panneau) figurent dans le groupe `_watchPanel` du manifeste. Les outils conservent leur propre contrat avec `schemaVersion`.

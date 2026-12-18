@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { hasSecret, redact } from '../lib/redact.js'
+import { hasSecret, redact, watchDiagnostic } from '../lib/redact.js'
 
 test('redacte un PAT classique', () => {
   const out = redact('token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 done')
@@ -147,5 +147,31 @@ test('mille débuts de blocs tronqués ne laissent aucun fragment de clé dans l
     const text = 'Erreur\n' + block.repeat(1000)
     assert.equal(hasSecret(text), true)
     assert.equal(redact(text), 'Erreur\n***')
+  }
+})
+
+test('Les erreurs de surveillance conservent leur sens sans le chemin du fichier ou de sa destination', () => {
+  for (const error of [
+    { message: 'traitement local TEMOIN', dest: 'répertoire' },
+    { message: 'traitement local TEMOIN', cause: { path: 'répertoire' } },
+    'Ouverture impossible:/TEMOIN/etat',
+    'Écriture dans ~/TEMOIN/etat',
+    'Écriture dans ../TEMOIN/etat',
+    'Écriture dans C:\\TEMOIN\\etat',
+    'Écriture dans \\\\TEMOIN\\etat',
+  ]) {
+    const text = watchDiagnostic(error, 'storage')
+    assert.doesNotMatch(text, /TEMOIN/)
+    assert.equal(watchDiagnostic(text), text)
+  }
+  assert.equal(watchDiagnostic('Projet équipe/exemple introuvable.'), 'Projet équipe/exemple introuvable.')
+})
+
+test('Un diagnostic historique tronqué préserve le code système sans la réponse d’origine', () => {
+  for (const code of ['ENOSPC', 'EACCES', 'EIO', 'EROFS', 'EDQUOT', 'ENFILE', 'ECONNRESET', 'ENOTFOUND']) {
+    const text = watchDiagnostic('Erreur : ' + code + ': TEMOIN')
+    assert.ok(text.endsWith('(' + code + ')'))
+    assert.doesNotMatch(text, /TEMOIN/)
+    assert.equal(watchDiagnostic(text), text)
   }
 })

@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.40] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si le disque est plein, le suivi indique en français comment rétablir l’enregistrement. Les diagnostics de stockage et de connexion masquent les chemins des fichiers et les réponses techniques des serveurs.
+- Le panneau et les outils protègent aussi les anciens diagnostics reconnaissables lors de la lecture de l’état courant ou de sa sauvegarde. Les titres des tickets restent intacts.
+- L’onglet Décisions conserve la trace de la panne après la reprise du suivi. Deux sauvegardes du même sondage ne doublent plus le décompte.
+
 ## [1.0.39] - 2026-12-18
 
 Version en préparation, non publiée.
