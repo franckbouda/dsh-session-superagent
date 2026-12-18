@@ -225,7 +225,7 @@ test('Repli REST pour le dernier commentaire : forme des paramètres verrouillé
     'repos/owner/repo/issues/89/comments?per_page=100',
     '--paginate',
     '--jq',
-    '.[-1] | {login: .user.login, at: .created_at, body: .body}',
+    '.[-1] | {login: .user.login, type: .user.type, at: .created_at, body: .body}',
   ])
   // La chaîne de requête n’autorise que per_page, et la valeur doit être 100 (plafond de l’endpoint)
   const search = mod.lastCommentArgs('owner/repo', 89)[1].split('?')[1] || ''

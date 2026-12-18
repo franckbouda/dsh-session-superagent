@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.41] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Une réponse reçue sur GitHub ou GitLab avant votre propre commentaire peut de nouveau réveiller le bon agent. Une note personnelle isolée reste silencieuse.
+- Si seul le titre change après traitement, la session du projet reçoit l’information sans redémarrage de l’agent dédié. Un arrêt manuel reste prioritaire.
+- Les sondages tiennent compte des comptes de robot identifiés par la forge. Le mode observation, la mise en pause et un changement de cible pendant le regroupement des réponses empêchent leur envoi.
+
 ## [1.0.40] - 2026-12-18
 
 Version en préparation, non publiée.

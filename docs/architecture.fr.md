@@ -313,6 +313,14 @@ interne reste disponible pour le diagnostic.
 
 La reprise demande un événement humain explicite. L’attribution d’un commentaire à un fil et la reprise de son exécution résultent de deux décisions distinctes.
 
+#### Réponses simultanées et changements de titre
+
+Après rechargement du serveur, les veilles classiques GitHub et GitLab comparent la position traitée à la dernière remise, en privilégiant la plus récente. Le sondage de `lib/index.js` compare le compteur et les autres champs du ticket. Le mode « nouveaux commentaires uniquement » conserve ses positions par canal. Le serveur ne crée pas de minuteur supplémentaire.
+
+Une note personnelle isolée ne demande aucune intervention. Si plusieurs notes se suivent, le sondage peut relire la fin de la conversation sur deux pages au maximum. Il vérifie l’ordre, la taille et la dernière réponse avant d’identifier une intervention tierce. Une page incomplète retarde la décision sans avancer la position. La vérification des ajouts couvre jusqu’à 100 notes récentes. Au-delà ou quand l’origine ne peut pas être reconstituée, un changement indépendant peut être signalé sans attribution. Un compteur seul ne prouve pas une intervention humaine. L’auteur du ticket ne désigne pas nécessairement celui du dernier changement.
+
+Dans le mode dédié, la session du projet reçoit les changements sans auteur confirmé sur un ticket terminé. Elle est contrôlée avant l’envoi. Un titre modifié ne relance pas à lui seul un agent. Le reçu de cette information empêche un rappel après le délai normal. L’acquittement d’un nouveau travail reste distinct. Il faut relire la liste des commentaires et retrouver une réponse humaine pour corriger une ancienne décision sans remise pour le même ticket, le même abonnement et la même affectation. Un changement de session ou un arrêt manuel bloque la reprise.
+
 #### ThreadSubscription
 
 ```jsonc
