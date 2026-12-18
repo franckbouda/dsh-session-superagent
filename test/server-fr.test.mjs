@@ -251,7 +251,8 @@ test('Les nouveaux événements utilisent la langue du veilleur sans changer les
   status = 502
   const failed = { id: 'fr-gitlab', repo: 'o/r', provider: 'gitlab' }
   await __test.pollOnce({}, failed, 60_000, who)
-  assert.equal(failed.lastError, 'GitLab 502 (connexion à GitLab impossible : ' + external + ')')
+  assert.equal(failed.lastError, 'Erreur du serveur GitLab gitlab.com (HTTP 502). Réessayez plus tard.')
+  assert.ok(!JSON.stringify(failed).includes(external))
   const stale = { etag: '"old"', events: [prior] }
   assert.equal(__test.settleNotModified(stale, Date.now(), serverCopy('fr')), 'etag-stale')
   assert.equal(stale.etag, undefined)
@@ -274,7 +275,7 @@ test('Les nouveaux événements utilisent la langue du veilleur sans changer les
   assert.equal(results.at(-1).ok, true)
 })
 
-test('Les sondages d’issue et de PR classifient les réponses invalides en français et conservent les erreurs GitHub externes', async () => {
+test('Les sondages d’issue et de PR classifient les réponses invalides en français sans reprendre les erreurs GitHub externes', async () => {
   const brand = { locale: 'fr' }
   const entry = () => ({ id: 'fr-poll', sessionId: 'fr-session', repo: 'o/r', provider: 'github', seenComments: {} })
   const issue = entry()
@@ -291,7 +292,8 @@ test('Les sondages d’issue et de PR classifient les réponses invalides en fra
   await __test.pollPrOnce({}, external, 60_000, brand, {
     selfLogin: 'me', ghRun: async () => ({ code: 4, stderr: raw, stdout: '' }),
   })
-  assert.equal(external.lastError, 'Sondage des demandes de fusion : ' + raw)
+  assert.equal(external.lastError, 'Sondage des demandes de fusion : GitHub · Erreur non classée. Lancez watch_doctor.')
+  assert.ok(!JSON.stringify(external).includes(raw))
   const bad = entry()
   await __test.pollPrOnce({}, bad, 60_000, brand, {
     selfLogin: 'me', ghRun: async () => ({ code: 0, stdout: 'truncated' }),
@@ -340,4 +342,25 @@ test('Le serveur produit du français par défaut et traite les données externe
     assert.equal(say([external, ''], 2), MISSING_FRENCH)
   }
   assert.equal(serverCopy('zh')('method not allowed'), 'Méthode HTTP non autorisée.')
+})
+
+test('Un quota GitLab HTTP 403 reporte la lecture sans inviter à changer les identifiants', async () => {
+  for (const quota of [true, false]) {
+    const entry = { id: 'fr-gl', repo: 'o/r', provider: 'gitlab', sessionId: 'fr-session', needsReauth: true }
+    await __test.pollOnce({}, entry, 60000, { locale: 'fr' }, {
+      fetchImpl: async () => new Response('DETAIL_DISTANT', {
+        status: 403, headers: quota ? { 'Retry-After': '37' } : {},
+      }),
+    })
+    assert.equal(entry.needsReauth, !quota)
+    assert.doesNotMatch(JSON.stringify(entry), /DETAIL_DISTANT/)
+    if (quota) {
+      assert.equal(entry.deferReason, 'ratelimit')
+      assert.equal(entry.lastDeferred, 'Quota GitLab atteint. Nouvelle tentative dans 37 s.')
+      assert.equal(entry.lastError, null)
+    } else {
+      assert.match(entry.lastError, /Accès GitLab refusé.*HTTP 403/)
+      assert.notEqual(entry.deferReason, 'ratelimit')
+    }
+  }
 })

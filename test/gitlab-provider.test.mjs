@@ -854,7 +854,7 @@ test('Route credentials : le token GitLab valide la forme glpat-, configurable e
   }
 })
 
-test('watch_pr_ack distingue le diagnostic français d’une erreur brute renvoyée par GitLab', async () => {
+test('watch_pr_ack conserve le diagnostic français et exclut le corps des erreurs GitLab', async () => {
   const restore = useTempState('gitlab-pr-ack-fr-', '1')
   const originalFetch = globalThis.fetch
   try {
@@ -869,7 +869,14 @@ test('watch_pr_ack distingue le diagnostic français d’une erreur brute renvoy
     assert.match(invalidShape, /La liste des commentaires doit être un tableau\./)
     assert.doesNotMatch(invalidShape, /\p{Script=Han}/u)
     globalThis.fetch = async () => new Response('Distant number is required', { status: 403 })
-    assert.match(await prAckFr.execute(args), /Distant number is required/)
+    const denied = await prAckFr.execute(args)
+    assert.match(denied, /HTTP 403/)
+    assert.doesNotMatch(denied, /Distant number is required/)
+    const jsonDenied = JSON.parse(await prAckFr.execute({ ...args, format: 'json' }))
+    assert.equal(jsonDenied.ok, false)
+    assert.equal(jsonDenied.schemaVersion, 1)
+    assert.match(jsonDenied.error, /HTTP 403/)
+    assert.doesNotMatch(jsonDenied.error, /Distant number is required/)
     globalThis.fetch = async () => new Response('{}', { status: 200 })
     const jsonError = JSON.parse(await prAckFr.execute({ ...args, format: 'json' }))
     assert.equal(jsonError.schemaVersion, 1)
@@ -933,7 +940,12 @@ for (const [provider, scenario, credentials, expectedAuth] of [
         assert.equal(receipt.seenCommentId, 47)
         assert.equal(watcher.seenComments['7'], 47)
       } else {
-        assert.match(receipt.error, /fixture 401/)
+        if (provider === 'gitlab') {
+          assert.match(receipt.error, /HTTP 401/)
+          assert.doesNotMatch(receipt.error, /fixture 401/)
+        } else {
+          assert.match(receipt.error, /fixture 401/)
+        }
         assert.equal(watcher.seenComments['7'], undefined)
       }
     } finally {

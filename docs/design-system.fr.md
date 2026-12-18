@@ -48,6 +48,10 @@ Les nouvelles pages peuvent reprendre les familles suivantes. Les valeurs chiffr
 
 La feuille importée contient aussi les familles `dt-ticket*`, `dt-admission*`, `dt-changed-*`, `dt-prompt*` et `dt-rule*` du système officiel de tickets, de distribution et d’évaluation. La fiche initiale les recensait comme disponibles pour de futurs écrans. Leur présence dans la feuille ne suffit pas à déterminer si une vue de la version examinée les utilise.
 
+### Diagnostics dans Réglages → Sources
+
+La version 1.0.25 conserve la liste de définitions de DSH et le composant `KeyValues` existant. Chaque instance GitLab dispose de sa propre ligne dans la valeur du champ. Cette séparation évite de confondre deux conseils sur écran étroit. Aucun style, pictogramme ou contrôle interactif supplémentaire. Vérifier l’habillage des noms d’hôtes et des conseils en clair, en sombre et avec un fort grossissement.
+
 ### Nom de l’onglet dans Réglages → Sources
 
 Dans la navigation décrite à l’origine, le nom de l’onglet `conversation.view` de la seconde ligne d’en-tête était personnalisable. Le champ réutilisait `Field` (`dt-field` et `dt-field-head`), `Input` (`dt-input`), `Btn` (`dt-btn`, variantes `dt-btn-primary` ou `dt-btn-ghost`, avec `dt-btn-sm`) et `Hint` (`p.dt-hint`). Il n’a demandé aucun nouveau style.

@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.24'
+    const CLIENT_VERSION = '1.0.25'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -6165,6 +6165,18 @@ window.__ModuleLoader__.load({
         return addresses.length + ' · ' + addresses.slice(0, 3).join(', ')
           + (addresses.length > 3 ? ' · +' + (addresses.length - 3) : '')
       }
+      // Ne pas reprendre le texte de la forge, même face à un ancien serveur.
+      const gitlabAdvice = ({ status, code }) => {
+        const http = Number.isInteger(status) && status >= 400 && status < 600 ? ' (HTTP ' + status + ')' : ''
+        const later = http + '. Réessayez plus tard.'
+        if (code === 'ratelimit' || status === 429) return 'Limite de requêtes atteinte' + later
+        if (status === 401) return 'Connexion refusée' + http + '. Vérifiez le jeton dans « Identifiants ».'
+        if (status === 403) return 'Accès refusé' + http + '. Vérifiez les droits du compte et du jeton.'
+        if (status === 404) return 'Service introuvable' + http + '. Vérifiez l’adresse de l’instance.'
+        if (status >= 500) return 'Service indisponible' + later
+        if (code === 'invalid-account') return 'Compte non reconnu. Vérifiez la réponse de l’instance.'
+        return 'Vérification impossible' + http + '. Vérifiez la connexion à GitLab.'
+      }
       const gitlabSource = () => {
         const hosts = [...new Set(watchers.filter(w => w.provider === 'gitlab').map(watcherHost))]
         if (!hosts.length) return 'Aucun dépôt GitLab suivi'
@@ -6173,9 +6185,9 @@ window.__ModuleLoader__.load({
           const status = !probe ? 'Vérification en cours…'
             : probe.ok == null ? probe.skipped || 'Connexion non vérifiée'
             : probe.ok ? 'Disponible' + (probe.login ? ' · @' + probe.login : '')
-            : 'Indisponible. Vérifiez le jeton GitLab dans « Identifiants ». ' + String(probe.error || '').slice(0, 80)
-          return host + ' · ' + status
-        }).join(' · ')
+            : gitlabAdvice(probe)
+          return h('div', { key: host }, host + ' · ' + status)
+        })
       }
 
       const gateRepo = (watchers.find((item) => typeof item.workdir === 'string' && item.workdir.trim()) || {}).workdir || ''
@@ -6198,10 +6210,10 @@ window.__ModuleLoader__.load({
             ['Commande GitHub (gh)', !body.gh
               ? 'Vérification en cours…'
               : body.gh.ok === null || body.gh.ok === undefined
-                ? 'Inutile ici : aucun dépôt GitHub suivi' + (body.gh.skipped ? ' · ' + String(body.gh.skipped) : '')
+                ? 'Non utilisée dans cette vue'
                 : body.gh.ok
                   ? 'Disponible · ' + (body.gh.version || '')
-                  : 'Indisponible. Installez ou réparez la commande gh. Pour vous connecter ensuite, utilisez gh auth login. Vous pouvez aussi saisir un jeton dans « Identifiants ». ' + String(body.gh.error || '').slice(0, 80)],
+                  : 'Indisponible. Installez ou réparez la commande gh. Pour vous connecter ensuite, utilisez gh auth login. Vous pouvez aussi saisir un jeton dans « Identifiants ».'],
             // #36 : ligne GitLab — même tri-état que gh CLI (sonde GET /user, cache 5 min).
             // Les deux forges ont leur propre sonde ; une session sans watcher GitLab
             // n'est pas promptée à configurer un jeton GitLab.
@@ -6214,8 +6226,8 @@ window.__ModuleLoader__.load({
               // (sonde réellement en cours), du résultat et de l'échec.
               if (info && info.ok === null) return 'Sans objet : aucun dépôt GitHub suivi'
               if (!info) return 'Vérification en cours…'
-              if (!info.ok) return 'Échec de la vérification : ' + String(info.error || '').slice(0, 60)
-              if (!info.scopes.length) return 'Jeton à permissions ciblées (sans portée OAuth)'
+              if (!info.ok) return 'Échec de la vérification. Vérifiez la connexion à GitHub.'
+              if (!info.scopes.length) return 'Aucune autorisation OAuth reconnue. Les droits dépendent du dépôt.'
               return info.scopes.join(', ')
             })()],
             (body.tokenScopes && body.tokenScopes.broad && body.tokenScopes.broad.length > 0)

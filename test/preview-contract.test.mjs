@@ -110,16 +110,27 @@ test('#129 : l’aperçu conserve le contexte de session (data-scope, ARIA, labe
   assert.ok(dtPages.some((tag) => /\bdata-scope="session"/.test(tag)), 'aucune racine .dt-page ne conserve data-scope="session"')
 
   // États ARIA : les tabpanels et leurs onglets restent associés (aria-labelledby / aria-controls / id).
-  assert.match(desktop, /aria-labelledby="sa-main-tab-[a-z]+"/, 'l’aperçu perd aria-labelledby')
-  assert.match(desktop, /aria-controls="sa-main-panel-[a-z]+"/, 'l’aperçu perd aria-controls')
-  assert.match(desktop, / id="sa-main-panel-[a-z]+"/, 'l’aperçu perd les id de tabpanel')
-  assert.match(desktop, / id="sa-main-tab-[a-z]+"/, 'l’aperçu perd les id d’onglets')
+  assert.match(desktop, /aria-labelledby="preview-frame-\d+-sa-main-tab-[a-z]+"/, 'l’aperçu perd aria-labelledby')
+  assert.match(desktop, /aria-controls="preview-frame-\d+-sa-main-panel-[a-z]+"/, 'l’aperçu perd aria-controls')
+  assert.match(desktop, / id="preview-frame-\d+-sa-main-panel-[a-z]+"/, 'l’aperçu perd les id de tabpanel')
+  assert.match(desktop, / id="preview-frame-\d+-sa-main-tab-[a-z]+"/, 'l’aperçu perd les id d’onglets')
 
   // Liens label/champ : htmlFor devient for= et le contrôle garde son id.
   const fors = [...desktop.matchAll(/<label[^>]* for="([^"]+)"/g)].map((m) => m[1])
   assert.ok(fors.length > 0, 'aucun label avec une association for=')
   const ids = new Set([...desktop.matchAll(/[\s"]id="([^"]+)"/g)].map((m) => m[1]))
   for (const target of fors) assert.ok(ids.has(target), 'le label for="' + target + '" n’a pas de champ correspondant')
+
+  const targets = [...desktop.matchAll(/ id="([^"]+)"/g)].map(match => match[1])
+  for (const id of new Set(fors)) {
+    assert.equal(targets.filter(target => id === target).length, 1, 'Champ ambigu dans les aperçus · ' + id)
+  }
+  for (const frame of desktop.split(/(?=<div id="preview-frame-\d+" class="preview-frame)/).slice(1)) {
+    const prefix = frame.match(/^<div id="(preview-frame-\d+)"/)[1]
+    for (const [, ref] of frame.matchAll(/<label[^>]* for="([^"]+)"/g)) {
+      assert.ok(ref.startsWith(prefix + '-') && frame.includes(' id="' + ref + '"'), 'Lien de libellé hors du cadre · ' + ref)
+    }
+  }
 
   // Identifiants distincts pour chaque cadre.
   const frameIds = [...desktop.matchAll(/<div id="(preview-frame-\d+)" class="preview-frame/g)].map((m) => m[1])

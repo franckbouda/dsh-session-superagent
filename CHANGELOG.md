@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.25] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Les erreurs des API GitHub et GitLab donnent une explication en français sans recopier la réponse distante. Les refus d’accès, les quotas et les pannes de service ont chacun une indication dans les réglages GitLab.
+- Une vérification GitLab terminée après un changement de jeton ne peut plus rétablir l’ancien compte. Les autorisations GitHub sont revérifiées après modification des identifiants.
+- Le masquage protège aussi les clés privées PEM et PGP incomplètes, y compris dans le module de contrôle fourni avec le plugin.
+
 ## [1.0.24] - 2026-12-18
 
 Version en préparation, non publiée.

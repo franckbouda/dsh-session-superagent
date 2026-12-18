@@ -100,3 +100,52 @@ test('les grandes entrées ne doivent pas faire exploser : un bloc PEM de 1 Mo d
   assert.ok(ms < 500, 'une entrée de 1 Mo a pris ' + ms + ' ms, trop lent')
   assert.ok(out.includes('***'), 'doit quand même être masqué')
 })
+
+const marker = (side, label) => '-----' + side + ' ' + label + '-----'
+
+test('une clé privée PGP tronquée est détectée et masquée jusqu’à la fin du texte', () => {
+  const start = marker('BEGIN', 'PGP PRIVATE KEY BLOCK')
+  for (const tail of ['', '\r\ncontenu fictif\n', '\ncontenu fictif\n-----END PGP PRIVATE']) {
+    const input = 'Diagnostic\n' + start + tail
+    assert.equal(hasSecret(input), true)
+    assert.equal(redact(input), 'Diagnostic\n***')
+    assert.equal(hasSecret(redact(input)), false)
+  }
+})
+
+test('les blocs complets successifs conservent les diagnostics entre les clés et après la dernière', () => {
+  const labels = ['PRIVATE KEY', 'ENCRYPTED PRIVATE KEY', 'PGP PRIVATE KEY BLOCK', 'EC PRIVATE KEY']
+  const blocks = labels.map(label => marker('BEGIN', label) + '\r\nfictif\r\n' + marker('END', label))
+  const text = 'Avant ' + blocks.join('\nSuite ') + ' après'
+  assert.equal(redact(text), 'Avant ***\nSuite ***\nSuite ***\nSuite *** après')
+  assert.equal(hasSecret(text), true)
+  assert.equal(hasSecret(redact(text)), false)
+})
+
+test('la fin d’un autre type de clé ne doit pas dévoiler la suite du bloc', () => {
+  const start = marker('BEGIN', 'RSA PRIVATE KEY')
+  const mismatch = marker('END', 'EC PRIVATE KEY')
+  const input = 'Avant ' + start + '\nfictif\n' + mismatch + '\nreste confidentiel\n'
+  assert.equal(redact(input), 'Avant ***')
+  assert.equal(redact(input + marker('END', 'RSA PRIVATE KEY') + ' après'), 'Avant *** après')
+})
+
+test('les certificats, les clés publiques et une fin isolée restent lisibles', () => {
+  for (const label of ['CERTIFICATE', 'PUBLIC KEY', 'RSA PUBLIC KEY', 'PGP PUBLIC KEY BLOCK', 'PGP SIGNATURE']) {
+    const input = marker('BEGIN', label) + '\nexemple\n' + marker('END', label)
+    assert.equal(redact(input), input)
+    assert.equal(hasSecret(input), false)
+  }
+  const orphan = marker('END', 'PGP PRIVATE KEY BLOCK')
+  assert.equal(redact(orphan), orphan)
+  assert.equal(hasSecret(orphan), false)
+})
+
+test('mille débuts de blocs tronqués ne laissent aucun fragment de clé dans le diagnostic', () => {
+  for (const label of ['RSA PRIVATE KEY', 'PGP PRIVATE KEY BLOCK']) {
+    const block = marker('BEGIN', label) + 'A'.repeat(1000) + '\n'
+    const text = 'Erreur\n' + block.repeat(1000)
+    assert.equal(hasSecret(text), true)
+    assert.equal(redact(text), 'Erreur\n***')
+  }
+})

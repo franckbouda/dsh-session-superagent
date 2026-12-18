@@ -209,6 +209,38 @@ test('issue 159 : Réglages → Sources distingue sans objet, en cours, résulta
   assert.ok(!failed.includes('Sans objet : aucun dépôt GitHub suivi'), 'échec : ne pas confondre avec « sans objet »')
 })
 
+test('Sources · chaque instance conseille une action adaptée sans recopier une erreur de la forge', () => {
+  const client = loadClient()
+  const main = client.registrations.find((entry) => entry.opts.name === 'main')
+  const cases = [
+    [401, 'auth-rejected', 'Vérifiez le jeton'],
+    [403, 'auth-forbidden', 'Vérifiez les droits'],
+    [403, 'ratelimit', 'Limite de requêtes'],
+    [429, 'ratelimit', 'Limite de requêtes'],
+    [404, 'not-found', 'Vérifiez l’adresse'],
+    [503, 'http', 'Service indisponible'],
+    [0, 'unreachable', 'Vérifiez la connexion'],
+    [200, 'invalid-account', 'Compte non reconnu'],
+  ]
+  for (const [status, code, advice] of cases) {
+    const error = 'DETAIL_DISTANT'
+    const body = {
+      locale: 'fr', brandName: customBrand, credentials: {}, defaults: {},
+      gh: { ok: false, error }, tokenScopes: { ok: false, error },
+      watchers: [{ id: 'm', repo: 'equipe/a', provider: 'gitlab' },
+        { id: 'n', repo: 'equipe/b', host: 'git.exemple.fr', provider: 'gitlab' }],
+      gitlab: { ok: true, login: 'alice' }, gitlabHosts: { 'git.exemple.fr': { ok: false, error, code, status } },
+    }
+    const nodes = textNodes(walk(client.render(main, deskQueue({ loading: false, error: null, body }, null, {}, 'settings'))))
+    assert.ok(nodes.includes('gitlab.com · Disponible · @alice'), 'Un diagnostic par instance')
+    const sources = nodes.find(line => line.startsWith('git.exemple.fr · '))
+    assert.ok(sources?.includes('git.exemple.fr · ') && sources.includes(advice), String(sources))
+    if (status >= 400) assert.ok(sources.includes('HTTP ' + status))
+    if (status !== 401) assert.doesNotMatch(sources, /Vérifiez le jeton/)
+    assert.doesNotMatch(nodes.join(' '), /DETAIL_DISTANT/)
+  }
+})
+
 test('issue 159 : le formulaire Identifiants reste accessible avant la première veille', () => {
   const client = loadClient()
   const main = client.registrations.find((entry) => entry.opts.name === 'main')

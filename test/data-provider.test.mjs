@@ -110,7 +110,8 @@ test('Fournisseur de données : les erreurs GitHub masquent les secrets et signa
   const out = await provider.list({ repo: 'o/r' })
   assert.equal(out.ok, false)
   assert.equal(out.error.includes(token), false)
-  assert.ok(out.error.includes('***'))
+  assert.doesNotMatch(out.error, /Authorization|token/)
+  assert.match(out.error, /GitHub/)
 
   const invalid = createGithubProvider({ run: async () => ({ code: 0, stdout: '{' }) })
   assert.equal((await invalid.list({ repo: 'o/r' })).error, 'La réponse ne contient pas de JSON valide.')
@@ -222,7 +223,7 @@ test('Fournisseur de données : la même suite de cohérence couvre fake/GitHub/
   }
 })
 
-test('Les adaptateurs GitLab et Gitee localisent les erreurs internes et conservent les détails HTTP de la forge', async () => {
+test('GitLab masque le corps des erreurs HTTP et Gitee conserve le diagnostic historique', async () => {
   for (const createProvider of [createGitlabProvider, createGiteeProvider]) {
     const calls = []
     const remoteDetail = 'Autorisation refusée — number is required'
@@ -237,14 +238,91 @@ test('Les adaptateurs GitLab et Gitee localisent les erreurs internes et conserv
     const failed = await provider.acknowledge(ctx)
     assert.equal(failed.reason, 'list-failed')
     assert.equal(failed.status, 403)
-    // #30 : GitLab classe désormais l'échec de façon explicite (jeton sans droit,
-    // détail brut de la forge conservé en fin de message) ; Gitee garde le wrapper
-    // historique. L'intent du test tient pour les deux : message localisé + détail.
-    assert.equal(failed.error, createProvider === createGitlabProvider
-      ? 'Le jeton GitLab n’a pas les droits sur gitlab.com (HTTP 403) — vérifiez les scopes du jeton : ' + remoteDetail
-      : 'Lecture des étiquettes existantes impossible (HTTP 403) : ' + remoteDetail)
+    if (createProvider === createGitlabProvider) {
+      assert.equal(failed.code, 'auth-forbidden')
+      assert.match(failed.error, /gitlab\.com \(HTTP 403\)/)
+      assert.doesNotMatch(failed.error, /number is required/)
+    } else {
+      assert.equal(failed.error, 'Lecture des étiquettes existantes impossible (HTTP 403) : ' + remoteDetail)
+    }
     assert.deepEqual(calls, ['GET'])
     const legacy = await createProvider({ fetchImpl }).acknowledge({ ...ctx, label: '' })
     assert.equal(legacy.error, 'Indiquez le nom de l’étiquette.')
   }
+})
+
+test('GitHub · la liste ne renvoie ni le corps invalide ni les détails d’une erreur de transport', async () => {
+  for (const [code, status, body] of [[1, 403, 'PriveTemoin'], [0, 200, 'PriveTemoin'], [0, 200, '{"message":"PriveTemoin"}']]) {
+    const provider = createGithubProvider({ run: async () => ({
+      code, stdout: 'HTTP/2 ' + status + '\r\nX-Detail: PriveTemoin\r\n\r\n' + body, stderr: 'gh: PriveTemoin',
+    }) })
+    const failure = await provider.list({ repo: 'o/r' })
+    assert.equal(failure.ok, false)
+    assert.equal(failure.status, status)
+    assert.doesNotMatch(JSON.stringify(failure), /PriveTemoin/)
+    if (code) assert.match(failure.error, /HTTP 403/)
+  }
+})
+
+test('GitHub · chaque étape de l’acquittement conserve sa phase et masque les sorties de gh', async () => {
+  const steps = ['ensure-label', 'label', 'comment', 'readback']
+  for (const [position, stage] of steps.entries()) {
+    let calls = 0
+    const provider = createGithubProvider({ run: async () => calls++ === position
+      ? { code: 1, stderr: 'gh: PriveTemoin (HTTP 403)', stdout: 'PriveTemoin' }
+      : { code: 0, stdout: '{}' } })
+    const result = await provider.acknowledge({ repo: 'o/r', number: 7, label: 'lu', note: 'accord' })
+    assert.equal(result.ok, false)
+    assert.equal(result.stage, stage)
+    assert.equal(calls, position + 1)
+    assert.match(result.error, /HTTP 403/)
+    assert.doesNotMatch(JSON.stringify(result), /PriveTemoin/)
+  }
+})
+
+test('GitHub · un refus local de cible ou de compte reste explicite avant tout envoi', async () => {
+  for (const mode of ['compte', 'cible', 'archivé']) {
+    let calls = 0
+    const provider = createGithubProvider({ run: async () => {
+      calls++
+      return { code: 0, stdout: JSON.stringify({ id: 8, full_name: 'o/r', archived: mode === 'archivé', disabled: false }) }
+    } })
+    const result = await provider.acknowledge({
+      repo: 'o/r', projectId: 8, number: 7, label: 'lu',
+      isCurrent: () => mode !== 'cible' || calls === 0,
+      verifyAccount: async () => mode === 'compte' ? 'Le compte GitHub a changé.' : null,
+    })
+    assert.equal(result.ok, false)
+    assert.equal(calls, 1)
+    assert.match(result.error, { compte: /compte GitHub/, cible: /cible/, archivé: /archivé/ }[mode])
+  }
+})
+
+test('GitHub · un refus HTTP 422 du contrôle de projet interrompt la procédure avant la création du libellé', async () => {
+  const calls = []
+  const provider = createGithubProvider({ run: async (_cmd, args) => {
+    calls.push(args)
+    return { code: 1, stderr: 'gh: PriveTemoin (HTTP 422)', stdout: 'PriveTemoin' }
+  } })
+  const failed = await provider.acknowledge({ repo: 'o/r', projectId: 8, number: 7, label: 'lu' })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.stage, 'ensure-label')
+  assert.match(failed.error, /HTTP 422/)
+  assert.doesNotMatch(JSON.stringify(failed), /PriveTemoin/)
+  assert.equal(calls.length, 1)
+  assert.ok(calls[0].includes('repos/o/r'))
+  assert.ok(!calls[0].includes('POST'))
+})
+
+test('GitHub · un libellé déjà présent laisse aboutir l’acquittement et la relecture du ticket', async () => {
+  const calls = []
+  const provider = createGithubProvider({ run: async (_cmd, args) => {
+    const route = args.find(arg => arg.startsWith('repos/'))
+    calls.push(route)
+    if (route === 'repos/o/r/labels') return { code: 1, stderr: 'gh: already exists (HTTP 422)' }
+    return { code: 0, stdout: JSON.stringify(sample) }
+  } })
+  const result = await provider.acknowledge({ repo: 'o/r', number: 7, label: 'lu' })
+  assert.deepEqual(result, { ok: true, cursor: issueCursor(sample, { ackLabel: 'lu' }) })
+  assert.deepEqual(calls, ['repos/o/r/labels', 'repos/o/r/issues/7/labels', 'repos/o/r/issues/7'])
 })

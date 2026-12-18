@@ -472,6 +472,21 @@ const scenarios = [
   // issue 159 : profil sans aucune veille GitHub — la sonde gh et les autorisations du jeton
   // sont ignorées. Le panneau doit afficher l'état « sans objet » explicite, pas « vérification
   // en cours » (qui signifierait une sonde réellement en cours).
+  { name: 'Réglages · Sources — diagnostic par instance', hooks: deskHooks({
+    tab: 'settings', snap: { ...snapshot, body: { ...baseBody(),
+      watchers: [
+        { id: 'suivi-1', repo: 'equipe/doc', provider: 'gitlab' },
+        { id: 'suivi-2', repo: 'equipe/code', provider: 'gitlab', host: 'git.exemple.fr' },
+        { id: 'suivi-3', repo: 'equipe/site', provider: 'gitlab', host: 'git.interne.fr' },
+      ],
+      gh: { ok: null }, tokenScopes: { ok: null },
+      gitlab: { ok: false, status: 401, code: 'auth-rejected' },
+      gitlabHosts: {
+        'git.exemple.fr': { ok: false, status: 503, code: 'http' },
+        'git.interne.fr': { ok: false, status: 403, code: 'ratelimit' },
+      },
+    } },
+  }) },
   { name: 'Réglages · Sources — sans dépôt GitHub suivi', hooks: deskHooks({ snap: { ...snapshot, body: { ...snapshot.body, watchers: [], gh: { ok: null, skipped: 'Aucune veille GitHub suivie' }, gitlab: { ok: null, skipped: 'Aucune veille GitLab suivie' }, tokenScopes: { ok: null, skipped: 'Aucune veille GitHub suivie' } } }, tab: 'settings', settingsSection: 'source' }) },
   // Vérifier l’affichage du nom personnalisé enregistré dans les deux thèmes.
   { name: 'Réglages · Identifiants', hooks: deskHooks({ tab: 'settings', settingsSection: 'creds' }) },
@@ -658,8 +673,15 @@ const html = '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Aperç
 // #129 : chaque cadre reçoit un identifiant distinct (preview-frame-N), attribué dans l'ordre
 // du document — les deux thèmes partagent le même fichier, les identifiants restent donc uniques.
 // Les outils de mesure ciblent ainsi un cadre précis sans deviner sa position.
-let frameSerial = 0
-const identifiedHtml = html.replace(/<div class="preview-frame/g, () => '<div id="preview-frame-' + (++frameSerial) + '" class="preview-frame')
+// Les exemples clair et sombre partagent le document. Qualifier également
+// les champs et leurs références pour qu’un clic reste dans le même exemple.
+const identifiedHtml = html.split(/(?=<div class="preview-frame)/).map((part, index) => {
+  if (!index) return part
+  const prefix = 'preview-frame-' + index
+  const scoped = part.replace(/ (id|for|aria-labelledby|aria-describedby|aria-controls)="([^"]+)"/g,
+    (_, key, ids) => ' ' + key + '="' + ids.split(/\s+/).map(id => prefix + '-' + id).join(' ') + '"')
+  return scoped.replace(/^<div /, '<div id="' + prefix + '" ')
+}).join('')
 
 writeFileSync(outArg, identifiedHtml)
 console.log('Fichier généré : ' + outArg)

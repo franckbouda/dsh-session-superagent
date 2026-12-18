@@ -31,7 +31,8 @@ test('Outbox marker distant : le dédoublonnage renvoie found ; l’échec de le
     run: async () => ({ code: 1, stdout: '', stderr: 'offline' }),
   })
   assert.equal(failed.ok, false)
-  assert.match(failed.error, /offline/)
+  assert.match(failed.error, /GitHub · Connexion interrompue/)
+  assert.doesNotMatch(failed.error, /offline/)
 })
 
 test('GitHub/Gitee : le marker de la deuxième page est aussi dédoublonné, sans faux « non envoyé »', async () => {

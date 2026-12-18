@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { classifyGhError, parseGhInclude, paginateGhIssues } from '../lib/gh-format.js'
+import { classifyGhError, formatGhCall, parseGhInclude, paginateGhIssues } from '../lib/gh-format.js'
 import { serverCopy } from '../lib/server-copy.js'
 
 // Squelette de la vraie page 404 de Gitee (7187 octets à l’origine ; on ne garde ici que les lignes utiles à la classification, le reste étant CSS / JS / pied de page).
@@ -443,7 +443,8 @@ test('parsePrSearch renvoie ok:false sur JSON cassé', async () => {
   // En cas d’échec partiel GraphQL (dépôt invisible / limitation de débit), l’amont donne errors, pas data.search
   const failed = parsePrSearch(JSON.stringify({ errors: [{ message: 'Could not resolve to a Repository' }] }))
   assert.equal(failed.ok, false)
-  assert.match(failed.error, /Could not resolve/)
+  assert.match(failed.error, /^GitHub/)
+  assert.doesNotMatch(failed.error, /Could not resolve/)
 })
 
 test('parsePrSearch réponse GraphQL partielle (errors + nodes) : ne pas annoncer la liste complète (#58)', async () => {
@@ -637,4 +638,53 @@ test('paginateGhIssues #27 : boucle de pages, troncature bornée, fusion des cor
   assert.equal(capped.truncated, true)
   assert.equal(capped.pages, 2)
   assert.deepEqual(JSON.parse(capped.body).map((i) => i.number), [1, 2])
+})
+
+test('GitHub · les erreurs deviennent des indications françaises reclassables sans détail externe', async () => {
+  const { githubFailureText } = await import('../lib/gh-format.js')
+  const scenarios = [
+    ['gh: Bad credentials (HTTP 401)', 'auth', 401],
+    ['gh: Resource not accessible (HTTP 403)', 'permission', 403],
+    ['HTTP 403: API rate limit exceeded', 'ratelimit', 403],
+    ['HTTP/2 429', 'ratelimit', 429],
+    ['HTTP/1.1 503 Service Unavailable', 'gateway', 503],
+    ['HTTP 301', 'moved', 301],
+    ['HTTP 304', 'notmodified', 304],
+    ['gh: Not Found (HTTP 404)', 'notfound', 404],
+    ['EACCES', 'permfile'], ['ENOENT', 'nogh'], ['ECONNRESET', 'network'],
+    ['dial tcp: lookup interne.invalid: no such host', 'network'],
+    ['Please run: gh auth login', 'auth'], ['Forbidden', 'permission'],
+    ['Not Found', 'notfound'], ['HTTP 422', 'other', 422],
+    ['HTTP 403 puis HTTP 502', 'permission'], ['ticket nº 404', 'other'],
+  ]
+  for (const [detail, expected, status] of scenarios) {
+    const raw = detail + '\nGet "https://interne.invalid/PriveTemoin" /Users/demo/PriveTemoin\n' + String.fromCodePoint(0x4e2d)
+    const text = githubFailureText(raw, serverCopy('fr'))
+    assert.match(text, /GitHub/)
+    assert.doesNotMatch(text, /interne|PriveTemoin|Users|Forbidden|credentials|Gitee|\p{Script=Han}/u)
+    assert.equal(classifyGhError(text).kind, expected, detail)
+    if (detail.startsWith('Please run')) assert.match(text, /aucun compte/)
+    assert.equal(githubFailureText(text), text)
+    assert.deepEqual(text.match(/HTTP \d{3}/g) || [], status ? ['HTTP ' + status] : [])
+  }
+})
+
+test('GitHub · le modèle reçoit le diagnostic et les marqueurs historiques uniquement en cas d’échec', () => {
+  const text = 'HTTP/2 403\r\nX-Test: PriveTemoin\r\n\r\n{"message":"PriveTemoin"}\ngh: PriveTemoin (HTTP 403)'
+  const failure = formatGhCall({ code: 1, text, classify: classifyGhError })
+  assert.doesNotMatch(failure, /PriveTemoin|X-Test|message/)
+  assert.match(failure, /HTTP 403/)
+  assert.match(failure, /Accès refusé/)
+  assert.match(failure, /\[exit code: 1\]\[kind: permission\]$/)
+  const success = formatGhCall({ code: 0, text, classify: classifyGhError })
+  assert.equal(success, text + '\n[exit code: 0]')
+})
+
+test('Sondes GitHub · version et portées ne reprennent aucun texte libre de la commande', async () => {
+  const { githubVersionText, githubScopeNames } = await import('../lib/gh-format.js')
+  assert.equal(githubVersionText('gh version 2.101.2 (2026-03-04)\nmessage'), 'gh version 2.101.2')
+  assert.equal(githubVersionText('autre version 2.101.2'), '')
+  assert.equal(githubVersionText('gh version 2.101.2suite'), '')
+  assert.deepEqual(githubScopeNames('HTTP/2 200\r\nX-OAuth-Scopes: repo, read:org, masquer, repo, workflow\r\n\r\nX-OAuth-Scopes: user'), ['repo', 'read:org', 'workflow'])
+  assert.deepEqual(githubScopeNames('HTTP/2 200\n\nx-oauth-scopes: admin:org'), [])
 })

@@ -113,6 +113,12 @@ Le panneau envoie les actions `previewAccess` et `simulate` à `POST /session-su
 
 Après installation de la version 1.0.10, rechargez le serveur de chaque profil DSH pour activer ces actions, puis rouvrez le panneau. Le diagnostic et la simulation ne changent pas la fréquence des relevés.
 
+### Diagnostics de connexion
+
+Dans Réglages → Sources, la sonde de chaque instance GitLab vérifie le compte avec une lecture de `/user`. Le serveur conserve le diagnostic pendant cinq minutes au maximum. Il vérifie l’empreinte du jeton avant de réutiliser le résultat et écarte une réponse qui arrive après le remplacement du jeton. L’empreinte reste en mémoire et ne fait pas partie de la réponse. Le changement de connexion GitHub invalide aussi les autorisations OAuth et le résultat de la vérification de connexion.
+
+Pour les échecs HTTP, GitLab annule le flux sans lire son contenu. Les erreurs de la commande GitHub sont classées localement. Un statut HTTP explicite et un conseil en français remplacent le texte distant dans le diagnostic. Les lectures réussies conservent le contenu des tickets et commentaires. Le changement prend effet au rechargement du serveur et du panneau. Il ne modifie ni la cadence des sondages ni les anciens journaux sur disque.
+
 ### Refus de lecture et remise différée
 
 Dans la version 1.0.21, le collecteur associe chaque refus de lecture au flux et, pour les détails, à une empreinte de la référence du parent. Le serveur inscrit les nouveaux refus sous verrou avant de remettre les notifications ou de valider le reste du lot. Une file pleine ne peut ainsi effacer un refus ni avancer la position de lecture. En cas de conflit de révision sur la même veille, seules les restrictions supplémentaires peuvent être reportées sur le journal actuel. Le sondage périmé s’arrête. Un refus ne disparaît qu’à la validation du lot de reprise.

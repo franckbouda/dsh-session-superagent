@@ -13,9 +13,9 @@ export const SECRET_PATTERNS = [
   /AIza[0-9A-Za-z_-]{35}/g, // Clé d’API Google
   /AKIA[0-9A-Z]{16}/g, // AWS access key id
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, // JWT
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*/g,
-  /-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----/g,
+  // Dès la première ouverture, aller jusqu’à la fermeture du même type ou à la fin du texte.
+  // Sans cette dernière possibilité, chaque ouverture tronquée relancerait la recherche de fin.
+  /-----BEGIN ([A-Z ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----[\s\S]*?(?:-----END \1-----|$)/g,
   /Authorization:\s*(?:token|Bearer|Basic)\s+\S+/gi,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/g,
   /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^:\s/]+:[^@\s]+@/gi,
