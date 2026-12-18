@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.8] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La veille de dépôt compare les branches et les tags GitHub et GitLab même lorsque le journal omet un envoi. Un filtre de chemin tient compte des renommages entre deux commits.
+- La veille GitHub recherche les tentatives intermédiaires après une relance. Les deux forges peuvent retrouver le lien d’une tâche défaillante déjà observée avant la fin du pipeline.
+- Sur GitLab, une approbation ou un retrait individuel reçu par le relais et par sondage ne déclenche qu’une seule alerte.
+
 ## [1.0.7] - 2026-12-18
 
 - Les veilles GitHub et GitLab reconnaissent le compte par son identifiant sur la forge. Un changement de compte suspend la collecte et les actions concernées. Les droits estimés restent distincts des autorisations effectives.

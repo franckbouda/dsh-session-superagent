@@ -5,6 +5,10 @@
 | Fichier | Responsabilité |
 |---|---|
 | `lib/index.js` | Assemble le plugin, obtient les services `tools`, `agents` et `webServer`, enregistre les outils et routes HTTP et gère les minuteurs, les fichiers d’état et le cycle de vie des worktrees isolés. |
+| `lib/repository-events.js` | Répartit le budget de requêtes entre les flux sélectionnés et reprend les pages interrompues. |
+| `lib/git-references.js` | Compare des listes complètes de branches et de tags. Conserve les positions antérieures tant que le relevé est incomplet. |
+| `lib/repository-ci.js` | Rattrape les tentatives GitHub intermédiaires et retrouve une tâche en échec dans les derniers relevés des deux forges. |
+| `lib/repository-rules.js` | Rapproche le journal de la forge, le relais et les relevés. Applique une règle commune à la simulation et aux alertes. |
 | `lib/watch.js` | Regroupe les fonctions de décision sur la nouveauté, les filtres, les réveils, le texte à transmettre, la progression des curseurs, la journalisation des exclusions et les quotas. |
 | `lib/rooms/watermark-state.js` | Maintient `obs` et le numéro de cycle par élément. Assure la fusion ligne par ligne et la migration depuis la v1 au moyen de fonctions pures. |
 | `lib/rooms/watermark-decision.js` | Classe les observations en `fresh`, `retry`, `unchanged`, `handled` ou `capped` et prépare les lots à traiter. |
@@ -14,6 +18,8 @@
 | `lib/rooms/projection.js` | Produit les vues figées, en lecture seule, que partagent le panneau, les outils et le diagnostic. |
 | `lib/redact.js` | Masque les informations d’authentification. |
 | `lib/body.js` | Décode le corps des requêtes. Le repli sur GBK permet notamment au serveur de lire certains chemins écrits en chinois. |
+
+Lors d’un sondage de dépôt, `lib/index.js` transmet la règle active au collecteur. Seul un filtre de chemin active les comparaisons de commits. Les nouvelles lectures partagent le budget existant, sans nouveau minuteur. La progression et les décisions sont validées ensemble. Recharger le serveur DSH après installation pour que les veilles existantes utilisent ces modules. Leur premier relevé de références reste silencieux. Voir les [limites de la collecte par dépôt](flux-depot.fr.md).
 
 `watch.js`, `redact.js` et `body.js` ne dépendent d’aucun paquet `@deepseek-ai/*`. Le moteur de tests de Node peut les exercer sans hôte DSH. Les autres contrôles vérifient les routes, le rendu du client, le rechargement entre instances et les métadonnées. Utilisez `npm test` pour activer le mode hors ligne du dépôt.
 
