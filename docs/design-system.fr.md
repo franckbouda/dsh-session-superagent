@@ -48,6 +48,12 @@ Les nouvelles pages peuvent reprendre les familles suivantes. Les valeurs chiffr
 
 La feuille importée contient aussi les familles `dt-ticket*`, `dt-admission*`, `dt-changed-*`, `dt-prompt*` et `dt-rule*` du système officiel de tickets, de distribution et d’évaluation. La fiche initiale les recensait comme disponibles pour de futurs écrans. Leur présence dans la feuille ne suffit pas à déterminer si une vue de la version examinée les utilise.
 
+### Focus après ajout et vérification des accès
+
+La version 1.0.30 conserve le composant de confirmation de DSH et le sélecteur de session existant. Dans DSH 0.3.0-rc.4, la confirmation en haut du panneau pouvait masquer le nom de la session. Après un ajout réussi, le formulaire centre uniquement le champ qui a effectivement repris le focus. Une modification, un abandon, une erreur ou un déplacement volontaire du focus ne déclenchent pas ce recentrage. La carte de résultat utilise son titre visible comme nom accessible grâce à `aria-labelledby`.
+
+Vérifier sur Desktop et Web la visibilité du nom pendant la confirmation, le retour au clavier après une saisie composée et le nom du dépôt après une nouvelle vérification. Vérifier séparément l’annonce vocale avec VoiceOver.
+
 ### Périodes à vérifier dans la vue d’ensemble
 
 La version 1.0.28 reprend le bouton de filtre `Stat`, le couple HTML `details` et `summary` et les lignes `KeyValues` déjà utilisés dans le panneau. Le compteur porte sur les suivis. Le détail sépare les plages historiques en heure locale du résultat courant. Le panneau ne crée aucun composant, style ou pictogramme supplémentaire. Contrôler le clic, Entrée, Espace, le focus et le retour à la ligne dans les deux thèmes, puis vérifier la restitution dans l’hôte et avec un lecteur d’écran.

@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.30] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Après la création d’un suivi, le champ qui reprend le focus reste visible pendant la confirmation de DSH. Si vous avez déjà déplacé le focus, le panneau conserve votre position.
+- Le diagnostic des accès porte maintenant le nom du dépôt vérifié dans l’arbre d’accessibilité.
+
 ## [1.0.29] - 2026-12-18
 
 Version en préparation, non publiée.

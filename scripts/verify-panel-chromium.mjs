@@ -1461,12 +1461,13 @@ try {
   const access = await page.evaluate(() => {
     const node = document.getElementById('watcher-new-access')
     const box = node.getBoundingClientRect()
-    return { text: node.textContent, width: box.width, overflow: node.scrollWidth - node.clientWidth,
+    return { text: node.textContent, name: document.getElementById(node.getAttribute('aria-labelledby'))?.textContent,
+      width: box.width, overflow: node.scrollWidth - node.clientWidth,
       footer: document.querySelector('#watcher-new .dt-savebar')?.innerText,
       button: document.querySelector('#watcher-new .dt-savebar button[type=submit]')?.textContent }
   })
   check('Le diagnostic montre la cible et les droits avant toute création', apiLog.filter(isAccessCheck).length === 1
-    && access.text.includes('gitlab.com/acme/widgets') && access.text.includes('alice') && access.text.includes('Non vérifié')
+    && access.name === 'gitlab.com/acme/widgets' && access.text.includes('gitlab.com/acme/widgets') && access.text.includes('alice') && access.text.includes('Non vérifié')
     && access.footer.includes('Session de recette') && access.footer.includes('Lecture vérifiée')
     && access.button === 'Ajouter à la session sélectionnée' && access.overflow <= 1, access)
   const originalViewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio, mobile: false }))

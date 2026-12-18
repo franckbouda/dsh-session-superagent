@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.29'
+    const CLIENT_VERSION = '1.0.30'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -1680,7 +1680,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Restituer le focus après la disparition de la barre uniquement si celle-ci le détenait encore. */
-    function restoreSaveBarFocus({ form, saveBar, opener, wasFocused = false, shouldRestore, newRepository }) {
+    function restoreSaveBarFocus({ form, saveBar, opener, wasFocused = false, shouldRestore, created }) {
       if (typeof document === 'undefined') return
       const active = document.activeElement
       const inSaveBar = (node) => Boolean(node && saveBar && typeof saveBar.contains === 'function' && saveBar.contains(node))
@@ -1697,7 +1697,10 @@ window.__ModuleLoader__.load({
             : null
         if (!target || target.isConnected === false || typeof target.focus !== 'function') return
         try { target.focus({ preventScroll: true }) } catch { try { target.focus() } catch {} }
-        if (newRepository) form?.scrollIntoView?.({ block: 'start' })
+        // La confirmation DSH occupe le haut du panneau. Garder la session choisie lisible.
+        if (created && document.activeElement === target) {
+          target.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' })
+        }
       }, 0)
     }
 
@@ -2042,8 +2045,9 @@ window.__ModuleLoader__.load({
         h(Btn, { type: 'button', size: 'sm', variant: 'outline', disabled, onClick: check },
           busy ? 'Vérification en cours…' : result ? 'Vérifier à nouveau' : 'Vérifier mes accès'),
         !result ? h(Hint, null, 'Cette vérification consulte le compte et les droits sans créer de suivi ni écrire dans le dépôt.') : null,
-        result ? h('div', { id: idPrefix + '-access', tabIndex: -1, className: 'dt-card', role: 'status' },
-          h('strong', null, result.host + '/' + result.repo),
+        result ? h('div', { id: idPrefix + '-access', tabIndex: -1, className: 'dt-card', role: 'status',
+          'aria-labelledby': idPrefix + '-access-title' },
+          h('strong', { id: idPrefix + '-access-title' }, result.host + '/' + result.repo),
           h(Hint, null, (result.provider === 'gitlab' ? 'GitLab' : 'GitHub') + ' · Projet nº ' + result.projectId + ' · ' + destination),
           h(KeyValues, { rows: [
             ['Compte', login], ['Lecture du projet', right(rights.read)], ['Commenter', right(rights.comment)],
@@ -2152,7 +2156,7 @@ window.__ModuleLoader__.load({
           const result = await onSave(values, anchor)
           if (result === false) throw new Error(SAVE_FAILURE)
           setAccess(null)
-          restoreSaveBarFocus({ ...focus, newRepository: repository && mode === 'create' })
+          restoreSaveBarFocus({ ...focus, created: mode === 'create' })
           return result
         } catch (failure) {
           setAccess(null)

@@ -3819,6 +3819,24 @@ test('W11 : le vrai WatcherForm ne rend le focus qu’après un câblage sauvega
   assert.ok(failure.stateCalls.some((call) => call.index === 2 && call.next === 'save failed'), 'En cas d’échec, doit rester au SaveBar')
 })
 
+test('Après un ajout, seul le champ qui reprend le focus est centré sous la confirmation', async () => {
+  for (const action of ['create', 'edit', 'discard', 'moved', 'refused']) {
+    const scenario = watcherFocusScenario(action === 'edit' ? 'edit' : 'create', async () => true)
+    const calls = []
+    scenario.input.scrollIntoView = scenario.opener.scrollIntoView = options => calls.push({ ...options })
+    if (action === 'refused') scenario.input.focus = () => {}
+    scenario.document.activeElement = action === 'discard' ? scenario.discard : scenario.save
+    if (action === 'discard') scenario.discardView.props.onClick()
+    else assert.equal(await scenario.saveView.props.onClick({ preventDefault() {}, currentTarget: { form: null } }), true)
+    const outside = { isConnected: true }
+    scenario.document.activeElement = action === 'moved' ? outside : scenario.document.body
+    scenario.flushFocus()
+    if (action === 'moved') assert.equal(scenario.document.activeElement, outside)
+    if (action === 'create') assert.equal(scenario.document.activeElement, scenario.input)
+    assert.deepEqual(calls, action === 'create' ? [{ block: 'center', inline: 'nearest', behavior: 'instant' }] : [], action)
+  }
+})
+
 test('W12 : le Disclosure busy n’est pas focusable et a la sémantique disabled/busy ; click/Enter/Space ne basculent pas', () => {
   const { internals, stateCalls } = loadA11yInternals([false, true, null])
   const tree = internals.WatcherForm({
