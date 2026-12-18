@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.45] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La commande `watch_status` distingue « Aucun changement » d’une suspension volontaire. Dans Décisions, le filtre du dernier résultat restreint le journal et les événements récents aux suivis sélectionnés. Il reste possible de l’effacer après une actualisation sans résultat. Une limite de requêtes précise la forge concernée, sauf quand plusieurs forges ont atteint leur limite.
+- En cas d’échec de lecture des approbations GitLab, le message précise la demande de fusion et le code HTTP disponible. Le suivi des commentaires continue indépendamment. Les anciens diagnostics concernés sont aussi relus en français.
+
 ## [1.0.44] - 2026-12-18
 
 Version en préparation, non publiée.

@@ -121,6 +121,12 @@ La fiche initiale décrivait deux animations propres à l’anneau orbital, `sa-
 - Six familles de scénarios ont été parcourues : vue d’ensemble, décisions, déclencheurs, réglages, notifications de deux types et glossaire. Le relevé n’avait constaté aucun débordement horizontal ni élément hors limites dans ces scénarios.
 - La table de revue d’interface de la passation et `scripts/render-preview.mjs` situent les essais d’origine. Pour qualifier une autre version, reprendre la recette des deux thèmes dans l’hôte correspondant. [Passation d’origine (chinois)](https://github.com/franckbouda/dsh-session-superagent/blob/main/HANDOFF.md) · [Vérifications dans DSH](verification-dsh.fr.md)
 
+### Dernier résultat du suivi
+
+Dans **Décisions**, la commande de filtrage conserve le composant `Pill` et le même code de sélection quand son libellé change. Une limite commune à plusieurs forges conserve un seul compteur et un libellé neutre. Lorsqu’une seule forge est concernée, le filtre et le rappel de sélection la nomment. La mention « Aucun changement » décrit un relevé de la forge et laisse le suivi actif. Le filtre porte sur les suivis. Les deux journaux montrent leur historique, y compris les événements antérieurs d’un autre type. Si le résultat disparaît après actualisation, la commande d’effacement reste disponible.
+
+Référence contrôlée dans DSH 0.3.0-rc.4, `dsh-client-ui-primitives/src/client/Pill.tsx` (SHA-256 `851727b4f745755f8553a92bc5881e54d0479ea680d1686533ba210cb943ca2f`). Aucun composant ni style ajouté. Vérifier le nom du bouton, le nombre de résultats et l’effacement au clavier, dans les deux thèmes et en largeur réduite.
+
 ## Composants fournis par DSH et écarts de référence
 
 Dans la révision hôte étudiée (DSH 0.2.1-rc.5), les primitives sont exportées au fournisseur de modules Web en tant que `@deepseek-ai/dsh-client-ui-primitives`. Les adaptateurs se trouvent dans [ui-host-primitives.js](../ui-host-primitives.js) et [ui-orbit-popover.js](../ui-orbit-popover.js). Relevez la version de DSH et l’empreinte du manifeste local lorsque vous vérifiez une adaptation.

@@ -1033,8 +1033,10 @@ test('watch_status avec diagnostics : raison de pause, absence de réponse, usag
   mod.__test.writeState(state)
 
   const text = String(await tools.find((t) => t.name === 'watch_status').execute({}))
-  // depuis 0.9.86, le texte est passé à « langage humain + raison ajoutée seulement si nécessaire » ; la quantité d’information est la même
-  assert.ok(text.includes('En pause : cap-session'), 'le code de raison de pause doit être présent : ' + text)
+  assert.match(text, /Limite de la session atteinte/)
+  assert.doesNotMatch(text, /cap-session|En pause/)
+  const json = JSON.parse(await tools.find(t => t.name === 'watch_status').execute({ format: 'json' }))
+  assert.equal(json.watchers.find(w => w.repo === 'o/st').deferReason, 'cap-session')
   assert.ok(text.includes('Réveils sans réponse : 3'), 'le nombre d’absence de réponse doit être présent : ' + text)
   assert.ok(!text.includes('lastPoll='), 'plus d’empilement de champs sans intérêt (lastPoll=- et similaires)')
   assert.match(text, /Session : \d+\/12 réveils sur la dernière heure/, 'la ligne d’usage de session doit exister')
@@ -1274,7 +1276,10 @@ test('texte de watch_status : les veilles normales n’empilent pas les champs ;
 
   assert.ok(okLine.length < 60, 'la ligne d’une veille normale doit être courte : ' + okLine)
   assert.ok(!okLine.includes('En pause'), 'une veille normale ne doit pas avoir de raison de pause')
-  assert.ok(badLine.includes('En pause : active-hours'), 'une veille en anomalie doit donner la raison : ' + badLine)
+  assert.match(badLine, /Hors des plages actives/)
+  assert.doesNotMatch(badLine, /active-hours|En pause/)
+  const json = JSON.parse(await tools.find(t => t.name === 'watch_status').execute({ format: 'json' }))
+  assert.equal(json.watchers.find(w => w.repo === 'o/bad').deferReason, 'active-hours')
   assert.equal(lines.filter((l) => l.includes('| toutes les ')).length, 2, 'une ligne par veille')
 })
 

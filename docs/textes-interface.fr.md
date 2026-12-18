@@ -83,7 +83,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.
 - Historique d’un élément
 - Dans le champ « Rechercher », saisissez son numéro pour retrouver la décision.
-- Motif de suspension :
+- Dernier résultat ·
 - Limite de la session atteinte × 1
 - Événements récents (20 derniers)
 - Retrouvez les réveils, les mises en attente, les limites atteintes et les nettoyages. Le journal précédent présente uniquement les décisions.

@@ -546,7 +546,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.44'
+    const CLIENT_VERSION = '1.0.45'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -4770,10 +4770,15 @@ window.__ModuleLoader__.load({
       const scope = props.scope === 'global' ? 'global' : 'session'
       const sessionId = scope === 'session' ? props.sessionId : null
       const missingSession = scope === 'session' && !sessionId
-      /** Associer un motif lisible au code de suspension fourni par le serveur. */
+      /** Les filtres conservent les codes du serveur et affichent le résultat en français. */
       const DEFER_LABELS = {
         'active-hours': 'Hors des plages actives',
-        ratelimit: 'Limite de requêtes GitHub atteinte',
+        'session-on-disk': 'Session à rouvrir', 'session-missing': 'Session introuvable',
+        'session-unknown': 'État de la session inconnu', 'agents-unavailable': 'Agents indisponibles',
+        'comments-incomplete': 'Lecture des commentaires en cours', truncated: 'Lecture incomplète',
+        'etag-stale': 'Actualisation à vérifier', timeout: 'Délai dépassé', backoff: 'Nouvelle tentative différée',
+        admission: 'Réveil en attente', auth: 'Connexion à vérifier', permission: 'Accès refusé',
+        notfound: 'Dépôt introuvable', network: 'Connexion interrompue', gateway: 'Service indisponible',
         quota: 'Quota presque épuisé',
         unchanged: 'Aucun changement',
         observe: 'Observation seule',
@@ -5003,6 +5008,15 @@ window.__ModuleLoader__.load({
       const BRAND = displayBrand(typeof body.brandName === 'string' && body.brandName.trim())
       const ACK_DEFAULTS = body.defaultAckLabels || null
       const watchers = body.watchers || []
+      const providerLabels = { github: 'GitHub', gitlab: 'GitLab', gitee: 'Gitee' }
+      const resultLabel = code => {
+        if (code !== 'ratelimit') return Object.hasOwn(DEFER_LABELS, code)
+          ? DEFER_LABELS[code] : 'Vérification en attente'
+        const providers = new Set(watchers.filter(w => w.deferReason === code).map(w => w.provider || 'github'))
+        const [provider] = providers
+        const forge = providers.size === 1 && Object.hasOwn(providerLabels, provider) ? ' ' + providerLabels[provider] : ''
+        return 'Limite de requêtes' + forge + ' atteinte'
+      }
       useWaitClock(watchers, setSnap)
       const allPaused = watchers.length > 0 && watchers.every(w => w.enabled === false)
       const canNotify = watchers.some(w => w.enabled !== false && !w.observe && !['observe', 'inbox'].includes(w.repositoryRule?.delivery))
@@ -5448,6 +5462,7 @@ window.__ModuleLoader__.load({
         const reason = deferredText(watcher)
         if (!reason) return null
         const code = String(watcher.deferReason || '').trim()
+        if (code === 'unchanged') return h('div', { className: 'dt-ticket-note' }, reason)
         if (['ratelimit', 'quota'].includes(code) && Date.parse(watcher.nextAt) <= Date.now()) {
           return h('div', { className: 'dt-ticket-note' }, 'Dernier report · ' + reason)
         }
@@ -5720,8 +5735,10 @@ window.__ModuleLoader__.load({
 
       const problems = []
       const deferFilter = reasonFilter && reasonFilter.startsWith('defer:') ? reasonFilter.slice(6) : null
-      for (const watcher of watchers) {
-        if (deferFilter && watcher.deferReason !== deferFilter) continue
+      // Un résultat sélectionne les suivis concernés. Conserver l’historique
+      // complet de ces suivis, y compris les événements d’un autre type.
+      const byResult = deferFilter ? watchers.filter(w => w.deferReason === deferFilter) : watchers
+      for (const watcher of byResult) {
         const structure = repoStructureNote(watcher)
         if (structure) problems.push({ key: 's-' + watcherAddress(watcher), text: structure, rank: 3, kind: 'structure' })
         const readOnly = watcher.kind !== 'repository' && accessNoteForPanel(watcher.repoAccess, watcher.repo)
@@ -5786,9 +5803,8 @@ window.__ModuleLoader__.load({
         if (stateFilter === 'dormant') return state === 'dormant'
         return true
       }
-      const visible = watchers.filter((watcher) => matches(watcher) && matchesBadge(watcher) && stateMatches(watcher)
-        && (!problemsOnly || hasProblem(watcher))
-        && (!deferFilter || watcher.deferReason === deferFilter))
+      const visible = byResult.filter((watcher) => matches(watcher) && matchesBadge(watcher) && stateMatches(watcher)
+        && (!problemsOnly || hasProblem(watcher)))
       const hasActiveFilters = Boolean(needle || badgeFilter || stateFilter || problemsOnly || deferFilter)
       const clearAllFilters = () => {
         setBadgeFilter(null); setStateFilter(null); setSearch(''); setProblemsOnly(false); setReasonFilter(null)
@@ -5806,7 +5822,7 @@ window.__ModuleLoader__.load({
           if (stateFilter) chips.push({ label: stateFilter === 'review' ? 'Couverture à vérifier' : STATE_TEXT()[stateFilter], clear: () => setStateFilter(null) })
           if (needle) chips.push({ label: 'Recherche : « ' + needle + ' »', clear: () => setSearch('') })
           if (problemsOnly) chips.push({ label: 'Avec incident', clear: () => setProblemsOnly(false) })
-          if (deferFilter) chips.push({ label: 'Motif de suspension : « ' + (DEFER_LABELS[deferFilter] || deferFilter) + ' »', clear: () => setReasonFilter(null) })
+          if (deferFilter) chips.push({ label: 'Dernier résultat · « ' + resultLabel(deferFilter) + ' »', clear: () => setReasonFilter(null) })
           if (chips.length === 0) return null
           return h('div', { className: 'dt-row-meta', key: 'filter-summary' },
             (() => {
@@ -5821,7 +5837,7 @@ window.__ModuleLoader__.load({
               : null)
       })()
 
-      const qualityTotals = watchers.reduce((acc, w) => {
+      const qualityTotals = byResult.reduce((acc, w) => {
         const q = w.quality
         if (q && typeof q === 'object') {
           acc.woken += Number(q.itemsWoken) || 0
@@ -5830,7 +5846,7 @@ window.__ModuleLoader__.load({
         return acc
       }, { woken: 0, acked: 0 })
 
-      const filteredEntries = watchers
+      const filteredEntries = byResult
         .flatMap((watcher) => (watcher.filteredLog || []).map((entry, sourceIndex) => ({ watcher, entry, sourceIndex })))
         .sort((a, b) => String(b.entry.at || '').localeCompare(String(a.entry.at || '')))
 
@@ -5916,7 +5932,6 @@ window.__ModuleLoader__.load({
         h('span', null, 'Suivis : ', h('b', null, String(watchers.length))),
         h('span', null, 'Sessions : ', h('b', null, String(hubSessions.length))),
         h('span', null, 'Sans destination : ', h('b', null, String(unrouted.count))))
-      const providerLabels = { github: 'GitHub', gitlab: 'GitLab', gitee: 'Gitee' }
       const hubSourceList = h('ul', { className: 'dt-hub3-list' },
         hubSources.map((row) => h('li', { key: row.provider, className: 'dt-hub3-row' },
           h('span', { className: 'dt-hub3-tag' }, providerLabels[row.provider] || row.provider),
@@ -6121,14 +6136,14 @@ window.__ModuleLoader__.load({
 
       const reasonTotals = (() => {
         const merged = {}
-        for (const w of watchers) for (const [reason, n] of Object.entries(w.filterCounts || {})) {
+        for (const w of byResult) for (const [reason, n] of Object.entries(w.filterCounts || {})) {
           merged[reason] = (Number(merged[reason]) || 0) + (Number(n) || 0)
         }
         return Object.entries(merged).sort((a, b) => b[1] - a[1]).slice(0, 8)
       })()
       const judge = h(Section, {
         title: 'Journal des décisions (5 derniers réveils)',
-        count: watchers.reduce((n, w) => n + (w.history || []).length, 0),
+        count: byResult.reduce((n, w) => n + (w.history || []).length, 0),
         action: h(InfoTip, { text: 'Chaque vérification indique sa décision : réveil, observation seule ou passage ignoré avec son motif. Seules les décisions récentes sont conservées.' }),
       },
         h(Hint, { key: 'rules' }, 'Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.'),
@@ -6171,16 +6186,20 @@ window.__ModuleLoader__.load({
         (() => {
           const counts = new Map()
           for (const w of watchers) if (w.deferReason) counts.set(w.deferReason, (counts.get(w.deferReason) || 0) + 1)
-          if (counts.size === 0) return null
+          if (!counts.size && !deferFilter) return null
           return h('div', { className: 'dt-row-meta', key: 'defer-totals' },
-            h('span', null, 'Motif de suspension : '),
+            h('span', null, 'Dernier résultat · '),
             [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([code, n]) => h(Pill, {
               key: code,
               active: deferFilter === code,
               onClick: () => setReasonFilter(deferFilter === code ? null : 'defer:' + code),
-            }, (DEFER_LABELS[code] || code) + ' × ' + n)),
+            }, resultLabel(code) + ' × ' + n)),
             deferFilter ? h(Pill, { key: 'clear-defer', onClick: () => setReasonFilter(null) }, 'Effacer') : null)
         })(),
+        deferFilter ? h('div', { className: 'dt-row-meta', role: 'status' },
+          byResult.length ? 'Historique de ' + byResult.length + (byResult.length === 1 ? ' suivi' : ' suivis') +
+            ' sur ' + watchers.length + '.'
+            : 'Aucun suivi ne correspond à ce résultat. Effacez le filtre pour tous les retrouver.') : null,
         reasonTotals.length > 0
           ? h('div', { className: 'dt-row-meta', key: 'reason-totals' },
             h('span', null, 'Motifs d’omission cumulés : '),
@@ -6189,9 +6208,9 @@ window.__ModuleLoader__.load({
               active: reasonFilter === reason,
               onClick: () => setReasonFilter(reasonFilter === reason ? null : reason),
             }, reason + ' × ' + n)),
-            reasonFilter ? h(Pill, { key: 'clear', onClick: () => setReasonFilter(null) }, 'Effacer le filtre') : null)
+            reasonFilter && !deferFilter ? h(Pill, { key: 'clear', onClick: () => setReasonFilter(null) }, 'Effacer le filtre') : null)
           : null,
-        reasonFilter
+        reasonFilter && !deferFilter
           ? h('ul', { className: 'dt-plain-list', key: 'reason-entries' },
             watchers.flatMap((w) => (w.filteredLog || [])
               .filter((entry) => entry.reason === reasonFilter)
@@ -6205,7 +6224,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dt-actions' },
               h(Btn, { size: 'sm', variant: 'primary', onClick: () => setTab('trigger') }, 'Ajouter le premier suivi')))
           : (() => {
-            const merged = watchers
+            const merged = byResult
               .flatMap((watcher) => (watcher.history || []).slice(-6).map((entry) => ({ watcher, entry })))
               .sort((a, b) => String(b.entry.at || '').localeCompare(String(a.entry.at || '')))
             const groups = []
@@ -6270,7 +6289,7 @@ window.__ModuleLoader__.load({
               h('time', { className: 'dt-event-time', dateTime: entry.at, title: entry.at }, ageText(entry.at)))))
       }
 
-      const runtimeEvents = watchers
+      const runtimeEvents = byResult
         .flatMap((watcher) => (watcher.events || []).map((event, sourceIndex) => ({ watcher, event, sourceIndex })))
         .sort((a, b) => String(b.event.at || '').localeCompare(String(a.event.at || ''))
           || (a.watcher === b.watcher ? b.sourceIndex - a.sourceIndex : 0))
@@ -6283,7 +6302,8 @@ window.__ModuleLoader__.load({
         watchers.length === 0
           ? h(Hint, null, 'Aucun suivi. Une fois le premier ajouté, les réveils, mises en attente, limitations et nettoyages apparaîtront ici.')
           : runtimeEvents.length === 0
-            ? h(Hint, null, 'Aucun événement pour l’instant. Revenez après la prochaine vérification.')
+            ? h(Hint, null, deferFilter ? 'Aucun événement pour cette sélection.'
+              : 'Aucun événement pour l’instant. Revenez après la prochaine vérification.')
             : h('ol', { className: 'dt-timeline' }, runtimeEvents.map(({ watcher, event, sourceIndex }) => h('li', {
               key: ['event', watcher.sessionId, watcher.repo,
                 event.number ?? (Array.isArray(event.numbers) ? event.numbers.join(',') : ''),
