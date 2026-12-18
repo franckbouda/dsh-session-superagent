@@ -275,7 +275,15 @@
       "unread": "optional",
       "notifications": "optional",
       "lastNotifiedAt": "optional",
-      "sources": "optional"
+      "sources": "optional",
+      "coverageGaps": "optional"
+    },
+    "repositoryStatus.coverageGaps[]": {
+      "code": "stable",
+      "source": "stable",
+      "from": "stable",
+      "to": "stable",
+      "reason": "stable"
     },
     "repositoryStatus.sources[]": {
       "key": "stable",

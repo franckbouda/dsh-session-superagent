@@ -1,0 +1,263 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { tempDir } from './fixtures/tmpdir.mjs'
+import { repositoryBatch, repositoryRule, repositoryStatus } from '../lib/repository-rules.js'
+
+process.env.DSH_SUPERAGENT_STATE = tempDir('couverture-')
+process.env.DSH_SUPERAGENT_NO_POLL = '1'
+const { __test, apply } = await import('../lib/index.js')
+const { writeState, readState, pollRepository } = __test
+const tools = {}
+const messages = []
+const agent = { id: 'suivi', status: 'idle', followup: m => messages.push(m.content[0].text) }
+const ctx = { tools: { register: t => { tools[t.name] = t } }, webServer: { register: () => () => {} },
+  agents: { currentInitiator: () => agent, get: () => agent }, get: () => null, on() {}, effect: f => f(), inject() {} }
+const brand = { locale: 'fr', gitlabHosts: [] }
+apply(ctx, brand)
+const instant = n => new Date(Date.parse('2026-03-01T10:00:00Z') + n * 1000).toISOString()
+const rule = repositoryRule({ families: ['issues'], delivery: 'inbox' })
+const target = { provider: 'github', repo: 'demo/app', projectId: '23', host: 'github.com' }
+const generation = '6'.repeat(32)
+const ticket = n => ({ ...target, id: 'livraison-' + n, family: 'issues', type: 'issue', action: 'created',
+  source: 'webhook', title: 'Demande ' + n, at: instant(n), receivedAt: instant(n), correlationKey: 'essai-' + n })
+const gone = (requestedAfter = 1, resumeAfter = 3, patch = {}) => Response.json({
+  schemaVersion: 1, target, requestedAfter, resumeAfter, first: resumeAfter + 1, last: resumeAfter + 2, count: 2,
+  generation, ...patch,
+}, { status: 410 })
+const page = (after, events, patch = {}) => Response.json({ schemaVersion: 1, target, generation,
+  after, events, hasMore: false, ...patch })
+function fixture(initial = {}) {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('couverture-relais-')
+  const id = 'repo:demo/app#suivi'
+  const watcher = { id, kind: 'repository', provider: target.provider, repo: target.repo,
+    sessionId: 'suivi', createdAt: instant(0), enabled: true, repositoryRule: rule, projectId: 23,
+    repositoryJournal: { revision: 1, hookSince: instant(0), hookAfter: 1, hookCheckedAt: instant(1), ...initial } }
+  writeState({ watchers: { [id]: watcher } })
+  const live = () => readState().watchers[id]
+  const positions = []
+  async function poll(respond, { issues = 200, project = 23, connectionCurrent } = {}) {
+    await pollRepository(ctx, live(), 60000, brand, {
+      accountRequest: async () => ({ status: 200, data: { id: 8, login: 'test' } }),
+      request: async path => path === 'repos/demo/app'
+        ? { status: 200, data: { id: project, full_name: target.repo } } : { status: issues, data: [] },
+      relay: { endpoint: 'https://relais.example.test', token: 'test-local' }, connectionCurrent,
+      fetchImpl: async url => {
+        const pos = Number(new URL(url).searchParams.get('after'))
+        positions.push(pos)
+        return respond(pos)
+      },
+    })
+    return live().repositoryJournal
+  }
+  return { live, positions, poll }
+}
+
+test('Rétention · reprendre au premier élément conservé et garder la lacune après une page vide', async () => {
+  const h = fixture()
+  const first = await h.poll(pos => pos === 1 ? gone() : page(5, [ticket(4), ticket(5)]))
+  assert.deepEqual(h.positions, [1, 3])
+  assert.equal(first.hookAfter, 5)
+  assert.equal(first.hookGeneration, generation)
+  assert.equal(first.coverage.issues.status, 'partial')
+  assert.deepEqual(first.inbox.map(r => r.title), ['Demande 4', 'Demande 5'])
+  const restored = await h.poll(() => page(5, []))
+  assert.equal(restored.coverage.issues.status, 'active')
+  assert.equal(restored.hookStatus, 'À jour')
+  const gaps = repositoryStatus(h.live()).coverageGaps
+  assert.equal(gaps.length, 1)
+  assert.equal(gaps[0].code, 'retention')
+  assert.equal(gaps[0].from, instant(1))
+  assert.ok(Date.parse(gaps[0].to) >= Date.parse(instant(1)))
+  assert.match(gaps[0].reason, /rétention/)
+  assert.equal(restored.inbox.length, 2)
+  assert.deepEqual(messages, [])
+  const text = await tools.watch_status.execute({})
+  assert.match(text, /Périodes à vérifier.*rétention/)
+  assert.doesNotMatch(text, /Demande 4|66666666666666/)
+  const view = JSON.parse(await tools.watch_status.execute({ format: 'json' }))
+  assert.deepEqual(view.watchers[0].repositoryStatus.coverageGaps, gaps)
+  assert.doesNotMatch(JSON.stringify(view), /66666666666666/)
+})
+
+for (const [label, invalid] of [
+  ['absence de borne', () => new Response(null, { status: 410 })],
+  ['mauvais projet', () => gone(1, 3, { target: { ...target, projectId: '39' } })],
+  ['ancienne demande', () => gone(0)],
+  ['position finale impossible', () => gone(1, 3, { last: 30 })],
+]) {
+  test('Rétention · ' + label + ' ne permet aucun saut', async () => {
+    const h = fixture()
+    await h.poll(invalid)
+    const result = await h.poll(invalid)
+    assert.deepEqual(h.positions, [1, 1])
+    assert.equal(result.hookAfter, 1)
+    assert.equal(result.coverageGaps.length, 1)
+    assert.equal(result.coverage.issues.status, 'partial')
+    assert.equal(result.coverageGaps[0].code, 'retention')
+  })
+}
+
+test('Rétention · en cas de panne à la seconde requête ni saut ni doublon après reprise', async () => {
+  const h = fixture()
+  const bad = await h.poll(pos => pos === 1 ? gone() : new Response(null, { status: 503 }))
+  assert.equal(bad.hookAfter, 1)
+  assert.equal(bad.coverageGaps.length, 1)
+  const restored = await h.poll(pos => pos === 1 ? gone() : page(5, [ticket(4), ticket(5)]))
+  assert.deepEqual(h.positions, [1, 3, 1, 3])
+  assert.equal(restored.hookAfter, 5)
+  assert.equal(restored.coverageGaps.length, 1)
+  assert.equal(restored.inbox.length, 2)
+})
+
+test('Un journal remplacé entre les deux lectures ne doit ni avancer ni livrer', async () => {
+  const h = fixture()
+  const result = await h.poll(pos => pos === 1 ? gone() : page(5, [ticket(4), ticket(5)], { generation: '7'.repeat(32) }))
+  assert.deepEqual(h.positions, [1, 3])
+  assert.equal(result.hookAfter, 1)
+  assert.equal(result.inbox?.length || 0, 0)
+  assert.ok(result.coverageGaps.some(row => row.code === 'reset'))
+  assert.doesNotMatch(JSON.stringify(repositoryStatus(h.live())), /Demande [45]/)
+})
+
+test('Un relais retrouvé avec le même compteur et une autre génération ne peut pas faire avancer la veille', async () => {
+  const h = fixture({ hookGeneration: generation })
+  const result = await h.poll(() => page(2, [ticket(2)], { generation: '1'.repeat(32) }))
+  assert.equal(result.hookAfter, 1)
+  assert.equal(result.hookGeneration, generation)
+  assert.equal(result.coverageGaps[0].code, 'reset')
+  assert.equal(result.inbox?.length || 0, 0)
+})
+
+test('Une réinitialisation 409 conserve la position et un avertissement après le retour de la cible', async () => {
+  const h = fixture()
+  await h.poll(() => new Response(null, { status: 409 }))
+  const result = await h.poll(() => page(1, []))
+  assert.deepEqual(h.positions, [1, 1])
+  assert.equal(result.coverageGaps[0].code, 'reset')
+  assert.equal(result.coverage.issues.status, 'active')
+})
+
+test('Une panne temporaire ou une identité refusée ne prouvent pas une perte', async () => {
+  const h = fixture()
+  const before = await h.poll(() => gone(), { project: 60 })
+  assert.equal(before.coverageGaps, undefined)
+  const failed = await h.poll(() => new Response(null, { status: 503 }))
+  assert.equal(failed.coverageGaps, undefined)
+  await h.poll(() => page(1, []))
+  assert.deepEqual(h.positions, [1, 1])
+  assert.equal(repositoryStatus(h.live()).coverageGaps, undefined)
+})
+
+test('Un ancien avertissement de visibilité reste lisible lors du passage en 1.0.28', async () => {
+  const h = fixture({ hookStatus: 'Visibilité d’anciens tickets inconnue. Vérifiez la période sur GitLab.' })
+  await h.poll(() => page(1, []))
+  const status = repositoryStatus(h.live())
+  assert.equal(status.coverageGaps[0].code, 'visibility')
+  assert.equal(status.hookStatus, 'À jour')
+})
+
+const scan = (before, n, stream) => repositoryBatch(before, {
+  events: [], state: { streams: { issue: stream } }, coverage: { issues: { status: stream.overflow || stream.undatedInitial ? 'partial' : 'active' } },
+  sources: [{ key: 'issue', status: stream.overflow || stream.undatedInitial ? 'partial' : 'active' }],
+}, rule, instant(n), instant(0))
+
+for (const [flag, code] of [['overflow', 'history'], ['undatedInitial', 'undated']]) {
+  test('Historique · ' + flag + ' reste daté après reprise et ne multiplie pas les alertes', () => {
+    const ok = scan({}, 1, {})
+    const initial = scan(ok, 2, { [flag]: true })
+    const again = scan(initial, 3, { [flag]: true })
+    const restored = scan(again, 4, {})
+    const status = repositoryStatus({ repositoryJournal: restored })
+    assert.equal(status.coverageGaps.length, 1)
+    const [gap] = status.coverageGaps
+    assert.equal(gap.code, code)
+    assert.equal(gap.source, 'issue')
+    assert.equal(gap.from, instant(1))
+    assert.ok(Date.parse(gap.to) >= Date.parse(instant(3)))
+    assert.match(gap.reason, /tickets/i)
+    assert.equal(restored.lastCompleteAt, instant(4))
+    assert.deepEqual(ok.state.streams.issue, {})
+    assert.equal(initial.coverageGaps[0].to, instant(2))
+    assert.equal(again.coverageGaps[0].to, instant(3))
+  })
+}
+
+test('Une série de lacunes reste bornée sans masquer la période des plus anciennes', () => {
+  let journal = scan({}, 1, {})
+  for (let i = 2; i < 80; i++) journal = scan(journal, i, { overflow: i % 2 === 0 })
+  const gaps = repositoryStatus({ repositoryJournal: journal }).coverageGaps
+  assert.equal(gaps.length, 12)
+  assert.equal(gaps.at(-1).code, 'grouped')
+  assert.equal(gaps.at(-1).from, instant(1))
+  assert.equal(gaps[0].from, instant(77))
+  assert.ok(Date.parse(gaps.at(-1).to) >= Date.parse(instant(56)))
+})
+
+test('Les champs non reconnus du journal ne deviennent pas du texte de diagnostic', () => {
+  const journal = { coverageGaps: [
+    { code: 'visibility', from: 'TITRE_INTERDIT', to: instant(1), source: 'relay', url: 'TITRE_INTERDIT', reason: 'TITRE_INTERDIT' },
+    { code: '__proto__', from: instant(1), to: instant(2), source: 'TITRE_INTERDIT' },
+    { code: 'history', source: 'TITRE_INTERDIT', from: instant(1), to: instant(2) },
+  ] }
+  const view = repositoryStatus({ repositoryJournal: journal })
+  assert.doesNotMatch(JSON.stringify(view), /TITRE_INTERDIT/)
+})
+
+test('Une reprise sans aucune position conservée ne valide pas la borne du 410', async () => {
+  const h = fixture()
+  const before = await h.poll(pos => pos === 1 ? gone() : page(3, []))
+  assert.equal(before.hookAfter, 1)
+  assert.equal(before.coverageGaps[0].code, 'retention')
+  assert.equal(before.coverage.issues.status, 'partial')
+})
+
+const ciRule = repositoryRule({ preset: 'ci-incidents', delivery: 'observe' })
+function ciBatch(previous, n, status = 'failed') {
+  const event = { ...target, id: 'ci-' + n, type: 'pipeline', family: 'ci', at: instant(n),
+    resourceId: String(n), workflow: 'tests', action: status, status, branch: 'main' }
+  return repositoryBatch(previous, { events: [event], coverage: { ci: { status: 'active' } } }, ciRule, instant(n))
+}
+
+function fullIncidents() {
+  const base = ciBatch({}, 1)
+  const open = Object.values(base.incidents)[0]
+  assert.equal(open.observed, true)
+  for (let i = 0; i < 1999; i++) base.incidents['autre-' + i] = { ...open }
+  return base
+}
+
+test('À capacité maximale, préférer un incident déjà fermé et conserver le retour au vert', () => {
+  const previous = fullIncidents()
+  previous.incidents['autre-199'] = { status: 'success', order: [0, 0, 0] }
+  const input = { ...target, id: 'autre-ci', type: 'pipeline', family: 'ci', at: instant(2), resourceId: '4',
+    workflow: 'second', action: 'failed', status: 'failed', branch: 'main' }
+  const next = repositoryBatch(previous, { events: [input], coverage: { ci: { status: 'active' } } }, ciRule, instant(2))
+  assert.equal(Object.keys(next.incidents).length, 2000)
+  assert.equal(next.incidents['autre-199'], undefined)
+  assert.equal(next.coverageGaps, undefined)
+  assert.equal(ciBatch(next, 3, 'success').decisions[0].action, 'recovered')
+})
+
+test('Un échec évincé parmi 2 000 incidents ouverts laisse une période à vérifier', () => {
+  const previous = fullIncidents()
+  const input = { ...target, id: 'autre-ci', type: 'pipeline', family: 'ci', at: instant(2), resourceId: '5',
+    workflow: 'second', action: 'failed', status: 'failed', branch: 'main' }
+  const next = repositoryBatch(previous, { events: [input], coverage: { ci: { status: 'active' } } }, ciRule, instant(2))
+  assert.equal(Object.keys(next.incidents).length, 2000)
+  assert.equal(next.complete, false)
+  assert.equal(next.coverage.ci.status, 'partial')
+  assert.equal(next.coverageGaps[0].code, 'incident')
+  const later = ciBatch(next, 3, 'success')
+  assert.equal(later.decisions[0].action, 'success')
+  assert.equal(repositoryStatus({ repositoryJournal: later }).coverageGaps[0].code, 'incident')
+})
+
+test('La perte des droits avant la relecture du relais empêche toute seconde requête', async () => {
+  const h = fixture()
+  let valid = true
+  const result = await h.poll(() => { valid = false; return gone() }, { connectionCurrent: () => valid })
+  assert.deepEqual(h.positions, [1])
+  assert.equal(result.hookAfter, 1)
+  assert.equal(result.inbox?.length || 0, 0)
+  assert.equal(result.accessSuspended, true)
+})

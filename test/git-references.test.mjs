@@ -161,6 +161,13 @@ for (const provider of ['github', 'gitlab']) {
     const denied = await poll()
     assert.match(denied.coverage.git.reason, /403/)
     assert.equal(batch({}, rule, ...denied.events).pending.length, 0)
+    const earlier = repositoryBatch({}, limited, rule, now)
+    assert.equal(earlier.coverageGaps, undefined, 'Le quota reporte encore la comparaison')
+    const incomplete = repositoryBatch(earlier, denied, rule, now)
+    assert.equal(incomplete.coverageGaps[0].code, 'comparison')
+    const later = repositoryBatch(incomplete, await poll(), rule, now)
+    assert.deepEqual(later.coverageGaps, incomplete.coverageGaps)
+    assert.doesNotMatch(JSON.stringify(later.coverageGaps), /secret|local/)
   })
 
   test(provider + ' · un relevé incorrect préserve les positions validées', async () => {

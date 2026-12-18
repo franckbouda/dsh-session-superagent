@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.28] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La vue d’ensemble et `watch_status` conservent les périodes à vérifier, même après un sondage réussi. Le filtre compte les suivis concernés. Dépliez le détail pour comparer les dates avec l’historique de la forge.
+- Quand le relais a purgé une partie des événements, le plugin vérifie ses bornes et tente de récupérer les événements conservés. Un changement de journal identifié bloque la reprise. Mettez à jour le relais et rechargez le plugin.
+- Le suivi de CI garde en priorité les incidents ouverts. Une comparaison de fichiers abandonnée ou la perte d’un incident ouvert laisse une trace dans le détail du suivi.
+
 ## [1.0.27] - 2026-12-18
 
 Version en préparation, non publiée.

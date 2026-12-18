@@ -967,6 +967,32 @@ test('Un suivi de dépôt en lecture seule signale les tickets désactivés uniq
   assert.doesNotMatch(mixed, /Utilisez un jeton avec accès en écriture/)
 })
 
+test('Couverture · le filtre à vérifier réunit les sources partielles et les périodes antérieures', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const item = (name, status, coverageGaps) => watcher('equipe/' + name, {
+    id: 'repo:equipe/' + name + '#s1', provider: 'gitlab', kind: 'repository',
+    repositoryRule: { preset: 'custom', delivery: 'inbox', families: ['issues'] },
+    repositoryStatus: { coverage: { issues: { status } }, coverageGaps },
+  })
+  const gap = { from: null, to: '2026-12-18T10:00:00Z', reason: 'Historique incomplet.' }
+  const watchers = [item('temoin', 'active'), item('reprise', 'active', [gap]), item('limite', 'partial')]
+  const view = rows => {
+    const queue = deskQueue({ body: { watchers: rows, credentials: {} } })
+    queue[18] = 'review'
+    const nodes = walk(render(desk, queue))
+    assert.ok(nodes.some(n => n.type === 'button' && n.props['aria-pressed'] === true && /à vérifier/.test(walk(n).map(c => c.text).join(' '))))
+    return nodes.map(n => n.text || '').join(' ')
+  }
+  const text = view(watchers)
+  assert.match(text, /suivis à vérifier/)
+  assert.match(text, /Couverture à vérifier.*suivis affichés.*2/)
+  assert.match(text, /equipe\/reprise.*Périodes à vérifier.*Début inconnu.*Historique incomplet/s)
+  assert.match(text, /equipe\/limite/)
+  assert.doesNotMatch(text, /equipe\/temoin/)
+  assert.match(view([watchers[0]]), /suivis affichés.*0/)
+})
+
 test('Couverture · montrer les sources refusées avant les réussites sans modifier la règle', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')

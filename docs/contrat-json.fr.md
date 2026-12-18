@@ -133,6 +133,17 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | `notifications` | Facultatif |
 | `lastNotifiedAt` | Facultatif |
 | `sources` | Facultatif |
+| `coverageGaps` | Facultatif |
+
+**`repositoryStatus.coverageGaps[]`**
+
+| Champ | Stabilité |
+|---|---|
+| `code` | Stable |
+| `source` | Stable |
+| `from` | Stable |
+| `to` | Stable |
+| `reason` | Stable |
 
 **`repositoryStatus.sources[]`**
 
@@ -683,6 +694,12 @@ Le [guide du partage](migration-etat.fr.md#consulter-une-veille-depuis-lautre-pr
 Pour les veilles de dépôt, `watch_status` et la route `state` peuvent fournir `repositoryStatus.sources`. Chaque entrée associe un identifiant `key`, un libellé français `label`, les familles concernées et le résultat du dernier sondage. Le champ `reason` explique le résultat. Le code HTTP est facultatif. Aucun corps d’erreur distant ni identifiant de ressource ne figure dans ces lignes.
 
 Les valeurs possibles de `status` sont `active` (lecture réussie), `partial` (lecture limitée), `forbidden` (accès refusé), `unavailable` (source inaccessible), `deferred` (quota), `pending` (vérification attendue), `idle` (aucun élément à contrôler) et `relay` (relais uniquement). Une liste absente ne prouve aucun droit. La couverture globale de chaque famille reste dans `coverage`.
+
+### Retrouver les périodes à vérifier
+
+Le champ facultatif `repositoryStatus.coverageGaps` est indépendant de la couverture du dernier sondage. Chaque entrée donne le motif `code`, la source `source`, le début `from`, la fin `to` et une explication française `reason`. Les dates ISO en UTC bornent la période de contrôle. Un début inconnu vaut `null`. Les heures correspondent aux observations locales.
+
+Les motifs sont `retention` (événements expirés), `reset` (journal changé), `visibility` (anciens tickets GitLab de visibilité inconnue), `history` (historique limité), `undated` (dates absentes), `comparison` (comparaison abandonnée), `incident` (incident de CI sorti du suivi) et `grouped` (périodes anciennes regroupées). La source vaut `relay`, une clé de collecte ou `all` pour le regroupement. La liste contient au plus douze entrées, les plus récentes en premier.
 
 ### Marquer des notifications comme lues
 

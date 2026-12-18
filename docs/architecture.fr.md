@@ -176,6 +176,12 @@ Les essais amont du 2 décembre 2026 ont distingué le fonctionnement vérifié 
 - **Risque de double envoi.** L’équipe n’a pas pu vérifier le comportement du client dans l’archive `app.asar` de 198 Mo. Il s’agit d’une hypothèse conservée pour justifier l’attente.
 - **Échantillon local.** Sur quatorze veilles examinées, la fiche détaille neuf valeurs `unchanged` et trois `etag-stale` de `deferReason` et ne rapporte aucune valeur `busy`. Elle ne précise pas les deux autres valeurs. Le délai observé sur cette machine s’expliquait principalement par la période d’interrogation et l’absence de changement.
 
+## Reprise après une lacune de collecte
+
+Le sondage du dépôt dans `lib/index.js` réutilise la connexion vérifiée et la minuterie existante. Une réponse 410 avec des bornes cohérentes autorise une seule relecture dans ce cycle. Les restrictions de visibilité restent applicables à cette page. La position et le relevé des périodes à vérifier suivent la transaction du lot. Les dates observées par source et la génération du relais restent internes. Les décisions et les reçus conservent leurs protections contre les doublons.
+
+Le panneau et `watch_status` distinguent la couverture courante des périodes antérieures. Le curseur des pages de statut tient compte de ces périodes. Aucun nouveau point d’entrée ni minuteur ne s’ajoute à l’assemblage. Déployer la nouvelle version du relais et recharger le serveur DSH de chaque profil pour appliquer le changement.
+
 ## Relais des tickets GitLab
 
 Le récepteur valide la cible puis la visibilité avant le verrou du journal. La normalisation d’un ticket visible conserve la preuve `projectVisible`. Elle ne change ni l’identifiant ni le rapprochement avec l’API. Les lignes historiques ambiguës restent comptabilisées dans la pagination du relais, puis le client les écarte après validation de la page entière. Dans `lib/index.js`, le cycle concerné signale la lacune sur les tickets sans interrompre les autres familles. Aucun changement de route ni de cadence. Rechargez le serveur de chaque profil et mettez à jour le processus autonome du relais.

@@ -275,6 +275,222 @@ test('Le relais signale une lacune de rétention sans faire avancer le lecteur',
   assert.equal((await collectRepositoryHooks({ ...client, after: 1 })).events.length, 2)
 })
 
+test('Relais · la lacune authentifiée indique la position exacte avant le premier élément conservé', async () => {
+  const { relay, client, config } = setup(github, { maxEvents: 2 })
+  for (let id = 1; id <= 4; id++) assert.equal(send(relay, githubPayload(id), 'livraison-' + id).status, 202)
+  const query = new URLSearchParams({ ...github, after: 1 })
+  assert.deepEqual(relay.get(query, 'Bearer incorrect'), { status: 401, data: {} })
+  assert.deepEqual(relay.get(new URLSearchParams({ ...github, projectId: '44', after: 1 }), 'Bearer ' + token),
+    { status: 403, data: {} })
+  const before = readFileSync(config.file, 'utf8')
+  const { generation } = JSON.parse(before)
+  assert.ok(/^[a-f0-9]{32}$/.test(generation))
+  const gap = relay.get(query, 'Bearer ' + token)
+  assert.equal(gap.status, 410)
+  assert.deepEqual(gap.data, { schemaVersion: 1, target: github, generation, requestedAfter: 1,
+    resumeAfter: 2, first: 3, last: 4, count: 2 })
+  const calls = []
+  const result = await collectRepositoryHooks({ ...client, after: 1, generation, fetchImpl: (url, init) => {
+    calls.push(url)
+    return client.fetchImpl(url, init)
+  } })
+  assert.equal(calls.length, 1)
+  assert.ok(!calls[0].includes(generation))
+  assert.equal(result.code, 'retention')
+  assert.equal(result.ok, false)
+  assert.equal(result.after, 1)
+  assert.equal(result.resumeAfter, 2)
+  assert.equal(result.generation, generation)
+  assert.ok(!result.error.includes(generation))
+  assert.deepEqual(result.events, [])
+  const page = await collectRepositoryHooks({ ...client, after: result.resumeAfter, generation: result.generation })
+  assert.equal(page.generation, generation)
+  assert.deepEqual(page.events.map(event => event.resourceId), ['3', '4'])
+  assert.equal(page.after, 4)
+  assert.equal(readFileSync(config.file, 'utf8'), before)
+})
+
+test('Relais · un 410 ancien ou incohérent ne prouve aucune position de reprise', async () => {
+  const { client } = setup()
+  const valid = { schemaVersion: 1, target: github, requestedAfter: 2, resumeAfter: 4, first: 5, last: 6, count: 2 }
+  const attempt = body => collectRepositoryHooks({ ...client, after: 2, fetchImpl: async () =>
+    typeof body === 'string' ? new Response(body, { status: 410 }) : Response.json(body, { status: 410 }) })
+  for (const change of [
+    '', 'incomplet', null, [], {}, { ...valid, schemaVersion: 2 }, { ...valid, requestedAfter: 1 },
+    { ...valid, resumeAfter: 2, first: 3, count: 4 }, { ...valid, resumeAfter: '4' },
+    { ...valid, first: 4 }, { ...valid, first: 5.5 }, { ...valid, last: 7 }, { ...valid, count: '2' },
+    { ...valid, last: 4, count: 0 }, { ...valid, last: 5005, count: 5001 },
+    { ...valid, resumeAfter: 4.5, first: 5.5, last: 6.5 },
+    { ...valid, resumeAfter: Number.MAX_SAFE_INTEGER, first: 2 ** 53, last: 2 ** 53, count: 1 },
+    { ...valid, generation: null }, { ...valid, generation: 'TEXTE_EXTERNE' },
+    { ...valid, events: [{ title: 'TEXTE_EXTERNE' }] },
+    ...[{ provider: 'gitlab' }, { host: 'autre.test' }, { repo: 'autre/app' }, { projectId: 23 }, { extra: 'inattendu' }]
+      .map(change => ({ ...valid, target: { ...github, ...change } })),
+  ]) {
+    const result = await attempt(change)
+    assert.equal(result.code, 'retention')
+    assert.equal(result.ok, false)
+    assert.equal(result.after, 2)
+    assert.deepEqual(result.events, [])
+    assert.equal(result.resumeAfter, undefined)
+    assert.equal(result.generation, undefined)
+    assert.doesNotMatch(JSON.stringify(result), /TEXTE_EXTERNE/)
+  }
+})
+
+test('Relais GitLab · la reprise explicite garde chaque position et filtre la date sur toutes les pages', async () => {
+  let time = now
+  const { relay, client } = setup(gitlab, { maxEvents: 27, now: () => time })
+  const since = new Date(now + 5000).toISOString()
+  const expected = []
+  for (let i = 1; i <= 30; i++) {
+    // Une horloge en retrait produit aussi des événements anciens au milieu d’une page.
+    time = now + (i === 12 || i === 29 ? 1 : i) * 1000
+    const title = time < Date.parse(since) ? 'ANCIEN_TITRE_' + i : 'Ticket ' + i
+    if (time >= Date.parse(since)) expected.push(title)
+    assert.equal(sendGitlab(relay, issueHook({ id: i, iid: i, title }), 'livraison-' + i).status, 202)
+  }
+  const gap = await collectRepositoryHooks({ ...client, after: 1, since })
+  assert.equal(gap.code, 'retention')
+  assert.equal(gap.after, 1)
+  assert.equal(gap.resumeAfter, 3)
+  const first = await collectRepositoryHooks({ ...client, after: gap.resumeAfter, since, generation: gap.generation })
+  assert.equal(first.hasMore, true)
+  assert.equal(first.after, 28)
+  const last = await collectRepositoryHooks({ ...client, after: first.after, since, generation: first.generation })
+  assert.equal(last.hasMore, false)
+  assert.equal(last.after, 30)
+  assert.deepEqual([...first.events, ...last.events].map(event => event.title), expected)
+  assert.doesNotMatch(JSON.stringify([gap, first, last]), /ANCIEN_TITRE/)
+})
+
+test('Relais · une date de réception invérifiable ne valide pas une reprise filtrée', async () => {
+  const { relay, client } = setup(gitlab)
+  assert.equal(sendGitlab(relay, issueHook(), 'historique').status, 202)
+  const [event] = (await collectRepositoryHooks(client)).events
+  for (const receivedAt of [undefined, 'date illisible', ['2026-03-01T10:00:00Z']]) {
+    const result = await collectRepositoryHooks({ ...client, after: 1, since: new Date(now).toISOString(),
+      fetchImpl: async () => Response.json({ schemaVersion: 1, target: gitlab,
+        events: [{ ...event, receivedAt }], after: 2, hasMore: false }) })
+    assert.equal(result.ok, false)
+    assert.equal(result.after, 1)
+    assert.doesNotMatch(JSON.stringify(result), /TITRE_MASQUÉ/)
+  }
+})
+
+test('Relais · une suite non booléenne ou une identité de journal invalide interdit la reprise', async () => {
+  const { relay, client } = setup()
+  assert.equal(send(relay).status, 202)
+  const { events, generation } = await collectRepositoryHooks(client)
+  const partial = { schemaVersion: 1, target: github, events, after: 2 }
+  for (const patch of [
+    ...[null, 0, 'false', {}, []].map(hasMore => ({ hasMore })),
+    { generation }, { generation: 'incorrecte', hasMore: false },
+  ]) {
+    const result = await collectRepositoryHooks({ ...client, after: 1,
+      fetchImpl: async () => Response.json({ ...partial, ...patch }) })
+    assert.equal(result.ok, false)
+    assert.equal(result.after, 1)
+    assert.deepEqual(result.events, [])
+    assert.equal(result.generation, undefined)
+  }
+})
+
+test('Relais · les signaux historiques non datés ne transmettent aucun texte et restent silencieux', async () => {
+  const { client } = setup()
+  const since = new Date(now).toISOString()
+  const signal = { ...github, family: 'ci', type: 'pipeline', action: 'failed', id: '1', correlationKey: 'essai1',
+    branch: 'BRANCHE_MASQUÉE', actor: 'ACTEUR_MASQUÉ', url: 'https://exemple.test/MASQUÉ' }
+  const attempt = (event, after = 0) => collectRepositoryHooks({ ...client, after, since, fetchImpl: async () =>
+    Response.json({ schemaVersion: 1, target: github, events: [event], after: after + 1 }) })
+  for (const rejected of [await attempt({ ...signal, title: 'TITRE_MASQUÉ' }), await attempt(signal, 1)]) {
+    assert.equal(rejected.ok, false)
+    assert.deepEqual(rejected.events, [])
+    assert.doesNotMatch(JSON.stringify(rejected), /MASQUÉ/)
+  }
+  const legacy = await attempt(signal)
+  assert.equal(legacy.ok, true)
+  assert.equal(legacy.after, 1)
+  assert.doesNotMatch(JSON.stringify(legacy), /ACTEUR_MASQUÉ|exemple\.test/)
+  const rule = repositoryRule({ preset: 'ci-incidents', delivery: 'inbox', branches: [signal.branch] })
+  const journal = repositoryBatch({}, { events: legacy.events, coverage: {} }, rule, since, since)
+  assert.doesNotMatch(JSON.stringify(journal), /MASQUÉ/)
+  assert.equal(journal.decisions[0].matched, true)
+  assert.equal(journal.decisions[0].delivery, 'observe')
+  assert.deepEqual(journal.pending, [])
+})
+
+test('Relais · un numéro de position épuisé ou une génération corrompue ne réécrit pas le journal', async () => {
+  const { relay, config } = setup()
+  assert.equal(send(relay).status, 202)
+  const state = JSON.parse(readFileSync(config.file, 'utf8'))
+  for (const patch of [
+    { after: Number.MAX_SAFE_INTEGER, records: [{ ...state.records[0], position: Number.MAX_SAFE_INTEGER }] },
+    { generation: 'invalide' },
+  ]) {
+    const before = JSON.stringify({ ...state, ...patch })
+    writeFileSync(config.file, before)
+    assert.equal(send(relay, githubPayload(2), 'autre').status, 503)
+    assert.equal(readFileSync(config.file, 'utf8'), before)
+  }
+})
+
+test('Relais · un journal remplacé invalide le lecteur même si son compteur a rattrapé ou dépassé le précédent', async () => {
+  const original = setup()
+  assert.equal(send(original.relay).status, 202)
+  const read = await collectRepositoryHooks(original.client)
+  const replacement = setup(github, { maxEvents: 1 })
+  for (let i = 0; i <= 3; i++) {
+    if (i) assert.equal(send(replacement.relay, githubPayload(i + 10), 'autre-' + i).status, 202)
+    // Journal vide, compteur égal, page disponible, puis lacune de rétention.
+    const result = await collectRepositoryHooks({ ...replacement.client, after: read.after, generation: read.generation })
+    assert.equal(result.code, 'reset')
+    assert.equal(result.ok, false)
+    assert.deepEqual(result.events, [])
+    assert.equal(result.after, 1)
+    assert.equal(result.resumeAfter, undefined)
+    assert.equal(result.generation, undefined)
+    assert.ok(!result.error.includes(read.generation))
+  }
+  const backwards = await collectRepositoryHooks({ ...replacement.client, after: 4 })
+  assert.equal(backwards.code, 'reset')
+  assert.equal(backwards.after, 4)
+})
+
+test('Relais · un journal historique reste intact en lecture et reçoit sa génération au prochain ajout', async () => {
+  const { relay, client, config } = setup(github, { maxEvents: 2 })
+  assert.deepEqual((await collectRepositoryHooks(client)).events, [])
+  assert.equal(existsSync(config.file), false)
+  for (let i = 1; i <= 3; i++) assert.equal(send(relay, githubPayload(i), 'id-' + i).status, 202)
+  const state = JSON.parse(readFileSync(config.file, 'utf8'))
+  delete state.generation
+  const legacy = JSON.stringify(state)
+  writeFileSync(config.file, legacy)
+  const gap = await collectRepositoryHooks(client)
+  assert.equal(gap.code, 'retention')
+  assert.equal(gap.generation, undefined)
+  assert.equal(gap.resumeAfter, 1)
+  const old = await collectRepositoryHooks({ ...client, after: 1 })
+  assert.equal(old.generation, undefined)
+  assert.equal(old.after, 3)
+  for (const after of [0, 1]) {
+    const mismatch = await collectRepositoryHooks({ ...client, after, generation: 'f'.repeat(32) })
+    assert.equal(mismatch.code, 'reset')
+    assert.equal(mismatch.resumeAfter, undefined)
+    assert.deepEqual(mismatch.events, [])
+  }
+  assert.equal(readFileSync(config.file, 'utf8'), legacy)
+  assert.equal(send(relay, githubPayload(4), 'id-4').status, 202)
+  const current = await collectRepositoryHooks({ ...client, after: old.after })
+  assert.ok(/^[a-f0-9]{32}$/.test(current.generation))
+  assert.equal(current.after, 4)
+  const restarted = createRepositoryHookRelay(config)
+  assert.equal(send(restarted, githubPayload(5), 'id-5').status, 202)
+  const latest = await collectRepositoryHooks({ ...client, after: current.after, generation: current.generation })
+  assert.equal(latest.generation, current.generation)
+  assert.equal(latest.after, 5)
+})
+
 test('Le démarrage du relais ignore l’historique avant la création et garde les pages plus récentes', async () => {
   let time = now
   const { relay, client } = setup(github, { maxEvents: 28, now: () => time })

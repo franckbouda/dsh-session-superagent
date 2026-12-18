@@ -48,6 +48,10 @@ Les nouvelles pages peuvent reprendre les familles suivantes. Les valeurs chiffr
 
 La feuille importée contient aussi les familles `dt-ticket*`, `dt-admission*`, `dt-changed-*`, `dt-prompt*` et `dt-rule*` du système officiel de tickets, de distribution et d’évaluation. La fiche initiale les recensait comme disponibles pour de futurs écrans. Leur présence dans la feuille ne suffit pas à déterminer si une vue de la version examinée les utilise.
 
+### Périodes à vérifier dans la vue d’ensemble
+
+La version 1.0.28 reprend le bouton de filtre `Stat`, le couple HTML `details` et `summary` et les lignes `KeyValues` déjà utilisés dans le panneau. Le compteur porte sur les suivis. Le détail sépare les plages historiques en heure locale du résultat courant. Le panneau ne crée aucun composant, style ou pictogramme supplémentaire. Contrôler le clic, Entrée, Espace, le focus et le retour à la ligne dans les deux thèmes, puis vérifier la restitution dans l’hôte et avec un lecteur d’écran.
+
 ### Couverture par source dans la vue d’ensemble
 
 La version 1.0.26 réutilise la zone dépliable de la veille et la liste de définitions `KeyValues` déjà employée dans les réglages. Chaque libellé est associé à son résultat dans `dt` et `dd`. Le panneau classe les sources inaccessibles en tête. Aucun nouveau composant, style ou raccourci. Contrôler le clic, Espace, Entrée, le focus et le retour à la ligne dans les deux thèmes, sur le banc puis dans les hôtes. La lecture par synthèse vocale reste à vérifier.

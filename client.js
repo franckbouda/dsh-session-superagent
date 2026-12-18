@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.27'
+    const CLIENT_VERSION = '1.0.28'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -5242,6 +5242,14 @@ window.__ModuleLoader__.load({
       const broken = byState.error
       const paused = byState.paused
       const dormant = byState.dormant
+      // Une veille active peut avoir une couverture partielle ou des
+      // périodes à contrôler. Ce filtre est indépendant de l’état du moteur.
+      const needsReview = w => {
+        const status = w.repositoryStatus
+        return Boolean(w.kind === 'repository' && status && (status.coverageGaps?.length ||
+          Object.values(status.coverage || {}).some(row => row?.status !== 'active')))
+      }
+      const reviewCount = watchers.filter(needsReview).length
       const countPausable = (list) => list.filter((w) => w.enabled).length
 
       const DEFER_CALM = new Set(['active-hours', 'ratelimit', 'quota', 'unchanged', 'observe',
@@ -5292,6 +5300,14 @@ window.__ModuleLoader__.load({
         const rule = w.repositoryRule
         const status = w.repositoryStatus || {}
         const coverage = status.coverage || {}
+        const gaps = status.coverageGaps || []
+        const period = gap => {
+          const day = value => panelDateText(value, { dateStyle: 'short' })
+          const local = (value, sameDay = false) => panelDateText(value,
+            sameDay ? { timeStyle: 'medium' } : { dateStyle: 'short', timeStyle: 'medium' })?.replace(' ', ' ') || value
+          const sameDay = gap.from && day(gap.from) === day(gap.to)
+          return [gap.from ? local(gap.from) : 'Début inconnu', local(gap.to, sameDay)].join(' → ')
+        }
         const stateNames = { active: 'Actif', partial: 'Partiel', forbidden: 'Autorisation requise', unsupported: 'Indisponible', pending: 'En attente' }
         const scope = rule.preset === 'ci-incidents' ? 'Échecs et retours au vert' : repositoryScope(rule)
         const limited = rule.families.filter(f => coverage[f]?.status !== 'active')
@@ -5307,7 +5323,12 @@ window.__ModuleLoader__.load({
           status.pending ? h('div', null, 'Changements en attente de livraison · ' + status.pending) : null,
           latest ? h('div', null, latest) : null,
           h('details', null,
-            h('summary', null, !Object.keys(coverage).length ? 'Couverture à vérifier' : limited.length ? 'Couverture partielle · voir les limites' : 'Couverture et décisions'),
+            h('summary', null, gaps.length ? 'Périodes à vérifier · voir le détail'
+              : !Object.keys(coverage).length ? 'Couverture à vérifier' : limited.length ? 'Couverture partielle · voir les limites' : 'Couverture et décisions'),
+            gaps.length ? h('div', null,
+              h('div', null, 'Comparez ces périodes avec l’historique de la forge. Heures locales.'),
+              h(KeyValues, { rows: gaps.map(gap => [period(gap), gap.reason]) }),
+              h('strong', null, 'Dernière vérification')) : null,
             status.requests ? h('div', null, 'Requêtes de collecte · ' + status.requests) : null,
             status.lastReceivedAt ? h('div', null, 'Dernier changement · ' + ageText(status.lastReceivedAt)) : null,
             status.lastNotifiedAt ? h('div', null, 'Dernière alerte du panneau · ' + ageText(status.lastNotifiedAt)) : null,
@@ -5574,6 +5595,7 @@ window.__ModuleLoader__.load({
         if (stateFilter === 'active') return state === 'active'
         if (stateFilter === 'paused') return state === 'paused'
         if (stateFilter === 'error') return state === 'error'
+        if (stateFilter === 'review') return needsReview(watcher)
         if (stateFilter === 'dormant') return state === 'dormant'
         return true
       }
@@ -5591,7 +5613,7 @@ window.__ModuleLoader__.load({
       const filterSummary = (() => {
           const chips = []
           if (badgeFilter) chips.push({ label: badgeFilter, clear: () => setBadgeFilter(null) })
-          if (stateFilter) chips.push({ label: STATE_TEXT()[stateFilter], clear: () => setStateFilter(null) })
+          if (stateFilter) chips.push({ label: stateFilter === 'review' ? 'Couverture à vérifier' : STATE_TEXT()[stateFilter], clear: () => setStateFilter(null) })
           if (needle) chips.push({ label: 'Recherche : « ' + needle + ' »', clear: () => setSearch('') })
           if (problemsOnly) chips.push({ label: 'Avec incident', clear: () => setProblemsOnly(false) })
           if (deferFilter) chips.push({ label: 'Motif de suspension : « ' + (DEFER_LABELS[deferFilter] || deferFilter) + ' »', clear: () => setReasonFilter(null) })
@@ -5813,6 +5835,10 @@ window.__ModuleLoader__.load({
             key: 'err', value: broken, unit: 'en erreur',
             active: stateFilter === 'error', onClick: () => setStateFilter(stateFilter === 'error' ? null : 'error'),
           }),
+          reviewCount || stateFilter === 'review' ? h(Stat, {
+            key: 'review', value: reviewCount, unit: reviewCount > 1 ? 'suivis à vérifier' : 'suivi à vérifier',
+            active: stateFilter === 'review', onClick: () => setStateFilter(stateFilter === 'review' ? null : 'review'),
+          }) : null,
           dormant > 0 ? h(Stat, {
             key: 'dormant', value: dormant, unit: 'hors plage active',
             active: stateFilter === 'dormant', onClick: () => setStateFilter(stateFilter === 'dormant' ? null : 'dormant'),

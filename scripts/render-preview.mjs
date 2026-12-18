@@ -455,6 +455,21 @@ const modularHooks = ({ detail = false, confirm = false, snap = snapshot, tab = 
   return hooks
 }
 const scenarios = [
+  { name: 'Périodes à vérifier', hooks: deskHooks({ snap: { loading: false, error: null, body: baseBody({
+    sessionTitle: 'Suivi du projet', watchers: [baseWatcher({
+      id: 'repo:equipe/projet#s1', repo: 'equipe/projet', kind: 'repository', provider: 'gitlab', title: 'Suivi du projet',
+      repositoryRule: { preset: 'custom', delivery: 'inbox', families: ['issues'], branches: [] },
+      repositoryStatus: { requests: 2, coverage: { issues: { status: 'active' } }, hookStatus: 'À jour',
+        lastCompleteAt: iso(12000),
+        sources: [{ key: 'issue', label: 'Tickets', families: ['issues'], status: 'active', reason: 'Lecture réussie.' }],
+        coverageGaps: [
+          { code: 'visibility', source: 'relay', from: '2026-12-17T15:10:00Z', to: '2026-12-17T15:18:00Z',
+            reason: 'La visibilité de certains tickets GitLab est inconnue.' },
+          { code: 'retention', source: 'relay', from: '2026-12-16T18:09:00Z', to: '2026-12-17T08:03:00Z',
+            reason: 'La rétention du relais ne couvre pas toute la période.' },
+        ] },
+    })],
+  }) } }) },
   { name: 'Couverture par source', hooks: deskHooks({ snap: { loading: false, error: null, body: baseBody({
     sessionTitle: 'Suivi du projet', watchers: [baseWatcher({
       id: 'repo:equipe/projet#s1', repo: 'equipe/projet', kind: 'repository', provider: 'github', title: 'Suivi du projet',
