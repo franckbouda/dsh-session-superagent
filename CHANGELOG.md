@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.17] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Une règle limitée aux paquets GitHub vérifie le dépôt avant de consulter le relais. Deux versions publiées au même instant sont distinguées. Une copie de la même publication ne déclenche pas une seconde notification.
+- Le registre GitLab est lu en commençant par les paquets récents, y compris les paquets sans version. Le journal et les notifications précisent le numéro de version ou, à défaut, un identifiant.
+- Le relais donne un titre français aux événements du wiki, aux protections de branche et aux changements de membres. Mettre à jour le relais et recharger le serveur DSH pour activer le nouveau traitement.
+
 ## [1.0.16] - 2026-12-18
 
 Version en préparation, non publiée.
