@@ -85,7 +85,7 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
     actor: 'membre', receivedAt: timestamp, row: { ...ticket, id: 10, number: 10, iid: 10, confidential: false, title: 'Titre du relais' } })
   let current
   async function poll({ initial = false, lower = false, projectQuota = false, issueQuota = false,
-    issueStatus = 200, alertStatus = 200, pullStatus = 200, pullQuota = false, relay = false } = {}) {
+    issueStatus = 200, alertStatus = 200, pullStatus = 200, pullQuota = false, relay = false, readList, collect } = {}) {
     if (relay === 'historique') delete event.projectVisible
     const permissions = gl ? { project_access: { access_level: lower ? 10 : 40 } }
       : { pull: true, push: !lower, admin: !lower }
@@ -94,6 +94,7 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
     const paths = []
     current = __test.readState().watchers[id]
     await __test.pollRepository({ agents: { get: () => agent } }, current, 60000, brand, {
+      collect,
       ...(relay && {
         relay: { token: 'fictif', endpoint: 'https://relais.example.org' },
         fetchImpl: typeof relay === 'function' ? relay : async url => Response.json({ schemaVersion: 1, target, after: 1,
@@ -104,6 +105,10 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
         paths.push(path)
         if (path === root) return { status: 200, data: project, headers: projectQuota ? quota : {} }
         const key = path.slice(root.length + 1).split('?')[0]
+        if (readList && (key === 'issues' || key === (gl ? 'merge_requests' : 'pulls'))) {
+          const page = Number(new URLSearchParams(path.split('?')[1]).get('page'))
+          return readList(key === 'issues' ? 'issue' : 'pull', page, key === 'issues' ? ticket : pull)
+        }
         if (key === 'issues') return { status: issueStatus, headers: issueQuota ? quota : {}, data: initial ? [] : [ticket] }
         if (key === (gl ? 'merge_requests' : 'pulls')) {
           return { status: pullStatus, headers: pullQuota ? quota : {}, data: initial ? [] : [pull] }
@@ -528,3 +533,168 @@ test('Relais · un type absent ou inconnu laisse les lectures directes se poursu
   }
   assert.deepEqual(hooks(await h.poll({ relay: stream.read })), ['relais-1', 'relais-2'])
 })
+
+for (const provider of ['github', 'gitlab']) {
+  for (const source of ['issue', 'pull']) {
+    const label = source === 'issue' ? 'tickets' : 'demandes de fusion'
+    test(provider + ' · ' + label + ' · masquage après refus de la première page jusqu’à relecture complète', async () => {
+      const h = await fixture(provider, 'inbox', true)
+      const pages = []
+      const read = reply => h.poll({ readList(key, page, row) {
+        if (key !== source) return { status: 200, data: [row] }
+        pages.push(page)
+        return page === 1 ? reply(row) : { status: 200, data: [] }
+      } })
+      const limited = row => ({ status: 200, data: [row], headers: { ...quota, 'x-next-page': '2' } })
+      const begun = await read(limited)
+      assert.equal(begun.state.streams[source].page, 2)
+      const ids = begun.inbox.map(r => r.notificationId)
+      for (const status of [403, 403, 401, 404, 410]) {
+        pages.length = 0
+        const denied = await read(() => ({ status }))
+        assert.deepEqual(pages, [1])
+        assert.equal(denied.state.refusals[source].list, status)
+        assert.deepEqual(denied.inbox.map(r => r.notificationId), ids)
+        await verifyViews(['settings', source === 'issue' ? h.pullType : 'issue', h.restricted])
+      }
+      pages.length = 0
+      for (let i = 0; i < 2; i++) {
+        const recovering = await read(limited)
+        assert.equal(recovering.state.refusals[source].list, 410)
+        assert.equal(recovering.state.streams[source].page, 2)
+      }
+      const restored = await read(limited)
+      assert.deepEqual(pages, [1, 1, 2])
+      assert.ok(!restored.state.refusals?.[source])
+      assert.deepEqual(restored.inbox.map(r => r.notificationId), ids)
+      await verifyViews(h.all)
+    })
+  }
+}
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' · après refus, la date du relevé précédent et une dernière page répétée ne prouvent pas le retour des droits', async () => {
+    const row = n => ({ id: n, number: n, iid: n, title, updated_at: new Date(Date.UTC(2026, 0, n)).toISOString() })
+    const more = { 'x-next-page': '2' }
+    let state
+    async function read(first, last, expected, pages) {
+      const reads = []
+      const result = await collectRepositoryEvents({
+        provider, repo, families: ['issues'], state,
+        request: async path => {
+          if (!path.includes('/issues?')) return { status: 200, data: { id: 12 } }
+          const page = Number(new URLSearchParams(path.split('?')[1]).get('page'))
+          reads.push(page)
+          return page === 1 ? { status: 200, data: first.map(row), headers: last ? more : {} } : last
+        },
+      })
+      state = result.state
+      assert.deepEqual(reads, pages)
+      assert.equal(repositoryAccess(result).allowed({ family: 'issues', type: 'issue' }), expected)
+      assert.equal(state.refusals?.issue?.list, expected ? undefined : 403)
+    }
+    await read([4], null, true, [1])
+    await read([7, 5], { status: 403 }, false, [1, 2])
+    // Une ancienne installation ou un lot abandonné peut avoir gardé la suite.
+    Object.assign(state.streams.issue, { page: 2, advance: true })
+    delete state.streams.issue.rechecking
+    await read([7, 3], { status: 403 }, false, [1, 2])
+    await read([7, 3], { status: 200, data: [row(7), row(3)] }, false, [1, 2])
+    await read([7, 3], { status: 200, data: [row(2)] }, true, [1, 2])
+  })
+}
+
+for (const provider of ['github', 'gitlab']) {
+  for (const mode of ['lecture concurrente', 'lot rejeté']) {
+    test(provider + ' · refus répété pendant une reprise avec ' + mode, async () => {
+      const h = await fixture(provider)
+      await h.poll({ issueStatus: 403 })
+      const limited = () => h.poll({ readList: (_, page, row) =>
+        ({ status: 200, data: [row], headers: { ...quota, 'x-next-page': '2' } }) })
+      await limited()
+      const before = await limited()
+      assert.equal(before.state.streams.issue.advance, true)
+      const pages = []
+      const denied = await h.poll({
+        readList(_, page) {
+          pages.push(page)
+          return { status: 403 }
+        },
+        async collect(options) {
+          const result = await collectRepositoryEvents(options)
+          if (mode === 'lot rejeté') result.events.push({ type: 'issue', family: 'issues' })
+          else {
+            const saved = __test.writeState({}, { ackWatcher: { id: h.current().id, settle(w) {
+              const journal = w.repositoryJournal
+              const inbox = journal.inbox.filter(row => row.type !== 'settings')
+              return { ...w, repositoryJournal: { ...journal, inbox, revision: journal.revision + 1 } }
+            } } })
+            assert.equal(saved.writeError, undefined)
+          }
+          return result
+        },
+      })
+      assert.deepEqual(pages, [2])
+      assert.equal(denied.state.refusals.issue.list, 403)
+      if (mode === 'lot rejeté') assert.ok(h.current().lastError)
+      const next = await h.poll({ readList(_, page) {
+        pages.push(page)
+        return page === 1 ? { status: 403 } : { status: 200, data: [] }
+      } })
+      assert.deepEqual(pages, [2, 1])
+      assert.equal(next.state.refusals.issue.list, 403)
+      const kept = mode === 'lot rejeté' ? h.all : h.all.filter(type => type !== 'settings')
+      assert.deepEqual(types(next.inbox), kept.sort())
+      assert.deepEqual(types((await h.poll()).inbox), kept)
+    })
+  }
+}
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' · page suivante obligatoire malgré un attribut placé avant la relation, refus des cycles et des totaux contradictoires', async () => {
+    let state
+    const ok = (id, headers = {}) => ({ status: 200, data: [{ id, number: id, iid: id, title }], headers })
+    const next = ok(1, { link: '<https://ailleurs.invalid/>; type="text/html"; rel="next"' })
+    const denied = { status: 403 }
+    async function read(steps, expected, allowed = false) {
+      const reads = []
+      const result = await collectRepositoryEvents({
+        provider, repo, families: ['issues'], state,
+        request: async path => {
+          if (!path.includes('/issues?')) return { status: 200, data: { id: 12 } }
+          const page = Number(new URLSearchParams(path.split('?')[1]).get('page'))
+          reads.push(page)
+          return steps[page - 1] || denied
+        },
+      })
+      state = result.state
+      assert.deepEqual(reads, expected)
+      assert.equal(repositoryAccess(result).allowed({ family: 'issues', type: 'issue' }), allowed)
+    }
+    await read([ok(1)], [1], true)
+    await read([denied], [1])
+    await read([next, denied], [1, 2])
+    await read([ok(1, { link: '<https://ailleurs.invalid/>; title="Suite, liste"; rel="alternate next"' }), denied], [1, 2])
+    await read([next, ok(2, { 'x-next-page': '3' }), ok(1)], [1, 2, 3])
+    await read([ok(1, { 'x-total-pages': '2', 'x-total': '2', 'x-next-page': '' })], [1])
+    await read([ok(1, { 'x-total-pages': '3', 'x-next-page': '2' }), ok(2, { 'x-next-page': '' })], [1, 2])
+    await read([next, ok(2, { 'x-next-page': '3' }), ok(3)], [1, 2, 3], true)
+  })
+
+  test(provider + ' · un changement de rôle invalide une reprise en attente sous quota', async () => {
+    const h = await fixture(provider)
+    await h.poll({ issueStatus: 403 })
+    const limited = () => h.poll({ readList: (_, page, row) =>
+      ({ status: 200, data: [row], headers: { ...quota, 'x-next-page': '2' } }) })
+    await limited()
+    assert.equal((await limited()).state.streams.issue.advance, true)
+    const pages = []
+    const denied = await h.poll({ lower: true, readList(_, page) {
+      pages.push(page)
+      return page === 1 ? { status: 403 } : { status: 200, data: [] }
+    } })
+    assert.deepEqual(pages, [1])
+    assert.equal(denied.state.refusals.issue.list, 403)
+    assert.ok(!(await h.poll({ lower: true })).state.refusals?.issue)
+  })
+}

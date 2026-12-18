@@ -262,3 +262,31 @@ test('Une lecture retardée garde le lien et indique que la branche a avancé', 
   assert.equal(result.events[0].title, 'Ancienne révision aaaaaaaa · Validation')
   assert.equal(result.events[0].url, 'https://github.com/demo/app/commit/' + sha)
 })
+
+for (const [source, path] of [['checkRun', checks], ['commitStatus', statuses]]) {
+  test('GitHub · seule la relecture du même commit depuis le début lève le refus de ' + source, async () => {
+    const h = fixture()
+    await h.poll()
+    const pages = []
+    const reply = (rows, headers) => ({ status: 200, data: source === 'checkRun' ? { check_runs: rows } : rows, headers })
+    const more = () => reply([source === 'checkRun' ? run(7) : status(7)], { 'x-next-page': '2', 'retry-after': '5' })
+    let headReply = more
+    h.data[path] = page => {
+      pages.push(page)
+      return page === 1 ? headReply() : reply([])
+    }
+    await h.poll()
+    headReply = () => ({ status: 403 })
+    for (let i = 0; i < 2; i++) {
+      const r = await h.poll()
+      assert.equal(pages.at(-1), 1)
+      assert.deepEqual(Object.values(r.state.refusals[source]), [403])
+    }
+    headReply = more
+    for (let i = 0; i < 2; i++) assert.ok((await h.poll()).state.refusals[source])
+    const completed = await h.poll()
+    assert.deepEqual(pages, [1, 1, 1, 1, 1, 2])
+    assert.ok(!completed.state.refusals?.[source])
+    assert.deepEqual(completed.events, [])
+  })
+}

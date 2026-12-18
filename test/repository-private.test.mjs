@@ -171,7 +171,9 @@ for (const [type, route, prefix, key, open] of [
   test(type + ' · reprise par curseur limité au projet, sans réutiliser l’adresse reçue', async () => {
     const poll = scenario([type])
     const pages = { [route]: q => q.has(key) ? [item(type, 3, 1, open)] :
-      { status: 200, data: [item(type, 4, 2, open)], headers: { link: link(prefix, 'page-2') } } }
+      { status: 200, data: [item(type, 4, 2, open)], headers: {
+        link: link(prefix, 'page-2').replace('; rel=', '; title="Suite, liste"; rel='),
+      } } }
     let final
     for (let n = 0; n < 4; n++) {
       final = await poll(pages, { maxRequests: 2 })
@@ -185,7 +187,8 @@ for (const [type, route, prefix, key, open] of [
   })
   test(type + ' · un lien étranger ou un curseur ambigu ne quitte pas le projet', async () => {
     for (const routeLink of [link('https://interne.test/', 'abc'), link(prefix.replace('/7/', '/8/'), 'abc'),
-      link(prefix, 'abc&' + key + '=abc')]) {
+      link(prefix, 'abc&' + key + '=abc'), link(prefix, 'abc') + ', ' + link(prefix, 'autre'),
+      link('https://interne.test/', 'abc').replace('; rel=', '; type="text/html"; rel=')]) {
       const poll = scenario([type])
       const result = await poll({ [route]: { status: 200, data: [item(type, 2, 1, open)], headers: { link: routeLink } } })
       assert.equal(result.calls.length, 2)

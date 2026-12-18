@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.56] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Après un refus d’accès, le panneau et les outils gardent les notifications et les décisions masquées jusqu’à la relecture complète de la liste concernée. Une page isolée, répétée ou contenant des éléments anciens ne suffit plus à rétablir les droits.
+- Un nouveau refus interrompt la reprise même si le serveur renvoie le même code pendant un acquittement ou si le lot est rejeté. La file et les acquittements déjà enregistrés sont conservés.
+
 ## [1.0.55] - 2026-12-18
 
 Version en préparation, non publiée.
