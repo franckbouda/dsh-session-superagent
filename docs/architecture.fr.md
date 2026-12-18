@@ -198,6 +198,12 @@ Dans `lib/repository-probes.js`, les suivis éligibles d’une même cible, avec
 
 Une réponse positive n’acquitte rien. Le serveur vérifie de nouveau le plan, la connexion, la règle, le compte, les droits, la position et les paramètres de livraison, puis emprunte le même chemin que le minuteur ordinaire. Chaque lecture ainsi anticipée peut solliciter les API des forges, avec le même budget par collecte. Une échéance ordinaire qui survient durant cette lecture est rattrapée à sa fin, sauf si un délai de reprise s’applique. Un lot bloqué par les droits ou une page suivante sans progression du curseur désarme l’accélération. La réservation de session et la remise au panneau contrôlent les paramètres de livraison sous verrou.
 
+### Première lecture des réponses et des tâches de CI
+
+Pour les tickets et demandes de fusion, `noteStart` conserve la tête datée de la première liste GitHub triée ou le début du relevé de détail GitLab. Une reprise en première page peut déplacer `scanHead` sans effacer cette référence. Sur GitLab elle suit le parent dans la file et le dernier contrôle de ses notes. La vérification des absences reste indépendante de cette date.
+
+Pour une tâche, le collecteur calcule la révision avant de corriger la date avec `started_at`, `completed_at` ou `finished_at`. Une empreinte connue reste donc valable et sa position chronologique peut avancer sans alerte. Si la fenêtre était déjà réduite lors du changement de version, `legacyJobFloor` conserve le seuil précédent et `jobClockFrom` la première lecture avec la nouvelle horloge. Une fin postérieure peut réintégrer la fenêtre même si la création en est sortie.
+
 ## Reprise après une lacune de collecte
 
 Le sondage du dépôt dans `lib/index.js` réutilise la connexion vérifiée et la minuterie existante. Une réponse 410 avec des bornes cohérentes autorise une seule relecture dans ce cycle. Les restrictions de visibilité restent applicables à cette page. La position et le relevé des périodes à vérifier suivent la transaction du lot. Les dates observées par source et la génération du relais restent internes. Les décisions et les reçus conservent leurs protections contre les doublons.

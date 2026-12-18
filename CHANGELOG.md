@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.36] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La reprise d’une première lecture interrompue conserve les nouvelles réponses et les modifications réparties sur plusieurs pages. Le déplacement d’un ancien commentaire après une suppression ne déclenche plus de fausse création lorsque sa date permet de le reconnaître.
+- Sur GitLab, lorsqu’une réponse fait remonter un ancien ticket ou une demande de fusion pendant le premier inventaire, le suivi distingue les nouvelles notes de l’historique.
+- Le suivi des tâches de CI tient compte de leur démarrage et de leur fin. Il repère ainsi un échec récent sur GitHub même si la tâche a été créée avant les 2 000 dernières tâches conservées.
+
 ## [1.0.35] - 2026-12-18
 
 Version en préparation, non publiée.

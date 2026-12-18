@@ -165,6 +165,8 @@ Une arrivée de tickets sur plusieurs pages peut coïncider avec une suppression
 
 Un refus temporaire pour quota reporte la lecture automatique. Le délai minimal indiqué par la forge et le temps restant avant son expiration ne fixent pas la prochaine vérification. La date estimée tient aussi compte de l’intervalle du suivi. Ainsi, avec un suivi toutes les heures, la fin d’un délai de cinq secondes ne déclenche pas un sondage supplémentaire. **Vérifier maintenant** permet de demander une lecture sans attendre le passage programmé. La forge peut alors imposer un nouveau délai. Les notifications sensibles restent masquées tant que la lecture correspondante n’a pas abouti. Un refus sans indication de quota conserve son diagnostic d’accès.
 
+Pendant le premier inventaire des commentaires de tickets et de demandes de fusion, une panne peut imposer de relire la première page. Le suivi conserve sa référence de départ pour reconnaître aussi les nouvelles réponses et les éditions qui ont déjà glissé en deuxième page. Sur GitHub, cette comparaison suppose des dates de mise à jour ordonnées. Elle ne s’applique pas aux commentaires de commit, triés par création. Une date manquante ou deux versions indiscernables dans la même seconde peuvent empêcher de reconstituer la chronologie.
+
 Pour les tâches et les revues, une longue file avance en alternant les changements récents et les lectures les plus anciennes. Une liste inchangée déjà examinée attend le tour suivant. Le collecteur garde une place parmi les 500 listes pour les nouveautés et conserve jusqu’à 2 000 repères en attente. Un historique qui dépasse les limites reste signalé. Le nombre de listes en attente indique le travail restant, sans permettre de déduire le nombre de notifications manquées.
 
 ### Branches et tags
@@ -366,6 +368,8 @@ La couverture indique **partiel**. Une branche peut avancer entre deux passages 
 ### Approbations et pipelines
 
 Dans une MR GitLab, la veille rapproche les listes d’approbation successives et les [notifications individuelles](https://docs.gitlab.com/user/project/integrations/webhook_events/) grâce au projet, au numéro de MR et au nom de compte. Les filtres acceptent les deux libellés de chaque action, `approved` et `approval` pour un ajout, `withdrawn` et `unapproval` pour un retrait. Un retrait automatique sans auteur identifiable reste distinct. Une approbation retirée entre deux sondages peut passer inaperçue sans relais.
+
+L’heure d’une tâche tient compte de son démarrage et de sa fin quand la forge les fournit. Si une ancienne tâche vient d’échouer, sa date de création ne suffit donc plus à l’écarter de la fenêtre des 2 000 tâches. À la mise à niveau, une tâche déjà sortie de l’ancien historique et terminée avant la reprise ne provoque pas de nouvelle alerte.
 
 Sur GitHub, après la première lecture, si la liste des exécutions passe de la tentative 1 à la tentative 3, le plugin demande aussi le résultat de la tentative 2. Il vérifie le dernier résultat de la tentative 1 si elle était encore en cours. La lecture reste partielle si le résultat intermédiaire est inaccessible ou incohérent. Le lien vers une tâche en échec peut provenir d’un sondage antérieur, dans la limite des 2 000 tâches conservées. Il doit correspondre au pipeline et à la tentative.
 
