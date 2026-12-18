@@ -179,10 +179,15 @@ for (const provider of ['github', 'gitlab']) {
   test(provider + ' · un envoi enrichi par le relais complète les chemins sans double notification', () => {
     const config = repositoryRule({ families: ['git'], paths: ['src/*'], excludeActors: ['robot'], delivery: 'notify' })
     const payload = { ref: 'refs/heads/main', head: 'abc' }
-    const row = { id: '123', type: 'PushEvent', payload, created_at: instant(1) }
+    const row = { id: '123', type: 'PushEvent', payload, actor: { login: 'alice' }, created_at: instant(1) }
     const enriched = normalizeRepositoryHook({ target, row, key: 'event', delivery: 'a', receivedAt: instant(2), paths: ['src/test.js'] })
     const partial = { ...enriched, source: 'event', id: 'api', paths: undefined }
     const add = (journal, events, r = config) => JSON.parse(JSON.stringify(repositoryBatch(journal, { events, coverage: {} }, r, instant(2))))
+    // Les chemins et le compte peuvent venir de deux sources différentes.
+    const anonymous = { ...enriched, actor: '' }
+    assert.deepEqual(add({}, [anonymous, { ...partial, actor: '' }]).pending, [])
+    assert.equal(add(add({}, [anonymous]), [partial]).pending.length, 1)
+    assert.equal(add(add({}, [partial]), [anonymous]).pending.length, 1)
     for (const [first, second] of [[partial, enriched], [enriched, partial]]) {
       const before = add({}, [first])
       assert.equal(before.pending.length, first === partial ? 0 : 1)

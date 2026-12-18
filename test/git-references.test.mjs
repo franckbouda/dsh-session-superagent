@@ -37,7 +37,8 @@ function fixture(provider) {
     const page = Number(url.searchParams.get('page'))
     if (env.fail && page === 2) return { status: 503 }
     const rows = env[url.pathname.split('/').pop()].slice(100 * (page - 1), 100 * page)
-    return { status: 200, data: rows.map(([name, sha]) => gl ? { name, commit: { id: sha } } : ref(name, sha)) }
+    const headers = env.headers?.(url.pathname, page)
+    return { status: 200, headers, data: rows.map(([name, sha]) => gl ? { name, commit: { id: sha } } : ref(name, sha)) }
   }
   let state = {}
   env.poll = async (options = {}) => {
@@ -275,3 +276,95 @@ test('Un relevé volumineux avance par lots sans abandonner les changements suiv
   assert.throws(() => referencePage(stream, 'tag', Array.from({ length: 10001 }, (_, i) => ref('r' + i)), 1, false, { state: {}, now }), /Limite/)
   assert.equal(stream.heads.length, 305)
 })
+
+for (const [type, list, nom] of [['branch', 'branches', 'branche'], ['tag', 'tags', 'tag']]) {
+  test('GitLab · aucun changement de ' + nom + ' sur une liste tronquée ou incohérente', async () => {
+    const h = fixture('gitlab')
+    const original = [['main', a], ['stable', b]]
+    h[list] = original
+    await h.poll()
+    for (const total of ['2', '0', '-1', 'inconnu']) {
+      h[list] = [['main', b]]
+      h.headers = path => path.endsWith('/' + list)
+        ? { 'x-page': '1', 'x-total-pages': '1', 'x-total': total, 'x-next-page': '' } : {}
+      const broken = await h.poll()
+      assert.deepEqual(broken.events, [])
+      assert.deepEqual(broken.state.streams[type].heads, original)
+      assert.equal(broken.coverage.git.status, 'partial')
+      assert.match(broken.coverage.git.reason, /invalide/)
+    }
+    h[list] = original
+    h.headers = undefined
+    assert.deepEqual((await h.poll()).events, [])
+    h[list] = []
+    h.headers = () => ({ 'x-total': '0', 'x-total-pages': '0', 'x-next-page': '' })
+    assert.deepEqual((await h.poll()).events.map(e => [e.action, e.title]), [['deleted', 'main'], ['deleted', 'stable']])
+  })
+
+  test('GitLab · les totaux de ' + nom + ' restent cohérents à travers une reprise en page 2', async () => {
+    const h = fixture('gitlab')
+    const original = Array.from({ length: 102 }, (_, i) => ['ref-' + i, a])
+    h[list] = original
+    await h.poll()
+    h[list] = [...original.slice(0, 100), ['modification', b]]
+    for (const [first, second] of [
+      [{ 'x-total': '102' }, { 'x-total': '101' }],
+      [{ 'x-total': '102' }, {}],
+      [{ 'x-total-pages': '3' }, { 'x-total-pages': '2' }],
+      [{ 'x-total-pages': '3' }, {}],
+    ]) {
+      h.headers = (path, page) => path.endsWith('/' + list)
+        ? { 'x-next-page': page === 1 ? '2' : '', ...(page === 1 ? first : second) } : {}
+      h.fail = true
+      const failed = await h.poll()
+      assert.equal(failed.state.streams[type].page, 2)
+      h.fail = false
+      const retry = await h.poll()
+      assert.deepEqual(retry.events, [])
+      assert.match(retry.coverage.git.reason, /invalide/)
+      const stream = retry.state.streams[type]
+      assert.deepEqual(stream.heads, original)
+      assert.equal(stream.page, 1)
+      assert.equal(stream.staged, undefined)
+      assert.equal(stream.total, undefined)
+      assert.equal(stream.totalPages, undefined)
+    }
+    h.headers = (path, page) => path.endsWith('/' + list) && page === 1
+      ? { 'x-total': '101', 'x-total-pages': '2' } : {}
+    assert.deepEqual((await h.poll()).events.map(e => e.title), ['modification'])
+    assert.deepEqual((await h.poll()).events.map(e => e.title), ['ref-100', 'ref-101'])
+  })
+
+  for (const provider of ['github', 'gitlab']) {
+    test(provider + ' · exclusions sur un envoi de ' + nom + ' sans auteur dans le journal', async () => {
+      const h = fixture(provider)
+      await h.poll()
+      h.events = [{ id: 22, created_at: now, ...(provider === 'gitlab'
+        ? { push_data: { action: 'pushed', ref: 'main', ref_type: type, commit_to: b } }
+        : { type: 'PushEvent', payload: { ref: 'refs/' + (type === 'tag' ? 'tags' : 'heads') + '/main', head: b } }) }]
+      const { events } = await h.poll()
+      assert.equal(events.length, 1)
+      const [event] = events
+      assert.equal(event.type, type)
+      assert.equal(event.source, 'event')
+      assert.equal(batch({}, config(), event).pending.length, 1)
+      for (const [options, actor, bot, expected] of [
+        [{ excludeActors: ['alice'] }, 'alice', false, 0],
+        [{ excludeActors: ['alice'] }, 'bob', false, 1],
+        [{ bots: false }, 'robot', true, 0],
+        [{ bots: false, trustedBots: ['robot'] }, 'robot', true, 1],
+      ]) {
+        const rule = config(options)
+        const relay = { ...event, id: 'relais', source: 'webhook', actor, bot }
+        const waiting = batch({}, rule, event)
+        assert.equal(waiting.pending.length, 0)
+        assert.match(waiting.decisions[0].reason, /Auteur/)
+        for (const result of [batch(waiting, rule, relay), batch(batch({}, rule, relay), rule, event)]) {
+          assert.equal(result.pending.length, expected)
+          assert.equal(result.decisions.length, 1)
+          assert.equal(result.duplicates, 1)
+        }
+      }
+    })
+  }
+}

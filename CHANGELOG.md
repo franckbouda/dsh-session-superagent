@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.55] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Une liste GitLab qui contredit le nombre de branches, de tags ou de pages annoncé ne provoque plus de fausse suppression. Le suivi reprend au début de la liste.
+- Les exclusions de comptes et de robots s’appliquent aussi aux envois Git sans auteur identifié dans le journal d’activité ou le relais. Une autre source peut compléter le changement sans doubler la notification.
+
 ## [1.0.54] - 2026-12-18
 
 Version en préparation, non publiée.
