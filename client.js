@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.9'
+    const CLIENT_VERSION = '1.0.10'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -4684,6 +4684,9 @@ window.__ModuleLoader__.load({
       const modular = body.modular && typeof body.modular === 'object' ? body.modular : null
       const hasExternalModularActions = Boolean(props.modularActions || typeof props.onModularAction === 'function')
       const scopedWriteSessionId = scope === 'session' ? sessionId : null
+      const scopedRead = path => scopedWriteSessionId
+        ? path + (path.includes('?') ? '&' : '?') + 'sessionId=' + encodeURIComponent(scopedWriteSessionId)
+        : path
       const withWriteScope = (payload) => scopedWriteSessionId ? { ...payload, sessionId: scopedWriteSessionId } : payload
       const modularActions = {
         ...(modular && modular.actions === true && !hasExternalModularActions ? {
@@ -5698,7 +5701,7 @@ window.__ModuleLoader__.load({
                     setTraceResult({ loading: true, number: asNumber })
                     try {
                       const query = '/trace?number=' + encodeURIComponent(asNumber) + (onlyRepo ? '&repo=' + encodeURIComponent(onlyRepo) : '')
-                      const payload = await call(query)
+                      const payload = await call(scopedRead(query))
                       if (seq !== traceSeqRef.current) return
                       setTraceResult(payload || { text: 'Aucun résultat', traces: [] })
                     } catch (error) {
@@ -6075,7 +6078,7 @@ window.__ModuleLoader__.load({
               variant: 'outline',
               onClick: async () => {
                 try {
-                  const payload = await call('/diagnose')
+                  const payload = await call(scopedRead('/diagnose'))
                   const text = String((payload && payload.text) || '')
                   await copyText(text, 'Diagnostic copié (nombre de lignes : ' + text.split(String.fromCharCode(10)).length + ')')
                 } catch (error) {

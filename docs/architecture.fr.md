@@ -42,7 +42,9 @@ Le panneau envoie les actions `previewAccess` et `simulate` à `POST /session-su
 
 **Simulation.** Dans `lib/repository-rules.js`, `simulateRepositoryEvent` applique les filtres à l’événement fourni. Pour un pipeline, il exécute `repositoryBatch` avec un journal temporaire vide. Le paramètre `previousFailure` peut introduire un échec juste avant la réussite. Le moteur rapproche les deux événements selon la forge, l’instance, le numéro de projet, la branche native et le flux de CI. Il ne conclut à un retour au vert que si la règle a retenu cet échec sur la même cible. La réponse contient la décision sur le dernier événement. La simulation ne consulte ni la forge ni l’historique de la veille. Elle ne modifie aucun curseur, quota ou minuteur et ne livre aucun message.
 
-Après installation de la version 1.0.9, rechargez le serveur de chaque profil DSH pour activer ces actions, puis rouvrez le panneau. Le diagnostic et la simulation ne changent pas la fréquence des relevés.
+**Contrôle à la remise.** Dans `lib/index.js`, `pollRepository` conserve une même connexion pour la lecture du compte et du projet. Sans jeton GitHub explicite, il compare aussi les métadonnées de la configuration de compte de `gh`. Une nouvelle configuration observée pendant la collecte empêche de valider les positions de ce lot. Seule une réponse du collecteur confirmant le projet permet de transmettre les anciennes alertes. Le journal est relu après leur remise avant de traiter les nouvelles, pour libérer de la place même si la file était pleine. La réservation contrôle de nouveau la connexion sous verrou après la reprise éventuelle de la session sur disque. Un besoin de reconnexion est enregistré en même temps que le journal et invalide le partage de la veille.
+
+Après installation de la version 1.0.10, rechargez le serveur de chaque profil DSH pour activer ces actions, puis rouvrez le panneau. Le diagnostic et la simulation ne changent pas la fréquence des relevés.
 
 ## Cycle d’interrogation d’une veille d’issues
 
@@ -226,6 +228,8 @@ Les contrôles déterministes s’exécutent en premier. Leur accord autorise un
 La page du plugin à gauche donne une vue globale. Le volet droit suit le projet de la session active et affiche les tickets, l’exécution, la santé, la boîte d’envoi et les brouillons. La session du projet porte la responsabilité du ticket. Le mode `worker` associe une session d’exécution au ticket, tandis que le mode `inline` exécute dans la session courante.
 
 Le serveur filtre la vue par `sessionId` et contrôle le périmètre des écritures. Une écriture intersession interdite reçoit HTTP 403. La destination de réveil et le propriétaire du suivi répondent à deux responsabilités distinctes. [Routage par le Hub](hub.fr.md)
+
+Les routes `state`, `trace` et `diagnose` filtrent les veilles par propriétaire ou destination quand le volet précise la session. Les éléments sans destination restent dans la page globale. Un identifiant de session vide ou répété dans la requête est refusé avec HTTP 400. La page globale peut utiliser `scope=global` ou l’ancienne lecture sans sélecteur. Ce filtre sert à délimiter le contenu de la vue. L’accès aux routes reste sous le contrôle de l’hôte DSH.
 
 Pour une modification du moteur, vérifiez l’assemblage, l’idempotence de la livraison, la reprise après rechargement et l’isolement des écritures avant d’étendre un module. [Vérifications dans DSH](verification-dsh.fr.md)
 

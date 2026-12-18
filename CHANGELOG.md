@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.10] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Les diagnostics et les traces respectent la session sélectionnée et les délégations. Les éléments sans destination restent dans la vue globale.
+- Un sélecteur de session vide ou répété est refusé pour éviter de présenter les données du profil entier.
+- Un changement de compte suspend la vue partagée et invalide les anciennes confirmations.
+- Une alerte en attente est conservée si le dépôt ne peut plus être identifié. Un changement de connexion en cours de collecte suspend le sondage et la remise à la session.
+
 ## [1.0.9] - 2026-12-18
 
 Version en préparation, non publiée.

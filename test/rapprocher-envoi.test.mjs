@@ -183,7 +183,7 @@ test('Une réservation saisie pendant le réveil DSH suit le règlement normal d
   const ctx = { agents: { get: () => agent }, get: () => null }
   const brand = { locale: 'fr', gitlabHosts: [] }
   const events = Array.from({ length: 24 }, (_, i) => ({ id: String(i).padStart(32, '0'), family: 'issues', type: 'issue', action: 'created' }))
-  const collect = async () => ({ coverage: {}, events, state: {
+  const collect = async () => ({ identityVerified: true, coverage: {}, events, state: {
     schemaVersion: 1, provider: 'github', host: 'github.com', repo: 'demo/app', projectId: '14',
   } })
   writeState({ watchers: { [watcher]: entry } })

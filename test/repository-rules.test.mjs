@@ -253,7 +253,7 @@ test('Une modification de règle pendant le sondage interdit la remise et la pro
   writeState({ watchers: { [entry.id]: entry } })
   await pollRepository(ctx, entry, 60000, brand, { collect: async () => {
     writeState({ watchers: { [entry.id]: { ...entry, repositoryRule: repositoryRule({ delivery: 'observe' }) } } })
-    return { state: {}, coverage: {}, events: [event] }
+    return { identityVerified: true, state: {}, coverage: {}, events: [event] }
   } })
   assert.equal(messages.length, 0)
   assert.equal(readState().watchers[entry.id].repositoryJournal, undefined)
@@ -282,7 +282,7 @@ test('Un filtre modifié conserve la trace des alertes précédentes sans révei
   const live = () => readState().watchers[created.id]
   agent.status = 'running'
   try {
-    await pollRepository(ctx, live(), 60000, brand, { collect: async () => ({ coverage: {}, events: [event], state: {} }) })
+    await pollRepository(ctx, live(), 60000, brand, { collect: async () => ({ identityVerified: true, coverage: {}, events: [event], state: {} }) })
   } finally { agent.status = 'idle' }
   assert.equal(live().repositoryJournal.pending.length, 1)
   await invoke('watch_start', { repo: 'github:demo/app', repositoryRule: { ...rule, branches: ['dev'] } })
@@ -290,7 +290,7 @@ test('Un filtre modifié conserve la trace des alertes précédentes sans révei
   assert.equal(journal.pending.length, 0)
   assert.equal(journal.decisions[0].delivery, 'observe')
   assert.match(journal.decisions[0].reason, /règle/)
-  await pollRepository(ctx, live(), 60000, brand, { collect: async () => ({ coverage: {}, events: [event], state: {} }) })
+  await pollRepository(ctx, live(), 60000, brand, { collect: async () => ({ identityVerified: true, coverage: {}, events: [event], state: {} }) })
   assert.equal(messages.length, 0)
 })
 
@@ -467,7 +467,7 @@ test('Un plafond de session inclut les autres dépôts et les horodatages de la 
   const b = (await start('deux')).id
   const state = () => readState().watchers
   const poll = id => pollRepository(ctx, state()[id], 60000, brand, {
-    collect: async () => ({ coverage: {}, events: [event], state: {} }),
+    collect: async () => ({ identityVerified: true, coverage: {}, events: [event], state: {} }),
   })
   writeState({ watchers: { [a]: { ...state()[a], wakeTimes: [new Date().toISOString()] } } })
   await poll(b)

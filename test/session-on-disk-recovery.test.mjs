@@ -478,7 +478,7 @@ test('Une session occupée après reprise conserve la notification de dépôt ju
   const live = () => __test.readState().watchers[entry.id]
   const event = { id: 'incident-1', family: 'ci', type: 'pipeline', action: 'failed', branch: 'main' }
   const poll = () => __test.pollRepository(ctx, live(), 60000, null, {
-    collect: async () => ({ coverage: {}, events: [event], state: {} }),
+    collect: async () => ({ identityVerified: true, coverage: {}, events: [event], state: {} }),
   })
   agent.status = 'running'
   await poll()

@@ -151,9 +151,82 @@ test('Seule la session dont le partage a été révoqué perd sa vue', () => {
   const revoke = { home: f.home, owner: 'desktop', revoke: first.partage }
   assert.throws(() => configureShare({ ...revoke, confirm: first.confirmation }))
   assert.equal(f.visible().length, 1)
-  authorize(revoke)
+  const removed = authorize(revoke)
   assert.deepEqual(f.visible(), [])
   assert.equal(sharedWatches(f.reader, 'lecteur-b').length, 1)
+  assert.throws(() => configureShare({ ...f.request, confirm: first.confirmation }))
+  const fresh = authorize(f.request)
+  assert.equal(fresh.partage, first.partage)
+  assert.throws(() => configureShare({ ...revoke, confirm: removed.confirmation }))
+  assert.equal(f.visible().length, 1)
+})
+
+for (const owner of ['desktop', 'web']) {
+  test('Accès à rétablir sur ' + owner + ' · le retour du compte ne réactive aucun ancien droit', () => {
+    const f = setup(owner, 'repository')
+    const other = { ...f.watcher, sessionId: 'seconde', id: f.watcher.id.replace('#' + session, '#seconde') }
+    f.state.watchers[other.id] = other
+    f.save()
+    const first = authorize(f.request)
+    authorize({ ...f.request, viewer: 'second-lecteur' })
+    authorize({ ...f.request, watcher: other.id, session: other.sessionId, viewer: 'autre-veille' })
+    // Lors d’une divergence, la veille garde le compte attendu et signale
+    // le défaut sur needsReauth. Son identifiant persistant ne change pas.
+    f.watcher.needsReauth = true
+    f.save()
+    f.refresh()
+    assert.deepEqual(f.visible(), [])
+    assert.deepEqual(sharedWatches(f.reader, 'second-lecteur'), [])
+    assert.equal(sharedWatches(f.reader, 'autre-veille').length, 1)
+    assert.equal(JSON.parse(readFileSync(f.registry)).grants.length, 1)
+    assert.throws(() => configureShare(f.request), /Partage refusé/)
+    assert.throws(() => configureShare({ ...f.request, confirm: first.confirmation }))
+    f.watcher.needsReauth = false
+    f.save()
+    f.refresh()
+    assert.deepEqual(f.visible(), [])
+    assert.throws(() => configureShare({ ...f.request, confirm: first.confirmation }))
+    const fresh = authorize(f.request)
+    assert.notEqual(fresh.confirmation, first.confirmation)
+    assert.equal(f.visible().length, 1)
+    assert.deepEqual(sharedWatches(f.reader, 'second-lecteur'), [])
+    assertPublic([f.visible(), readFileSync(f.registry, 'utf8')])
+  })
+}
+
+test('Un compte incompatible avec la forge ou son instance ne donne aucun droit de lecture', () => {
+  for (const change of [{ provider: 'github' }, { host: 'autre.example.org' }, { status: 'denied' },
+    { status: 'unknown' }, { status: 'anonymous' }, { id: 'inconnu' }, { id: 0 }]) {
+    const f = setup('web')
+    authorize(f.request)
+    Object.assign(f.watcher.forgeAccount, change)
+    f.save()
+    f.refresh()
+    assert.deepEqual(f.visible(), [])
+    assert.throws(() => configureShare(f.request), /Partage refusé/)
+  }
+})
+
+test('Une ancienne veille sans compte et une veille anonyme restent partageables jusqu’au premier rattachement', () => {
+  for (const anonymous of [false, true]) {
+    const f = setup('web')
+    const identity = { provider: 'gitlab', host: f.target.host }
+    if (anonymous) f.watcher.forgeAccount = { ...identity, status: 'anonymous' }
+    else delete f.watcher.forgeAccount
+    f.save()
+    authorize(f.request)
+    assert.equal(f.visible().length, 1)
+    f.watcher.forgeAccount = { ...identity, id: '18', status: 'verified' }
+    f.save()
+    f.refresh()
+    assert.deepEqual(f.visible(), [])
+    authorize(f.request)
+    f.watcher.forgeAccount.login = privateText
+    f.save()
+    f.refresh()
+    assert.equal(f.visible().length, 1)
+    assertPublic([f.visible(), readFileSync(f.registry, 'utf8')])
+  }
 })
 
 test('La projection périmée disparaît jusqu’au prochain relevé et ne révèle aucun contenu ni détail d’erreur', () => {
@@ -208,6 +281,10 @@ test('Les champs ajoutés à la vue sont ignorés et les fichiers illisibles ou 
   data.grants[0].view.body = privateText
   writeFileSync(f.registry, JSON.stringify(data))
   assert.deepEqual(f.visible(), expected)
+  writeFileSync(f.registry, JSON.stringify({ ...data, epoch: privateText }))
+  assert.deepEqual(f.visible(), [])
+  assert.throws(() => configureShare(f.request))
+  writeFileSync(f.registry, JSON.stringify(data))
   if (process.platform !== 'win32') {
     chmodSync(f.registry, 0o644)
     assert.deepEqual(f.visible(), [])

@@ -11,6 +11,8 @@
 | État du projet | Avant chaque écriture, `watch_ack`, `gitlab` et les chemins de dépôt `repos/…` ou `repositories/…` de `github` relisent le projet. Un archivage, une désactivation GitHub ou un état non confirmé suspend l’écriture. Les lectures restent possibles selon les droits du compte. |
 | Hôte GitHub | L’outil `github` utilise GitHub.com. Fournissez le chemin relatif de l’API REST ou son adresse sous `https://api.github.com/`. Les autres hôtes sont refusés. Les méthodes d’écriture exigent `confirm: true`. |
 
+Pour `watch_trace` et `watch_doctor`, DSH détermine la session appelante. Un paramètre fourni par le modèle ne peut pas la remplacer. Les résultats incluent les veilles de cette session et celles qu’elle a déléguées. Sans session, les outils ne montrent aucune veille et ne demandent pas d’inventaire à GitHub. Avec une session et sans dépôt indiqué, `watch_doctor` peut aussi proposer des dépôts accessibles au compte du profil. Ces suggestions ne donnent pas accès aux diagnostics des autres sessions.
+
 ## Reconnaître la connexion
 
 Dans `watch_status` et `watch_pr_status`, `forgeAccount` indique le compte associé à la veille. Le numéro identifie ce compte sur la forge et l’hôte indiqués. Un changement de nom conserve le suivi. En cas de changement de numéro, de passage à un accès anonyme ou de perte de la preuve d’identité, vérifiez la connexion dans le profil propriétaire. Rétablissez le compte d’origine et relancez un sondage. Pour changer volontairement de compte, suspendez l’ancienne veille, vérifiez sa boîte d’envoi et créez une veille distincte dans une autre session. Les positions et les messages en attente ne sont pas transférés.

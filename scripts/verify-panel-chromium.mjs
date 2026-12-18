@@ -99,7 +99,7 @@ const observations = []
 const artifacts = []
 const deskCaptures = []
 // Les vues de référence ne sont produites que sur demande explicite.
-const DESK_VIEWS = new Set(['overview', 'judge', 'trigger', 'repository', 'orbit-open', 'settings-source', 'settings-creds', 'settings-update', 'settings-diagnose', 'settings-goal'])
+const DESK_VIEWS = new Set(['overview', 'judge', 'trigger', 'repository', 'orbit-open', 'orbit-modal', 'settings-source', 'settings-creds', 'settings-update', 'settings-diagnose', 'settings-goal'])
 const apiLog = []
 const isSimulation = row => {
   if (row.method !== 'POST' || row.path !== '/session-superagent/watch') return false
@@ -2554,12 +2554,12 @@ try {
     console.log(`SKIP desk captures ${deskCaptures.length}/${DESK_VIEWS.size} · contrôles fonctionnels terminés`)
     observe('Captures du panneau incomplètes, références conservées', deskCaptures)
   }
-  const orbitArtifacts = artifacts.filter((path) => /deep-ui-orbit/.test(path))
-  if (orbitArtifacts.length === 2) {
-    check('Deux captures de l’anneau et de sa confirmation', true, orbitArtifacts.map((path) => path.replace(`${REPO}/`, '')))
-  } else {
-    console.log(`SKIP Orbit/Modal captures ${orbitArtifacts.length}/2 · contrôles fonctionnels terminés`)
-    observe('Captures de l’anneau incomplètes', orbitArtifacts.map((path) => path.replace(`${REPO}/`, '')))
+  if (SCREENSHOTS) {
+    const expected = ['orbit-open', 'orbit-modal'].flatMap(view =>
+      ['', '-light'].map(suffix => join(SCREENSHOTS, 'panel-chromium-' + view + suffix + '.png')))
+    check('L’anneau et sa confirmation ont chacun une capture claire et une capture sombre',
+      expected.every(path => artifacts.includes(path) && existsSync(path) && statSync(path).size > 0),
+      expected.map(path => path.replace(`${REPO}/`, '')))
   }
   completed = true
   if (results.some((row) => !row.pass)) process.exitCode = 1

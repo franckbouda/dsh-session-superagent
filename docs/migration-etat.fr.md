@@ -87,4 +87,12 @@ Pour retirer le droit, simulez d’abord la révocation avec la référence cons
 node scripts/partager-veille.mjs --home "$DSH_HOME" --profil desktop --revoquer REFERENCE
 ```
 
-Relisez le résultat et ajoutez `--confirmer` avec la nouvelle valeur de `confirmation`. La vue disparaît à la prochaine consultation. La suppression ou recréation de la veille, le changement de cible ou le premier rattachement d’un compte à une ancienne veille rendent également la vue caduque. Si nécessaire, créez un nouveau partage après la vérification du compte.
+Relisez le résultat et ajoutez `--confirmer` avec la nouvelle valeur de `confirmation`. La vue disparaît à la prochaine consultation. Les autres lecteurs conservent leurs droits. Si un droit a été retiré depuis un aperçu, refaites la simulation avant de confirmer.
+
+### Après une perte de connexion ou un changement de compte
+
+Quand le profil propriétaire enregistre une demande de reconnexion (`needsReauth`), il retire tous les partages de cette veille. Un compte refusé, non identifié ou incompatible avec la forge et l’hôte de la veille empêche aussi le partage. Les autres veilles ne sont pas affectées. Une simple erreur de collecte sans demande de reconnexion laisse la vue accessible, avec son état de santé.
+
+Rétablissez le compte attendu et vérifiez le prochain relevé dans le profil propriétaire. Le retour du compte ne rétablit aucun droit retiré. Pour chaque lecteur à autoriser de nouveau, demandez un nouvel aperçu puis confirmez-le. Un changement de nom qui conserve le même numéro de compte sur la même instance préserve le partage.
+
+Les anciennes veilles sans compte associé et les lectures publiques anonymes de GitLab restent partageables si le projet est identifié. Le premier rattachement d’un compte, la suppression ou la recréation de la veille et le changement de cible rendent la vue précédente caduque.
