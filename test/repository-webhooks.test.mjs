@@ -709,6 +709,32 @@ function sendGitlab(relay, data, id) {
   return relay.post({ 'idempotency-key': id, 'x-gitlab-token': secret }, Buffer.from(JSON.stringify(data)))
 }
 
+test('GitLab · l’exclusion du déclencheur du pipeline ne dépend pas de l’ordre des sources', async () => {
+  const at = new Date(now).toISOString()
+  const pipeline = { id: 2366, ref: 'main', source: 'push', sha: 'abc123', status: 'failed', updated_at: at }
+  const rule = repositoryRule({ preset: 'ci-incidents', delivery: 'notify', excludeActors: ['automate'] })
+  const rest = await collectRepositoryEvents({ ...gitlab, families: rule.families, includeInitial: true, now,
+    request: async path => ({ status: 200, data: path.includes('/jobs?') || path.includes('source=parent_pipeline')
+      ? [] : path.includes('/pipelines?') ? [pipeline] : gitlabProject }) })
+  assert.equal(rest.events.length, 1)
+  assert.equal(rest.events[0].actor, '')
+  const batch = (journal, events) => repositoryBatch(journal, { events, coverage: {} }, rule, at, at)
+  for (const username of ['automate', 'alice']) {
+    const { relay, client } = setup(gitlab)
+    assert.equal(sendGitlab(relay, { object_kind: 'pipeline', project: gitlabProject,
+      object_attributes: pipeline, user: { username } }, 'pipeline-1').status, 202)
+    const hooks = await collectRepositoryHooks(client)
+    assert.equal(hooks.events[0].correlationKey, rest.events[0].correlationKey)
+    for (const [first, second] of [[rest.events, hooks.events], [hooks.events, rest.events]]) {
+      const start = batch({}, first)
+      const end = batch(JSON.parse(JSON.stringify(start)), second)
+      assert.deepEqual(end.pending.map(e => e.actor), username === 'automate' ? [] : ['alice'])
+      assert.equal(end.decisions.length, 1)
+      if (username === 'automate') assert.equal(end.decisions[0].reason, 'Auteur exclu.')
+    }
+  }
+})
+
 test('GitLab rapproche une tâche build du sondage et distingue les transitions et nouvelles tentatives', async () => {
   const { relay, client, config } = setup(gitlab)
   assert.equal(sendGitlab(relay, gitlabJob(), 'job-1').status, 202)

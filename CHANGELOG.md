@@ -1,5 +1,11 @@
 # Journal des versions
 
+## [1.0.53] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Une tâche ou un pipeline sans auteur ne contourne plus les exclusions de comptes et de robots. Lorsque le relais et le sondage se complètent, le plugin vérifie le compte avant de signaler la panne ou le rétablissement. Les règles sans filtre sur les auteurs ou les robots gardent leur fonctionnement habituel.
+
 ## [1.0.52] - 2026-12-18
 
 Version en préparation, non publiée.

@@ -383,6 +383,10 @@ La couverture indique **partiel**. Une branche peut avancer entre deux passages 
 
 ### Approbations et pipelines
 
+**Exclusions en CI.** Si vous excluez un compte ou les robots, une tâche ou un pipeline sans auteur identifié reste dans le journal sans déclencher de notification. Une autre source peut apporter l’identité manquante pour la même tentative et le même état, tant que la règle reste identique. Par exemple, la liste des pipelines GitLab peut omettre le compte fourni par le relais. Sans cette information, la vérification reste en attente. Le plugin ne déduit pas le compte qui a lancé un pipeline du nom de la personne qui a créé le commit.
+
+Si la source identifie un compte autorisé, la notification est émise une seule fois. La reconnaissance des robots dépend des informations fournies par la forge. Sans exclusion de compte ou de robot, les règles qui ne demandent pas d’auteur continuent à fonctionner dès le premier relevé.
+
 Dans une MR GitLab, la veille rapproche les listes d’approbation successives et les [notifications individuelles](https://docs.gitlab.com/user/project/integrations/webhook_events/) grâce au projet, au numéro de MR et au nom de compte. Les filtres acceptent les deux libellés de chaque action, `approved` et `approval` pour un ajout, `withdrawn` et `unapproval` pour un retrait. Un retrait automatique sans auteur identifiable reste distinct. Une approbation retirée entre deux sondages peut passer inaperçue sans relais.
 
 Sur GitLab, le suivi conserve séparément la progression des pipelines principaux et celle des pipelines enfants. Une liste vide ne fait pas recommencer la lecture des tâches de l’autre liste. Si une liste est indisponible, la collecte continue sur l’autre. La couverture reste partielle si le budget ne permet pas de terminer toutes les vérifications nécessaires au même passage.

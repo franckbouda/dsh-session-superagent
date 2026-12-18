@@ -46,13 +46,17 @@ test('Un doublon ne repousse pas la notification du panneau au passage à l’he
 
 test('La simulation explique la remise dans le panneau et écarte les succès sans échec retenu', () => {
   const config = rule('inbox', { excludeActors: ['robot'] })
-  const accepted = simulateRepositoryEvent(config, success, true)
+  const verified = { ...success, actor: 'alice' }
+  const unknown = simulateRepositoryEvent(config, success, true)
+  assert.equal(unknown.delivery, 'ignore')
+  assert.match(unknown.reason, /exclusions en attente/)
+  const accepted = simulateRepositoryEvent(config, verified, true)
   assert.deepEqual(accepted, {
     matched: true, delivery: 'inbox', action: 'recovered',
     reason: 'Notification dans le panneau sans réveiller la session.',
   })
   for (const prior of [false, { actor: 'robot' }, { branch: 'dev' }, { workflow: 'autre' }]) {
-    const ignored = simulateRepositoryEvent(config, success, prior)
+    const ignored = simulateRepositoryEvent(config, verified, prior)
     assert.equal(ignored.delivery, 'ignore')
     assert.equal(ignored.action, 'success')
   }

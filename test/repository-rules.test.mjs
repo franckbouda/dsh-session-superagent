@@ -88,17 +88,64 @@ for (const provider of ['github', 'gitlab']) {
   test(provider + ' · un échec exclu ne crée pas d’alerte et ne ferme pas un incident en cours', async () => {
     const config = repositoryRule({ preset: 'ci-incidents', delivery: 'notify', excludeActors: ['robot'] })
     const baseline = await poll({}, [run(1, 'success')], [], config)
+    const allowed = (id, status) => ({ ...run(id, status), user: gl ? { username: 'alice' } : { login: 'alice' } })
     const ignored = { ...hook(run(3, 'failed')), actor: 'robot' }
     const replay = async journal => {
       const failed = await poll(journal, [], [ignored], config)
       assert.equal(failed.decisions[0].reason, 'Auteur exclu.')
-      return poll(failed, [run(4, 'success')], [], config)
+      return poll(failed, [allowed(4, 'success')], [], config)
     }
     const isolated = await replay(baseline)
     assert.deepEqual(isolated.pending, [])
     assert.equal(isolated.decisions[0].action, 'success')
-    const open = await poll(baseline, [run(2, 'failed')], [], config)
+    const open = await poll(baseline, [allowed(2, 'failed')], [], config)
     assert.deepEqual((await replay(open)).pending.map(e => e.action), ['failed', 'recovered'])
+  })
+
+  test(provider + ' · un pipeline sans auteur attend le second canal avant de notifier une panne ou son rétablissement', async () => {
+    const config = repositoryRule({ preset: 'ci-incidents', delivery: 'notify', excludeActors: ['automate'] })
+    const baseline = await poll({}, [run(1, 'success')], [], config)
+    const red = run(2, 'failed'), green = run(3, 'success')
+    const partial = await poll(baseline, [red], [], config)
+    assert.deepEqual(partial.pending, [])
+    assert.match(partial.decisions[0].reason, /exclusions en attente/)
+    const alice = { ...hook(red), actor: 'alice' }
+    const alerted = await poll(partial, [red], [alice, alice], config)
+    assert.deepEqual(alerted.pending.map(e => e.action), ['failed'])
+    const waiting = await poll(alerted, [green], [], config)
+    assert.deepEqual(waiting.pending.map(e => e.action), ['failed'])
+    for (const actor of ['alice', 'automate']) {
+      const confirmed = { ...hook(green), actor }
+      const end = await poll(waiting, [green], [confirmed, confirmed], config)
+      assert.deepEqual(end.pending.map(e => e.action), actor === 'alice' ? ['failed', 'recovered'] : ['failed'])
+      if (actor === 'alice') assert.equal(end.pending[0].incidentKey, end.pending[1].incidentKey)
+    }
+  })
+
+  test(provider + ' · une tâche anonyme ne contourne ni les exclusions ni la liste des robots autorisés', () => {
+    const targetJob = { id: 33, status: 'failed', name: 'Qualité', head_sha: 'abc', run_id: 7 }
+    const anonymous = normalizeRepositoryHook({ row: targetJob, key: 'job', target, parent: { id: '7' },
+      receivedAt: instant(2), incidents: {}, delivery: 'tâche-33' })
+    const rest = { ...anonymous, source: 'job', id: 'sondage-33' }
+    const apply = (rule, journal, events) => JSON.parse(JSON.stringify(repositoryBatch(journal, { events, coverage: {} }, rule, instant(3))))
+    for (const [filters, actor, bot, expected] of [
+      [{ excludeActors: ['automate'] }, 'automate', false, 0],
+      [{ bots: false }, 'automate', true, 0],
+      [{ bots: false, trustedBots: ['automate'] }, 'automate', true, 1],
+      [{ excludeActors: ['automate'] }, 'alice', false, 1],
+    ]) {
+      const rule = repositoryRule({ families: ['ci'], delivery: 'inbox', ...filters })
+      for (const [first, second] of [[anonymous, rest], [rest, anonymous]]) {
+        const verified = { ...second, actor, bot }
+        const partial = apply(rule, {}, [first])
+        assert.deepEqual(partial.pending, [])
+        const end = apply(rule, partial, [verified, first, verified])
+        assert.equal(end.pending.length, expected)
+        assert.equal(apply(rule, {}, [verified, first]).pending.length, expected)
+      }
+    }
+    const unfiltered = repositoryRule({ families: ['ci'], delivery: 'inbox' })
+    assert.equal(apply(unfiltered, {}, [rest, anonymous]).pending.length, 1)
   })
 
   test(provider + ' · un échec journalisé sans notification ne provoque pas de réveil au retour au vert', async () => {
@@ -155,7 +202,7 @@ for (const provider of ['github', 'gitlab']) {
 
 test('Simulation, cumul et exclusions prioritaires, aucun élargissement silencieux', () => {
   const r = repositoryRule({ families: ['ci'], branches: ['ma*'], paths: ['src/*'], labels: ['correctif'], excludeActors: ['robot'] })
-  const hit = { ...event, paths: ['src/test.js'], labels: ['correctif'] }
+  const hit = { ...event, actor: 'alice', paths: ['src/test.js'], labels: ['correctif'] }
   assert.equal(decideRepositoryEvent(r, hit).delivery, 'observe')
   assert.equal(decideRepositoryEvent(r, { ...hit, branch: 'dev' }).reason, 'Branche hors de la sélection.')
   assert.equal(decideRepositoryEvent(r, { ...hit, branch: '' }).reason, 'Information manquante pour le filtre « Branche ».')

@@ -6,7 +6,7 @@ import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
 const instant = n => new Date(Date.UTC(2026, 1, 1, 12, 0, n)).toISOString()
 const rule = options => repositoryRule({ preset: 'ci-incidents', delivery: 'inbox', ...options })
 const run = (id, second, conclusion, attempt = 1) => ({
-  id, workflow_id: 7, run_attempt: attempt, head_branch: 'main', head_sha: String(id % 10).repeat(40),
+  id, actor: { login: 'alice' }, workflow_id: 7, run_attempt: attempt, head_branch: 'main', head_sha: String(id % 10).repeat(40),
   status: conclusion ? 'completed' : 'in_progress', conclusion, updated_at: instant(second),
   html_url: 'https://github.com/demo/app/actions/runs/' + id,
 })
