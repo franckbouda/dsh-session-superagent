@@ -82,6 +82,7 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
   const target = { provider, host, repo, projectId: '12' }
   const event = normalizeRepositoryHook({ target, key: reviews ? 'pull' : 'issue', delivery: 'arrivee', action: 'created',
     actor: 'membre', receivedAt: timestamp, row: { ...ticket, id: 10, number: 10, iid: 10, confidential: false, title: 'Titre du relais' } })
+  let current
   async function poll({ initial = false, lower = false, projectQuota = false, issueQuota = false,
     issueStatus = 200, alertStatus = 200, pullStatus = 200, pullQuota = false, relay = false } = {}) {
     if (relay === 'historique') delete event.projectVisible
@@ -90,7 +91,8 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
     const project = { id: 12, [gl ? 'path_with_namespace' : 'full_name']: repo, permissions,
       description: initial ? 'Texte initial' : 'Révision confidentielle' }
     const paths = []
-    await __test.pollRepository({ agents: { get: () => agent } }, __test.readState().watchers[id], 60000, brand, {
+    current = __test.readState().watchers[id]
+    await __test.pollRepository({ agents: { get: () => agent } }, current, 60000, brand, {
       ...(relay && {
         relay: { token: 'fictif', endpoint: 'https://relais.example.org' },
         fetchImpl: async url => Response.json({ schemaVersion: 1, target, after: 1,
@@ -124,7 +126,7 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
   assert.deepEqual(types(populated.decisions), [...all].sort())
   assert.deepEqual(messages, [])
   agent.status = 'idle'
-  return { poll, messages, restricted, all, pullType }
+  return { poll, messages, restricted, all, pullType, current: () => current }
 }
 
 for (const provider of ['github', 'gitlab']) {
@@ -314,3 +316,21 @@ test('GitLab · une ancienne livraison sans visibilité signale une lacune sans 
   assert.doesNotMatch(JSON.stringify(journal), /Titre du relais/)
   assert.equal(journal.inbox.filter(row => row.title === title).length, 1)
 })
+
+for (const provider of ['github', 'gitlab']) {
+  for (const status of [403, 429]) {
+    test(provider + ' · le quota HTTP ' + status + ' reste visible pendant la suspension des notifications', async () => {
+      const h = await fixture(provider, 'notify')
+      await h.poll({ issueStatus: status, issueQuota: true })
+      const state = h.current()
+      assert.ok(Date.parse(state.nextAt) > Date.now())
+      assert.equal(state.deferReason, 'ratelimit')
+      assert.match(state.lastDeferred, /quota|limite.*requêtes/i)
+      assert.doesNotMatch(state.lastDeferred, /droits/)
+      assert.ok(!h.messages.some(text => text.includes(title)))
+      await h.poll()
+      assert.notEqual(h.current().deferReason, 'ratelimit')
+      assert.equal(h.messages.filter(text => text.includes(title)).length, 1)
+    })
+  }
+}

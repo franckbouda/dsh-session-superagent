@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.32] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si un ticket passe sur une page déjà lue, la collecte revérifie la période avant de réduire la fenêtre de recherche. Le suivi de dépôt indique que la relecture est en attente. Un quota temporaire ne doit plus suggérer de modifier les droits du compte.
+- Les veilles de contributions parcourent les listes de PR GitHub et de MR GitLab au-delà de la première tranche. Une page en panne ou une liste de plusieurs pages ne suffit plus à effacer le repère d’une conversation.
+- Quand la fenêtre récente ne rejoint plus le dernier commentaire traité, le suivi recherche les premiers commentaires manquants avant de poursuivre. Une panne ou un quota rencontré pendant cette lecture ne vaut pas acquittement. Une lecture interrompue ne signale plus une discussion inchangée.
+
 ## [1.0.31] - 2026-12-18
 
 Version en préparation, non publiée.

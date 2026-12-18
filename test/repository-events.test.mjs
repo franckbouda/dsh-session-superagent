@@ -797,3 +797,52 @@ test('GitLab conserve la référence native quand le projet, la révision ou la 
     if (row.ref !== nativeBranch || row.sha.length < 40) assert.ok(!h.calls.some(path => path.includes('merge_requests')))
   }
 })
+
+for (const provider of ['github', 'gitlab']) {
+  for (const change of ['suppression', 'permutation']) {
+    test(provider + ' · la relecture retrouve un ticket déplacé avant la page 3 par ' + change, async () => {
+      const h = harness(provider, ['issues'], { '/issues': [ticket(1)] })
+      await h.poll()
+      const rows = Array.from({ length: 252 }, (_, i) => ticket(252 - i))
+      if (change === 'permutation') rows[200].updated_at = rows[199].updated_at
+      const page = listing(rows, provider === 'gitlab')
+      h.replies.set('/issues', page)
+      const first = await h.poll({ maxRequests: 3 })
+      assert.equal(first.state.streams.issue.page, 3)
+      assert.equal(first.events.length, 200)
+      if (change === 'suppression') rows.shift()
+      else [rows[199], rows[200]] = [rows[200], rows[199]]
+      const seen = first.events.map(e => e.number)
+      for (let i = 0; i < 6; i++) {
+        const result = await h.poll({ maxRequests: 4 })
+        assert.ok(result.requests <= 4)
+        if (i === 0) {
+          assert.equal(result.coverage.issues.status, 'partial')
+          assert.equal(result.sources.find(row => row.key === 'issue').status, 'partial')
+          assert.match(result.coverage.issues.reason, /relecture/i)
+        }
+        seen.push(...result.events.map(e => e.number))
+      }
+      assert.equal(seen.filter(n => n === 52).length, 1)
+      assert.deepEqual(seen.sort((a, b) => a - b), Array.from({ length: 251 }, (_, i) => i + 2))
+      const stable = await h.poll()
+      assert.equal(stable.requests, 2)
+      assert.equal(stable.coverage.issues.status, 'active')
+      assert.deepEqual(stable.events, [])
+    })
+  }
+}
+
+test('GitLab · une mauvaise page de tickets ne termine pas le parcours du dépôt', async () => {
+  const h = harness('gitlab', ['issues'], { '/issues': [ticket(1)] })
+  await h.poll()
+  const rows = Array.from({ length: 102 }, (_, i) => ticket(102 - i))
+  const page = listing(rows, true)
+  h.replies.set('/issues', n => n === 2 ? { status: 200, headers: { 'x-page': '1' }, data: [ticket(102)] } : page(n))
+  const interrupted = await h.poll()
+  assert.equal(interrupted.state.streams.issue.page, 2)
+  assert.notEqual(interrupted.coverage.issues.status, 'active')
+  h.replies.set('/issues', page)
+  const recovered = await h.poll()
+  assert.deepEqual(recovered.events.map(e => e.number), [2])
+})

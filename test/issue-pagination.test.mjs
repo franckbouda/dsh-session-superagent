@@ -173,3 +173,54 @@ test('GitLab ne saute pas de page incomplète en mode commentaires seuls', async
   assert.ok(entry.lastConsumedAt)
   assert.ok(!entry.issueScan)
 })
+
+for (const change of ['suppression', 'permutation', 'stable']) {
+  test('GitLab · la reprise vérifie le ticket déplacé avant la tranche suivante · ' + change, async () => {
+    let entry = watcher('gitlab')
+    const rows = Array.from({ length: 201 }, (_, i) => ({ iid: i + 1, title: 'Ticket ' + (i + 1),
+      state: 'opened', updated_at: '2021-01-03T11:00:00Z' }))
+    const requests = []
+    const deps = { fetchImpl: async input => {
+      const params = new URL(input).searchParams
+      const page = Number(params.get('page'))
+      const from = (page - 1) * 20
+      const since = params.get('updated_after')
+      requests.push({ page, since })
+      const eligible = rows.filter(row => !since || Date.parse(row.updated_at) >= Date.parse(since))
+      return Response.json(eligible.slice(from, from + 20), { headers: {
+        'x-page': String(page), 'x-next-page': from + 20 < eligible.length ? String(page + 1) : '',
+      } })
+    } }
+    await poll(entry, deps)
+    assert.equal(entry.issueScan.page, 11)
+    assert.equal(Object.keys(entry.obs).length, 200)
+    if (change === 'suppression') rows.shift()
+    if (change === 'permutation') [rows[199], rows[200]] = [rows[200], rows[199]]
+    for (let tour = 0; tour < 5; tour++) {
+      entry = restart(entry)
+      const before = requests.length
+      await poll(entry, deps)
+      assert.ok(requests.length - before <= 10)
+    }
+    assert.ok(entry.obs['issue:201'])
+    assert.equal(Object.keys(entry.obs).length, 201)
+    assert.ok(requests.at(-1).since, 'une liste stable finit par revenir au mode incrémental')
+    assert.ok(!entry.issueScan)
+  })
+}
+
+test('GitLab · une page de tickets hors séquence ne valide ni sa tranche ni la borne', async () => {
+  const entry = watcher('gitlab')
+  const deps = forge(24)
+  const fetchImpl = deps.fetchImpl
+  await poll(entry, { fetchImpl: async input => {
+    const response = await fetchImpl(input)
+    response.headers.set('X-Page', '1')
+    return response
+  } })
+  assert.ok(entry.lastError)
+  assert.ok(!entry.lastConsumedAt)
+  assert.deepEqual(entry.obs, {})
+  await poll(entry, deps)
+  assert.equal(Object.keys(entry.obs).length, 24)
+})
