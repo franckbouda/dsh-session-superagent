@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { collectRepositoryEvents } from '../lib/repository-events.js'
+import { collectRepositoryEvents, normalizeRepositoryHook } from '../lib/repository-events.js'
 import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
 
 const MINUTE = 60_000
@@ -135,7 +135,7 @@ function recordFile(directory, name, value) {
 
 function start(forge, startTime, limits) {
   return {
-    forge, journal: { pending: [] }, source: { ticket: { id: 17, iid: 17, number: 17, title: 'Départ', updated_at: iso(startTime) } },
+    forge, journal: { pending: [] }, source: { ticket: { id: 17, iid: 17, number: 17, confidential: false, title: 'Départ', updated_at: iso(startTime) } },
     retryAt: 0, delivered: new Set(), delays: [], waits: [], nominal: [], expected: [], discarded: null,
     metrics: {
       limites: limits, appelsSimules: 0, appelsMaxParCycle: 0, cycles: 0, quotas: 0, cyclesSousQuota: 0,
@@ -192,12 +192,36 @@ async function cycle(run, minute, startTime, directory) {
     assert.equal(result.coverage.comments.status, 'partial')
     assert.doesNotMatch(result.coverage.comments.reason, /indisponible|invalide|HTTP/)
   }
-  const replay = result.events.map(event => ({ ...event, id: 'copie-' + event.id }))
+  // Le sondage ne donne pas l’identité de la personne qui a modifié un
+  // ticket ou une note. Le second canal fournit cette preuve pour la même
+  // révision. La règle exclut un compte, donc le sondage seul ne suffit pas.
+  const needsActor = e => (e.type === 'issue' && e.action === 'updated') || (e.type === 'comment' && e.action === 'edited')
+  if (result.events.some(needsActor)) {
+    const alone = repositoryBatch(run.journal, result, RULE, iso(now))
+    for (const event of result.events.filter(needsActor)) {
+      assert.equal(event.actor, '')
+      assert.equal(alone.decisions.find(row => row.id === event.id)?.delivery, 'ignore')
+      assert.ok(!alone.pending.some(row => row.id === event.id))
+    }
+  }
+  const replay = result.events.map(event => {
+    if (!needsActor(event)) return { ...event, id: 'copie-' + event.id }
+    const confirmation = normalizeRepositoryHook({
+      target: { provider: forge.provider, repo: REPO, host: forge.host, projectId: String(forge.project.id) },
+      key: event.type === 'issue' ? 'issue' : 'issueNote',
+      row: event.type === 'issue' ? source.ticket : source.note,
+      parent: { id: 17 }, receivedAt: iso(now), action: event.action,
+      actor: 'contributeur', delivery: 'temoin-' + event.id,
+    })
+    assert.equal(confirmation.correlationKey, event.correlationKey)
+    return confirmation
+  })
   if ([8, 12, 18].includes(slot)) assert.ok(result.events.some(event => event.type === 'job'))
   if (slot === 12) assert.ok(result.events.some(event => event.type === 'pipeline' && event.branch === 'essai'))
   const staged = repositoryBatch(run.journal, { ...result, events: [...result.events, ...replay] }, RULE, iso(now))
   assert.equal(staged.complete, false, 'La source de commentaires reste partielle')
   const additions = staged.pending.slice(run.journal.pending.length)
+  if (result.events.some(needsActor)) assert.equal(additions[0]?.actor, 'contributeur')
   if (slot === 32) {
     // Panne entre calcul et écriture. Conserver la version précédemment validée.
     assert.equal(additions.length, 1)

@@ -114,6 +114,58 @@ test('Surveillance CI · la simulation ne transmet ni identifiant ni session et 
   assert.deepEqual(repositoryRule(ui.posts[1].repositoryRule), repositoryRule({ preset: 'ci-incidents', delivery: 'notify' }))
 })
 
+// Utiliser les champs et le résultat affiché pour tester aussi l’identification de la forge par le panneau.
+async function simulateApproval(ui, type, action) {
+  await ui.interact(() => ui.render().find(n => n.props?.role === 'button' && label(n) === 'Détails de l’événement').props.onClick())
+  for (const [field, value] of [['type', type], ['action', action], ['actor', 'alice']]) {
+    await ui.interact(() => ui.item('event-' + field).props.onChange({ target: { value } }))
+  }
+  await ui.interact(() => ui.button('Simuler cet événement').props.onClick())
+  assert.equal(ui.checks.length, 0)
+  assert.equal(ui.posts.length, 1)
+  const request = ui.posts[0]
+  assert.equal(request.action, 'simulate')
+  assert.deepEqual([request.event.type, request.event.action, request.event.actor], [type, action, 'alice'])
+  for (const field of ['repo', 'host', 'projectId', 'sessionId', 'id']) {
+    assert.ok(!(field in request) && !(field in request.event), field)
+  }
+  return ui.render().filter(n => n.type === 'p' && n.props.role === 'status').map(label).join('')
+}
+
+for (const [action, alias] of [['approval', 'approved'], ['unapproval', 'withdrawn']]) {
+  test('Simulation GitLab · ' + action + ' correspond à ' + alias + ' sur une demande de fusion', async () => {
+    const rule = repositoryRule({ families: ['reviews'], delivery: 'notify', types: ['approvals'], actions: [alias] })
+    const ui = panel({ draft: { repo: 'gitlab:groupe/sous-groupe/projet', watchKind: 'repository', repositoryRule: rule } })
+    assert.match(await simulateApproval(ui, 'mr', action), /La session serait prévenue/)
+  })
+}
+
+test('Simulation sur GitLab auto-hébergé · reconnaître aussi le retrait du sondage en édition', async () => {
+  const entry = watcher('equipe/demo', {
+    id: 'repo:gitlab:forge.example.org/equipe/demo#s1', sessionId: 's1', provider: 'gitlab', host: 'forge.example.org',
+    kind: 'repository', createdAt: '2026-03-01T10:00:00Z',
+    repositoryRule: repositoryRule({ families: ['reviews'], delivery: 'notify', types: ['mr'], actions: ['unapproval'] }),
+  })
+  assert.match(await simulateApproval(panel({ entry }), 'approvals', 'withdrawn'), /La session serait prévenue/)
+})
+
+test('Première simulation par URL · reconnaître la forge avant sa première sonde', async () => {
+  const repositoryRule = { families: ['reviews'], delivery: 'notify', types: ['approvals'], actions: ['approved'] }
+  for (const host of ['forge.example.org:8443', 'gitlab.com', 'github.com']) {
+    const ui = panel({ draft: { repo: 'https://' + host + '/groupe/projet', watchKind: 'repository', repositoryRule } })
+    const answer = await simulateApproval(ui, 'mr', 'approval')
+    assert.match(answer, /approbation/)
+    assert.match(answer, host === 'github.com' ? /ne serait pas prévenue/ : /La session serait prévenue/)
+    assert.equal(JSON.stringify(ui.posts[0]).includes(host), false)
+  }
+})
+
+test('Simulation GitHub · un exemple de MR ne bénéficie pas des alias de GitLab', async () => {
+  const rule = repositoryRule({ families: ['reviews'], delivery: 'notify', types: ['approvals'], actions: ['approved'] })
+  const ui = panel({ draft: { repo: 'github:equipe/demo', watchKind: 'repository', repositoryRule: rule } })
+  assert.match(await simulateApproval(ui, 'mr', 'approval'), /Type de ressource hors de la sélection.*ne serait pas prévenue/)
+})
+
 test('Modèle personnalisé · une règle vide ne déclenche ni création ni simulation', async () => {
   const ui = panel({ draft: { watchKind: 'repository' } })
   ui.change('preset', 'ci-incidents')
@@ -270,6 +322,54 @@ test('Édition GitLab · préserver la cible, la date de création, les exclusio
     id: entry.id, createdAt: entry.createdAt, watchKind: 'repository', sessionId: 's1',
     repo: 'gitlab:' + repo, expectedRepositoryRule: rule, repositoryRule: { ...rule, delivery: 'notify' },
   }])
+})
+
+async function editRuleLists() {
+  const values = {
+    excludeLabels: ['confidentiel, projet', 'attente'],
+    labels: ['projet, "priorité"'],
+    branches: ['release/lot,1', 'stable'],
+  }
+  const rule = repositoryRule({ families: ['reviews'], delivery: 'notify', ...values })
+  const entry = watcher('equipe/demo', {
+    id: 'repo:equipe/demo#s1', sessionId: 's1', provider: 'github', kind: 'repository',
+    createdAt: '2026-03-01T10:00:00Z', repositoryRule: rule,
+  })
+  const ui = panel({ entry })
+  await ui.interact(() => ui.render().find(n => n.props?.role === 'button' && label(n) === 'Autres filtres').props.onClick())
+  return { ui, values, rule }
+}
+
+test('Édition des listes · ajouter une valeur garde les virgules et guillemets en simulation et à la sauvegarde', async () => {
+  const { ui, values, rule } = await editRuleLists()
+  const expected = { ...rule }
+  const displayed = {}
+  for (const [key, list] of Object.entries(values)) {
+    const field = 'rule-' + key
+    displayed[key] = ui.item(field).props.value
+    ui.change(field, displayed[key] + ', doublon')
+    expected[key] = [...list, 'doublon']
+  }
+  await ui.button('Simuler cet événement').props.onClick()
+  await ui.save()
+  assert.equal(ui.posts.length, 2)
+  assert.equal(ui.posts[0].action, 'simulate')
+  assert.deepEqual(ui.posts[0].repositoryRule, expected)
+  assert.deepEqual(ui.posts[1].repositoryRule, expected)
+  assert.deepEqual(ui.posts[1].expectedRepositoryRule, rule)
+  assert.ok(displayed.labels.includes('"projet, ""priorité"""'))
+})
+
+test('Édition des listes · des guillemets non fermés empêchent de simuler et d’enregistrer', async () => {
+  const { ui } = await editRuleLists()
+  ui.change('rule-excludeLabels', 'attente, "confidentiel, projet')
+  const simulate = ui.button('Simuler cet événement')
+  if (!simulate.props.disabled) await simulate.props.onClick()
+  assert.equal(simulate.props.disabled, true)
+  assert.equal(ui.button('Enregistrer').props.disabled, true)
+  assert.equal(ui.button('Abandonner').props.disabled, false)
+  assert.equal(await ui.submit(), false)
+  assert.deepEqual(ui.posts.map(post => post.action || 'enregistrement'), [])
 })
 
 test('Les réglages avancés sont identiques dans la simulation et dans la règle transmise', async () => {

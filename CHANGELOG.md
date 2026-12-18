@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.34] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La modification des listes de filtres conserve les virgules et les guillemets dans les noms. Une saisie incomplète bloque la simulation et l’enregistrement.
+- Les filtres distinguent le créateur du ticket et la personne qui le modifie. Les approbations individuelles de GitLab sont également reconnues en simulation.
+- Les filtres de brouillons, de robots et de comptes prennent en compte les versions GitHub, les relances de CI et les comptes de pipeline GitLab. Une adresse électronique ne déclenche plus de mention.
+
 ## [1.0.33] - 2026-12-18
 
 Version en préparation, non publiée.

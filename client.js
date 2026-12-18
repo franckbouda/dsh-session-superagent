@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.33'
+    const CLIENT_VERSION = '1.0.34'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -1499,8 +1499,44 @@ window.__ModuleLoader__.load({
       families: ({ 'ci-incidents': ['ci'], conversations: ['issues', 'comments'], reviews: ['reviews'], deliveries: ['releases'] })[preset] || Object.keys(REPOSITORY_FAMILIES),
       ...(preset === 'ci-incidents' ? { branches: ['main'], actions: ['failed', 'recovered'], types: ['pipeline'] } : {}),
     })
-    // Garder les listes déjà enregistrées intactes, y compris les étiquettes contenant des virgules.
-    const repositoryList = value => Array.isArray(value) ? value : String(value || '').split(',').map(s => s.trim()).filter(Boolean)
+    // Les listes enregistrées restent des tableaux. Dans le champ de texte,
+    // protéger les virgules internes et doubler chaque guillemet littéral.
+    const repositoryListText = list => list.map(item => item.includes('"') || item.includes(',')
+      ? '"' + item.replaceAll('"', '""') + '"' : item).join(', ')
+    function parseRepositoryList(value) {
+      if (Array.isArray(value)) return value
+      const input = String(value || '')
+      const items = []
+      let i = 0
+      while (i < input.length) {
+        while (i < input.length && /[\s,]/.test(input[i])) i++
+        if (i === input.length) break
+        if (input[i] !== '"') {
+          const start = i
+          while (i < input.length && input[i] !== ',') i++
+          items.push(input.slice(start, i).trim())
+          continue
+        }
+        let part = ''
+        i++
+        for (;;) {
+          const end = input.indexOf('"', i)
+          if (end === -1) return null
+          part += input.slice(i, end)
+          i = end + 1
+          if (input[i] !== '"') break
+          part += '"'
+          i++
+        }
+        while (i < input.length && /\s/.test(input[i])) i++
+        if (!part.trim() || i < input.length && input[i] !== ',') return null
+        items.push(part.trim())
+      }
+      return items
+    }
+    const repositoryList = value => parseRepositoryList(value) ?? [String(value)]
+    const invalidRepositoryFilter = rule => REPOSITORY_FILTERS.find(([key]) => !parseRepositoryList(rule[key]))
+    const listError = 'Vérifiez les guillemets. Écrivez "urgent, projet" pour conserver une seule valeur.'
     const repositoryPayload = rule => {
       const payload = { ...rule }
       if (rule.delivery !== 'digest') delete payload.digestAt
@@ -1669,14 +1705,14 @@ window.__ModuleLoader__.load({
     }
 
     /** Rassembler les actions du formulaire dans la barre d’enregistrement de DSH. */
-    function SaveBar({ dirty, busy, error, disabled, onDiscard, onSave, saveLabel = 'Enregistrer', discardLabel = 'Abandonner', status, busyLabel = 'Enregistrement…', recovery }) {
+    function SaveBar({ dirty, busy, error, disabled, saveDisabled, onDiscard, onSave, saveLabel = 'Enregistrer', discardLabel = 'Abandonner', status, busyLabel = 'Enregistrement…', recovery }) {
       if (!dirty && !busy && !error) return null
       return h('div', { className: 'dt-savebar' },
         error
           ? h('p', { className: 'dt-error', role: 'alert' }, error)
           : h('p', { className: 'dt-hint', 'aria-live': 'polite' }, status || (busy ? busyLabel : 'Modifications non enregistrées')),
         h(Btn, { size: 'sm', variant: 'ghost', 'aria-label': discardLabel, disabled: !dirty || !!busy || !!disabled, onClick: onDiscard }, discardLabel),
-        recovery || h(Btn, { size: 'sm', variant: 'primary', type: 'submit', 'aria-label': busy ? busyLabel : saveLabel, disabled: !dirty || !!busy || !!disabled, onClick: onSave }, busy ? busyLabel : saveLabel))
+        recovery || h(Btn, { size: 'sm', variant: 'primary', type: 'submit', 'aria-label': busy ? busyLabel : saveLabel, disabled: !dirty || !!busy || !!disabled || !!saveDisabled, onClick: onSave }, busy ? busyLabel : saveLabel))
     }
 
     /** Restituer le focus après la disparition de la barre uniquement si celle-ci le détenait encore. */
@@ -1806,7 +1842,7 @@ window.__ModuleLoader__.load({
         failed: 'échec', recovered: 'retour au vert', success: 'réussite', created: 'création',
         updated: 'modification', edited: 'modification', submitted: 'envoi', published: 'publication',
         canceled: 'annulation', running: 'en cours', manual: 'intervention manuelle', resolved: 'résolution',
-        approved: 'approbation', withdrawn: 'retrait d’approbation', pending: 'en attente', skipped: 'ignoré',
+        approved: 'approbation', approval: 'approbation', withdrawn: 'retrait d’approbation', pending: 'en attente', skipped: 'ignoré',
         reopened: 'réouverture', closed: 'fermeture', merged: 'fusion', deleted: 'suppression', pushed: 'envoi de commits',
       })[actual] || 'changement'
     const describeSimulation = (event, decision) => {
@@ -1877,7 +1913,7 @@ window.__ModuleLoader__.load({
       const namedField = (key, label, value, change, help) => h(Field, {
         key, id: idPrefix + '-' + key, label, help,
       }, h(Input, {
-        type: 'text', disabled, value: Array.isArray(value) ? value.join(', ') : value || '',
+        type: 'text', disabled, value: Array.isArray(value) ? repositoryListText(value) : value || '',
         onChange: event => change(event.target.value),
       }))
       const choice = (key, label, options, value, change) => h(Field, { id: idPrefix + '-' + key, label },
@@ -1913,12 +1949,15 @@ window.__ModuleLoader__.load({
           update({ preset: 'custom', [key]: next }), 'Exemple · ' + example + (explanation ? ' — ' + explanation : ''))
       }
       const enabledFilters = REPOSITORY_FILTERS.filter(([key]) => repositoryList(rule[key]).length).map(([, label]) => label)
-      const sample = { ...example }
-      for (const key of ['labels', 'paths', 'assignees', 'mentions']) sample[key] = repositoryList(example[key])
+      const invalidFilter = invalidRepositoryFilter(rule)
+      const sample = { ...example, provider: target?.provider }
+      const listFields = ['labels', 'paths', 'assignees', 'mentions']
+      const invalidExample = listFields.some(key => !parseRepositoryList(example[key]))
+      for (const key of listFields) sample[key] = repositoryList(example[key])
       const request = JSON.stringify({ action: 'simulate', repositoryRule: repositoryPayload(rule), event: sample,
         ...(sample.family === 'ci' && sample.type === 'pipeline' && sample.action === 'recovered' ? { previousFailure: true } : {}) })
       const simulate = async () => {
-        if (testing || disabled || !rule.families.length) return
+        if (testing || disabled || !rule.families.length || invalidFilter || invalidExample) return
         setTesting(true)
         setResult(null)
         try {
@@ -1972,13 +2011,17 @@ window.__ModuleLoader__.load({
           !rule.families.length ? h('p', { className: 'dt-error', role: 'alert' }, 'Sélectionnez au moins une famille d’événements.') : null),
         h(Section, { title: '2. Affiner la sélection', hint: 'Séparez par des virgules. * remplace du texte. Un champ vide accepte tout.' },
           filterField(REPOSITORY_FILTERS[0]),
+          invalidFilter ? h('p', { className: 'dt-error', role: 'alert' }, invalidFilter[1] + ' · ' + listError) : null,
           simpleCi ? choice('ci-type', 'Éléments d’intégration continue à suivre',
             { '': 'Tous les éléments disponibles', pipeline: 'Pipelines uniquement', job: 'Tâches individuelles uniquement' },
             types[0] || '', selectCiType) : null,
           simpleCi && types[0] === 'job' ? h(Hint, null, 'Les retours au vert concernent uniquement les pipelines. Vérifiez les actions dans « Autres filtres ».') : null,
           toggle('bots', 'Inclure les robots', rule.bots !== false, bots => update({ bots })),
           toggle('drafts', 'Inclure les brouillons', rule.drafts !== false, drafts => update({ drafts })),
-          extra('filters', 'Autres filtres', filtersOpen, setFiltersOpen, REPOSITORY_FILTERS.slice(1).map(filterField)),
+          extra('filters', 'Autres filtres', filtersOpen, setFiltersOpen, [
+            h(Hint, { key: 'list-help' }, 'Entourez de guillemets doubles les valeurs contenant une virgule, comme "urgent, projet".'),
+            ...REPOSITORY_FILTERS.slice(1).map(filterField),
+          ]),
           enabledFilters.length ? h(Hint, null, 'Filtres actifs · ' + enabledFilters.join(' · ') + '. Les exclusions priment. Les critères se cumulent. Une seule valeur par liste suffit. Une donnée absente peut écarter un événement.') : null),
         h(Section, { title: '3. Choisir la réaction et la fréquence' },
           choice('delivery', 'Pour chaque événement retenu', reactions, rule.delivery, delivery => update({ delivery })),
@@ -2027,10 +2070,11 @@ window.__ModuleLoader__.load({
             toggle('event-bot', 'Émis par un robot', example.bot, next => changeExample('bot', next)),
             toggle('event-draft', 'Brouillon', example.draft, next => changeExample('draft', next)),
           ]),
+          invalidExample ? h('p', { className: 'dt-error', role: 'alert' }, 'Détails de l’événement · ' + listError) : null,
           h('div', { className: 'dt-actions' }, h(Btn, {
-            type: 'button', disabled: disabled || testing || !rule.families.length, onClick: simulate,
+            type: 'button', disabled: disabled || testing || !rule.families.length || !!invalidFilter || invalidExample, onClick: simulate,
           }, testing ? 'Simulation en cours…' : 'Simuler cet événement'),
-          result && result.request === request ? h('p', {
+          !invalidFilter && !invalidExample && result && result.request === request ? h('p', {
             ref: simulationOutput, className: result.error ? 'dt-error' : 'dt-hint',
             role: result.error ? 'alert' : 'status',
           }, result.error || describeSimulation(sample, result.decision)) : null)))
@@ -2142,6 +2186,7 @@ window.__ModuleLoader__.load({
           return false
         }
         if (busyRef.current || disabled || (mode === 'edit' && !dirty)) return false
+        if (repository && invalidRepositoryFilter(repositoryRule)) return false
         if (repository && !repositoryRule.families.length) {
           setError('Sélectionnez au moins une famille d’événements avant d’enregistrer.')
           return false
@@ -2275,6 +2320,7 @@ window.__ModuleLoader__.load({
             collapsedContent: collapsedAdvanced, bodyId: idPrefix + '-advanced-body',
           }, h('div', { className: 'dt-disclosure-body' }, advanced))),
         h(SaveBar, { dirty, busy, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel,
+          saveDisabled: repository && !!invalidRepositoryFilter(repositoryRule),
           error: error && repository && mode === 'create' && repositoryTarget?.label
             ? (error.message || error) + ' · ' + repositoryTarget.label : error?.message || error,
           busyLabel: verifying ? 'Vérification…' : 'Enregistrement…',
@@ -3059,7 +3105,15 @@ window.__ModuleLoader__.load({
       const otherCount = related.filter(w => w !== current).length
       const label = [destination, sessionId ? (sessionName ? sessionName + ' · ' : '') + 'Session ' + sessionId : 'Session à choisir',
         otherCount ? otherCount + panelPlural(otherCount, ' autre suivi sur ce dépôt', ' autres suivis sur ce dépôt') : null].filter(Boolean).join(' · ')
-      return { label, destination, otherCount, noIssues: related.some(w => w.repoAccess?.hasIssues === false), sessionId, sessionName,
+      // Transmettre seulement la forge au simulateur, jamais le dépôt ou la session.
+      const host = raw.match(/^https?:\/\/([^/]+)\//i)?.[1]?.toLowerCase()
+      // Les instances personnalisées admises par le serveur sont toutes GitLab.
+      // La liste des sondes peut être vide avant la première veille. Le serveur
+      // reste seul chargé de vérifier l’hôte au moment de la création.
+      const gitlab = /^gitlab\s*[:\uff1a]/i.test(raw) || (host && /^[\w.-]+(?::\d+)?$/.test(host)
+        && !/(^|\.)(github|gitee)\.com$/i.test(host))
+      const provider = existing?.provider || (gitlab ? 'gitlab' : 'github')
+      return { label, destination, otherCount, provider, noIssues: related.some(w => w.repoAccess?.hasIssues === false), sessionId, sessionName,
         ...(current ? { id: watcherId(current), createdAt: current.createdAt, address: watcherRepoSpec(current) } : {}) }
     }
     const orbitActionKey = (w, action) => JSON.stringify([watcherId(w), action])

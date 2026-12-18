@@ -28,6 +28,12 @@ Lors d’une modification, **Vérifier mes accès** est facultatif. Pour connaî
 
 ### Affiner une règle
 
+Dans les champs de liste, séparez les valeurs par une virgule. Pour exclure deux étiquettes dont la première contient elle-même une virgule, saisissez `"confidentiel, projet", attente`. Doublez les guillemets intérieurs comme dans `"projet ""prioritaire"", à relire"`. Les listes enregistrées et exportées restent des tableaux. Si la saisie entre guillemets est incomplète, corrigez-la avant de simuler ou d’enregistrer.
+
+**Compte à l’origine du changement.** Pour un ticket, une contribution ou un commentaire, le créateur est connu à la création. Il peut s’agir d’une autre personne lors d’une modification. Si un filtre sur l’auteur ou une exclusion de robots exige son identité et que la lecture ne l’établit pas, le changement attend une éventuelle confirmation du relais. Une fermeture ou une fusion peut aussi indiquer le compte directement. Les actions `edited` et `updated` sont équivalentes dans les filtres de tickets et de demandes de fusion. Lors d’une relance GitHub Actions, le compte qui déclenche la nouvelle tentative prime sur celui de la première.
+
+**Mentions et brouillons.** Pour trouver `@alice` dans le texte, indiquez `alice`. Un point final et les adresses électroniques sont écartés. Le filtre des brouillons concerne aussi les versions GitHub que le compte peut lire. La simulation des approbations tient compte de la forge choisie sans contacter le dépôt.
+
 Ouvrez **Autres filtres**. Chaque critère supplémentaire réduit la sélection. Vérifiez le résultat avec un événement admis et un événement exclu.
 
 | Réglage | Champ de la règle | Exemple et limite |

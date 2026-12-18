@@ -216,6 +216,8 @@ Le journal conserve les résultats par source du dernier sondage. Un changement 
 
 ## Notifications de dépôt dans le panneau
 
+En 1.0.34, le serveur, le relais et le client doivent être rechargés pour utiliser les nouveaux filtres. La version d’assemblage change dans `lib/index.js`. Les minuteurs et les routes restent identiques. Pour ne pas réannoncer une ancienne révision, le collecteur calcule son empreinte avant de préciser les mentions et l’identité à utiliser pour la décision. Les exclusions liées au compte restent en attente si le sondage identifie uniquement le créateur d’une ressource modifiée. Une preuve reçue par l’autre canal peut compléter la décision sur la même révision, avec la même règle. Elle ne révoque jamais une exclusion déjà établie.
+
 Après installation de la 1.0.11, rechargez le serveur de chaque profil et rouvrez le panneau. Aucune minuterie supplémentaire ne démarre. Les anciennes règles conservent leur destination. Pour la réaction `inbox`, `deliverRepositoryBatch` déplace les changements prêts de `pending` vers `repositoryJournal.inbox` sous le verrou du journal. Cette branche précède la recherche de session et le calcul des plafonds. Elle ne sollicite ni le modèle, ni le canal de messages de DSH, ni la forge pour écrire.
 
 Une notification a son propre identifiant lié à la génération, à la révision du journal et à l’événement. La lecture cible une liste précise de notifications dans une seule veille. Le serveur compare la session et la génération puis relit la liste sous verrou. La révision change après lecture afin qu’un ancien sondage ne rétablisse pas des éléments déjà lus. En cas de conflit, actualisez la vue. La lecture ne vaut pas `watch_ack`. La limite de la boîte est distincte de celle des décisions récentes.

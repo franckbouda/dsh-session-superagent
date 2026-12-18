@@ -83,7 +83,11 @@ for (const provider of ['github', 'gitlab']) {
     h.replies.set(resources, [{ ...row, title: 'Revue modifiée' }])
     const changes = await h.poll()
     assert.equal(changes.events.filter(e => e.family === 'comments' && e.action === 'edited').length, 1)
-    assert.equal(changes.events.find(e => e.family === 'reviews')?.actor, 'alice')
+    const modified = changes.events.find(e => e.family === 'reviews')
+    assert.deepEqual([modified.action, modified.actor], ['updated', ''], 'la liste fournit le créateur, sans identifier qui a changé le titre')
+    h.replies.set(resources, [{ ...row, title: 'Revue modifiée' }, { ...row, id: 10, iid: 10, number: 10 }])
+    const created = (await h.poll()).events.find(e => e.family === 'reviews')
+    assert.deepEqual([created.number, created.action, created.actor], [10, 'created', 'alice'])
     assert.deepEqual((await h.poll()).events, [])
     h.replies.set(notes, [])
     assert.deepEqual((await h.poll()).events, [], 'la disparition d’un résultat ne prouve pas une suppression')
@@ -845,4 +849,90 @@ test('GitLab · une mauvaise page de tickets ne termine pas le parcours du dép�
   h.replies.set('/issues', page)
   const recovered = await h.poll()
   assert.deepEqual(recovered.events.map(e => e.number), [2])
+})
+
+test('GitHub · les filtres de publication utilisent le brouillon, le compte et le type de son auteur', async () => {
+  const h = harness('github', ['releases'])
+  await h.poll()
+  const draft = { id: 81, tag_name: 'v3', name: 'Version 3', body: 'Merci @alice.', draft: true, author: { login: 'emma', type: 'Bot' } }
+  h.replies.set('/releases', [draft])
+  const result = await h.poll()
+  const [event] = result.events
+  assert.deepEqual([event.actor, event.bot, event.draft, event.mentions], ['emma', true, true, ['alice']])
+  const queued = filter => repositoryBatch({}, result, repositoryRule({ ...filter, delivery: 'inbox' }), event.at).pending.length
+  for (const filter of [{ drafts: false }, { excludeActors: ['emma'] }, { bots: false }]) assert.equal(queued(filter), 0)
+  assert.equal(queued({ actors: ['emma'], bots: false, trustedBots: ['emma'] }), 1)
+  // Empreinte de cette même ligne stockée par la version 1.0.33.
+  const [known] = Object.values(result.state.streams.release.seen)
+  assert.equal(known.revision, '6dd5c8a40f5ad128750c9d7752840925')
+  assert.deepEqual((await h.poll()).events, [])
+  h.replies.set('/releases', [{ ...draft, draft: false }])
+  const publication = await h.poll()
+  assert.deepEqual(publication.events.map(row => [row.action, Boolean(row.draft)]), [['published', false]])
+  assert.equal(repositoryBatch({}, publication, repositoryRule({ drafts: false, delivery: 'notify' }), event.at).pending.length, 1)
+})
+
+test('Les mentions restent distinctes des adresses électroniques et de la ponctuation', async () => {
+  for (const provider of ['github', 'gitlab']) {
+    const gl = provider === 'gitlab'
+    const h = harness(provider, ['issues'])
+    await h.poll()
+    const content = 'Écrire à contact@example.test et prénom@exemple.fr. Ping @alice. Merci (@equipe.dev), @alice et @bob-test !'
+    const row = { id: 2, iid: 7, number: 7, confidential: false, [gl ? 'description' : 'body']: content }
+    h.replies.set('/issues', [row])
+    const result = await h.poll()
+    assert.deepEqual(result.events.map(event => event.mentions), [['alice', 'equipe.dev', 'bob-test']])
+    const target = { provider, host: gl ? 'gitlab.example.org' : 'github.com', repo: 'demo/app', projectId: '12' }
+    const hook = normalizeRepositoryHook({ target, key: 'issue', row, delivery: 'message' })
+    assert.deepEqual(hook.mentions, result.events[0].mentions)
+    const email = normalizeRepositoryHook({ target, key: 'issue', row: { ...row, body: 'contact@example.test' }, delivery: 'adresse' })
+    assert.deepEqual(email.mentions, [])
+    assert.equal(repositoryBatch({}, { events: [email], coverage: {} },
+      repositoryRule({ delivery: 'notify', mentions: ['*'] }), instant(2)).pending.length, 0)
+  }
+})
+
+test('GitLab · le compte robot d’un pipeline peut être exclu ou explicitement admis', async () => {
+  const h = harness('gitlab', ['ci'])
+  await h.poll()
+  h.replies.set('/pipelines', [{ id: 13, ref: 'main', status: 'failed', user: { username: 'automate', bot: true } }])
+  const result = await h.poll()
+  const event = result.events.find(event => event.type === 'pipeline')
+  assert.equal(event.bot, true)
+  for (const trustedBots of [[], ['automate']]) {
+    const rule = repositoryRule({ types: ['pipeline'], bots: false, delivery: 'notify', trustedBots })
+    assert.equal(repositoryBatch({}, result, rule, instant(3)).pending.length, trustedBots.length)
+  }
+})
+
+test('GitHub Actions · la relance est attribuée au compte qui la déclenche', async () => {
+  for (const bot of [true, false]) {
+    const actor = { login: 'alice', type: bot ? 'User' : 'Bot' }
+    const h = harness('github', ['ci'])
+    const run = { id: 5, run_attempt: 1, actor, workflow_id: 7, head_branch: 'main', status: 'completed', conclusion: 'success' }
+    h.replies.set('/actions/runs', { workflow_runs: [run] })
+    await h.poll()
+    h.replies.set('/actions/runs', { workflow_runs: [{ ...run, run_attempt: 2, conclusion: 'failure',
+      triggering_actor: { login: 'bob', type: bot ? 'Bot' : 'User' } }] })
+    const result = await h.poll()
+    const event = result.events.find(row => row.type === 'pipeline')
+    assert.deepEqual([event.actor, event.bot], ['bob', bot])
+    const rule = repositoryRule({ preset: 'ci-incidents', excludeActors: ['bob'], delivery: 'notify' })
+    assert.deepEqual(repositoryBatch({}, result, rule, instant(4)).pending, [])
+  }
+})
+
+test('Un commentaire supprimé sans auteur de la suppression ne contourne aucune exclusion', () => {
+  for (const provider of ['github', 'gitlab']) {
+    const target = { provider, host: provider === 'gitlab' ? 'gitlab.example.org' : 'github.com', repo: 'demo/app', projectId: '12' }
+    const row = { id: 31, user: { login: 'alice' }, author: { username: 'alice' } }
+    const hook = normalizeRepositoryHook({ target, key: 'issueNote', row, delivery: 'suppression', action: 'deleted' })
+    assert.equal(hook.actor, '')
+    for (const rule of [{ bots: false }, { excludeActors: ['bob'] }, { actors: ['alice'] }]) {
+      const journal = repositoryBatch({}, { events: [hook], coverage: {} },
+        repositoryRule({ ...rule, delivery: 'notify' }), instant(3))
+      assert.equal(journal.pending.length, 0)
+      assert.match(journal.decisions[0].reason, /inconnu|manquante/)
+    }
+  }
 })
