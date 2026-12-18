@@ -1,5 +1,11 @@
 # Journal des versions
 
+## [1.0.37] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Sur GitLab, la fin de la liste des pipelines enfants ne relance plus prématurément la vérification des tâches des pipelines principaux. Le suivi conserve la progression de chaque liste séparément. Si une liste reste indisponible, les changements de l’autre restent surveillés.
+
 ## [1.0.36] - 2026-12-18
 
 Version en préparation, non publiée.

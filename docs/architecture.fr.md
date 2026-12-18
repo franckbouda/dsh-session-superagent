@@ -204,6 +204,8 @@ Pour les tickets et demandes de fusion, `noteStart` conserve la tête datée de 
 
 Pour une tâche, le collecteur calcule la révision avant de corriger la date avec `started_at`, `completed_at` ou `finished_at`. Une empreinte connue reste donc valable et sa position chronologique peut avancer sans alerte. Si la fenêtre était déjà réduite lors du changement de version, `legacyJobFloor` conserve le seuil précédent et `jobClockFrom` la première lecture avec la nouvelle horloge. Une fin postérieure peut réintégrer la fenêtre même si la création en est sortie.
 
+Sur GitLab, `rounds.pipeline` et `rounds.child` indiquent le dernier tour terminé pour chaque liste de pipelines. Le collecteur utilise l’ancien champ `round` jusqu’à ce que la liste concernée se termine. Lorsque les tâches en attente ont été lues, `drainedParents` conserve le résultat des deux listes entre les tours. La réception des deux résultats autorise la reprise des détails stables pour chaque liste dont la lecture a abouti. Une panne ne valide aucune page du flux concerné. Les tâches actives ou modifiées restent prioritaires. Le diagnostic de couverture continue de signaler les erreurs et les pages inachevées du passage en cours.
+
 ## Reprise après une lacune de collecte
 
 Le sondage du dépôt dans `lib/index.js` réutilise la connexion vérifiée et la minuterie existante. Une réponse 410 avec des bornes cohérentes autorise une seule relecture dans ce cycle. Les restrictions de visibilité restent applicables à cette page. La position et le relevé des périodes à vérifier suivent la transaction du lot. Les dates observées par source et la génération du relais restent internes. Les décisions et les reçus conservent leurs protections contre les doublons.
