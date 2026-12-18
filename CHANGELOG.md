@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.46] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Dans Décisions, « Retirer le filtre » conserve l’historique et rend le focus au critère sélectionné. Si le résultat a disparu, le titre du journal prend le relais. Dans la liste des suivis, retirer un filtre ramène le focus au titre de la liste.
+- Quand un filtre est actif, les boutons de suspension et de reprise indiquent le nombre de suivis concernés avant le clic. La confirmation rappelle ce nombre. Le calcul exclut les suivis déjà dans l’état demandé et les reprises bloquées par la migration.
+
 ## [1.0.45] - 2026-12-18
 
 Version en préparation, non publiée.

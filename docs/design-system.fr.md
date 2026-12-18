@@ -123,6 +123,8 @@ La fiche initiale décrivait deux animations propres à l’anneau orbital, `sa-
 
 ### Dernier résultat du suivi
 
+Depuis la 1.0.46, le libellé des boutons de suspension et de reprise indique le nombre de cibles quand un filtre est actif. Le texte visible et le nom accessible concordent. Dans Décisions, « Retirer le filtre » au clavier remet le focus sur le bouton `Pill` portant `aria-pressed="true"` dans la même rangée avant sa désactivation. Quand le résultat ou le motif disparaît après actualisation, le titre du journal de la même vue prend le relais. Dans la liste des suivis, la cible de retour est le titre de la liste. Les deux titres utilisent la référence existante du composant `Section`. La souris ne déplace pas un focus resté ailleurs. Vérifier le retour par Tabulation et Entrée, avec et sans résultat après actualisation.
+
 Dans **Décisions**, la commande de filtrage conserve le composant `Pill` et le même code de sélection quand son libellé change. Une limite commune à plusieurs forges conserve un seul compteur et un libellé neutre. Lorsqu’une seule forge est concernée, le filtre et le rappel de sélection la nomment. La mention « Aucun changement » décrit un relevé de la forge et laisse le suivi actif. Le filtre porte sur les suivis. Les deux journaux montrent leur historique, y compris les événements antérieurs d’un autre type. Si le résultat disparaît après actualisation, la commande d’effacement reste disponible.
 
 Référence contrôlée dans DSH 0.3.0-rc.4, `dsh-client-ui-primitives/src/client/Pill.tsx` (SHA-256 `851727b4f745755f8553a92bc5881e54d0479ea680d1686533ba210cb943ca2f`). Aucun composant ni style ajouté. Vérifier le nom du bouton, le nombre de résultats et l’effacement au clavier, dans les deux thèmes et en largeur réduite.

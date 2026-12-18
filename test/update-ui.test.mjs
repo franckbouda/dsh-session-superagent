@@ -1833,7 +1833,9 @@ test('Les 11 vrais points d’appel de Pill : badges/problèmes/pause/saut/filtr
   assert.equal(activeDefer.props.active, true)
   assert.equal(activeDefer.props['aria-pressed'], true)
   client.resetStateCalls()
-  officialPill(deferNodes, 'Effacer').props.onClick()
+  const removeResult = officialPill(deferNodes, 'Retirer le filtre')
+  assert.equal(removeResult.props['aria-pressed'], undefined)
+  removeResult.props.onClick()
   assert.deepEqual(client.stateCalls().filter((call) => call.index === 15).map((call) => call.next), [null])
 
   client.resetStateCalls()
@@ -1847,7 +1849,9 @@ test('Les 11 vrais points d’appel de Pill : badges/problèmes/pause/saut/filtr
   assert.equal(activeReason.props['aria-pressed'], true)
   assert.ok(textOf(reasonNodes).includes('#40'), 'Les vraies entrées doivent être conservées après le filtre par cause de saut')
   client.resetStateCalls()
-  officialPill(reasonNodes, 'Effacer le filtre').props.onClick()
+  const removeReason = officialPill(reasonNodes, 'Retirer le filtre')
+  assert.equal(removeReason.props['aria-pressed'], undefined)
+  removeReason.props.onClick()
   assert.deepEqual(client.stateCalls().filter((call) => call.index === 15).map((call) => call.next), [null])
 })
 

@@ -171,7 +171,7 @@ const record = (name, detected, detail) => {
   const path = join(root, 'client.js')
   const original = readFileSync(path, 'utf8')
   try {
-    const mutated = original.replace("}, 'Tout suspendre') : null", "}, 'Tout suspendre (mutation)') : null")
+    const mutated = original.replace("}, pauseLabel) : null", "}, pauseLabel + ' (mutation)') : null")
     inject(path, mutated)
 
     const res = run(['scripts/render-panel-copy.mjs', '--check'])

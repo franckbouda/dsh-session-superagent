@@ -546,7 +546,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.45'
+    const CLIENT_VERSION = '1.0.46'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -5019,7 +5019,8 @@ window.__ModuleLoader__.load({
       }
       useWaitClock(watchers, setSnap)
       const allPaused = watchers.length > 0 && watchers.every(w => w.enabled === false)
-      const canNotify = watchers.some(w => w.enabled !== false && !w.observe && !['observe', 'inbox'].includes(w.repositoryRule?.delivery))
+      const canWake = w => w.enabled !== false && !w.observe && !['observe', 'inbox'].includes(w.repositoryRule?.delivery)
+      const canNotify = watchers.some(canWake)
       const modular = body.modular && typeof body.modular === 'object' ? body.modular : null
       const hasExternalModularActions = Boolean(props.modularActions || typeof props.onModularAction === 'function')
       const scopedWriteSessionId = scope === 'session' ? sessionId : null
@@ -5264,15 +5265,20 @@ window.__ModuleLoader__.load({
         : action === 'resume' ? 'Repris : ' + watcher.repo
         : null)
 
-      const actBulk = (action, list = watchers) => run(async () => {
-        for (const watcher of list) {
-          if (action === 'pause' && !watcher.enabled) continue
-          if (action === 'resume' && (watcher.enabled || migrationPending(watcher))) continue
-          await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher), createdAt: watcher.createdAt })) })
-        }
-      }, action === 'pause' ? 'Les suivis affichés ont été suspendus'
-        : list.some(migrationPending) ? 'Les suivis disponibles ont repris. Les autres restent suspendus.'
-        : 'Les suivis affichés ont repris')
+      const actBulk = (action, list) => {
+        const targets = list.filter(w => action === 'pause' ? w.enabled : !w.enabled && !migrationPending(w))
+        const count = targets.length
+        const result = action === 'pause'
+          ? (count === 1 ? 'Un suivi a été suspendu.' : count + ' suivis ont été suspendus.')
+          : (count === 1 ? 'Un suivi a repris.' : count + ' suivis ont repris.')
+        const reminder = action === 'resume' && list.some(migrationPending)
+          ? ' Les suivis en attente de migration restent suspendus.' : ''
+        return run(async () => {
+          for (const watcher of targets) {
+            await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher), createdAt: watcher.createdAt })) })
+          }
+        }, result + reminder)
+      }
 
       // Issue 152 : les actions groupées sont ancrées dans la liste des suivis qu'elles
       // appliquent. Après la disparition de la dernière cible (par exemple « Tout suspendre »
@@ -5806,15 +5812,31 @@ window.__ModuleLoader__.load({
       const visible = byResult.filter((watcher) => matches(watcher) && matchesBadge(watcher) && stateMatches(watcher)
         && (!problemsOnly || hasProblem(watcher)))
       const hasActiveFilters = Boolean(needle || badgeFilter || stateFilter || problemsOnly || deferFilter)
-      const clearAllFilters = () => {
+      // Rendre le focus avant que React retire la commande utilisée. Garder la
+      // recherche locale à la rangée, même si plusieurs panneaux sont ouverts.
+      const journalTitleRef = useRef(null)
+      const returnFilterFocus = (event, journal = false) => {
+        const button = event?.currentTarget
+        if (!button || typeof document === 'undefined' || document.activeElement !== button) return
+        if (journal && focusIfConnected(button.parentElement?.querySelector('[aria-pressed="true"]'))) return
+        focusIfConnected(journal ? journalTitleRef.current : bulkListTitleRef.current)
+      }
+      const clearJournalFilter = (event) => {
+        returnFilterFocus(event, true)
+        setReasonFilter(null)
+      }
+      const clearAllFilters = (event) => {
+        returnFilterFocus(event)
         setBadgeFilter(null); setStateFilter(null); setSearch(''); setProblemsOnly(false); setReasonFilter(null)
       }
 
       const pausable = countPausable(visible)
       const pendingMigration = visible.filter(migrationPending).length
       const resumable = visible.length - pausable - pendingMigration
-      const resumeLabel = pendingMigration
-        ? 'Reprendre ' + resumable + (resumable > 1 ? ' suivis' : ' suivi') : 'Tout reprendre'
+      const targetCount = n => n + (n === 1 ? ' suivi' : ' suivis')
+      const pauseLabel = hasActiveFilters ? 'Suspendre ' + targetCount(pausable) : 'Tout suspendre'
+      const resumeLabel = pendingMigration || hasActiveFilters
+        ? 'Reprendre ' + targetCount(resumable) : 'Tout reprendre'
 
       const filterSummary = (() => {
           const chips = []
@@ -5831,7 +5853,7 @@ window.__ModuleLoader__.load({
                 : 'Filtre : ' + chips.map((c) => c.label).join(', ')
               return h('span', null, head + ' · suivis affichés : ' + visible.length + '. ')
             })(),
-            ...chips.map((chip) => h(Pill, { key: chip.label, onClick: chip.clear }, chip.label + ' ✕')),
+            ...chips.map((chip) => h(Pill, { key: chip.label, onClick: (event) => { returnFilterFocus(event); chip.clear() } }, chip.label + ' ✕')),
             chips.length > 1
               ? h(Pill, { key: '__all', onClick: clearAllFilters }, 'Effacer tous les filtres')
               : null)
@@ -6079,7 +6101,7 @@ window.__ModuleLoader__.load({
               item.text,
               item.action ? h(Btn, { variant: 'link', size: 'sm', 'aria-label': item.action.label, onClick: item.action.onClick }, item.action.label) : null))))
           : null,
-        (canNotify && watchers.every((w) => !w.lastWake))
+        (visible.some(canWake) && watchers.every((w) => !w.lastWake))
           ? h('div', { className: 'sa-dock-foot', key: 'waiting' },
             'Aucun réveil pour l’instant. Une activité correspondant à vos règles peut réveiller la session. Pour essayer, cliquez sur « Vérifier maintenant » sur un suivi actif.')
           : null,
@@ -6106,9 +6128,9 @@ window.__ModuleLoader__.load({
               pausable > 0 ? h(Btn, {
                 size: 'sm',
                 title: 'Suspendre les suivis affichés' + (visible.length !== watchers.length ? ' (filtre : ' + visible.length + '/' + watchers.length + ')' : '') + ' ; suivis à suspendre : ' + pausable + '.',
-                'aria-label': 'Tout suspendre',
+                'aria-label': pauseLabel,
                 onClick: (event) => runBulk('pause', event),
-              }, 'Tout suspendre') : null,
+              }, pauseLabel) : null,
               resumable > 0 ? h(Btn, {
                 size: 'sm',
                 title: (pendingMigration ? 'Seuls les suivis sans conflit de migration reprendront' : 'Reprendre les suivis suspendus affichés') + (visible.length !== watchers.length ? ' (filtre : ' + visible.length + '/' + watchers.length + ')' : '') + ' ; suivis à reprendre : ' + resumable + '. Les changements en attente peuvent réveiller les sessions concernées.',
@@ -6143,6 +6165,7 @@ window.__ModuleLoader__.load({
       })()
       const judge = h(Section, {
         title: 'Journal des décisions (5 derniers réveils)',
+        titleRef: (node) => { journalTitleRef.current = node },
         count: byResult.reduce((n, w) => n + (w.history || []).length, 0),
         action: h(InfoTip, { text: 'Chaque vérification indique sa décision : réveil, observation seule ou passage ignoré avec son motif. Seules les décisions récentes sont conservées.' }),
       },
@@ -6194,13 +6217,13 @@ window.__ModuleLoader__.load({
               active: deferFilter === code,
               onClick: () => setReasonFilter(deferFilter === code ? null : 'defer:' + code),
             }, resultLabel(code) + ' × ' + n)),
-            deferFilter ? h(Pill, { key: 'clear-defer', onClick: () => setReasonFilter(null) }, 'Effacer') : null)
+            deferFilter ? h(Pill, { key: 'clear-defer', onClick: clearJournalFilter }, 'Retirer le filtre') : null)
         })(),
         deferFilter ? h('div', { className: 'dt-row-meta', role: 'status' },
           byResult.length ? 'Historique de ' + byResult.length + (byResult.length === 1 ? ' suivi' : ' suivis') +
             ' sur ' + watchers.length + '.'
-            : 'Aucun suivi ne correspond à ce résultat. Effacez le filtre pour tous les retrouver.') : null,
-        reasonTotals.length > 0
+            : 'Aucun suivi ne correspond à « ' + resultLabel(deferFilter) + ' ». Retirez le filtre pour tous les retrouver.') : null,
+        reasonTotals.length > 0 || (reasonFilter && !deferFilter)
           ? h('div', { className: 'dt-row-meta', key: 'reason-totals' },
             h('span', null, 'Motifs d’omission cumulés : '),
             reasonTotals.map(([reason, n]) => h(Pill, {
@@ -6208,7 +6231,7 @@ window.__ModuleLoader__.load({
               active: reasonFilter === reason,
               onClick: () => setReasonFilter(reasonFilter === reason ? null : reason),
             }, reason + ' × ' + n)),
-            reasonFilter && !deferFilter ? h(Pill, { key: 'clear', onClick: () => setReasonFilter(null) }, 'Effacer le filtre') : null)
+            reasonFilter && !deferFilter ? h(Pill, { key: 'clear', onClick: clearJournalFilter }, 'Retirer le filtre') : null)
           : null,
         reasonFilter && !deferFilter
           ? h('ul', { className: 'dt-plain-list', key: 'reason-entries' },

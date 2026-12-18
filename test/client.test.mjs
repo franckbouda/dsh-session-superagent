@@ -238,6 +238,7 @@ function bulkButtons(nodes) {
     .filter((b) => {
       const label = (b.props.children || []).filter((c) => typeof c === 'string').join('')
       return label === 'Tout suspendre' || label === 'Tout reprendre'
+        || /^(Suspendre|Reprendre) \d+ suivis?$/.test(label)
     })
 }
 
@@ -347,7 +348,7 @@ test('#152 : l\'action groupée n\'envoie que les identifiants visibles et élig
   assert.deepEqual(resumed.map((body) => body.id), ['c/d#s2'], 'reprise : uniquement le suivi suspendu visible')
   assert.ok(resumed.every((body) => body.action === 'resume'))
   // Filtre actif : e/f hors écran ne doit pas être touché même s'il est actif.
-  const filtered = await clickBulk({ scope: 'global' }, 'a/', 'Tout suspendre')
+  const filtered = await clickBulk({ scope: 'global' }, 'a/', 'Suspendre 1 suivi')
   assert.deepEqual(filtered.map((body) => body.id), ['a/b#s1'], 'pause filtrée : e/f hors écran n\'est pas envoyé')
 })
 
