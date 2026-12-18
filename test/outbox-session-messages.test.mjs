@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
+import { deliver } from '../lib/rooms/watermark-state.js'
 import { tempDir } from './fixtures/tmpdir.mjs'
 
 process.env.DSH_SUPERAGENT_STATE = tempDir('outbox-sessions-')
@@ -464,5 +465,35 @@ for (const stage of ['aucun', 'forge', 'agent']) {
       await h.flush({ action: 'resume-processing', scope: 'global' }, 'tickets')
       assert.equal(h.prompts.length, 1)
     }
+  })
+}
+
+for (const delivered of [true, false]) {
+  test('Seule une nouvelle livraison peut acquitter la nouvelle affectation · livraison initiale ' + delivered, async () => {
+    const h = fixture([], { sessions: ['alice'], modes: { alice: 'worker' } })
+    const id = watcherId('alice')
+    const mark = cursor => {
+      const current = readState().watchers[id]
+      const saved = writeState({ watchers: { [id]: deliver(current, 'issue:7', cursor) } })
+      assert.ok(!saved.writeError)
+    }
+    const { ticket: target, assignment } = await mod.__test.recordRuntimeDelivery(readState().watchers[id], { number: 7, key: 'ticket-7' })
+    if (delivered) mark('version-1')
+    assert.equal((await ack(h)).ok, true)
+    assert.equal((await ack(h)).ok, true)
+    assert.deepEqual(h.stops, ['completed'])
+    await h.flush({ ticketId: target.id, action: 'resume', sessionId: 'alice' }, 'tickets')
+    const next = readState().tickets[target.id]
+    assert.notEqual(next.assignmentId, assignment.id)
+    const old = await ack(h)
+    assert.equal(old.ok, false)
+    assert.equal(old.failed.phase, 'local')
+    assert.deepEqual(readState().tickets[target.id], next)
+    assert.equal(h.sends.length, 1)
+    mark('version-2')
+    assert.equal((await ack(h)).ok, true)
+    assert.equal(h.sends.length, 2)
+    assert.deepEqual(h.stops, ['completed', 'completed'])
+    assert.equal(readState().tickets[target.id].status, 'ended')
   })
 }

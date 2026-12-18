@@ -388,6 +388,7 @@
       "acked": "stable",
       "at": "stable",
       "labelNote": "stable",
+      "commented": "optional",
       "failed": "optional"
     },
     "failed": {
@@ -588,6 +589,15 @@
     },
     "ackChannel": {
       "assignmentId": "optional"
+    },
+    "ackReceipt": {
+      "cursor": "stable"
+    },
+    "handled": {
+      "cursor": "stable",
+      "round": "stable",
+      "at": "stable",
+      "ackSource": "optional"
     },
     "workerResumeFailure": {
       "error": "stable"

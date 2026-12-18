@@ -428,3 +428,15 @@ test('Un rapport filtré ne contient que les messages autorisés, même après r
   assert.deepEqual(report.results.map(result => result.id), ['visible'])
   assert.deepEqual((await host.read()).outbox.map(row => row.status), ['pending', 'sent'])
 })
+
+test('La confirmation durable ne retient que la position de l’acquittement', async () => {
+  const host = hostFor(modularStore(), async () => ({ ok: true, cursor: 'h:123', body: 'Réponse non conservée' }))
+  for (const type of ['ack', 'worker']) {
+    await host.enqueue({ ...draft(type), channel: { type } }, { at: T0 })
+  }
+  await host.flush({ at: T0 })
+  const { outbox } = await host.read()
+  assert.deepEqual(outbox[0].receipt, { cursor: 'h:123' })
+  assert.equal(outbox[1].receipt, undefined)
+  assert.equal(JSON.stringify(outbox).includes('Réponse non conservée'), false)
+})

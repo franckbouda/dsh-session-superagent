@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.39] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Répéter la même commande d’acquittement ne republie plus le commentaire, même en l’absence de première notification. Une réponse arrivée depuis le premier acquittement reste à traiter.
+- En cas d’échec local après un envoi confirmé, la reprise conserve la position de la réponse initiale. Un nouvel acquittement reste possible après livraison de la version suivante.
+- Le contrat JSON précise quand la commande signale la publication d’un commentaire.
+
 ## [1.0.38] - 2026-12-18
 
 Version en préparation, non publiée.

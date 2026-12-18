@@ -287,6 +287,7 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | `acked` | Stable |
 | `at` | Stable |
 | `labelNote` | Stable |
+| `commented` | Facultatif |
 | `failed` | Facultatif |
 
 **`failed`**
@@ -538,6 +539,21 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | Champ | Stabilité |
 |---|---|
 | `assignmentId` | Facultatif |
+
+**`ackReceipt`**
+
+| Champ | Stabilité |
+|---|---|
+| `cursor` | Stable |
+
+**`handled`**
+
+| Champ | Stabilité |
+|---|---|
+| `cursor` | Stable |
+| `round` | Stable |
+| `at` | Stable |
+| `ackSource` | Facultatif |
 
 **`workerResumeFailure`**
 

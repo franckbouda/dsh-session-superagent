@@ -335,6 +335,10 @@ Un acquittement ne relance que les envois de la veille sélectionnée. Le champ 
 
 La nouvelle affectation d’une session dédiée conserve en interne la session du projet (`originSessionId`), même si le mode de la veille change ensuite. Si cette information manque dans un état ancien, le serveur recherche une session unique parmi les veilles du même fil qui existaient déjà à la création du ticket. En cas d’ambiguïté, aucune de ces sessions ne peut arrêter le travail en cours par acquittement. Les réponses publiques de `POST /tickets` exposent uniquement les champs de l’affectation documentés dans le [contrat JSON](contrat-json.fr.md#modular_records). Le refus de reprise d’une session dédiée (HTTP 409) renvoie l’erreur sans joindre la file.
 
+Lors d’un `watch_ack`, la boîte d’envoi conserve la seule position confirmée par la forge dans `receipt.cursor`. Si l’étape locale échoue, la reprise vérifie encore la cible sur la forge mais réutilise cette position. Un autre commentaire reçu depuis reste visible au prochain sondage. Si l’hôte a déjà livré une nouvelle version pendant l’envoi, la commande signale le conflit et conserve la livraison en attente.
+
+Après la clôture locale, `handled.ackSource` conserve la position qui identifiait la commande initiale. La date de compatibilité dans `seen` change à chaque acquittement. L’outil réutilise le reçu seulement pour la même veille, la même affectation et une commande identique, y compris le texte complet et l’étiquette. Une commande répétée renvoie la date de traitement initiale. Pour les anciens états sans source enregistrée, le rapprochement exige un envoi confirmé avant la finalisation et un identifiant reconstituable. Si une ancienne position a disparu, cette correspondance peut rester impossible.
+
 Ces contrôles s’appliquent après rechargement du serveur DSH. La fréquence des interrogations périodiques et le format des identifiants de messages restent inchangés.
 
 #### Admission
