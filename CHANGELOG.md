@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.23] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La surveillance du projet interroge les listes d’alertes GitHub pour le code, les dépendances et les secrets. Sur GitLab, elle peut suivre les vulnérabilités et les actions du journal d’audit du projet.
+- Un simple accès au dépôt ne suffit plus à recevoir les événements de sécurité du relais partagé. Le relais écarte les nouvelles alertes sensibles avant écriture. Les anciennes notifications génériques sont masquées.
+- Les sources protégées requièrent une lecture autorisée au cours du sondage. Si les droits changent ou si le quota est épuisé, la remise attend une nouvelle vérification.
+
 ## [1.0.22] - 2026-12-18
 
 Version en préparation, non publiée.

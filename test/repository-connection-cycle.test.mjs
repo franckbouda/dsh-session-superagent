@@ -442,3 +442,50 @@ test('GitHub · file pleine · un refus reste acquis après annulation du lot et
   assert.deepEqual(replay.receipts, restored.receipts)
   assert.equal(messages.length, 1)
 })
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' · un refus en deuxième page ne révèle pas le nombre de nouveaux signaux privés', async () => {
+    process.env.DSH_SUPERAGENT_STATE = tempDir('suivi-connexion-')
+    process.env.GH_CONFIG_DIR = tempDir('suivi-connexion-gh-')
+    assertTempStateDir('suivi-connexion')
+    const gl = provider === 'gitlab'
+    const root = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+    const type = gl ? 'vulnerability' : 'secretAlert'
+    const id = gl ? 'repo:gitlab:git.exemple.fr/demo/app#suivi' : 'repo:demo/app#suivi'
+    const watcher = { id, kind: 'repository', provider, repo: 'demo/app', projectId: 12, sessionId: 'suivi',
+      ...(gl ? { host: brand.gitlabHosts[0] } : {}), enabled: true, batchLimit: 5, createdAt: new Date().toISOString(),
+      repositoryRule: repositoryRule({ families: ['activity'], types: [type], delivery: 'inbox' }) }
+    assert.equal(__test.writeState({ watchers: { [id]: watcher } }).writeError, undefined)
+    const live = () => __test.readState().watchers[id]
+    const row = gl ? { id: 8, state: 'detected', project_id: 12 } : { number: 8, state: 'open' }
+    const now = new Date().toISOString()
+    async function run(stage) {
+      const current = live()
+      await __test.pollRepository({}, current, 60000, brand, {
+        accountRequest: async () => stage === 'quota' ? { status: 429, headers: { 'retry-after': '5' } }
+          : { status: 200, data: { id: 35, login: 'membre', username: 'membre' } },
+        request: async path => {
+          if (path === root) return { status: 200, data: { id: 12 } }
+          if (stage === 'initial') return { status: 200, data: [] }
+          if (new URLSearchParams(path.split('?')[1]).get('page') === '2') {
+            return stage === 'refus' ? { status: 403 } : { status: 200, data: [] }
+          }
+          return { status: 200, headers: { 'x-next-page': '2' }, data: [{ ...row, created_at: now }] }
+        },
+      })
+      return current
+    }
+    await run('initial')
+    const refused = await run('refus')
+    assert.match(refused.events.at(-1).text, /0 changement.*0 en attente/)
+    assert.equal(live().repositoryJournal.pending.length, 1)
+    assert.equal(repositoryStatus(live()).pending, 0)
+    await run('reprise')
+    assert.equal(repositoryStatus(live()).unread, 1)
+    await run('quota')
+    assert.equal(repositoryStatus(live()).unread, undefined)
+    assert.deepEqual(repositoryStatus(live()).decisions, [])
+    await run('reprise')
+    assert.equal(repositoryStatus(live()).unread, 1)
+  })
+}

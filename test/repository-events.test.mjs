@@ -280,11 +280,11 @@ for (const provider of ['github', 'gitlab']) {
     const result = await h.poll({ includeInitial: true })
     assert.deepEqual(result.events.map(e => e.resourceId), ['21'])
     assert.equal(result.coverage.activity.status, 'partial')
-    assert.equal(result.requests, gl ? 6 : 5)
+    assert.equal(result.requests, 8)
     assert.deepEqual(h.calls.map(path => path.split('?')[0]), [h.base, h.base + '/events',
       h.base + (gl ? '/members/all' : '/collaborators'), ...(gl
-        ? [h.base + '/wikis', h.base + '/protected_branches', h.base + '/protected_tags']
-        : [h.base + '/branches', h.base + '/rulesets'])])
+        ? [h.base + '/wikis', h.base + '/protected_branches', h.base + '/protected_tags', h.base + '/vulnerabilities', h.base + '/audit_events']
+        : [h.base + '/branches', h.base + '/rulesets', h.base + '/code-scanning/alerts', h.base + '/dependabot/alerts', h.base + '/secret-scanning/alerts'])])
     if (gl) {
       assert.equal(new URLSearchParams(h.calls[3].split('?')[1]).get('with_content'), '1')
       const wiki = harness(provider, ['activity'])

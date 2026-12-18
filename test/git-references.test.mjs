@@ -28,6 +28,10 @@ function fixture(provider) {
         !gl && (url.pathname === '/rulesets' || url.pathname === '/branches' && url.searchParams.get('protected') === 'true')) {
       return { status: 200, data: [] }
     }
+    if (gl ? ['/vulnerabilities', '/audit_events'].includes(url.pathname)
+      : ['/code-scanning/alerts', '/dependabot/alerts', '/secret-scanning/alerts'].includes(url.pathname)) {
+      return { status: 200, data: [] }
+    }
     if (gl && url.pathname === '/wikis') return { status: 200, data: [] }
     if (url.pathname.includes('compare')) return env.comparison
     const page = Number(url.searchParams.get('page'))
@@ -74,7 +78,11 @@ for (const provider of ['github', 'gitlab']) {
     for (const comparisonRule of [undefined, { types: [] }]) {
       const activity = await h.poll({ families: ['activity'], comparisonRule })
       assert.deepEqual(activity.events, [])
-      assert.equal(h.calls.length, provider === 'gitlab' ? 6 : 5)
+      assert.equal(h.calls.length, 8)
+      const protectedPaths = provider === 'gitlab'
+        ? ['vulnerabilities', 'audit_events']
+        : ['code-scanning/alerts', 'dependabot/alerts', 'secret-scanning/alerts']
+      assert.deepEqual(h.calls.slice(-protectedPaths.length).map(path => path.split('?')[0].slice(h.calls[0].length + 1)), protectedPaths)
       assert.match(h.calls[1], /\/events\?/)
       assert.ok(h.calls[2].includes(provider === 'gitlab' ? '/members/all?' : '/collaborators?'))
       if (provider === 'gitlab') {

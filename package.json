@@ -1,6 +1,6 @@
 {
   "name": "dabou-dsh-superagent",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "workspaces": [
     "packages/*"
   ],
@@ -52,6 +52,7 @@
     "lib/repository-inventory.js",
     "lib/repository-protections.js",
     "lib/repository-settings.js",
+    "lib/repository-private.js",
     "lib/repository-wiki.js",
     "lib/repository-members.js",
     "lib/repository-comments.js",

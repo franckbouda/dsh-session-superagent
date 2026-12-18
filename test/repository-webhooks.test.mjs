@@ -533,26 +533,26 @@ test('Un job GitLab sans bloc project doit prouver l’identité, le chemin et l
   assert.equal(event.at, '2026-03-01T09:01:00.000Z')
 })
 
-test('Les fils de revue, les paquets et les alertes pris en charge ne copient aucun secret du corps reçu', async () => {
+test('Les paquets et les fils de revue passent, les alertes privées restent hors du relais commun', async () => {
   const { relay, client } = setup()
   const sendKind = (kind, body) => send(relay, { repository: githubPayload().repository, ...body }, kind, { 'x-github-event': kind })
   assert.equal(sendKind('pull_request_review_thread', {
     action: 'resolved', thread: { id: 'thread-21' }, pull_request: { number: 7 },
   }).status, 202)
   assert.equal(sendKind('registry_package', { action: 'published', registry_package: { id: 2, name: 'app' } }).status, 202)
-  assert.equal(sendKind('secret_scanning_alert', { action: 'created', alert: { secret: 'ne pas conserver' } }).status, 202)
+  assert.equal(sendKind('secret_scanning_alert', { action: 'created', alert: { secret: 'ne pas conserver' } }).status, 200)
   const result = await collectRepositoryHooks(client)
   assert.deepEqual(result.events.map(event => [event.family, event.action]), [
-    ['comments', 'resolved'], ['releases', 'published'], ['activity', 'created'],
+    ['comments', 'resolved'], ['releases', 'published'],
   ])
   assert.equal(result.events[0].number, 7)
   assert.ok(!JSON.stringify(result).includes('ne pas conserver'))
   const gl = setup(gitlab)
   for (const object_kind of ['milestone', 'feature_flag', 'vulnerability', 'access_token']) {
     assert.equal(sendGitlab(gl.relay, { object_kind, project: gitlabProject,
-      object_attributes: { id: 12, action: 'update', name: 'information privée' } }, object_kind).status, 202)
+      object_attributes: { id: 12, action: 'update', name: 'information privée' } }, object_kind).status, object_kind === 'vulnerability' ? 200 : 202)
   }
   const received = await collectRepositoryHooks(gl.client)
-  assert.deepEqual(received.events.map(e => e.family), ['issues', 'activity', 'activity', 'activity'])
+  assert.deepEqual(received.events.map(e => e.family), ['issues', 'activity', 'activity'])
   assert.ok(!JSON.stringify(received).includes('information privée'))
 })

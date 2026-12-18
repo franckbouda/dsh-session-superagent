@@ -99,7 +99,7 @@ Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour
 | `reviews` | PR de tous les auteurs et revues | MR de tous les auteurs et [approbations](https://docs.gitlab.com/api/merge_request_approvals/) | Les ajouts et retraits sont suivis par personne. Le statut global de la MR reste distinct. |
 | `git` | [Journal du dépôt](https://docs.github.com/en/rest/activity/events), [branches](https://docs.github.com/en/rest/branches/branches) et [tags](https://docs.github.com/en/rest/repos/repos#list-repository-tags) | [Journal du projet](https://docs.gitlab.com/api/events/), [branches](https://docs.gitlab.com/api/branches/) et [tags](https://docs.gitlab.com/api/tags/) | Les envois groupés peuvent omettre des références. Les relevés retrouvent les changements persistants. Un envoi suivi de son annulation entre deux lectures peut leur échapper. |
 | `releases` | Versions, déploiements, statuts, environnements et paquets par relais | Versions, déploiements, environnements et paquets | L’accès aux registres peut nécessiter un droit supplémentaire. |
-| `activity` | Paramètres, membres, wiki, protections de branches, ensembles de règles et autres événements | Paramètres, membres, wiki, protections de branches et de tags et autres événements | Les protections visibles dépendent du compte. Les journaux d’audit privés et certains réglages nécessitent d’autres intégrations. |
+| `activity` | Alertes de sécurité, paramètres, membres, wiki, protections de branches, ensembles de règles et autres événements | Audit du projet, vulnérabilités, paramètres, membres, wiki, protections de branches et de tags et autres événements | Les protections visibles dépendent du compte. Les journaux d’audit privés et certains réglages nécessitent d’autres intégrations. |
 
 Les flux spécialisés restent responsables des tickets, contributions, commentaires, livraisons et tâches de CI. Le journal d’activité général écarte leurs copies même si le flux spécialisé est décoché ou inaccessible. Une note de commit GitLab peut être lue dans le journal si le projet, le commentaire, le commit et le texte de la note sont vérifiables. Les notes internes, confidentielles ou système n’empruntent pas ce chemin. Le relais d’envoi conserve au plus cent identifiants de commits valides transmis par la forge. Le journal de décision en affiche au plus trois sous forme abrégée.
 
@@ -151,6 +151,36 @@ Un filtre de chemin déclenche une comparaison des deux commits d’un déplacem
 Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
 
 Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
+
+### Alertes de sécurité et journal d’audit
+
+Dans **Autres activités du dépôt**, ouvrez **Autres filtres** et indiquez les types voulus dans **Ressources**. Par exemple, pour suivre les alertes GitHub dans le panneau sans réveiller la session, utilisez cette règle.
+
+```json
+{
+  "families": ["activity"],
+  "types": ["codeAlert", "dependencyAlert", "secretAlert"],
+  "delivery": "inbox"
+}
+```
+
+Sur GitLab, remplacez la liste des types par `["audit", "vulnerability"]`. Sans filtre de ressource, la famille inclut toutes les listes prises en charge sur la forge. Le plugin ne demande aucun droit supplémentaire automatiquement.
+
+| Type | Source et périmètre |
+|---|---|
+| `codeAlert` | [Analyse du code GitHub](https://docs.github.com/en/rest/code-scanning/code-scanning#list-code-scanning-alerts-for-a-repository), droit de lecture des alertes d’analyse du code. |
+| `dependencyAlert` | [Alertes Dependabot](https://docs.github.com/en/rest/dependabot/alerts#list-dependabot-alerts-for-a-repository), droit de lecture des alertes Dependabot du dépôt. |
+| `secretAlert` | [Détection de secrets GitHub](https://docs.github.com/en/rest/secret-scanning/secret-scanning#list-secret-scanning-alerts-for-a-repository), droit de lecture des alertes de détection. Chaque demande inclut `hide_secret=true`. |
+| `vulnerability` | [Vulnérabilités GitLab](https://docs.gitlab.com/api/project_vulnerabilities/#list-project-vulnerabilities), accès au tableau de sécurité du projet avec l’offre Ultimate. L’API REST est en cours de retrait. Sa disponibilité dépend de la version de GitLab. |
+| `audit` | [Journal d’audit GitLab](https://docs.gitlab.com/api/audit_events/#project-audit-events), offres Premium et Ultimate. Les responsables de maintenance et les rôles supérieurs peuvent consulter les actions du projet. Pour les autres rôles, le plugin exige que l’action soit attribuée à l’identifiant du compte connecté. Les événements de groupe ou d’instance sont exclus. |
+
+**Lecture des alertes.** Le premier relevé établit une référence silencieuse. Les notifications suivantes indiquent la catégorie et, pour une alerte, son état. Les actions possibles sont `created`, `updated`, `resolved`, `dismissed`, `confirmed` et `reopened`. Une nouvelle ligne du journal d’audit produit `created`. Les valeurs brutes, adresses, noms de dépendances, auteurs et descriptions ne figurent pas dans ces notifications. Ouvrez le projet avec votre compte pour consulter les détails. Un filtre qui exige d’identifier la personne ou d’exclure des robots peut donc empêcher la remise.
+
+**Droits et erreurs.** Si une liste n’a pas pu être lue, ses notifications et ses décisions restent masquées. Elles peuvent réapparaître après rétablissement des droits. Un refus HTTP 403 peut signaler une permission insuffisante ou un quota. Un HTTP 404 peut correspondre à une fonction absente, désactivée ou inaccessible au compte. Aucun de ces codes ne permet de conclure que la liste est vide. En cas d’échec de pagination, une vérification ultérieure reprend le relevé.
+
+**Coût et limites.** Comptez une lecture par tranche de 100 résultats en plus de la vérification du compte et du projet. Dependabot et l’audit utilisent un curseur. Les autres listes sont numérotées. La fenêtre de suivi conserve les 2 000 dernières empreintes de chaque source. Une omission ne confirme pas une suppression. Plusieurs transitions entre deux lectures peuvent rester invisibles. Le plugin ne demande pas le journal d’audit d’une organisation GitHub. Les alertes privées ne passent pas par le relais commun, même quand la règle inclut toutes les activités.
+
+**Mise à jour.** Rechargez les serveurs et mettez à jour les relais séparés. Les anciennes alertes génériques du relais ne prouvent aucun accès spécialisé. Elles sont masquées puis écartées au prochain relevé validé. La mise à jour ne révoque pas les messages déjà reçus et ne supprime pas les copies d’anciens journaux ou sauvegardes. Une ancienne position du relais peut subsister pour préserver la suite des autres événements.
 
 ### Paramètres du dépôt
 
@@ -341,7 +371,7 @@ Le nombre de listes en attente inclut les listes déjà connues à vérifier de 
 
 ### Notifications prises en charge
 
-Les [événements GitHub](https://docs.github.com/en/webhooks/webhook-events-and-payloads) incluent les fils de revue résolus ou rouverts, les jalons, les étiquettes, les paquets et plusieurs alertes de sécurité. Les [événements GitLab](https://docs.gitlab.com/user/project/integrations/webhook_events/) incluent aussi les jalons, les notes sur extraits de code, les paramètres de fonctionnalité, les vulnérabilités et les avertissements d’expiration de jetons. Les alertes sensibles conservent une description générique. Leur contenu et leurs éventuels secrets restent sur la forge. Le relais exige dans tous les cas une cible de projet vérifiable. Les événements limités à un groupe ou une organisation ne garantissent pas cette identité et ne sont pas couverts.
+Les [événements GitHub](https://docs.github.com/en/webhooks/webhook-events-and-payloads) incluent les fils de revue résolus ou rouverts, les jalons, les étiquettes, les paquets et plusieurs alertes de sécurité. Les [événements GitLab](https://docs.gitlab.com/user/project/integrations/webhook_events/) incluent aussi les jalons, les notes sur extraits de code, les paramètres de fonctionnalité, les vulnérabilités et les avertissements d’expiration de jetons. Le relais authentifie les demandes, vérifie le projet, puis ignore les [alertes de sécurité et les événements d’audit](#alertes-de-sécurité-et-journal-daudit) avant toute écriture. Les listes spécialisées assurent leur suivi. Le relais exige dans tous les cas une cible de projet vérifiable. Les événements limités à un groupe ou une organisation ne garantissent pas cette identité et ne sont pas couverts.
 
 Pour une [tâche GitLab](https://docs.gitlab.com/user/project/integrations/webhook_events/#job-events), sélectionner les événements de tâche en plus de ceux des pipelines. Le format `object_kind: build` peut omettre l’objet `project`. Le relais vérifie alors l’identifiant `project_id`, l’hôte HTTPS et le chemin canonique fournis par `repository`. La clé commune au sondage et au webhook comprend la forge, l’instance, le projet, le pipeline, la tâche et son statut. Deux tentatives d’identifiants distincts restent séparées. La date de changement de statut est prioritaire lorsqu’elle existe. Les livraisons peuvent arriver dans le désordre, et certaines tâches de déclenchement ne donnent lieu à aucune notification de tâche.
 
