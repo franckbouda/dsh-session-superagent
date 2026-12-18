@@ -83,8 +83,9 @@ export function loadClient(options = {}) {
     // équivalent du mode privé ou d’un sandbox restreinte ; les cas qui simulent une « écriture qui tient » passent explicitement une implémentation en mémoire.
     localStorage: options.localStorage,
     sessionStorage: options.sessionStorage,
-    setInterval: () => 0,
-    clearInterval: () => {},
+    ...(options.clock?.Date ? { Date: options.clock.Date } : {}),
+    setInterval: options.clock?.setInterval || (() => 0),
+    clearInterval: options.clock?.clearInterval || (() => {}),
     // Simuler setTimeout pour que les messages de confirmation ou d’erreur puissent s’afficher après un
     // enregistrement. L’absence de minuteurs provoquait un échec dans ces interactions (audit T38).
     setTimeout: (fn, ms) => { const id = timers.length + 1; timers.push({ id, fn, ms }); return id },

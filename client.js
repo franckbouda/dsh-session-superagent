@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.32'
+    const CLIENT_VERSION = '1.0.33'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -3275,18 +3275,58 @@ window.__ModuleLoader__.load({
       return ''
     }
 
-    /** Afficher les secondes restantes pendant le délai de reprise. */
+    // nextAt borne les passages automatiques. Seul nextPollAt tient aussi
+    // compte de l’intervalle choisi. Les relevés manuels restent indépendants.
+    const plannedPollText = w => {
+      if (!w || w.enabled === false || !w.nextPollAt) return ''
+      const time = panelDateText(w.nextPollAt, { dateStyle: 'short', timeStyle: 'medium' })
+      return time ? 'Prochaine vérification estimée · ' + time : ''
+    }
+    const deferredText = w => {
+      if (!w || w.enabled === false) return ''
+      const raw = String(w.lastDeferred || '').trim()
+      if (/\p{Script=Han}/u.test(raw)) return 'Ancienne information de suivi. Relancez une vérification.'
+      // Ancien texte conservé dans les profils existants. L’historique reste intact.
+      const reason = raw.replace(/^(Quota (?:de la forge|GitHub|GitLab|Gitee) atteint\.) Nouvelle tentative dans (\d+) s(?: selon Retry-After)?\.$/,
+        '$1 Délai minimal de $2 s.')
+      if (!(Date.parse(w.nextAt) > Date.now())) return reason
+      return reason.replace(/^(Quota (?:de la forge|GitHub|GitLab|Gitee) atteint\.) Délai minimal de \d+ s\.$/,
+        '$1 « Vérifier maintenant » relance la lecture sans attendre.')
+    }
     const backoffText = (w) => {
       if (!w || w.enabled === false || !w.nextAt) return ''
       const left = Date.parse(w.nextAt) - Date.now()
       if (!isFinite(left) || left <= 0) return ''
-      return 'Nouvel essai dans ' + Math.ceil(left / 1000) + 's'
+      const seconds = Math.ceil(left / 1000)
+      const minutes = Math.floor(seconds / 60)
+      const duration = [minutes && minutes + ' min', seconds % 60 && seconds % 60 + ' s']
+      return 'Délai restant · ' + duration.filter(Boolean).join(' ')
+    }
+
+    // Une réponse 304 conserve la même liste. Actualiser le décompte local
+    // jusqu’à la dernière échéance visible, sans relancer la lecture réseau.
+    function useWaitClock(rows, refresh) {
+      const now = Date.now()
+      const deadline = (rows || []).reduce((last, w) => {
+        if (w.enabled === false || !w.nextAt) return last
+        const until = Date.parse(w.nextAt)
+        return until > now && until > last ? until : last
+      }, 0)
+      useEffect(() => {
+        if (!deadline) return
+        const timer = setInterval(() => {
+          if (Date.now() >= deadline) clearInterval(timer)
+          refresh(current => Array.isArray(current) ? current.slice() : { ...current })
+        }, 1000)
+        return () => clearInterval(timer)
+      }, [deadline, refresh])
     }
 
     /** Indiquer la prochaine lecture à partir de la planification ou du dernier passage. */
     const nextPollText = (w) => {
-      if (!w || w.enabled === false || !w.lastPoll || !w.intervalSec) return ''
-      if (w.nextAt) return ''
+      if (!w || w.enabled === false) return ''
+      if (w.nextPollAt) return plannedPollText(w)
+      if (!w.lastPoll || !w.intervalSec || w.nextAt) return ''
       const next = Date.parse(w.lastPoll) + Number(w.intervalSec) * 1000
       const left = next - Date.now()
       if (!isFinite(left) || left <= 0) return 'Vérification imminente'
@@ -3414,6 +3454,7 @@ window.__ModuleLoader__.load({
         }
       }, [open])
 
+      useWaitClock(open ? watchers : null, setWatchers)
       const list = watchers || []
       const readError = isReadError(orbitError) ? orbitError : null
       // Garder l’anneau visible dans la barre même en l’absence de veille.
@@ -3536,7 +3577,7 @@ window.__ModuleLoader__.load({
         historyText(w),
         receiptText(w),
         wakeLine(w),
-        w.lastDeferred,
+        deferredText(w),
         w.goal && w.goal.objective ? 'goal · ' + String(w.goal.objective).slice(0, 80) : '',
         w.lastError || '',
       ].filter(Boolean).join('\n')
@@ -4829,6 +4870,7 @@ window.__ModuleLoader__.load({
       const BRAND = displayBrand(typeof body.brandName === 'string' && body.brandName.trim())
       const ACK_DEFAULTS = body.defaultAckLabels || null
       const watchers = body.watchers || []
+      useWaitClock(watchers, setSnap)
       const allPaused = watchers.length > 0 && watchers.every(w => w.enabled === false)
       const canNotify = watchers.some(w => w.enabled !== false && !w.observe && !['observe', 'inbox'].includes(w.repositoryRule?.delivery))
       const modular = body.modular && typeof body.modular === 'object' ? body.modular : null
@@ -5266,11 +5308,13 @@ window.__ModuleLoader__.load({
             '« Reprendre » inclut le rattrapage. « Reprise discrète » garde les changements antérieurs dans le journal uniquement. Les notifications déjà en file restent prévues.')
           return h('div', { className: 'dt-ticket-note' }, 'Suivi suspendu : aucune vérification et aucun réveil. Cliquez sur « Reprendre » pour continuer.')
         }
-        const raw = String(watcher.lastDeferred || '').trim()
-        const reason = /\p{Script=Han}/u.test(raw) ? 'Ancienne information de suivi. Relancez une vérification.' : raw
+        const reason = deferredText(watcher)
         if (!reason) return null
         const code = String(watcher.deferReason || '').trim()
-        const calm = code ? DEFER_CALM.has(code) : /inchangé|aucun changement|hors plage|observation|session occupée|plafond|limite|quota/i.test(raw)
+        if (['ratelimit', 'quota'].includes(code) && Date.parse(watcher.nextAt) <= Date.now()) {
+          return h('div', { className: 'dt-ticket-note' }, 'Dernier report · ' + reason)
+        }
+        const calm = code ? DEFER_CALM.has(code) : /inchangé|aucun changement|hors plage|observation|session occupée|plafond|limite|quota/i.test(reason)
         return calm
           ? h('div', { className: 'dt-ticket-note' }, 'En attente · ' + reason)
           : h('div', { className: 'dt-ticket-note dt-ticket-note-pause' }, 'Pas de réveil · ' + reason)
@@ -5354,6 +5398,8 @@ window.__ModuleLoader__.load({
             ...(status.decisions || []).map(d => h('div', { key: d.id }, [ageText(d.at), REPOSITORY_FAMILIES[d.family], detail(d)].filter(Boolean).join(' · ')))))
       }
       const row = (watcher) => {
+        const planned = plannedPollText(watcher)
+        const remaining = backoffText(watcher)
         // Dans React, key identifie le composant et ne fait pas partie de ses propriétés.
         const key = watcherKeyOf(watcher)
         const state = orbitStateOf(watcher)
@@ -5381,7 +5427,7 @@ window.__ModuleLoader__.load({
             filterText(watcher.filters) ? h(Tag, null, filterText(watcher.filters)) : null,
             watcher.kind === 'repository' ? null : h(Tag, { tone: 'quiet' }, 'Étiquette de traitement : ' + (watcher.ackLabel || ackLabelFallback(watcher, ACK_DEFAULTS))),
             watcher.queuedWakes > 0 ? h(Tag, { tone: 'warning' }, 'En attente : ' + watcher.queuedWakes) : null,
-            backoffText(watcher) ? h(Tag, { tone: 'warning' }, backoffText(watcher)) : null,
+            remaining ? h(Tag, { tone: 'warning' }, remaining) : null,
             (watcher.poll && POLL_STALE_TEXT()[watcher.poll])
               ? h(Tag, { tone: 'warning' }, POLL_STALE_TEXT()[watcher.poll])
               : null),
@@ -5390,9 +5436,7 @@ window.__ModuleLoader__.load({
             + (watcher.kind === 'repository'
               ? ' · Dernière collecte complète · ' + (watcher.repositoryStatus?.lastCompleteAt ? ageText(watcher.repositoryStatus.lastCompleteAt) : 'aucune')
               : ' · dernière vérification : ' + ageText(watcher.lastPoll))
-            + (watcher.enabled !== false && watcher.nextPollAt
-              ? ' · Prochaine vérification estimée · ' + (panelDateText(watcher.nextPollAt, { dateStyle: 'short', timeStyle: 'medium' }) || 'inconnue')
-              : '')),
+            + (planned ? ' · ' + planned : '')),
           watcher.lastWake
             ? h('div', { className: 'dt-ticket-note' },
               'Réveil : ' + wakeText(watcher.lastWake) + (historyText(watcher) ? ' · ' + historyText(watcher) : ''))
@@ -5404,16 +5448,13 @@ window.__ModuleLoader__.load({
           (() => {
             const fails = Number(watcher.consecutiveFailures) || 0
             if (fails < 1 || !watcher.nextAt) return null
-            const wait = Math.max(0, Date.now() - Date.parse(watcher.nextAt))
-            const left = Date.parse(watcher.nextAt) - Date.now()
-            const mins = Math.max(0, Math.round((left > 0 ? left : wait) / 60000))
             const policy = (body && body.retryPolicy) || {}
             const budget = Number(policy.budgetAttempts) || 6
             const capMin = Number(policy.slowCapMinutes) || 120
-            const capText = capMin >= 60 ? (capMin / 60) + ' h' : capMin + ' min'
+            const capText = [capMin >= 60 && Math.floor(capMin / 60) + ' h', capMin % 60 && capMin % 60 + ' min'].filter(Boolean).join(' ')
             const slow = fails >= budget ? ' (intervalle porté à ' + capText + ')' : ''
             return h('div', { className: 'dt-hint' },
-              'Échecs consécutifs : ' + fails + ' · ' + (left > 0 ? 'nouvel essai dans environ ' + mins + ' min' : 'en attente d’un nouvel essai') + slow)
+              'Échecs consécutifs : ' + fails + slow)
           })(),
           watcher.needsReauth ? h('div', { className: 'dt-banner dt-danger' },
             watcher.provider === 'gitlab' || watcher.provider === 'gitee'

@@ -190,7 +190,7 @@ test('Panneau des suivis : l’attente en cours et l’état d’isolation appar
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(/Nouvel essai dans \d+s/.test(text), 'L’attente doit s’afficher : ' + text.slice(0, 240))
+  assert.ok(/Délai restant · \d+\s*s/.test(text), 'L’attente doit s’afficher : ' + text.slice(0, 240))
   assert.ok(text.includes('Exécution isolée · '), 'L’isolation doit s’afficher : ' + text.slice(0, 240))
 })
 
@@ -207,7 +207,7 @@ test('Le panneau affiche le filtre et l’attente en cas d’échec', () => {
   const titles = nodes.filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || '')).join(' | ')
   assert.ok(titles.includes('Étiquettes : ai-fix'), 'Les détails au survol doivent contenir la liste blanche d’étiquettes : ' + titles.slice(0, 200))
   assert.ok(titles.includes('Étiquettes exclues : wontfix'), 'Les détails au survol doivent contenir les étiquettes exclues')
-  assert.ok(/Nouvel essai dans \d+s/.test(titles), 'Les détails au survol doivent contenir les secondes d’attente restantes : ' + titles.slice(0, 200))
+  assert.ok(/Délai restant · \d+\s*s/.test(titles), 'Les détails au survol doivent contenir les secondes d’attente restantes : ' + titles.slice(0, 200))
 })
 
 test('Le panneau affiche l’état d’exécution isolée et la plage active', () => {
@@ -1014,6 +1014,121 @@ test('Couverture · montrer les sources refusées avant les réussites sans modi
   assert.match(older, /Tickets · Actif/)
 })
 
+test('Quota · séparer le délai minimal de la vérification estimée dans la fiche et au survol', t => {
+  const { registrations, render } = loadClient({ clock: { Date } })
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const orbit = registrations.find(r => r.opts.id === 'session-superagent-orbit')
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const at = delta => new Date(now + delta).toISOString()
+  const entry = watcher('equipe/demo', {
+    intervalSec: 3600, lastPoll: at(-2000), nextAt: at(2500), nextPollAt: at(3540000),
+    enabled: true, deferReason: 'ratelimit',
+    lastDeferred: 'Quota de la forge atteint. Nouvelle tentative dans 5 s.',
+  })
+  const panel = () => walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } })))
+    .map(n => n.text || '').join(' ')
+  const tooltip = () => walk(render(orbit, [[entry], null, true, { x: 720, y: 860 }]))
+    .filter(n => n.props?.className === 'sa-dock-row').map(n => n.props.title).join(' ')
+  for (const display of [panel, tooltip]) {
+    const text = display()
+    assert.match(text, /Délai restant · 3\s*s/)
+    assert.match(text, /Prochaine vérification estimée · \d/)
+    assert.match(text, /Quota de la forge atteint\./)
+    assert.match(text, /« Vérifier maintenant » relance la lecture sans attendre/)
+    assert.doesNotMatch(text, /Délai minimal/)
+    assert.doesNotMatch(text, /(?:nouvel essai|nouvelle tentative) dans/i)
+  }
+  entry.nextAt = at(65_000)
+  assert.match(panel(), /Délai restant · 1\s*min 5\s*s/)
+  assert.match(tooltip(), /Délai restant · 1\s*min 5\s*s/)
+  entry.nextAt = at(-1000)
+  assert.match(panel(), /Dernier report · Quota de la forge atteint/)
+  assert.doesNotMatch(panel(), /relance la lecture sans attendre/)
+  assert.doesNotMatch(panel(), /Délai restant/)
+  assert.match(tooltip(), /Prochaine vérification estimée/)
+  entry.enabled = false
+  assert.doesNotMatch(panel(), /Délai restant|Prochaine vérification estimée|Dernier report/)
+  assert.doesNotMatch(tooltip(), /Délai restant|Prochaine vérification estimée|Quota de la forge/)
+  assert.match(entry.lastDeferred, /Nouvelle tentative dans 5 s/, 'la lecture ne modifie pas le journal')
+})
+
+test('Le compteur local expire sans nouvelle lecture et s’arrête à la fermeture', () => {
+  for (const view of ['main', 'orbit']) {
+    let now = Date.now()
+    const active = new Map()
+    const clock = {
+      Date: class extends Date { static now() { return now } },
+      setInterval(fn, ms) { active.set(fn, ms); return fn },
+      clearInterval(fn) { active.delete(fn) },
+    }
+    let requests = 0
+    const client = loadClient({ clock, fetch: () => { requests++; return new Promise(() => {}) } })
+    const element = client.registrations.find(r => view === 'main'
+      ? r.opts.name === 'main' && r.opts.key === 'session-superagent'
+      : r.opts.id === 'session-superagent-orbit')
+    const rows = [1000, 3000, 5000].map((delta, i) => watcher('equipe/demo' + i, {
+      nextAt: new Date(now + delta).toISOString(), enabled: i !== 2,
+    }))
+    const snap = { body: { watchers: rows, credentials: {} } }
+    const show = (open = true) => walk(client.render(element, view === 'main'
+      ? deskQueue(snap) : [rows, null, open, { x: 720, y: 860 }]))
+    const clocks = () => [...active].filter(([, ms]) => ms === 1000).map(([fn]) => fn)
+    show()
+    let cleanup = client.runEffects()
+    assert.equal(clocks().length, 1)
+    cleanup.forEach(fn => fn())
+    assert.equal(clocks().length, 0)
+    show()
+    cleanup = client.runEffects()
+    const before = requests
+    client.resetStateCalls()
+    const [tick] = clocks()
+    for (let second = 1; second <= 3; second++) {
+      now += 1000
+      tick()
+      const change = client.stateCalls().at(-1)
+      assert.equal(change.index, 0)
+      assert.notEqual(change.next, view === 'main' ? snap : rows)
+      assert.equal(view === 'main' ? change.next.body.watchers[0] : change.next[0], rows[0])
+      assert.equal(clocks().length, second < 3 ? 1 : 0)
+    }
+    assert.equal(requests, before)
+    cleanup.forEach(fn => fn())
+    show()
+    client.runEffects().forEach(fn => fn())
+    assert.equal(clocks().length, 0)
+    if (view === 'orbit') {
+      now -= 3000
+      show(false)
+      const close = client.runEffects()
+      assert.equal(clocks().length, 0)
+      close.forEach(fn => fn())
+    }
+  }
+})
+
+test('Deux suivis restent lisibles si un report de notification ne possède aucun code', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  for (const deferReason of [null, '', undefined]) {
+    const watchers = [
+      watcher('equipe/demo', {
+        enabled: true, deferReason, lastDeferred: 'Notification suspendue en attendant le retour des droits de lecture.',
+      }),
+      watcher('equipe/temoin', {
+        enabled: true, deferReason: 'ratelimit', nextAt: new Date(Date.now() + 30000).toISOString(),
+        lastDeferred: 'Quota GitLab atteint. Délai minimal de 60 s.',
+      }),
+    ]
+    const text = walk(render(desk, deskQueue({ body: { watchers, credentials: {} } })))
+      .map(n => n.text || '').join(' ')
+    assert.match(text, /Notification suspendue en attendant le retour des droits/)
+    assert.match(text, /Quota GitLab atteint\./)
+    assert.match(text, /Délai restant/)
+  }
+})
+
 test('Les dates de collecte et de prochaine vérification distinguent une couverture partielle et une pause', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
@@ -1522,8 +1637,9 @@ test('En cas d’échecs consécutifs, le panneau affiche « quel nième échec 
       })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('Échecs consécutifs : 7 ·'), 'Le nombre d’échecs doit être annoncé : ' + text.slice(0, 300))
-  assert.ok(/nouvel essai dans environ \d+ min/.test(text), 'La prochaine reprise doit être horodatée : ' + text.slice(0, 300))
+  assert.ok(text.includes('Échecs consécutifs : 7'), 'Le nombre d’échecs doit être annoncé : ' + text.slice(0, 300))
+  assert.match(text, /Délai restant · 90\s*min/)
+  assert.doesNotMatch(text, /nouvel essai dans/i)
   assert.ok(text.includes('intervalle porté à 2 h'), 'Au-delà du budget, il doit être dit que le rythme a été ralenti')
 })
 
@@ -1541,7 +1657,7 @@ test('« Ralenti au palier de X heures » est calculé depuis le retryPolicy du 
   const text = (policy) => walk(render(desk, deskQueue(snap(policy)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
 
   assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 120 }).includes('intervalle porté à 2 h'), 'Le palier par défaut doit être 2 heures')
-  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 90 }).includes('intervalle porté à 1.5 h'), 'Passer à 90 minutes doit se répercuter : ' + text({ budgetAttempts: 6, slowCapMinutes: 90 }).slice(0, 200))
+  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 90 }).includes('intervalle porté à 1 h 30 min'), 'Passer à 90 minutes doit se répercuter : ' + text({ budgetAttempts: 6, slowCapMinutes: 90 }).slice(0, 200))
   // Budget élargi, 8 essais ne dépassent pas le budget : il ne faut pas dire « ralenti »
   assert.ok(!text({ budgetAttempts: 20, slowCapMinutes: 120 }).includes('intervalle porté à'), 'Sans dépassement de budget, ne pas parler de ralentissement')
 })

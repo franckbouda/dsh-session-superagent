@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.33] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La fiche du suivi et l’infobulle distinguent le délai minimal lié au quota, le temps restant et la prochaine vérification automatique estimée. Un délai écoulé n’est plus présenté comme une attente en cours.
+- Le serveur et le panneau conservent le comportement de la commande **Vérifier maintenant**. Elle demande une lecture immédiate qui peut recevoir une nouvelle limitation de la forge.
+
 ## [1.0.32] - 2026-12-18
 
 Version en préparation, non publiée.

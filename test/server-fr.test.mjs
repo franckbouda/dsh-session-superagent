@@ -241,7 +241,7 @@ test('Les nouveaux événements utilisent la langue du veilleur sans changer les
     await __test.pollOnce({}, watcher, 60_000, who)
     assert.equal(watcher.deferReason, 'ratelimit')
     assert.equal(watcher.events.at(-1).kind, 'ratelimit')
-    assert.equal(watcher.events.at(-1).text, 'Quota ' + (provider === 'gitlab' ? 'GitLab' : 'Gitee') + ' atteint. Nouvelle tentative dans 60 s.')
+    assert.equal(watcher.events.at(-1).text, 'Quota ' + (provider === 'gitlab' ? 'GitLab' : 'Gitee') + ' atteint. Délai minimal de 60 s.')
     assert.deepEqual(watcher.events[0], prior)
     const zh = { ...watcher, events: [] }
     await __test.pollOnce({}, zh, 60_000, { locale: 'zh' })
@@ -356,7 +356,7 @@ test('Un quota GitLab HTTP 403 reporte la lecture sans inviter à changer les id
     assert.doesNotMatch(JSON.stringify(entry), /DETAIL_DISTANT/)
     if (quota) {
       assert.equal(entry.deferReason, 'ratelimit')
-      assert.equal(entry.lastDeferred, 'Quota GitLab atteint. Nouvelle tentative dans 37 s.')
+      assert.equal(entry.lastDeferred, 'Quota GitLab atteint. Délai minimal de 37 s.')
       assert.equal(entry.lastError, null)
     } else {
       assert.match(entry.lastError, /Accès GitLab refusé.*HTTP 403/)
