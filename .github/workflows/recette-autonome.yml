@@ -1,0 +1,14 @@
+name: Recette autonome de SuperAgent
+"on":
+  push:
+    branches:
+      - codex/recette-ci-autonome-20261218
+permissions: {}
+jobs:
+  temoin:
+    name: Témoin de suivi des incidents
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Comparer le résultat simulé au résultat attendu
+        run: test "disponible" = "disponible"

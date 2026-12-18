@@ -9,6 +9,7 @@
 # - les mises à jour d’une MR déclenchent les deux contrôles sur le même commit.
 workflow:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "codex/recette-ci-autonome-20261218"'
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
@@ -19,6 +20,10 @@ default:
 
 .test:
   stage: test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "codex/recette-ci-autonome-20261218"'
+      when: never
+    - when: on_success
   variables:
     GIT_DEPTH: "0"
   script:
@@ -47,3 +52,17 @@ test:node22:
 
 test:node24:
   extends: .test-node24
+
+
+# Recette isolée du suivi des incidents, sans code du dépôt ni publication.
+temoin:
+  stage: test
+  image: node:22
+  timeout: 2 minutes
+  before_script: []
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "codex/recette-ci-autonome-20261218"'
+  script:
+    - test "disponible" = "disponible"
