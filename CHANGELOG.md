@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.44] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si une page ou une tentative de CI manque, le suivi des incidents peut rapprocher une réussite déjà lue de l’échec récupéré ensuite. Il conserve l’ordre des alertes et tient compte des filtres, de la destination et des échecs plus récents.
+- Le relais facultatif reprend les écritures après l’arrêt brutal de son propriétaire local. Une nouvelle livraison du même événement déjà enregistré conserve sa position. La [procédure de reprise](docs/flux-depot.fr.md#reprendre-le-journal-après-un-arrêt-du-relais) décrit aussi le cas des anciens verrous.
+
 ## [1.0.43] - 2026-12-18
 
 Version en préparation, non publiée.
