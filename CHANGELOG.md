@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.16] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Les deux outils de statut refusent une lecture sans session DSH vérifiée. Le nom de l’instance distingue les demandes GitLab homonymes.
+- Les réponses longues se consultent par pages. Les petites réponses conservent leur format. Une page ne peut être reprise ni dans une autre session ni après un changement de cible.
+- Les objectifs et diagnostics sont expurgés avant le découpage. Le serveur vérifie la taille du résultat rendu, y compris les caractères Unicode et les textes masqués.
+- Le rechargement du plugin active ces lectures et invalide les anciens curseurs. Aucun nouveau sondage, réveil ou changement du journal n’est nécessaire.
+
 ## [1.0.15] - 2026-12-18
 
 Version en préparation, non publiée.

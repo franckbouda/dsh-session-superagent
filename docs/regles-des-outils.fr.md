@@ -11,7 +11,7 @@
 | État du projet | Avant chaque écriture, `watch_ack`, `gitlab` et les chemins de dépôt `repos/…` ou `repositories/…` de `github` relisent le projet. Un archivage, une désactivation GitHub ou un état non confirmé suspend l’écriture. Les lectures restent possibles selon les droits du compte. |
 | Hôte GitHub | L’outil `github` utilise GitHub.com. Fournissez le chemin relatif de l’API REST ou son adresse sous `https://api.github.com/`. Les autres hôtes sont refusés. Les méthodes d’écriture exigent `confirm: true`. |
 
-Pour `watch_trace` et `watch_doctor`, DSH détermine la session appelante. Un paramètre fourni par le modèle ne peut pas la remplacer. Les résultats incluent les veilles de cette session et celles qu’elle a déléguées. Sans session, les outils ne montrent aucune veille et ne demandent pas d’inventaire à GitHub. Avec une session et sans dépôt indiqué, `watch_doctor` peut aussi proposer des dépôts accessibles au compte du profil. Ces suggestions ne donnent pas accès aux diagnostics des autres sessions.
+Pour `watch_status`, `watch_pr_status`, `watch_trace` et `watch_doctor`, DSH détermine la session appelante. Un paramètre fourni par le modèle ne peut pas la remplacer. Les résultats incluent les veilles de cette session et celles qu’elle a déléguées. Sans session, les outils ne montrent aucune veille et ne demandent pas d’inventaire à GitHub. Avec une session et sans dépôt indiqué, `watch_doctor` peut aussi proposer des dépôts accessibles au compte du profil. Ces suggestions ne donnent pas accès aux diagnostics des autres sessions.
 
 ## Reconnaître la connexion
 

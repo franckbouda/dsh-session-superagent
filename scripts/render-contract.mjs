@@ -58,6 +58,14 @@ function render() {
     }
   }
   lines.push(
+    "## Suite d’un statut long",
+    "",
+    "Pour `watch_status` et `watch_pr_status`, l’absence de `page` indique une réponse complète. Si `page.nextCursor` est une chaîne, rappeler le même outil avec `format: 'json'` et cette valeur dans `cursor`. Une valeur nulle indique la dernière page. Les compteurs de session portent sur la sélection complète. Sans session identifiée, la réponse contient `ok: false`, une erreur et une liste vide.",
+    "",
+    "La position `page.offset` commence à zéro dans les `totalWatchers` veilles locales, suivies des `totalShared` consultations en lecture seule. La présence de `detailOffset` indique que la veille à cette position est répartie sur plusieurs pages. Cumuler ses `detailTotal` lignes, notifications puis décisions ou paires de `seenComments`. Le nombre de notifications non lues reste indépendant de cette projection.",
+    "",
+    "Si une entrée ne tient pas seule sur une page, `fragment` est un morceau du JSON de cette entrée. Concaténer les fragments de la même position dans `collection`, en suivant `fragmentOffset` jusqu’à `fragmentTotal` points de code Unicode, puis décoder le JSON. Ne jamais utiliser un identifiant incomplet. Si la reprise est refusée, abandonner les pages reçues et recommencer sans curseur.",
+    "",
     "## Modification depuis le panneau",
     "",
     "Les chemins commencent par `/session-superagent`. Envoyez un corps JSON à `POST /session-superagent/watch` depuis le panneau DSH. Le tableau de chaque opération distingue la requête, le succès et le refus. Les contrôles communs de méthode, d’origine, de décodage et de portée peuvent renvoyer une erreur avant le traitement de l’action.",

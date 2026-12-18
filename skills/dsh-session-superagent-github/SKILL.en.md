@@ -11,6 +11,16 @@ When the repository is unknown, call `repo_here` from the checkout. Verify the h
 
 Check `watch_status` with `format: "json"` for issue and repository watches, then `watch_pr_status` for pull or merge request watches. Verify the session, watch type, and state before making changes. Use `watch_trace` with `repo` and `number` to explain how an issue was handled. Use `watch_doctor` to distinguish a connection problem from a filter.
 
+### Read all status pages
+
+You receive no watches unless DSH identifies the session. Short responses stay unchanged. When text exceeds the DSH rendering limit (8,192 Unicode characters by default), follow the command at the end of the response. For JSON, while `page.nextCursor` is a string, call the same tool with `{format:"json",cursor:page.nextCursor}`. Stop when `page` is absent or `page.nextCursor` is `null`.
+
+- Check `page.totalWatchers` and `page.totalShared`. The index `page.offset` runs through watches first, then read-only shared views.
+- When `page.detailOffset` is present, combine the parts of the same watch in `watchers[0]`. Collect notifications first, then decisions (up to 12 of each per watch). For pull or merge requests, combine the entries in `seenComments` by request number.
+- When `page.fragment` is present, concatenate the fragments for that entry in order, then parse the resulting JSON before use.
+
+Keep the cursor intact and use it in the same session with the same tool and format. If the list or permissions change and the tool rejects the cursor, discard partial results and start over without a cursor. Take no action until you have the full target details.
+
 ## Choose events
 
 Use `watch_start` with `repositoryRule` to monitor the repository. This example observes all seven available event families without waking the session.

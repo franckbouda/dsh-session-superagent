@@ -183,7 +183,22 @@
       "watchers": "stable",
       "shared": "optional",
       "prWatchersOnly": "optional",
-      "hint": "optional"
+      "hint": "optional",
+      "page": "optional",
+      "ok": "optional",
+      "error": "optional"
+    },
+    "page": {
+      "offset": "stable",
+      "totalWatchers": "stable",
+      "totalShared": "stable",
+      "nextCursor": "stable",
+      "detailOffset": "optional",
+      "detailTotal": "optional",
+      "collection": "optional",
+      "fragmentOffset": "optional",
+      "fragmentTotal": "optional",
+      "fragment": "optional"
     },
     "shared[]": {
       "ownerProfile": "stable",
@@ -433,7 +448,22 @@
     "root": {
       "schemaVersion": "stable",
       "session": "stable",
-      "watchers": "stable"
+      "watchers": "stable",
+      "page": "optional",
+      "ok": "optional",
+      "error": "optional"
+    },
+    "page": {
+      "offset": "stable",
+      "totalWatchers": "stable",
+      "totalShared": "stable",
+      "nextCursor": "stable",
+      "detailOffset": "optional",
+      "detailTotal": "optional",
+      "collection": "optional",
+      "fragmentOffset": "optional",
+      "fragmentTotal": "optional",
+      "fragment": "optional"
     },
     "session": {
       "id": "stable",
@@ -467,7 +497,8 @@
       "nextAt": "optional",
       "lastError": "optional",
       "forgeAccount": "optional",
-      "forgeRights": "optional"
+      "forgeRights": "optional",
+      "host": "optional"
     }
   },
   "watch_pr_start": {

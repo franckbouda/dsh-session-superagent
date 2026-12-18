@@ -96,6 +96,18 @@ node bin/check.mjs --locale fr --port 65466
 
 La route GitHub accepte les opérations d’écriture avec `confirm:true`. Les identifiants sont gérés par le plugin. Lors d’une intervention au nom d’un utilisateur, convenez avec lui des actions à publier sur le dépôt et du texte du commentaire.
 
+### Lire toutes les veilles d’une session
+
+Depuis une session identifiée par DSH, utilisez `watch_status()` pour les tickets et les dépôts, puis `watch_pr_status()` pour les demandes de fusion. Les réponses courtes gardent leur présentation habituelle. Si le texte dépasse la limite de rendu de DSH, par défaut 8 192 caractères Unicode, reprenez la commande proposée en fin de réponse.
+
+Pour une intégration, commencez par `watch_status({format:"json"})` ou `watch_pr_status({format:"json"})`. Sans objet `page`, la lecture est terminée. Si `page.nextCursor` contient une chaîne, transmettez-la telle quelle au même outil. Par exemple, pour les tickets et les dépôts, si `page` désigne l’objet de la dernière réponse, appelez `watch_status({format:"json", cursor:page.nextCursor})`. Continuez jusqu’à ce que `page.nextCursor` vaille `null`.
+
+- `page.offset` indique la position dans la liste des veilles, suivies des vues partagées en lecture seule. `page.totalWatchers` et `page.totalShared` donnent les deux effectifs.
+- Lorsque `page.detailOffset` est présent, même à zéro, `watchers[0]` décrit une partie de la même veille. Regroupez les notifications puis les décisions dans l’ordre des pages. Une veille de dépôt montre au plus les 12 notifications non lues les plus anciennes et les 12 décisions les plus récentes. Pour une demande de fusion, réunissez les entrées de `seenComments` par numéro.
+- Si une entrée est trop longue pour une page, concaténez les valeurs de `page.fragment` dans l’ordre, puis décodez le JSON obtenu.
+
+Le curseur appartient à la session, à l’outil et au format choisis. Si les droits ou la liste changent et que la reprise est refusée, abandonnez les résultats partiels et recommencez sans curseur. Sans session identifiée, aucune veille n’est communiquée. Attendez d’avoir identifié la cible complète avant toute intervention. La route HTTP du panneau garde son fonctionnement habituel.
+
 ## Recevoir un premier réveil
 
 ### Vérifier le chargement du plugin

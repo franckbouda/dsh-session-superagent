@@ -20,6 +20,24 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | `shared` | Facultatif |
 | `prWatchersOnly` | Facultatif |
 | `hint` | Facultatif |
+| `page` | Facultatif |
+| `ok` | Facultatif |
+| `error` | Facultatif |
+
+**`page`**
+
+| Champ | Stabilité |
+|---|---|
+| `offset` | Stable |
+| `totalWatchers` | Stable |
+| `totalShared` | Stable |
+| `nextCursor` | Stable |
+| `detailOffset` | Facultatif |
+| `detailTotal` | Facultatif |
+| `collection` | Facultatif |
+| `fragmentOffset` | Facultatif |
+| `fragmentTotal` | Facultatif |
+| `fragment` | Facultatif |
 
 **`shared[]`**
 
@@ -348,6 +366,24 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | `schemaVersion` | Stable |
 | `session` | Stable |
 | `watchers` | Stable |
+| `page` | Facultatif |
+| `ok` | Facultatif |
+| `error` | Facultatif |
+
+**`page`**
+
+| Champ | Stabilité |
+|---|---|
+| `offset` | Stable |
+| `totalWatchers` | Stable |
+| `totalShared` | Stable |
+| `nextCursor` | Stable |
+| `detailOffset` | Facultatif |
+| `detailTotal` | Facultatif |
+| `collection` | Facultatif |
+| `fragmentOffset` | Facultatif |
+| `fragmentTotal` | Facultatif |
+| `fragment` | Facultatif |
 
 **`session`**
 
@@ -388,6 +424,7 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | `lastError` | Facultatif |
 | `forgeAccount` | Facultatif |
 | `forgeRights` | Facultatif |
+| `host` | Facultatif |
 
 ## watch_pr_start
 
@@ -474,6 +511,14 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | `data` | Facultatif |
 | `nextPage` | Facultatif |
 | `error` | Facultatif |
+
+## Suite d’un statut long
+
+Pour `watch_status` et `watch_pr_status`, l’absence de `page` indique une réponse complète. Si `page.nextCursor` est une chaîne, rappeler le même outil avec `format: 'json'` et cette valeur dans `cursor`. Une valeur nulle indique la dernière page. Les compteurs de session portent sur la sélection complète. Sans session identifiée, la réponse contient `ok: false`, une erreur et une liste vide.
+
+La position `page.offset` commence à zéro dans les `totalWatchers` veilles locales, suivies des `totalShared` consultations en lecture seule. La présence de `detailOffset` indique que la veille à cette position est répartie sur plusieurs pages. Cumuler ses `detailTotal` lignes, notifications puis décisions ou paires de `seenComments`. Le nombre de notifications non lues reste indépendant de cette projection.
+
+Si une entrée ne tient pas seule sur une page, `fragment` est un morceau du JSON de cette entrée. Concaténer les fragments de la même position dans `collection`, en suivant `fragmentOffset` jusqu’à `fragmentTotal` points de code Unicode, puis décoder le JSON. Ne jamais utiliser un identifiant incomplet. Si la reprise est refusée, abandonner les pages reçues et recommencer sans curseur.
 
 ## Modification depuis le panneau
 

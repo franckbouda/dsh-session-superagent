@@ -53,6 +53,16 @@ Pour un serveur accessible sans session, `node scripts/verify-live.mjs http://12
 - Vérifiez un réveil depuis une issue, puis depuis une PR GitHub ou une MR GitLab. Une approbation GitLab représente l’état exposé par la forge. Le titre, les commentaires et les étiquettes affichés sont les données du dépôt.
 - Avec un compte de test autorisé, confirmez un élément et relisez son étiquette et son éventuel commentaire directement sur la forge. Relevez séparément le résultat de chaque service essayé.
 
+### Vérifier la lecture sur plusieurs pages
+
+Sur les profils de recette Desktop et Web, utilisez des veilles de test dont vous connaissez le nombre, les droits et les derniers événements. Répétez les contrôles avec `watch_status` et `watch_pr_status`.
+
+1. Vérifiez qu’une réponse courte conserve son format, sans objet `page`. Pour une réponse longue en texte, lancez la commande de suite indiquée. Chaque page rendue par DSH doit respecter la limite par défaut de 8 192 caractères Unicode, y compris avec des accents et des emoji.
+2. Appelez l’outil avec `{format:"json"}`. Vérifiez que chaque réponse se décode. Reprenez avec `{format:"json", cursor:page.nextCursor}` tant que le curseur est une chaîne. La dernière page indique `null`. Comparez les résultats à `page.totalWatchers` et `page.totalShared`. Suivez `page.offset` dans les veilles puis dans les vues partagées.
+3. Pour une veille répartie sur plusieurs pages, repérez `page.detailOffset`. Comptez `watchers[0]` une seule fois. Contrôlez l’ordre et l’unicité des notifications puis des décisions, dans la limite de 12 de chaque par veille. Pour les demandes de fusion, réunissez les clés de `seenComments` et comparez leur nombre à `tracked`. Si une entrée donne des fragments, concaténez ses valeurs `page.fragment` dans l’ordre avant de décoder son JSON.
+4. Essayez le curseur dans une autre session, avec l’autre outil ou dans l’autre format. Vérifiez le refus après retrait d’un droit ou changement de liste. Recommencez sans curseur et vérifiez que seules les veilles encore accessibles apparaissent. Un appel sans session identifiée ne doit révéler aucune veille.
+5. Contrôlez que la lecture ne marque aucune notification comme lue, ne réveille aucune session et ne modifie pas la réponse HTTP du panneau. N’engagez aucune action sur une cible incomplète.
+
 ## Identifier l’installation utilisée par les bancs Chromium
 
 Sans lancer de navigateur, vérifiez l’archive et l’exécutable choisis par chacun des deux bancs :

@@ -139,6 +139,7 @@
     {
       "name": "watch_pr_status",
       "params": [
+        "cursor",
         "format"
       ],
       "required": []
@@ -189,6 +190,7 @@
     {
       "name": "watch_status",
       "params": [
+        "cursor",
         "format"
       ],
       "required": []

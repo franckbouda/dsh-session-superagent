@@ -11,6 +11,16 @@ Si le dépôt manque, appelle `repo_here` depuis la copie de travail. Vérifie l
 
 Consulte `watch_status` avec `format: "json"` pour les tickets et le dépôt, puis `watch_pr_status` pour les demandes de fusion. Vérifie la session, le type et l’état de la veille avant tout changement. Pour expliquer le traitement d’un ticket, appelle `watch_trace` avec `repo` et `number`. Le diagnostic `watch_doctor` aide à distinguer un défaut de connexion d’un filtre.
 
+### Lire toutes les pages du statut
+
+Sans session identifiée par DSH, tu ne reçois aucune veille. Les réponses courtes restent inchangées. Au-delà de la limite de rendu de DSH (8 192 caractères Unicode par défaut), suis la commande de suite en texte. En JSON, tant que `page.nextCursor` est une chaîne, rappelle le même outil avec `{format:"json",cursor:page.nextCursor}`. Arrête-toi si `page` est absent ou si `page.nextCursor` vaut `null`.
+
+- Vérifie `page.totalWatchers` et `page.totalShared`. L’index `page.offset` parcourt les veilles puis les vues partagées en lecture seule.
+- Si `page.detailOffset` est présent, regroupe les parties de la même veille dans `watchers[0]`. Cumule les notifications puis les décisions (12 de chaque au plus par veille) ou réunis les entrées de `seenComments` par numéro pour les demandes de fusion.
+- Si `page.fragment` est présent, concatène les fragments de l’entrée dans l’ordre puis décode le JSON avant usage.
+
+Conserve le curseur intact dans la même session, avec le même outil et le même format. Si la liste ou les droits changent et que la reprise est refusée, écarte les données partielles et recommence sans curseur. N’effectue aucune action tant que la cible est incomplète.
+
 ## Choisir les événements
 
 Utilise `watch_start` avec `repositoryRule` pour une veille du dépôt. Cet exemple observe les sept familles disponibles sans réveiller la session.
