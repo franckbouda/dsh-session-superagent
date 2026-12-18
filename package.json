@@ -1,6 +1,6 @@
 {
   "name": "dabou-dsh-superagent",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "workspaces": [
     "packages/*"
   ],
@@ -48,6 +48,7 @@
     "lib/repository-events.js",
     "lib/git-references.js",
     "lib/repository-ci.js",
+    "lib/repository-deliveries.js",
     "lib/repository-webhooks.js",
     "lib/rooms/watermark-state.js",
     "lib/rooms/watermark-decision.js",

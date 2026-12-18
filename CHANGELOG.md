@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.14] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La famille « Versions et déploiements » observe les environnements GitHub et GitLab. Une disparition doit être confirmée par deux inventaires complets avant toute notification.
+- Les statuts GitHub héritent de la branche et de la révision du déploiement. Le créateur du statut et le lien du journal sont pris en compte.
+- Les livraisons GitLab rapprochent le relais et le sondage malgré les révisions abrégées. Deux échecs séparés par une reprise restent distincts.
+- Une panne en cours de pagination laisse passer les nouveaux déploiements et statuts de la première page.
+
 ## [1.0.13] - 2026-12-18
 
 Version en préparation, non publiée.

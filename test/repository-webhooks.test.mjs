@@ -229,6 +229,11 @@ test('Un échec de signature, de cible ou de jeton ne donne aucun accès', async
   assert.deepEqual((await collectRepositoryHooks(client)).events, [])
 })
 
+function signedGitlab(key, id, body, at) {
+  const mac = createHmac('sha256', key).update(id + '.' + at + '.').update(body).digest('base64')
+  return { 'webhook-id': id, 'webhook-timestamp': String(at), 'webhook-signature': 'v1,' + mac }
+}
+
 test('GitLab vérifie la signature horodatée et refuse le repli implicite sur un jeton', async () => {
   const key = randomBytes(32)
   const { relay, client } = setup(gitlab, { secret: 'whsec_' + key.toString('base64') })
@@ -237,11 +242,7 @@ test('GitLab vérifie la signature horodatée et refuse le repli implicite sur u
     issue: { iid: 10 }, object_attributes: { id: 56, noteable_type: 'Issue', note: 'texte privé', action: 'update' },
   }
   const body = Buffer.from(JSON.stringify(data))
-  function signed(at) {
-    const id = 'hook-42'
-    const mac = createHmac('sha256', key).update(id + '.' + at + '.').update(body).digest('base64')
-    return { 'webhook-id': id, 'webhook-timestamp': String(at), 'webhook-signature': 'v1,' + mac }
-  }
+  const signed = at => signedGitlab(key, 'hook-42', body, at)
   assert.equal(relay.post(signed(now / 1000 - 310), body).status, 401)
   assert.equal(relay.post({ 'x-gitlab-token': secret }, body).status, 401)
   assert.equal(relay.post(signed(now / 1000), body).status, 202)
@@ -343,6 +344,115 @@ test('Le serveur autonome reçoit et relit un événement uniquement sur une adr
 })
 
 const gitlabProject = { id: 23, path_with_namespace: 'demo/app', web_url: 'https://gitlab.example.org/demo/app' }
+
+const deployment = { id: 15, ref: 'main', sha, environment: 'recette', url: 'https://api.github.com/repos/demo/app/deployments/15' }
+const deploymentStatus = { id: 98, state: 'failure', created_at: '2026-03-01T09:55:00Z',
+  deployment_url: deployment.url, url: deployment.url + '/statuses/98', log_url: 'https://github.com/demo/app/actions/runs/129' }
+
+function sendDeploymentStatus(relay, parent, status) {
+  return send(relay, { repository: githubPayload().repository, action: 'created', deployment: parent, deployment_status: status },
+    'deploiement-98', { 'x-github-event': 'deployment_status' })
+}
+
+async function assertDeploymentReconciled(target, client, type, pages) {
+  const rule = repositoryRule({ families: ['releases'], types: [type], actions: ['failed'], branches: ['main'], delivery: 'inbox' })
+  const base = target === github ? 'repos/demo/app' : 'projects/demo%2Fapp'
+  const project = target === github ? githubPayload().repository : gitlabProject
+  const rest = await collectRepositoryEvents({
+    ...target, families: rule.families, comparisonRule: rule, includeInitial: true, now,
+    request: async path => ({ status: 200, data: path === base ? project : pages[path.slice(base.length).split('?')[0]] || [] }),
+  })
+  const hooks = await collectRepositoryHooks(client)
+  const rows = rest.events.filter(event => event.type === type)
+  assert.equal(rows.length, 1)
+  assert.equal(hooks.events.length, 1)
+  const [event] = hooks.events
+  assert.deepEqual([event.type, event.branch, event.title, event.action], [type, 'main', 'recette', 'failed'])
+  for (const key of ['branch', 'title', 'url', 'action', 'correlationKey']) assert.equal(rows[0][key], event[key], key)
+  for (const events of [[event, ...rows], [...rows, event]]) {
+    const journal = repositoryBatch({}, { ...rest, events }, rule, new Date(now).toISOString(), new Date(now - 1000).toISOString())
+    assert.deepEqual(journal.pending.map(row => [row.type, row.branch, row.url]), [[type, 'main', event.url]])
+    assert.equal(journal.duplicates, 1)
+  }
+  return event
+}
+
+test('GitHub rattache le statut signé à la branche, à la révision et au journal du déploiement', async () => {
+  const { relay, client } = setup()
+  assert.equal(sendDeploymentStatus(relay, deployment, deploymentStatus).status, 202)
+  const event = await assertDeploymentReconciled(github, client, 'deploymentStatus', {
+    '/deployments': [deployment], '/deployments/15/statuses': [deploymentStatus],
+  })
+  assert.deepEqual([event.resourceId, event.deploymentId, event.sha, event.url], ['98', '15', sha, deploymentStatus.log_url])
+})
+
+test('Un statut GitHub mal rattaché ne doit pas valider une livraison', async () => {
+  const { relay, client } = setup()
+  for (const [parent, status] of [
+    [undefined, deploymentStatus],
+    [deployment, { ...deploymentStatus, state: '' }],
+    [deployment, { ...deploymentStatus, id: [98] }],
+    [{ ...deployment, id: 19 }, deploymentStatus],
+    [{ ...deployment, url: deployment.url + '2' }, deploymentStatus],
+    [deployment, { ...deploymentStatus, id: 99 }],
+    [deployment, { ...deploymentStatus, deployment_url: deployment.url.replace('demo/app', 'autre/app') }],
+    [{ ...deployment, url: deployment.url + '2' }, { ...deploymentStatus, deployment_url: undefined }],
+  ]) assert.equal(sendDeploymentStatus(relay, parent, status).status, 422)
+  assert.deepEqual((await collectRepositoryHooks(client)).events, [])
+  assert.equal(sendDeploymentStatus(relay, deployment, deploymentStatus).status, 202)
+})
+
+function gitlabDeploymentRelay() {
+  const key = randomBytes(32)
+  const { relay, client } = setup(gitlab, { secret: 'whsec_' + key.toString('base64') })
+  const payload = {
+    object_kind: 'deployment', project: gitlabProject, deployment_id: 15, status: 'failed',
+    status_changed_at: '2026-03-01T09:55:00Z', ref: 'main', short_sha: sha.slice(0, 8),
+    environment: 'recette', user: { username: 'alice' }, deployable_id: 796,
+    deployable_url: gitlabProject.web_url + '/-/jobs/796',
+  }
+  const post = (id, fields = {}) => {
+    const body = Buffer.from(JSON.stringify({ ...payload, ...fields }))
+    return relay.post(signedGitlab(key, id, body, now / 1000), body).status
+  }
+  return { post, client, payload }
+}
+
+test('GitLab rapproche le SHA court du déploiement signé et son SHA complet malgré des horodatages différents', async () => {
+  const { post, client, payload } = gitlabDeploymentRelay()
+  assert.equal(post('deploiement-15'), 202)
+  const event = await assertDeploymentReconciled(gitlab, client, 'deployment', {
+    '/deployments': [{ id: 15, iid: 3, ref: 'main', sha, environment: { id: 9, name: 'recette' },
+      status: 'failed', updated_at: '2026-03-01T09:55:02Z', deployable: { id: 796 }, user: payload.user }],
+  })
+  assert.deepEqual([event.resourceId, event.sha, event.actor, event.url], ['15', payload.short_sha, 'alice', payload.deployable_url])
+})
+
+test('GitLab refuse un déploiement sans identité ou état et respecte une tâche sans lien', async () => {
+  const { post, client } = gitlabDeploymentRelay()
+  for (const fields of [{ deployment_id: undefined }, { deployment_id: [15] }, { status: '' }]) {
+    assert.equal(post('invalide', fields), 422)
+  }
+  assert.equal(post('sans-tache', { deployable_url: null }), 202)
+  assert.equal(post('autre-cible', { deployment_id: 16, deployable_url: 'https://ailleurs.invalid/autre/-/jobs/91' }), 202)
+  const { events } = await collectRepositoryHooks(client)
+  assert.equal(events.length, 2)
+  assert.equal(events[0].resourceId, '15')
+  assert.doesNotMatch(events[0].url, /\/jobs\//)
+  assert.equal(events[1].url, gitlabProject.web_url + '/-/jobs/796')
+})
+
+test('Deux approbateurs du même déploiement GitLab restent distincts et le commentaire reste privé', async () => {
+  const { post, client } = gitlabDeploymentRelay()
+  assert.equal(post('contradiction', { status: 'approved', approval: { status: 'rejected' } }), 422)
+  for (const [id, username, status] of [[1, 'marie', 'approved'], [2, 'sam', 'approved'], [3, 'sam', 'rejected']]) {
+    assert.equal(post('decision-' + id, { status, approver: { username }, approval: { id, status, comment: 'texte privé' } }), 202)
+  }
+  const { events } = await collectRepositoryHooks(client)
+  assert.deepEqual(events.map(event => [event.actor, event.action]), [['marie', 'approved'], ['sam', 'approved'], ['sam', 'rejected']])
+  assert.equal(new Set(events.map(event => event.correlationKey)).size, 3)
+  assert.doesNotMatch(JSON.stringify(events), /texte privé/)
+})
 
 function gitlabJob(overrides = {}) {
   return {
