@@ -65,4 +65,4 @@ temoin:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "codex/recette-ci-autonome-20261218"'
   script:
-    - test "disponible" = "disponible"
+    - test "indisponible" = "disponible"
