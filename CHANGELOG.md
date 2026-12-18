@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.48] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si l’accès aux tickets est suspendu, les contributions et les autres alertes autorisées continuent d’arriver au fil des pages du relais. Une fois les droits rétablis, SuperAgent reprend la lecture des seuls événements en attente. Le relais doit fournir un identifiant de génération.
+- Une copie du journal qui s’arrête avant la dernière position déjà observée signale une période à vérifier sur la forge.
+
 ## [1.0.47] - 2026-12-18
 
 Version en préparation, non publiée.

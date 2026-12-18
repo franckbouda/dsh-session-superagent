@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
 import { collectRepositoryEvents, normalizeRepositoryHook, repositoryAccess } from '../lib/repository-events.js'
+import { collectRepositoryHooks, planRepositoryHooks, selectRepositoryHooks } from '../lib/repository-webhooks.js'
 import { repositoryRule } from '../lib/repository-rules.js'
 
 process.env.DSH_HOME = tempDir('droits-tickets-hote-')
@@ -95,7 +96,7 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
     await __test.pollRepository({ agents: { get: () => agent } }, current, 60000, brand, {
       ...(relay && {
         relay: { token: 'fictif', endpoint: 'https://relais.example.org' },
-        fetchImpl: async url => Response.json({ schemaVersion: 1, target, after: 1,
+        fetchImpl: typeof relay === 'function' ? relay : async url => Response.json({ schemaVersion: 1, target, after: 1,
           events: new URL(url).searchParams.get('after') === '0' ? [event] : [] }),
       }),
       accountRequest: async () => ({ status: 200, data: { id: 35, username: 'membre', login: 'membre' } }),
@@ -126,7 +127,7 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
   assert.deepEqual(types(populated.decisions), [...all].sort())
   assert.deepEqual(messages, [])
   agent.status = 'idle'
-  return { poll, messages, restricted, all, pullType, current: () => current }
+  return { poll, messages, restricted, all, pullType, target, timestamp, current: () => current }
 }
 
 for (const provider of ['github', 'gitlab']) {
@@ -335,3 +336,195 @@ for (const provider of ['github', 'gitlab']) {
     })
   }
 }
+
+function mixedRelay(h) {
+  const { target, timestamp } = h
+  const positions = []
+  const rows = []
+  const stream = {
+    positions, generation: 'c'.repeat(32), skip: 0, fail: false,
+    append(type, n) {
+      rows.push({ ...target, id: 'relais-' + n, source: 'webhook', receivedAt: timestamp, at: timestamp,
+        type, family: type === 'issue' ? 'issues' : type === 'settings' ? 'activity' : 'reviews',
+        title: 'Modification du relais nº ' + n, resourceId: String(100 + n), correlationKey: 'action-' + n,
+        action: 'created', projectVisible: true })
+    },
+    async read(url) {
+      const after = Number(new URL(url).searchParams.get('after'))
+      positions.push(after)
+      const identity = { schemaVersion: 1, target, generation: stream.generation }
+      if (stream.fail) return new Response(null, { status: 503 })
+      if (after < stream.skip) return Response.json({ ...identity, requestedAfter: after, resumeAfter: stream.skip,
+        first: stream.skip + 1, last: rows.length, count: rows.length - stream.skip }, { status: 410 })
+      const events = rows.slice(after, after + 25)
+      return Response.json({ ...identity, events, after: after + events.length, hasMore: after + events.length < rows.length })
+    },
+  }
+  return stream
+}
+
+const hooks = journal => journal.inbox.filter(row => row.id.startsWith('relais-')).map(row => row.id)
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' · les pages suivantes du relais progressent pendant un refus et seule la source retardée reprend', async () => {
+    const h = await fixture(provider, 'inbox', true)
+    const stream = mixedRelay(h)
+    const blocked = { relay: stream.read, issueStatus: 403 }
+    for (let n = 1; n <= 53; n++) stream.append([1, 26, 52].includes(n) ? 'issue' : h.pullType, n)
+    await h.poll(blocked)
+    await h.poll(blocked)
+    const last = await h.poll(blocked)
+    assert.deepEqual(stream.positions, [0, 25, 50])
+    assert.equal(hooks(last).length, 50)
+    assert.doesNotMatch(JSON.stringify(last), /"relais-(1|26|52)"|Modification du relais nº (1|26|52)"/)
+    assert.equal(last.hookAfter, 0)
+    assert.match(last.hookStatus, /droits/)
+    assert.doesNotMatch(last.coverage.reviews.reason || '', /Relais en attente/)
+    const before = last.duplicates || 0
+    const recovering = await h.poll({ relay: stream.read })
+    assert.deepEqual(hooks(recovering).slice(-1), ['relais-1'])
+    assert.match(recovering.hookStatus, /Suite/)
+    await h.poll({ relay: stream.read })
+    const restored = await h.poll({ relay: stream.read })
+    assert.equal(hooks(restored).length, 53)
+    assert.equal(new Set(hooks(restored)).size, 53)
+    assert.equal(restored.duplicates || 0, before)
+    assert.equal(restored.hookAfter, 53)
+    assert.equal(restored.hookBacklog, undefined)
+    assert.equal(restored.hookStatus, 'À jour')
+    assert.deepEqual(stream.positions, [0, 25, 50, 0, 25, 50])
+  })
+
+  test(provider + ' · deux reprises indépendantes, une panne et un changement de journal', async () => {
+    const h = await fixture(provider, 'inbox', true)
+    const stream = mixedRelay(h)
+    const poll = overrides => h.poll({ relay: stream.read, ...overrides })
+    stream.append('settings', 1)
+    stream.append('issue', 2)
+    stream.append(h.pullType, 3)
+    const first = await poll({ issueStatus: 403, pullStatus: 403 })
+    assert.deepEqual(hooks(first), ['relais-1'])
+    stream.fail = true
+    const failed = await poll({ pullStatus: 403 })
+    assert.deepEqual(failed.hookBacklog, first.hookBacklog)
+    stream.fail = false
+    stream.generation = 'a'.repeat(32)
+    const reset = await poll({})
+    assert.deepEqual(reset.hookBacklog, first.hookBacklog)
+    assert.equal(reset.coverageGaps[0].code, 'reset')
+    stream.generation = 'c'.repeat(32)
+    stream.append('settings', 4)
+    const some = await poll({ pullStatus: 403 })
+    assert.deepEqual(hooks(some), ['relais-1', 'relais-2', 'relais-4'])
+    assert.equal(some.hookAfter, 2)
+    assert.doesNotMatch(JSON.stringify(some), /relais-3/)
+    const all = await poll({})
+    assert.deepEqual(hooks(all), ['relais-1', 'relais-2', 'relais-4', 'relais-3'])
+    assert.deepEqual(stream.positions, [0, 1, 1, 1, 2])
+  })
+
+  test(provider + ' · une expiration pendant le refus signale la lacune sans redécider les lignes conservées', async () => {
+    const h = await fixture(provider)
+    const stream = mixedRelay(h)
+    for (const n of [1, 2, 3, 4]) stream.append(n % 2 ? 'issue' : 'settings', n)
+    const first = await h.poll({ issueStatus: 403, relay: stream.read })
+    assert.deepEqual(hooks(first), ['relais-2', 'relais-4'])
+    stream.skip = 2
+    const resumed = await h.poll({ relay: stream.read })
+    assert.deepEqual(stream.positions, [0, 0, 2])
+    assert.deepEqual(hooks(resumed), ['relais-2', 'relais-4', 'relais-3'])
+    assert.equal(resumed.duplicates || 0, first.duplicates || 0)
+    assert.equal(resumed.hookAfter, 4)
+    assert.equal(resumed.hookBacklog, undefined)
+    assert.equal(resumed.coverageGaps[0].code, 'retention')
+  })
+}
+
+test('Relais · même famille, deux types soumis à des droits différents et refus alternés', () => {
+  const families = ['activity']
+  const rows = ['wiki', 'member', 'wiki', 'member'].map((type, i) => ({ family: 'activity', type, id: i + 1 }))
+  const pass = (journal, refused, end) => {
+    const { allowed } = repositoryAccess({ state: { provider: 'github', refusals: { [refused]: { list: 403 } } } })
+    const plan = planRepositoryHooks(journal, families, allowed)
+    const feed = { generation: 'c'.repeat(32), events: rows.slice(plan.after, end), after: end,
+      positions: rows.slice(plan.after, end).map(row => row.id) }
+    const result = selectRepositoryHooks(plan, feed, families, allowed)
+    return { hookBacklog: result.backlog, hookAfter: result.after, ids: result.events.map(row => row.id) }
+  }
+  const first = pass({}, 'event', 2)
+  assert.deepEqual(first.ids, [2])
+  const second = pass(first, 'member', 4)
+  assert.deepEqual(second.ids, [1, 3])
+  assert.equal(second.hookAfter, 3)
+  assert.deepEqual(pass(second, 'event', 4), { hookBacklog: undefined, hookAfter: 4, ids: [4] })
+})
+
+test('Relais · la position tient compte du décalage initial et des lignes masquées', async () => {
+  const h = await fixture('gitlab')
+  const { target, timestamp: since } = h
+  const rows = ['redacted', 'issue', 'issue'].map((type, i) => ({
+    ...target, source: 'webhook', type, family: i ? 'issues' : 'activity', projectVisible: i === 2,
+    receivedAt: since, id: 'livraison-' + i, correlationKey: 'essai-' + i,
+  }))
+  const feed = await collectRepositoryHooks({ ...target, endpoint: 'https://relais.example.org', token: 'fictif',
+    includePositions: true, since, fetchImpl: async () => Response.json({ schemaVersion: 1, generation: 'c'.repeat(32),
+      target, since, from: 55, after: 58, hasMore: false, events: rows }) })
+  assert.equal(feed.ok, true)
+  assert.deepEqual(feed.positions, [58])
+  assert.equal(feed.visibilityUnknown, true)
+  const batch = selectRepositoryHooks({ through: 0, waiting: [] }, feed, ['issues'], () => false)
+  assert.equal(batch.after, 57)
+  assert.deepEqual(batch.events, [])
+  assert.deepEqual(batch.backlog, { through: 58, waiting: [{ family: 'issues', type: 'issue', after: 57 }] })
+})
+
+test('Relais · une copie raccourcie de même génération ne confirme aucune reprise', async () => {
+  const h = await fixture('github')
+  const stream = mixedRelay(h)
+  stream.append('issue', 1)
+  stream.append('settings', 2)
+  const prior = await h.poll({ issueStatus: 403, relay: stream.read })
+  const shorter = mixedRelay(h)
+  shorter.append('issue', 1)
+  const journal = await h.poll({ relay: shorter.read })
+  assert.deepEqual(journal.hookBacklog, prior.hookBacklog)
+  assert.deepEqual(hooks(journal), ['relais-2'])
+  assert.equal(journal.coverageGaps[0].code, 'reset')
+})
+
+test('Relais · sans génération la première page et ses reçus restent en attente', async () => {
+  const h = await fixture('github')
+  const stream = mixedRelay(h)
+  stream.generation = undefined
+  stream.append('issue', 1)
+  stream.append('settings', 2)
+  await h.poll({ issueStatus: 403, relay: stream.read })
+  const waiting = await h.poll({ issueStatus: 403, relay: stream.read })
+  assert.deepEqual(waiting.hookHeld, ['relais-2'])
+  assert.equal(waiting.hookBacklog, undefined)
+  const done = await h.poll({ relay: stream.read })
+  assert.deepEqual(stream.positions, [0, 0, 0])
+  assert.equal(done.hookAfter, 2)
+  assert.deepEqual(hooks(done), ['relais-2', 'relais-1'])
+})
+
+test('Relais · un type absent ou inconnu laisse les lectures directes se poursuivre sans avancer la page', async () => {
+  const h = await fixture('github')
+  const stream = mixedRelay(h)
+  stream.append('settings', 1)
+  stream.append('issue', 2)
+  for (const type of [undefined, 'valeur-non-reconnue']) {
+    const journal = await h.poll({ issueStatus: 403, relay: async url => {
+      const body = await (await stream.read(url)).json()
+      body.events[1].type = type
+      return Response.json(body)
+    } })
+    assert.match(journal.hookStatus, /Type inconnu/)
+    assert.equal(journal.hookAfter, 0)
+    assert.deepEqual(hooks(journal), [])
+    assert.doesNotMatch(JSON.stringify(journal), /valeur-non-reconnue/)
+    assert.ok(journal.state.refusals.issue)
+    assert.ok(journal.requests > 0)
+  }
+  assert.deepEqual(hooks(await h.poll({ relay: stream.read })), ['relais-1', 'relais-2'])
+})

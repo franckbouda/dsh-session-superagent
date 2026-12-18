@@ -74,6 +74,7 @@ test('Sondes · ne pas lire après une suspension, une modification, un quota ou
     (p, r) => { r.repositoryJournal.hookAfter++ }, (p, r) => { r.repositoryJournal.hookGeneration = 'd'.repeat(32) },
     (p, r) => { r.repositoryJournal.reservation = {} }, (p, r) => { r.needsReauth = true },
     (p, r) => { r.repositoryJournal.accessSuspended = true }, (p, r) => { r.repositoryJournal.hookHeld = ['incident'] },
+    (p, r) => { r.repositoryJournal.hookBacklog = { through: 9, waiting: [{ family: 'issues', type: 'issue', after: 6 }] } },
     (p, r) => { r.nextAt = new Date(80000).toISOString() }, p => { p.entry.nextAt = new Date(80000).toISOString() },
     p => { p.relay = { ...relay, token: 'remplacé' } }, p => { p.connection = { ...connection, config: [1n, 3n] } },
     p => { p.connection = null }, p => { p.relay = null },

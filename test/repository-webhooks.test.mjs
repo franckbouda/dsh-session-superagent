@@ -364,6 +364,29 @@ test('Relais GitLab · la reprise explicite garde chaque position et filtre la d
   assert.doesNotMatch(JSON.stringify([gap, first, last]), /ANCIEN_TITRE/)
 })
 
+test('Relais · une reprise à zéro signale la purge même si la deuxième livraison est antérieure au suivi', async () => {
+  let time = now + 1
+  const { relay, client } = setup(gitlab, { maxEvents: 2, now: () => time })
+  const since = new Date(now).toISOString()
+  const push = i => sendGitlab(relay, issueHook({ id: i, iid: i, title: 'Ticket ' + i }), 'lot-' + i)
+  assert.equal(push(1).status, 202)
+  time = now - 1
+  assert.equal(push(2).status, 202)
+  const first = await collectRepositoryHooks({ ...client, since })
+  assert.equal(first.after, 2)
+  assert.deepEqual(first.events.map(e => e.title), ['Ticket 1'])
+  const replay = { ...client, after: 0, since, generation: first.generation, knownThrough: first.after }
+  const retained = await collectRepositoryHooks(replay)
+  assert.deepEqual(retained.events.map(e => e.title), ['Ticket 1'])
+  time = now + 2
+  assert.equal(push(3).status, 202)
+  const gap = await collectRepositoryHooks(replay)
+  assert.equal(gap.code, 'retention')
+  assert.equal(gap.resumeAfter, 1)
+  const resumed = await collectRepositoryHooks({ ...replay, after: gap.resumeAfter })
+  assert.deepEqual(resumed.events.map(e => e.title), ['Ticket 3'])
+})
+
 test('Relais · une date de réception invérifiable ne valide pas une reprise filtrée', async () => {
   const { relay, client } = setup(gitlab)
   assert.equal(sendGitlab(relay, issueHook(), 'historique').status, 202)
