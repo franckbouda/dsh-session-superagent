@@ -788,7 +788,7 @@ try {
     const readings = await page.evaluate(async tab => {
       const nodes = tab === 'overview'
         ? [...document.querySelectorAll('.dt-page *')].filter(el => el.childElementCount === 0 && el.textContent.startsWith('Voir les éléments filtrés'))
-        : [...document.querySelectorAll('.dt-timeline .dt-event-foot')].filter(el => /^\d{4}-/.test(el.textContent))
+        : [...document.querySelectorAll('.dt-timeline .dt-event-foot time[datetime]')]
       const previous = document.body.getAttribute('data-ds-dark-theme')
       const result = []
       try {
@@ -804,7 +804,9 @@ try {
             const color = style.color
             const readable = ['primary', 'secondary'].some(level =>
               style.getPropertyValue('--dsw-alias-label-' + level).trim() === color)
-            return { color, readable: readable && node.getBoundingClientRect().width > 0 }
+            const local = tab === 'overview' || (/^\d{4}-/.test(node.dateTime) && node.title === node.dateTime &&
+              /\d{2}:\d{2}:\d{2}/.test(node.textContent) && !node.textContent.includes(node.dateTime))
+            return { color, readable: readable && local && node.getBoundingClientRect().width > 0 }
           }))
         }
       } finally {
@@ -888,6 +890,16 @@ try {
 
   // Consulter les décisions et la trace d’un numéro.
   await openTab('Décisions')
+  const fullJournal = () => page.evaluate(() => ({
+    numbers: [...document.querySelectorAll('.dt-list .dt-event-nums')].map(node => node.textContent),
+    repos: [...document.querySelectorAll('.dt-list .dt-event-actor')].map(node => node.textContent),
+    events: [...document.querySelectorAll('.dt-event-text')].map(node => node.textContent),
+  }))
+  const initialJournal = await fullJournal()
+  check('Avant la recherche, les deux décisions et le réveil sont visibles',
+    JSON.stringify(initialJournal.numbers) === JSON.stringify(['#42', '#41'])
+    && JSON.stringify(initialJournal.repos) === JSON.stringify(['acme/widgets', 'acme/widgets'])
+    && initialJournal.events.includes('acme/widgets · Événement de réveil #42'), initialJournal)
   await page.fill("input[aria-label='Rechercher par dépôt, numéro ou titre']", '42')
   await page.click("text='Suivre le parcours du nº 42'")
   await page.waitForFunction(() => [...document.querySelectorAll('.dt-event-text')].some((node) => node.textContent === "Réveil réussi"), undefined, { timeout: 5000 })
@@ -903,14 +915,17 @@ try {
     && judge.sections.includes('Journal des décisions')
     && judge.explainsLimit
     && judge.sections.includes('Événements récents (20 derniers)')
-    && JSON.stringify(judge.decisionRepos) === JSON.stringify(['acme/widgets', 'acme/widgets'])
-    && JSON.stringify(judge.decisionNumbers) === JSON.stringify(['#42', '#41'])
+    && JSON.stringify(judge.decisionRepos) === JSON.stringify(['acme/widgets'])
+    && JSON.stringify(judge.decisionNumbers) === JSON.stringify(['#42'])
     && judge.traceEvents.includes('acme/widgets · Événement de réveil #42'), judge)
   check('La trace contient la détection, le filtrage, le signalement et le réveil', JSON.stringify(judge.traceEvents.slice(0, 4))
     === JSON.stringify(["Première détection", 'Écarté par le filtre : Événement filtré', "Dernier signalement", "Réveil réussi"]), judge.traceEvents)
   await checkReadableTexts('judge')
   await shot('judge')
   await page.fill("input[aria-label='Rechercher par dépôt, numéro ou titre']", '')
+  const restoredJournal = await fullJournal()
+  check('Effacer la recherche retire le parcours et rétablit les décisions et les événements',
+    JSON.stringify(restoredJournal) === JSON.stringify(initialJournal), restoredJournal)
 
   // Saisir les champs requis sans cliquer sur Ajouter.
   await openTab('Déclencheurs')

@@ -378,8 +378,13 @@ test('L84 DecisionLine : ul.dt-list > li.dt-row.dt-ticket, champs complets, ordr
     assert.ok(one(row, (node) => node.props?.className === 'dt-row-title', 'titre du dépôt manquant'))
     assert.ok(one(row, (node) => hasClass(node, 'dt-row-quote'), 'ligne de numéro manquante'))
     assert.ok(one(row, (node) => hasClass(node, 'dt-row-meta'), 'ligne raison/heure manquante'))
+    const [time] = all(row, node => node.type === 'time')
     assert.equal(all(row, (node) => node.type === 'time').length, 1, 'chaque ligne doit avoir son time')
+    const date = new Date(time.props.dateTime)
+    const clock = [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
+    assert.equal(text(time), clock, 'l’heure locale distingue deux décisions autour de minuit')
   }
+  assert.equal(text(rows[0]).split('Observation seule').length, 2, 'une seule mention par ligne')
   assert.ok(text(rows[0]).includes('c/d') && text(rows[0]).includes('Observation seule'), 'la ligne Gitee n’a ni dépôt ni résultat')
   assert.ok(text(rows[1]).includes('a/b') && text(rows[1]).includes('Réveil effectué') && text(rows[1]).includes('Décision validée'))
   assert.ok(text(rows[2]).includes('Ignoré : cap-session') && text(rows[2]).includes('Motif : cap-session'))
@@ -454,4 +459,60 @@ test('L84 régression : TraceTimeline reste un ol.dt-timeline avec un titre puis
     assert.equal(items.filter((item) => text(item).includes(expected)).length, 1, 'chaque élément Trace doit être un li par événement : ' + expected)
   }
   assert.equal(all(timeline, (node) => hasClass(node, 'dt-ticket')).length, 0, 'Trace ne doit pas être pollué par la refactorisation DecisionLine')
+})
+
+test('La chronologie distingue une observation silencieuse d’un échec réel', () => {
+  const client = loadClient()
+  const queue = deskQueue(stateWith([watcher('a/b')]), null, {}, 'judge', '42')
+  queue[queue.length - 4] = { ok: true, number: '42', traces: [{
+    number: '42', repo: 'a/b', verdict: 'Observé',
+    wakes: [{ at: '2026-11-05T10:03:00Z', ok: false, reason: 'observe' },
+      { at: '2026-11-05T10:04:00Z', ok: false, reason: 'indisponible' }],
+  }] }
+  const tree = rendered(client.render, deskOf(client), queue)
+  const timeline = one(tree, node => node.type === 'ol' && node.props?.className === 'dt-timeline' && text(node).includes('#42 @ a/b'), 'Historique absent')
+  assert.match(text(timeline), /Observation seule \(sans réveil\)/)
+  assert.match(text(timeline), /Échec du réveil.?: indisponible/)
+  assert.doesNotMatch(text(timeline), /: observe/)
+})
+
+test('Le parcours et les événements affichent le même jour local et conservent la référence du commentaire', () => {
+  const client = loadClient()
+  const at = new Date(2026, 11, 19, 0, 0, 1).toISOString()
+  const followed = watcher('a/b', { events: [{ kind: 'wake', at, text: 'Réveil #42' }] })
+  const queue = deskQueue(stateWith([followed]), null, {}, 'judge', '42')
+  queue[queue.length - 4] = { ok: true, number: '42', traces: [{
+    number: '42', repo: 'a/b', verdict: 'Élément signalé', seen: 175,
+    wakes: [{ at, ok: true }],
+  }] }
+  const tree = rendered(client.render, deskOf(client), queue)
+  const times = all(tree, node => node.type === 'time' && node.props.dateTime === at)
+  assert.equal(times.length, 2)
+  for (const time of times) {
+    assert.equal(time.props.title, at)
+    assert.match(text(time), /19 déc.*2026.*00:00:01/)
+  }
+  assert.match(text(tree), /175/)
+  assert.doesNotMatch(text(tree), /1970/)
+})
+
+test('Les demandes GitLab ont un point d’exclamation et un parcours ambigu garde un numéro neutre', () => {
+  const client = loadClient()
+  const at = '2026-12-19T10:00:00Z'
+  const follow = (provider, kind, id) => watcher('demo/app', {
+    provider, kind, id, history: [{ at, numbers: [99], ok: true }],
+  })
+  const mr = follow('gitlab', 'pr', 'gitlab-pr')
+  const ticket = follow('gitlab', 'issue', 'gitlab-ticket')
+  const pr = follow('github', 'pr', 'github-pr')
+  for (const [watchers, prefix] of [[[mr], '!'], [[ticket], '#'], [[pr], '#'], [[mr, ticket], 'nº '], [[pr, mr], 'nº ']]) {
+    const queue = deskQueue(stateWith(watchers), null, {}, 'judge', '!99')
+    queue[queue.length - 4] = { ok: true, number: '99', traces: [{
+      number: '99', repo: 'demo/app', verdict: 'Élément signalé', wakes: [{ at, ok: true }],
+    }] }
+    const tree = rendered(client.render, deskOf(client), queue)
+    const numbers = all(tree, node => node.props?.className === 'dt-event-nums').map(node => text(node))
+    assert.deepEqual(numbers, watchers.map(w => w === mr ? '!99' : '#99'))
+    assert.ok(text(tree).includes(prefix + '99 @ demo/app'), 'Préfixe de parcours attendu « ' + prefix + ' »')
+  }
 })

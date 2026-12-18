@@ -225,6 +225,10 @@ Le volet de session utilise une carte dépliable comme celle des notifications. 
 
 Le banc de session contrôle la largeur de 314 px dans les deux thèmes, la vérification au clavier, la fermeture avec Échap, la restitution du focus, l’autorisation puis le retrait de l’accès. Dans les deux profils de DSH, vérifier également la session et le dépôt, la disparition après retrait et l’absence de second sondage.
 
+### Journal des décisions en 1.0.61
+
+La liste conserve les lignes `dt-ticket`, le champ de recherche et les commandes de DSH. L’heure locale inclut les secondes pour rendre compréhensible le changement de jour autour de minuit. L’aide ordinaire utilise `--dsw-alias-label-primary` car le point d’interrogation en couleur de légende se distinguait mal sur fond clair. La couleur d’avertissement reste réservée aux mises en garde. La commande « Suivre le parcours » garde son soulignement au repos pour être identifiable indépendamment de la couleur. Vérifier la lisibilité et le focus dans les deux thèmes.
+
 ### Captures de référence
 
 | Vue | Thème clair | Thème sombre |

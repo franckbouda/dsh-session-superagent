@@ -221,3 +221,54 @@ test('Un conflit puis sa résolution restent uniques entre le relais et le sonda
     assert.equal(journal.duplicates, 1)
   }
 })
+
+test('Un étiquetage GitHub retenu est livré une fois même si la liste a déjà vu la modification', async () => {
+  const pages = { '/issues': [issue] }
+  const poll = collector(github, ['issues'], pages)
+  const before = await poll()
+  const row = { ...issue, labels: [{ name: 'important' }] }
+  pages['/issues'] = [row]
+  const api = (await poll(before.state)).events
+  assert.deepEqual(api.map(e => e.action), ['updated'])
+  const h = relay(github)
+  assert.equal(h.send('issues', { action: 'labeled', issue: row, sender: { login: 'lea' } }), 202)
+  const hook = h.read()
+  assert.equal(api[0].correlationKey, hook[0].correlationKey)
+  const rule = { delivery: 'inbox', actions: ['labeled'] }
+  for (const [first, second] of [[api, hook], [hook, api]]) {
+    const done = batch(second, rule, resume(batch(first, rule)))
+    assert.deepEqual(done.pending.map(e => [e.action, e.actor]), [['labeled', 'lea']])
+    assert.equal(done.decisions.length, 1)
+    assert.equal(batch([...first, ...second], rule, resume(done)).pending.length, 1)
+    for (const denied of [{ excludeActors: ['lea'] }, { excludeLabels: ['important'] }, { actors: ['paul'] }]) {
+      assert.equal(batch([...first, ...second], { ...rule, ...denied }).pending.length, 0)
+    }
+  }
+  assert.equal(batch(hook, { ...rule, labels: ['important'] }, resume(batch(api, rule))).pending.length, 0)
+  assert.equal(batch([...api, ...hook], { delivery: 'inbox' }).pending.length, 1)
+})
+
+test('Un conflit GitLab précisé par le relevé reste soumis à la règle et au compte du relais', async () => {
+  const pages = { '/merge_requests': [{ ...mr, has_conflicts: false }], '/merge_requests/10/approvals': { approved_by: [] } }
+  const poll = collector(gitlab, ['reviews'], pages)
+  const before = await poll()
+  pages['/merge_requests'][0].has_conflicts = true
+  const api = (await poll(before.state)).events
+  assert.deepEqual(api.map(e => e.action), ['conflict'])
+  for (const bot of [false, true]) {
+    const h = relay(gitlab)
+    assert.equal(h.send('merge_request', { user: { username: 'lea', bot }, object_attributes: { ...mr, action: 'update' } }), 202)
+    const hook = h.read()
+    assert.equal(hook[0].action, 'edited')
+    for (const [first, second] of [[api, hook], [hook, api]]) {
+      for (const [filters, amount] of [[{}, 1], [{ bots: false }, bot ? 0 : 1],
+        [{ excludeActors: ['lea'] }, 0], [{ actors: ['lea'] }, 1], [{ actors: ['paul'] }, 0]]) {
+        const rule = { delivery: 'inbox', actions: ['conflict'], ...filters }
+        const done = batch(second, rule, resume(batch(first, rule)))
+        assert.deepEqual(done.pending.map(e => e.action), amount ? ['conflict'] : [], JSON.stringify([first[0].source, filters, bot]))
+        if (amount && filters.actors) assert.equal(done.pending[0].actor, 'lea')
+        assert.equal(batch([...first, ...second], rule, resume(done)).pending.length, amount)
+      }
+    }
+  }
+})

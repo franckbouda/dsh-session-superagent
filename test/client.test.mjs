@@ -3166,6 +3166,176 @@ function raceSnapshot() {
   }
 }
 
+function journalSearchFixture(search, reasonFilter = null) {
+  const snapshot = raceSnapshot()
+  const at = (hours) => '2026-11-05T' + hours + ':00:00Z'
+  const decision = (hour, ...numbers) => ({ at: at(hour), numbers, ok: false, reason: 'observe' })
+  snapshot.body.watchers = [
+    watcher('demo/brume', {
+      id: 'suivi-1', title: 'Interface publique',
+      history: [decision(11, 1000), decision(13, 100, 101), decision(12, 98)],
+      events: [
+        { at: at(11), kind: 'wake', text: 'Autre numéro', number: 1000 },
+        { at: at(13), kind: 'wake', text: 'Lot de tickets', numbers: [100, 101] },
+      ],
+    }),
+    watcher('demo/brume', {
+      id: 'suivi-2', sessionId: 'session-labo', provider: 'gitlab', host: 'git.example.test',
+      title: 'Copie de github.com/demo/brume', deferReason: 'unchanged',
+      history: [decision(10, '100'), decision(14, 99)],
+      events: [{ at: at(10), kind: 'wake', text: 'Autre forge', number: '100' }],
+    }),
+  ]
+  const queue = deskQueue(snapshot, null, {}, 'judge', search)
+  queue[15] = reasonFilter
+  const panel = loadStatefulPanel({ queue, fetch: () => assert.fail('La recherche locale ne doit pas interroger le serveur') })
+  return {
+    ...panel,
+    byClass: name => panel.nodes().filter(n => n.props?.className === name).map(a11yText),
+    count: () => a11yText(panel.nodes().find(n => n.type === 'h2' && a11yText(n).startsWith('Journal des décisions'))),
+  }
+}
+
+test('Recherche du journal · numéro exact, lot intact et ordre des deux suivis', () => {
+  const panel = journalSearchFixture('100')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#100 #101', '#100'])
+  assert.match(panel.count(), /2$/)
+  assert.deepEqual(panel.byClass('dt-event-text'), ['demo/brume · Lot de tickets', 'demo/brume · Autre forge'])
+  panel.search('!100')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#100 #101', '#100'])
+  panel.search('  #101  ')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#100 #101'])
+  assert.match(panel.count(), /1$/)
+  assert.deepEqual(panel.byClass('dt-event-text'), ['demo/brume · Lot de tickets'])
+})
+
+test('Recherche du journal · retrouver les numéros dans le texte des événements historiques sans confusion de préfixe', () => {
+  const snapshot = raceSnapshot()
+  const labels = ['Réveil #42×2', 'Réveil #420', 'MR !42', 'Attente de 42 secondes', 'Élément nº 42', 'Autre #42-bis']
+  snapshot.body.watchers[0].events = labels.map((text, i) => ({ kind: 'wake', at: new Date(i * 1000).toISOString(), text }))
+  const panel = loadStatefulPanel({ queue: deskQueue(snapshot, null, {}, 'judge', '#42') })
+  const results = () => panel.nodes().filter(n => n.props?.className === 'dt-event-text').map(a11yText)
+  const expected = ['a/b · Élément nº 42', 'a/b · MR !42', 'a/b · Réveil #42×2']
+  assert.deepEqual(results(), expected)
+  panel.search('42')
+  assert.deepEqual(results(), expected)
+  panel.search('!42')
+  assert.deepEqual(results(), expected)
+  panel.search('attente')
+  assert.deepEqual(results(), ['a/b · Attente de 42 secondes'])
+})
+
+test('Recherche du journal · avant la limite des 20 événements, trier deux suivis par instant, indépendamment du fuseau', () => {
+  const snapshot = raceSnapshot()
+  const suivi = (repo, at, number) => watcher(repo, {
+    id: repo + '#s1',
+    history: [{ at, numbers: [42, number], ok: true }],
+    events: [
+      { at, kind: 'wake', number: 42, text: 'Nouvelle décision' },
+      ...Array.from({ length: 11 }, (_, i) => ({
+        at: '2026-11-06T12:00:' + String(i).padStart(2, '0') + 'Z', kind: 'wake', number: i, text: 'Autre décision',
+      })),
+    ],
+  })
+  snapshot.body.watchers = [
+    suivi('demo/ancien', '2026-11-06T00:01:00+01:00', 11),
+    suivi('demo/recent', '2026-11-05T23:59:59Z', 12),
+  ]
+  const panel = loadStatefulPanel({ queue: deskQueue(snapshot, null, {}, 'judge', '#42') })
+  const nodes = panel.nodes()
+  const byClass = name => nodes.filter(n => n.props?.className === name).map(a11yText)
+  assert.deepEqual(byClass('dt-event-nums'), ['#42 #12', '#42 #11'])
+  assert.deepEqual(byClass('dt-event-text'), ['demo/recent · Nouvelle décision', 'demo/ancien · Nouvelle décision'])
+})
+
+test('Recherche du journal · l’adresse exacte isole la forge malgré un titre homonyme', () => {
+  const panel = journalSearchFixture('github.com/demo/brume')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#100 #101', '#98', '#1000'])
+  assert.match(panel.count(), /3$/)
+  assert.deepEqual(panel.byClass('dt-event-text'), ['demo/brume · Lot de tickets', 'demo/brume · Autre numéro'])
+  panel.search('git.example.test/demo/brume')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#99', '#100'])
+  panel.search('Interface PUBLIQUE')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#100 #101', '#98', '#1000'])
+  panel.search('demo/brume')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#99', '#100 #101', '#98', '#1000', '#100'])
+})
+
+test('Recherche du journal · une saisie sans correspondance vide les deux listes et son effacement les restitue', () => {
+  const panel = journalSearchFixture('987654')
+  assert.deepEqual(panel.byClass('dt-event-nums'), [])
+  assert.deepEqual(panel.byClass('dt-timeline-day'), [])
+  assert.deepEqual(panel.byClass('dt-event-text'), [])
+  assert.match(panel.count(), /0$/)
+  assert.ok(panel.nodes().some(n => n.props?.role === 'status' && /Aucune décision.*987654/.test(a11yText(n))))
+  assert.ok(panel.button('Suivre le parcours du nº 987654'))
+  panel.search('')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#99', '#100 #101', '#98', '#1000', '#100'])
+  assert.equal(panel.byClass('dt-event-text').length, 3)
+  assert.match(panel.count(), /5$/)
+})
+
+test('Recherche du journal · la sélection de résultat reste appliquée pendant la recherche et après effacement', () => {
+  const panel = journalSearchFixture('#100', 'defer:unchanged')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#100'])
+  assert.deepEqual(panel.byClass('dt-event-text'), ['demo/brume · Autre forge'])
+  panel.search('github.com/demo/brume')
+  assert.deepEqual(panel.byClass('dt-event-nums'), [])
+  panel.search('')
+  assert.deepEqual(panel.byClass('dt-event-nums'), ['#99', '#100'])
+  assert.ok(panel.button('Retirer le filtre'))
+})
+
+test('Recherche du journal · changer ou effacer la saisie retire le parcours affiché, même si le numéro revient', async () => {
+  for (const next of ['99', '', 'github.com/a/b']) {
+    const panel = loadStatefulPanel({
+      queue: deskQueue(raceSnapshot(), null, {}, 'judge', '100'),
+      fetch: async () => raceResponse({ traces: [{ number: '100', repo: 'a/b', verdict: 'Parcours du premier ticket' }] }),
+    })
+    await panel.button('Suivre le parcours du nº 100').props.onClick()
+    const old = () => panel.nodes().some(n => n.type === '#text' && n.text.includes('Parcours du premier ticket'))
+    assert.ok(old())
+    panel.search(next)
+    assert.equal(old(), false, next)
+    panel.search('100')
+    assert.equal(old(), false)
+    assert.equal(panel.trace(), null)
+  }
+})
+
+test('Recherche du journal · une réponse ou une erreur tardive ne revient pas après effacement sans second clic', async () => {
+  for (const failure of [false, true]) {
+    const delayed = raceDeferred()
+    const panel = loadStatefulPanel({
+      queue: deskQueue(raceSnapshot(), null, {}, 'judge', '100'),
+      fetch: () => delayed.promise,
+    })
+    const pending = panel.button('Suivre le parcours du nº 100').props.onClick()
+    assert.equal(panel.trace().loading, true)
+    panel.search('')
+    assert.equal(panel.trace(), null)
+    panel.search('100')
+    delayed.resolve(failure ? raceResponse({ error: 'Ancienne erreur' }, 500) : raceResponse({ traces: [], text: 'Ancien parcours' }))
+    await pending
+    assert.equal(panel.trace(), null)
+    assert.ok(panel.button('Suivre le parcours du nº 100'))
+  }
+})
+
+test('Recherche du journal · le refus de lecture du panneau invalide une demande de parcours en cours', async () => {
+  const delayed = raceDeferred()
+  const panel = loadStatefulPanel({
+    queue: deskQueue(raceSnapshot(), null, {}, 'judge', '100'),
+    fetch: url => String(url).includes('/trace?') ? delayed.promise : Promise.resolve(raceResponse({ error: 'Accès refusé' }, 403)),
+  })
+  const pending = panel.button('Suivre le parcours du nº 100').props.onClick()
+  await panel.button('Actualiser').props.onClick()
+  assert.equal(panel.snap().denied, true)
+  delayed.resolve(raceResponse({ traces: [], text: 'Ancien parcours' }))
+  await pending
+  assert.equal(panel.trace(), null)
+})
+
 test('trace A lente, B rapide : le nouveau numéro passe immédiatement en loading, l’ancien résultat lent ne doit pas réécraser le nouveau numéro', async () => {
   const slowA = raceDeferred()
   const fastB = raceDeferred()
@@ -3914,7 +4084,12 @@ test('W5 : les événements d’exécution, tous suivis confondus, sont en ordre
     assert.ok(texts[index].includes(event.text), 'L’entrée ' + index + ' devrait être ' + event.text + ' ; obtenu : ' + texts[index])
     assert.ok(texts[index].includes(w.repo), 'Les événements d’exécution doivent afficher le repo')
     assert.ok(texts[index].includes('source-' + watcherIndexFor(w, watchers)), 'Les événements d’exécution doivent afficher la session : ' + texts[index])
-    assert.ok(texts[index].includes(event.at), 'Les événements d’exécution doivent afficher l’heure complète')
+    const [clock] = walk(items[index]).filter(n => n.type === 'time')
+    assert.equal(clock.props.dateTime, event.at)
+    assert.equal(clock.props.title, event.at)
+    const date = new Date(event.at)
+    const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
+    assert.ok(texts[index].includes(time), 'Les événements d’exécution doivent afficher l’heure locale complète')
   })
 
   const empty = { ...snap, body: { ...snap.body, watchers: watchers.map((w) => ({ ...w, events: [] })) } }

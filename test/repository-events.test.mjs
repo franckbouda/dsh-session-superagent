@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { collectRepositoryEvents, normalizeRepositoryHook, REPOSITORY_EVENT_FAMILIES } from '../lib/repository-events.js'
+import { collectRepositoryEvents, contributionDetails, normalizeRepositoryHook, REPOSITORY_EVENT_FAMILIES } from '../lib/repository-events.js'
 import { repositoryBatch, repositoryNotice, repositoryRule } from '../lib/repository-rules.js'
 
 function harness(provider, families, initial = {}) {
@@ -1105,6 +1105,102 @@ test('Un commentaire supprimé sans auteur de la suppression ne contourne aucune
     }
   }
 })
+
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const route = gl ? '/merge_requests' : '/pulls'
+  const setup = family => harness(provider, [family], { '/merge_requests/9/approvals': { approved_by: [] } })
+  const target = { provider, host: gl ? 'gitlab.example.org' : 'github.com',
+    repo: gl ? 'demo/sub/app' : 'demo/app', projectId: '12' }
+  const branches = (source, base) => gl ? { source_branch: source, target_branch: base }
+    : { head: { ref: source }, base: { ref: base } }
+  const reviewers = ids => ({ [gl ? 'reviewers' : 'requested_reviewers']: ids.map(id =>
+    ({ id, [gl ? 'username' : 'login']: 'identité-privée-' + id })) })
+
+  test(provider + ' distingue les branches source et cible successives à date et commit fixes', async () => {
+    const h = setup('reviews')
+    const rule = repositoryRule({ families: ['reviews'], delivery: 'inbox' })
+    const changes = []
+    for (const [source, base] of [['début', 'main'], ['début', 'stable'], ['début', 'test'], ['fin', 'test'], ['suite', 'test']]) {
+      const refs = branches(source, base)
+      const row = { ...ticket(9), ...refs, ...(gl ? { sha: 'a'.repeat(40) } : { head: { ...refs.head, sha: 'a'.repeat(40) } }) }
+      h.replies.set(route, [row])
+      const { events, coverage } = await h.poll()
+      assert.equal(coverage.reviews.status, 'active')
+      if (base === 'main') assert.deepEqual(events, [])
+      else {
+        assert.equal(events.length, 1)
+        const hook = normalizeRepositoryHook({ target, key: 'pull', row, action: 'edited', delivery: source + base })
+        assert.deepEqual(contributionDetails(events[0]), contributionDetails(hook))
+        changes.push([events[0], hook])
+      }
+    }
+    for (const first of [0, 1]) {
+      let journal = {}
+      for (const pair of changes) for (const event of [pair[first], pair[1 - first]]) {
+        journal = repositoryBatch(structuredClone(journal), { events: [event], coverage: {} }, rule, instant(20))
+      }
+      assert.equal(journal.pending.length, 4)
+      assert.equal(journal.duplicates, 4)
+    }
+  })
+
+  test(provider + ' conserve les relecteurs à la reprise et ignore l’ordre, les doublons et les listes absentes', async () => {
+    const h = setup('reviews')
+    const poll = (fields, options) => {
+      h.replies.set(route, [{ ...ticket(9), ...fields }])
+      return h.poll(options)
+    }
+    const prior = await poll(reviewers([3, 5]))
+    const saved = Object.values(prior.state.streams.pull.seen)[0]
+    delete saved.contribution
+    const migrated = await poll(reviewers([3, 5]), { state: prior.state })
+    assert.deepEqual(migrated.events, [])
+    assert.equal(Object.values(migrated.state.streams.pull.seen)[0].revision, saved.revision)
+    assert.deepEqual((await poll(reviewers([5, 3, 5]))).events, [])
+    assert.deepEqual((await poll({})).events, [])
+    assert.deepEqual((await poll({ [gl ? 'reviewers' : 'requested_reviewers']: [null] })).events, [])
+    const changed = await poll(reviewers([3, 7]))
+    assert.equal(changed.coverage.reviews.status, 'active')
+    assert.deepEqual(changed.events.map(e => e.action), ['updated'])
+    assert.equal(JSON.stringify(changed).includes('identité-privée'), false)
+    assert.deepEqual((await poll(reviewers([]))).events.map(e => e.action), ['updated'])
+    assert.deepEqual((await poll(reviewers([]))).events, [])
+    if (!gl) {
+      const teams = ids => ({ requested_teams: ids.map(id => ({ id, slug: 'équipe-privée' })) })
+      assert.deepEqual((await poll(teams([2, 4]))).events, [])
+      assert.deepEqual((await poll(teams([4, 2]))).events, [])
+      const removed = await poll(teams([4]))
+      assert.deepEqual(removed.events.map(e => e.action), ['updated'])
+      assert.equal(JSON.stringify(removed).includes('équipe-privée'), false)
+    }
+  })
+
+  test(provider + ' observe la partie non affichée des titres de tickets et de contributions à date égale', async () => {
+    for (const key of ['issue', 'pull']) {
+      const issue = key === 'issue'
+      const h = setup(issue ? 'issues' : 'reviews')
+      const prefix = 'x'.repeat(200)
+      const poll = (suffix, options) => {
+        h.replies.set(issue ? '/issues' : route, [{ ...ticket(9), title: prefix + suffix }])
+        return h.poll(options)
+      }
+      const prior = await poll('')
+      delete Object.values(prior.state.streams[key].seen)[0].contribution
+      assert.deepEqual((await poll('', { state: prior.state })).events, [])
+      const result = await poll('texte masqué')
+      assert.equal(result.coverage[issue ? 'issues' : 'reviews'].status, 'active')
+      assert.deepEqual(result.events.map(event => event.title), [prefix])
+      const hook = normalizeRepositoryHook({ target, key, delivery: 'exemple', action: 'edited',
+        row: { ...ticket(9), title: prefix + 'texte masqué', confidential: false } })
+      assert.deepEqual(contributionDetails(hook), contributionDetails(result.events[0]))
+      assert.equal(JSON.stringify([result, hook]).includes('texte masqué'), false)
+      assert.deepEqual((await poll('texte masqué')).events, [])
+      assert.equal((await poll('autre texte')).events.length, 1)
+      assert.equal((await poll('')).events.length, 1)
+    }
+  })
+}
 
 for (const provider of ['github', 'gitlab']) {
   const gl = provider === 'gitlab'

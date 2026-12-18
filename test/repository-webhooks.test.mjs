@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from '
 import { join } from 'node:path'
 import test from 'node:test'
 import { tempDir } from './fixtures/tmpdir.mjs'
-import { collectRepositoryEvents } from '../lib/repository-events.js'
+import { collectRepositoryEvents, contributionDetails } from '../lib/repository-events.js'
 import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
 import { collectRepositoryHooks, createRepositoryHookRelay } from '../lib/repository-webhooks.js'
 import { createHookServer } from '../scripts/webhooks.mjs'
@@ -707,6 +707,50 @@ function gitlabJob(overrides = {}) {
 
 function sendGitlab(relay, data, id) {
   return relay.post({ 'idempotency-key': id, 'x-gitlab-token': secret }, Buffer.from(JSON.stringify(data)))
+}
+
+for (const target of [github, gitlab]) {
+  test(target.provider + ' · le relais redémarré distingue un retour aux relecteurs initiaux d’une répétition', async () => {
+    const gl = target === gitlab
+    const { client, config } = setup(target)
+    const project = gl ? gitlabProject : githubPayload().repository
+    const at = new Date(now).toISOString()
+    const row = { id: 8, updated_at: at, title: 'Revue', ...(gl ? { iid: 42 } : { number: 42 }) }
+    const reviewers = ids => ids.map(id => ({ id, [gl ? 'username' : 'login']: 'lecteur-privé-' + id }))
+    const accept = (ids, delivery, top = false) => {
+      const relay = createRepositoryHookRelay(config)
+      return gl ? sendGitlab(relay, { object_kind: 'merge_request', project,
+        object_attributes: { ...row, action: 'update', ...(!top && { reviewer_ids: ids }) },
+        ...(top && { reviewers: reviewers(ids) }) }, delivery).status
+        : send(relay, { repository: project, action: 'edited', pull_request: { ...row, requested_reviewers: reviewers(ids) } },
+          delivery, { 'x-github-event': 'pull_request' }).status
+    }
+    assert.equal(accept([3, 5], 'initial'), 202)
+    assert.equal(accept([3, 7], 'modification', true), 202)
+    assert.equal(accept([3, 5], 'retour'), 202)
+    assert.equal(accept([3, 5], 'copie'), 200)
+    assert.equal(readFileSync(config.file, 'utf8').includes('lecteur-privé-'), false)
+    const hooks = await collectRepositoryHooks(client)
+    assert.equal(hooks.events.length, 3)
+    const rest = []
+    let state
+    for (const ids of [[], [5, 3], [7, 3], [5, 3]]) {
+      const result = await collectRepositoryEvents({ ...target, families: ['reviews'], state, now,
+        request: async path => ({ status: 200, data: path.includes(gl ? '/merge_requests?' : '/pulls?')
+          ? [{ ...row, [gl ? 'reviewers' : 'requested_reviewers']: reviewers(ids) }]
+          : path.includes('/approvals') ? { approved_by: [] } : path.includes('/reviews') ? [] : project }) })
+      rest.push(...result.events)
+      state = result.state
+    }
+    assert.deepEqual(rest.map(contributionDetails), hooks.events.map(contributionDetails))
+    const rule = repositoryRule({ families: ['reviews'], delivery: 'inbox' })
+    for (const sources of [[rest, hooks.events], [hooks.events, rest]]) {
+      let journal = {}
+      for (const events of sources) journal = repositoryBatch(structuredClone(journal), { events, coverage: {} }, rule, at)
+      assert.equal(journal.pending.length, 3)
+      assert.equal(journal.duplicates, 3)
+    }
+  })
 }
 
 test('GitLab · l’exclusion du déclencheur du pipeline ne dépend pas de l’ordre des sources', async () => {

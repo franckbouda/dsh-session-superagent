@@ -131,6 +131,10 @@ Les notes GitLab signalées comme internes, confidentielles ou automatiques sont
 
 Une suppression explicite de ticket ou de version reste distincte d’une modification portant la même date. Pour une demande de fusion GitLab ouverte, le passage constaté à un conflit produit `conflict`, puis sa résolution `resolved`. L’absence de renseignement sur les conflits ne prouve aucune résolution.
 
+Lorsqu’un filtre exige une action précise, le premier signal peut être incomplet. Par exemple, la liste GitHub signale une modification, puis le relais précise qu’une étiquette a été ajoutée (`labeled`). Sur GitLab, la liste peut préciser un conflit après une modification reçue par le relais. Pour la même révision et la même règle, les deux sources peuvent se compléter. La notification reste unique. Les exclusions d’auteurs et de robots s’appliquent toujours. Sans la seconde source, une modification générique ne prouve aucune action particulière.
+
+Le suivi compare aussi les branches de départ et de destination, les relecteurs, les équipes de revue GitHub et la suite des titres longs, même si la date de modification reste identique. Un champ omis ne prouve aucun retrait. La première lecture après une mise à niveau complète les repères sans annoncer à nouveau les éléments inchangés. Si une valeur change puis revient à son état initial entre deux relevés, les seuls relevés peuvent manquer les étapes intermédiaires.
+
 Le filtre d’action `failed` inclut les déploiements en échec, y compris si le premier statut reçu annonce déjà cet échec. La valeur native du statut reste disponible dans `status`. Une erreur de vérification de commit GitHub entre dans les échecs de vérification. Le modèle « Échecs de CI » reste limité aux pipelines.
 
 ### Vérifier quelles sources répondent

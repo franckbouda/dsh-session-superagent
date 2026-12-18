@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.61] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Une règle ciblée peut désormais reconnaître un ajout d’étiquette GitHub ou un conflit GitLab lorsque le premier signal reste imprécis. Le rapprochement conserve les exclusions et évite les doubles notifications.
+- Deux modifications portant la même date restent distinctes quand les branches, les relecteurs ou la fin d’un titre long changent.
+- La recherche filtre les décisions et leur compteur. Changer de numéro ou effacer la recherche retire le parcours précédent, même si la réponse arrive tard. Le journal, les événements et le parcours indiquent l’heure locale à la seconde. L’aide gagne en contraste.
+- Le panneau et `watch_trace` distinguent les observations sans réveil des tentatives échouées et retrouvent les éléments simplement reportés. Le rechargement du serveur active ce diagnostic sans modifier la fréquence des sondages.
+
 ## [1.0.60] - 2026-12-19
 
 Version en préparation, non publiée.

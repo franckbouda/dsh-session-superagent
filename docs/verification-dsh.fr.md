@@ -77,6 +77,13 @@ Recommencez en remplaçant le quota par un refus de lecture puis par une liste r
 - Vérifiez un réveil depuis une issue, puis depuis une PR GitHub ou une MR GitLab. Une approbation GitLab représente l’état exposé par la forge. Le titre, les commentaires et les étiquettes affichés sont les données du dépôt.
 - Avec un compte de test autorisé, confirmez un élément et relisez son étiquette et son éventuel commentaire directement sur la forge. Relevez séparément le résultat de chaque service essayé.
 
+### Rechercher une décision
+
+1. Dans **Décisions**, utilisez deux suivis, dont un en observation seule. Cherchez un numéro seul, puis précédé de `#` ou de `!`. Ces préfixes sont facultatifs et ne limitent pas la recherche à une forge. Vérifiez le compteur, la conservation de tous les numéros d’une décision groupée et le message affiché pour un numéro absent. Essayez ensuite une adresse de dépôt complète.
+2. Ouvrez **Suivre le parcours**. Une observation sans réveil ne doit pas compter comme un échec. Comparez au texte de `watch_trace`. Un élément reporté doit rester consultable même sans tentative de réveil.
+3. Changez de numéro, puis effacez la recherche pendant le chargement. Vérifiez que le parcours précédent ne réapparaît pas après la réponse du serveur. Répétez après un refus de lecture.
+4. Comparez deux décisions de part et d’autre de minuit avec l’horloge locale. L’heure à la seconde doit confirmer leur répartition entre les deux jours. Retrouvez le même instant dans le parcours et les événements. Au survol, consultez la valeur originale fournie par le serveur. Vérifiez l’aide au clavier et dans les deux thèmes.
+
 ### Vérifier la lecture sur plusieurs pages
 
 Sur les profils de recette Desktop et Web, utilisez des veilles de test dont vous connaissez le nombre, les droits et les derniers événements. Répétez les contrôles avec `watch_status` et `watch_pr_status`.
