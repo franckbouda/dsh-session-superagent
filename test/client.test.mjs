@@ -5095,7 +5095,7 @@ test('« Optimiser l’invite » de gate : en cas de succès, réécriture dans 
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  await okPanel.button('Optimiser la consigne').props.onClick()
+  await okPanel.button('Optimiser la consigne avec le modèle').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates/optimize'))
   assert.ok(post, 'L’appel à /gates/optimize doit vraiment partir')
   assert.deepEqual(JSON.parse(post.init.body), { repo: 'E:/work/demo', prompt: 'Ancienne consigne', model: 'm-1' })
@@ -5113,7 +5113,7 @@ test('« Optimiser l’invite » de gate : en cas de succès, réécriture dans 
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  await badPanel.button('Optimiser la consigne').props.onClick()
+  await badPanel.button('Optimiser la consigne avec le modèle').props.onClick()
   assert.ok(badPanel.nodes().some((node) => node.props && node.props.role === 'alert' && /Échec de la révision/.test(a11yText(node))),
     'L’échec de l’optimisation doit avoir un alert')
 })
@@ -5889,7 +5889,7 @@ test('Sauvegarde/aperçu/optimisation de gate : le repo cible est data.repo renv
   const preview = api.requests.find((item) => item.url.includes('/gates/preview'))
   assert.equal(JSON.parse(preview.init.body).repo, 'E:/work/demo', 'L’aperçu doit utiliser le repo auquel appartient la donnée du panneau')
 
-  await panel.button('Optimiser la consigne').props.onClick()
+  await panel.button('Optimiser la consigne avec le modèle').props.onClick()
   panel.flush()
   const optimize = api.requests.find((item) => item.url.includes('/gates/optimize'))
   assert.equal(JSON.parse(optimize.init.body).repo, 'E:/work/demo', 'L’optimisation de l’invite doit utiliser le repo auquel appartient la donnée du panneau')
@@ -6339,9 +6339,10 @@ test('Numérotation des models de gate : deux lectures du même repo en désordr
 
   // Deux clics consécutifs sur « lire la liste des modèles » pour le même repo : deux requêtes en vol, le repo n’a pas changé, seule modelsSeqRef départage l’ancien du nouveau.
   const before = api.models.length
-  gateModelsButton(panel).props.onClick()
-  panel.flush()
-  gateModelsButton(panel).props.onClick()
+  // Deux appels avant le rendu du bouton en attente pour forcer la course.
+  const launch = gateModelsButton(panel).props.onClick
+  launch()
+  launch()
   panel.flush()
   const inFlight = api.models.slice(before)
   assert.equal(inFlight.length, 2, 'Deux clics = deux requêtes models')
@@ -7307,5 +7308,76 @@ test('Un gh disponible évite une alerte de jeton, seul un suivi GitHub signale 
   for (const provider of ['gitlab', 'gitee']) {
     assert.doesNotMatch(textOf({ ok: false }, provider), /Aucun jeton configuré|Commande gh indisponible/)
     assert.doesNotMatch(textOf({ ok: null }, provider), /Aucun jeton configuré|Commande gh indisponible/)
+  }
+})
+
+test('Relecture et aperçu ont des libellés associés et expliquent quand le modèle intervient', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const nodes = walk(render(desk, gateQueue({ scope: 'user' })))
+  for (const id of ['gate-preview-trigger', 'gate-preview-text', 'gate-semantic-model', 'gate-semantic-prompt']) {
+    assert.equal(nodes.filter(n => n.props?.id === id).length, 1)
+    assert.equal(nodes.filter(n => n.type === 'label' && n.props.htmlFor === id && a11yText(n).trim()).length, 1, id)
+  }
+  assert.match(gateText(nodes), /uniquement les textes de fusion et de publication/)
+  assert.match(gateText(nodes), /sans les envoyer au modèle/)
+})
+
+test('Le catalogue inaccessible explique la reprise et ne reproduit jamais une erreur brute', async () => {
+  const api = gateRaceFetch({ deferModels: true })
+  const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'Ma consigne' })))
+  await panel.settle()
+  for (const mode of ['ancien serveur', 'réseau']) {
+    const { deferred } = api.models.at(-1)
+    if (mode === 'réseau') {
+      deferred.reject(new Error('fetch failed sondage-confidentiel'))
+      await panel.settle()
+      // Après une coupure, le client redécouvre l’hôte et réessaie une fois.
+      assert.notEqual(api.models.at(-1).deferred, deferred)
+      api.models.at(-1).deferred.reject(new Error('fetch failed sondage-confidentiel'))
+    } else deferred.resolve(gateResponse({ ok: false, models: [{ id: 'fantôme' }], error: 'fetch failed sondage-confidentiel' }))
+    await panel.settle()
+    const select = panel.nodes().find(n => n.props?.id === 'gate-semantic-model')
+    assert.equal(select.props['aria-describedby'], 'gate-models-error')
+    assert.ok(panel.nodes().some(n => n.props?.id === 'gate-models-error' && n.props.role === 'status'))
+    assert.match(gateText(panel.nodes()), /Liste des modèles indisponible.*rechargez la liste/)
+    assert.doesNotMatch(gateText(panel.nodes()), /fetch failed|sondage-confidentiel/)
+    assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017'])
+    gateModelsButton(panel).props.onClick()
+    panel.flush()
+    const busy = gateModelsButton(panel)
+    assert.equal(busy.props['aria-disabled'], true)
+    assert.equal(busy.props['aria-busy'], true)
+    assert.ok(!busy.props.disabled)
+    const count = api.models.length
+    busy.props.onClick()
+    assert.equal(api.models.length, count)
+  }
+  api.models.at(-1).deferred.resolve(gateResponse({ ok: true, models: [{ id: 'nouveau' }] }))
+  await panel.settle()
+  assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'nouveau'])
+  assert.ok(!panel.nodes().some(n => n.props?.id === 'gate-models-error'))
+  assert.equal(panel.nodes().find(n => n.props?.id === 'gate-semantic-model').props['aria-describedby'], undefined)
+})
+
+test('Le panneau distingue relecture automatique, optimisation manuelle et mode bloquant', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  for (const [enabled, mode, description] of [
+    [false, 'block', /Relecture automatique désactivée/],
+    [true, 'block', /un refus du modèle bloque/],
+    [true, 'warn', /un refus du modèle déclenche un avertissement/],
+  ]) {
+    const data = gateApiPayload()
+    Object.assign(data.config.semantic, { enabled, mode })
+    const nodes = walk(render(desk, gateQueue({ scope: 'user', data })))
+    assert.match(gateText(nodes), description)
+    assert.match(gateText(nodes), /L’optimisation envoie la consigne au modèle/)
+    const button = nodes.find(n => n.type === 'button' && a11yText(n) === 'Optimiser la consigne avec le modèle')
+    assert.equal(button.props['aria-describedby'], 'gate-optimize-help')
+    assert.equal(nodes.find(n => n.props?.id === 'gate-semantic-prompt').props.spellCheck, false)
+    const retry = nodes.find(n => n.type === 'button' && a11yText(n) === 'Charger la liste des modèles')
+    assert.match(retry.props.className, /dt-btn-outline/)
   }
 })

@@ -418,7 +418,8 @@ test('GET /gates/models : quand la passerelle est injoignable, dégradation en l
   const body = res.json()
   assert.equal(body.ok, false)
   assert.deepEqual(body.models, [])
-  assert.equal(typeof body.error, 'string')
+  assert.equal(body.error, 'Le service de modèles est injoignable.')
+  assert.doesNotMatch(res.body, /fetch failed|127[.]0[.]0[.]1/)
 })
 
 test('POST /gates/preview : revue sémantique activée mais modèle indisponible — passage avec warning', async () => {
@@ -439,7 +440,8 @@ test('POST /gates/preview : revue sémantique activée mais modèle indisponible
     assert.equal(res.ok, true, 'quand le modèle est indisponible, ne pas bloquer un corps que les portes dure laissent passer')
     assert.deepEqual(res.hits, [])
     assert.equal(res.semantic.skipped, false)
-    assert.match(String(res.semantic.warning), /Revue indisponible/)
+    assert.match(String(res.semantic.warning), /Revue indisponible.*service de modèles est injoignable/)
+    assert.doesNotMatch(res.semantic.warning, /fetch failed|127[.]0[.]0[.]1/)
   } finally {
     if (previous === undefined) delete process.env.DSH_GATE_USER_CONFIG
     else process.env.DSH_GATE_USER_CONFIG = previous

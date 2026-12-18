@@ -546,7 +546,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.49'
+    const CLIENT_VERSION = '1.0.50'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -4251,14 +4251,15 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           const value = await call('/gates/models' + repoQuery(requestedRepo))
           if (!aliveRef.current || seq !== modelsSeqRef.current) return
           if (requestedRepo !== panelRepoOf()) return
-          const list = value && Array.isArray(value.models)
+          const available = value?.ok !== false && Array.isArray(value?.models)
+          const list = available
             ? value.models.map((item) => ({ id: String((item && item.id) || ''), label: String((item && (item.label || item.id)) || '') })).filter((item) => item.id)
             : []
-          setModels({ repo: requestedRepo, list, loading: false, error: value && value.ok === false ? String(displayedError(value) || '') : '' })
-        } catch (error) {
+          setModels({ repo: requestedRepo, list, loading: false, error: !available })
+        } catch {
           if (!aliveRef.current || seq !== modelsSeqRef.current) return
           if (requestedRepo !== panelRepoOf()) return
-          setModels({ repo: requestedRepo, list: [], loading: false, error: String((error && error.message) || error) })
+          setModels({ repo: requestedRepo, list: [], loading: false, error: true })
         }
       }
 
@@ -4281,7 +4282,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const modelsRepo = models && typeof models.repo === 'string' ? models.repo : ''
       const modelsPanelRepo = panelRepo || repo
       const modelsStale = Boolean(modelsRepo && modelsRepo !== modelsPanelRepo)
-      const modelsView = modelsStale ? { list: [], loading: models.loading, error: models.error } : models
+      const modelsView = modelsStale ? { list: [] } : models
+      const modelsUnavailable = !modelsStale && Boolean(models.error)
       const draftSourceRepo = () => draftRepo || dataRepo || repo
       const setDraftConfig = (next) => setGateDraft({ ...next, repo: draftSourceRepo() })
       const repoHeld = Boolean(pendingSwitch && pendingSwitch.repoHeld === true && repoMismatch && dirty)
@@ -4417,10 +4419,12 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       }
       const semanticOn = current.semantic.off !== true && current.semantic.enabled === true
       const semanticState = !semanticOn
-        ? 'Relecture désactivée : les règles restent appliquées, mais aucune requête n’est envoyée au modèle.'
+        ? 'Relecture automatique désactivée. Les règles de validation restent actives.'
         : !current.semantic.model
           ? 'La relecture est activée, mais aucun modèle n’est sélectionné. Elle sera ignorée et les règles de validation resteront appliquées.'
-          : 'Relecture activée : les problèmes relevés donnent lieu à un avertissement, sans bloquer la réponse.'
+          : data?.config?.semantic?.mode === 'block'
+            ? 'Relecture activée. En mode bloquant, un refus du modèle bloque la fusion ou la publication.'
+            : 'Relecture activée. En mode avertissement, un refus du modèle déclenche un avertissement sans bloquer la fusion ou la publication.'
       const enabledRules = current.rules.filter((rule) => rule.enabled).length
 
       return h(Section, { key: 'gate', title: 'Règles de validation' },
@@ -4559,7 +4563,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             h('div', { className: 'dt-subhead' }, h('span', null, 'Aperçu de la validation')),
             h(Hint, null, 'L’aperçu utilise la configuration enregistrée. Enregistrez vos modifications pour voir leur effet.'),
             h('div', { className: 'dt-field' },
-              h('span', { className: 'dt-field-head' }, h('span', null, 'Événement déclencheur')),
+              h('label', { className: 'dt-field-head', htmlFor: 'gate-preview-trigger' }, h('span', null, 'Événement déclencheur')),
               h('select', {
                 className: 'dt-select',
                 id: 'gate-preview-trigger',
@@ -4567,13 +4571,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
                 onChange: (event) => { setTrigger(event.target.value); setPreview(null) },
               }, Object.keys(GATE_TRIGGER_LABELS()).map((value) => h('option', { key: value, value }, GATE_TRIGGER_LABELS()[value])))),
             h('div', { className: 'dt-field' },
-              h('span', { className: 'dt-field-head' }, h('span', null, 'Texte à tester')),
+              h('label', { className: 'dt-field-head', htmlFor: 'gate-preview-text' }, h('span', null, 'Texte à tester')),
               h('textarea', {
                 className: 'dt-textarea',
                 id: 'gate-preview-text',
                 rows: 4,
                 value: sample,
-                placeholder: 'Collez ici le texte de la réponse que vous souhaitez envoyer.',
+                placeholder: 'Collez ici le texte à vérifier.',
                 onChange: (event) => { setSample(event.target.value); setPreview(null) },
               })),
             h('div', { className: 'dt-actions' },
@@ -4600,7 +4604,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         data
           ? h('div', { className: 'dt-part' },
             h('div', { className: 'dt-subhead' }, h('span', null, 'Relecture par le modèle')),
-            h(Hint, null, 'La relecture ne s’applique qu’aux fusions (merge) et aux publications (release). Les réponses aux tickets et aux PR sont toujours vérifiées par les seules règles de validation. Si le modèle est indisponible, la relecture émet un avertissement sans bloquer l’envoi ; les règles bloquantes restent appliquées.'),
+            h(Hint, null, 'Le modèle relit uniquement les textes de fusion et de publication. Les règles de validation contrôlent les réponses aux tickets et aux demandes de fusion sans les envoyer au modèle. Si le modèle est indisponible, un avertissement s’affiche. Les règles bloquantes restent actives.'),
             scope === 'project'
               ? h('div', { className: 'dt-switch-row' },
                 h('div', { className: 'dt-field-head' }, h('span', null, 'Désactiver la relecture par le modèle pour ce projet')),
@@ -4621,26 +4625,36 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
                   onChange: (next) => setSemantic({ enabled: next, off: next ? false : current.semantic.off }),
                 })),
             h('div', { className: 'dt-field' },
-              h('span', { className: 'dt-field-head' }, h('span', null, 'Modèle')),
+              h('label', { className: 'dt-field-head', htmlFor: 'gate-semantic-model' }, h('span', null, 'Modèle')),
               h('select', {
                 className: 'dt-select',
                 id: 'gate-semantic-model',
+                'aria-describedby': modelsUnavailable ? 'gate-models-error' : undefined,
                 value: current.semantic.model,
                 disabled: semanticLocked,
                 onChange: (event) => setSemantic({ model: event.target.value }),
               }, gateModelOptions(current.semantic.model, modelsView).map((item) => h('option', { key: item.id || 'empty', value: item.id }, item.label === item.id ? item.id : item.label + ' (' + item.id + ')')))),
             h('div', { className: 'dt-actions' },
-              h(Btn, { size: 'sm', variant: 'ghost', disabled: models.loading, onClick: () => { loadModels() } }, models.loading ? 'Chargement…' : 'Charger la liste des modèles'),
-              models.error ? h('span', { className: 'dt-error' }, 'Impossible de charger la liste des modèles : ' + models.error) : null,
+              h(Btn, {
+                size: 'sm', variant: 'outline',
+                'aria-disabled': models.loading,
+                'aria-busy': models.loading,
+                onClick: () => { if (!models.loading) loadModels() },
+              }, models.loading ? 'Chargement…' : 'Charger la liste des modèles'),
+              modelsUnavailable ? h('span', { className: 'dt-error', id: 'gate-models-error', role: 'status' },
+                'Liste des modèles indisponible. ' +
+                (current.semantic.model ? 'Le modèle sélectionné reste affiché, mais sa disponibilité est inconnue. ' : '') +
+                'Vérifiez le service de modèles, puis rechargez la liste.') : null,
               modelsStale
                 ? h('span', { className: 'dt-error' }, 'La liste des modèles appartient au dépôt « ' + modelsRepo + ' », mais le panneau affiche « ' + modelsPanelRepo + ' ». La liste a été ignorée. Rechargez-la.')
                 : null,
               scope === 'project' ? h('span', { className: 'dt-hint' }, 'Au niveau « Projet », vous pouvez seulement désactiver la relecture par le modèle, sans changer de modèle ni modifier la consigne.') : null),
             h('div', { className: 'dt-field' },
-              h('span', { className: 'dt-field-head' }, h('span', null, 'Consigne de relecture')),
+              h('label', { className: 'dt-field-head', htmlFor: 'gate-semantic-prompt' }, h('span', null, 'Consigne de relecture')),
               h('textarea', {
                 className: 'dt-textarea',
                 id: 'gate-semantic-prompt',
+                spellCheck: false,
                 rows: 5,
                 value: current.semantic.prompt,
                 disabled: semanticLocked,
@@ -4648,9 +4662,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
                 onChange: (event) => setSemantic({ prompt: event.target.value }),
               })),
             h('div', { className: 'dt-actions' },
-              h(Btn, { size: 'sm', variant: 'outline', disabled: Boolean(busy) || semanticLocked, onClick: optimizePrompt },
-                busy === 'optimize' ? 'Optimisation…' : 'Optimiser la consigne'),
-              h('span', { className: 'dt-hint' }, semanticState)))
+              h(Btn, {
+                size: 'sm', variant: 'outline', disabled: Boolean(busy) || semanticLocked,
+                'aria-describedby': semanticLocked ? undefined : 'gate-optimize-help', onClick: optimizePrompt,
+              }, busy === 'optimize' ? 'Optimisation…' : 'Optimiser la consigne avec le modèle'),
+              !semanticLocked ? h('span', { className: 'dt-hint', id: 'gate-optimize-help' },
+                'L’optimisation envoie la consigne au modèle, même si la relecture automatique est désactivée.') : null),
+            h(Hint, null, semanticState))
           : null)
     }
 

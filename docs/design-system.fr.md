@@ -6,6 +6,14 @@ Le panneau SuperAgent réutilise la feuille de style officielle intégrée à `c
 
 Ouvrez d’abord `$DSH_HOME/DSH-UI-official.md` et les ressources `$DSH_HOME/dsh-ui-official/`. Cherchez le composant officiel, puis vérifiez les adaptateurs existants. Pour chaque adaptation, consignez la source, la version ou l’empreinte, la raison et la vérification restante.
 
+### Aperçu et relecture, DSH 0.3.0-rc.4
+
+La 1.0.50 réutilise le bouton de `dsh-client-ui-primitives/src/client/Button.tsx` et les sélecteurs et zones de texte du panneau. Le bouton de chargement reste dans l’ordre de tabulation durant la requête. Les attributs `aria-busy` et `aria-disabled` annoncent l’attente et le gestionnaire ignore toute activation supplémentaire. Désactiver le bouton par l’attribut HTML `disabled` faisait perdre le focus sur les deux hôtes.
+
+Le bouton de relance reprend la variante avec bordure du bouton d’aperçu. La vérification orthographique est désactivée sur la seule consigne qui contient le schéma JSON. Le bouton d’optimisation indique que la consigne sera envoyée au modèle. À 620 px, le texte d’aide peut se trouver sous le bord de la fenêtre. La destination figure donc aussi dans le bouton « Optimiser la consigne avec le modèle ». Son aide et le mode de relecture automatique sont distincts.
+
+Les quatre libellés utilisent `htmlFor`. Si le catalogue échoue, `aria-describedby` relie le sélecteur au message d’état tant que ce même dépôt reste visible. Une nouvelle lecture enlève le message. Vérifier la restitution avec VoiceOver et le maintien du choix au clavier en cas d’échec puis de rétablissement du service.
+
 ### Contours des commandes, DSH 0.3.0-rc.4
 
 La 1.0.49 conserve les primitives de DSH et les dimensions de chaque commande. Sur le banc des deux thèmes, la couleur des bordures de repli donnait un rapport de 1,19 à 1,92 avec le fond. Le seuil est de 3. La couche d’adaptation utilise `--dsw-alias-label-tertiary` dans le panneau, les fenêtres et la barre d’état. Les commandes désactivées gardent leurs propres styles. Le bouton natif sans bordure reste sans bordure.

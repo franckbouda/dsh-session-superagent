@@ -55,6 +55,7 @@ test('un échec du modèle ne divulgue pas un bloc PGP tronqué dans les deux av
     locale: 'fr',
     fetchImpl: async () => { throw new Error('Retour ' + truncated) },
   })
-  assert.match(result.warning, /Retour \*\*\*$/)
+  assert.equal(result.warning, 'Revue indisponible. Le contrôle a laissé passer le texte. Le service de modèles est injoignable.')
+  assert.doesNotMatch(result.warning, /Retour|PGP/)
   assert.equal(result.displayWarning, result.warning)
 })

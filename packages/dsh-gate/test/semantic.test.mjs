@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
+  DEFAULT_SEMANTIC_PROMPT,
   listModels,
   normalizeSemanticConfig,
   optimizePrompt,
@@ -179,7 +181,8 @@ test('Si le modèle est indisponible, la revue laisse passer et masque les secre
   assert.deepEqual(result.hits, [])
   assert.match(result.warning, /Revue indisponible/)
   assert.ok(!result.warning.includes('ghp_'))
-  assert.ok(result.warning.includes('***'))
+  assert.doesNotMatch(result.warning, /boom|aaa/)
+  assert.match(result.warning, /Le service de modèles est injoignable[.]$/)
 })
 
 test('Les secrets sont masqués dans le texte avant son envoi au modèle', async () => {
@@ -284,4 +287,59 @@ test('#118 : refus modèle sans issue → mode warn ne bloque pas mais garde un 
   assert.equal(result.ok, true, 'le mode warn ne bloque pas')
   assert.ok(result.hits.length >= 1)
   assert.equal(result.hits[0].severity, 'warn')
+})
+
+test('La consigne fournie correspond aux deux événements relus et respecte une consigne personnelle', async () => {
+  const defaults = JSON.parse(readFileSync(new URL('../gates/default.json', import.meta.url), 'utf8'))
+  assert.equal(defaults.semantic.prompt, DEFAULT_SEMANTIC_PROMPT)
+  assert.match(DEFAULT_SEMANTIC_PROMPT, /fusion.*publication/)
+  assert.doesNotMatch(DEFAULT_SEMANTIC_PROMPT, /ticket/i)
+  const sent = []
+  const fetchImpl = async (_, init) => {
+    sent.push(JSON.parse(init.body).messages[0].content)
+    return chatReply('{"pass":true}')()
+  }
+  for (const trigger of ['issue.reply', 'pr.reply', 'merge', 'release']) {
+    await semanticReview('Texte', config({ prompt: undefined }), { trigger, fetchImpl })
+  }
+  await semanticReview('Texte', config({ prompt: 'Ma consigne' }), { trigger: 'merge', fetchImpl })
+  assert.deepEqual(sent, [DEFAULT_SEMANTIC_PROMPT, DEFAULT_SEMANTIC_PROMPT, 'Ma consigne'])
+})
+
+test('Un échec de transport ne révèle ni le détail technique ni la cible du service', async () => {
+  const fetchImpl = async () => { throw new Error('fetch failed https://prive.test/interne') }
+  const opts = { ...config().semantic, fetchImpl, locale: 'fr' }
+  const expected = 'Le service de modèles est injoignable.'
+  for (const operation of [() => listModels(opts), () => optimizePrompt('Consigne', opts)]) {
+    await assert.rejects(operation, { message: expected, displayMessage: expected })
+  }
+  const result = await semanticReview('Texte', config({ mode: 'block' }), { trigger: 'release', fetchImpl, locale: 'fr' })
+  assert.equal(result.ok, true)
+  assert.equal(result.displayWarning, result.warning)
+  assert.ok(result.warning.includes(expected))
+  assert.doesNotMatch(result.warning, /fetch|prive|interne/)
+})
+
+test('Le catalogue distingue une liste vide, un délai dépassé et une réponse illisible', async () => {
+  const models = (fetchImpl) => listModels({ ...config().semantic, fetchImpl })
+  assert.deepEqual(await models(async () => ({ ok: true, json: async () => ({ data: [] }) })), [])
+  await assert.rejects(models(async () => { throw new DOMException('aborted', 'AbortError') }), /pas répondu à temps/)
+  for (const json of [async () => { throw new SyntaxError('unexpected privé') }, async () => ({ data: null })]) {
+    await assert.rejects(models(async () => ({ ok: true, json })), { message: 'La réponse du service de modèles est illisible.' })
+  }
+})
+
+test('La consigne de relecture et son optimisation masquent les secrets avant tout envoi', async () => {
+  const bodies = []
+  const prompt = 'Relire avec ghp_' + 'b'.repeat(30)
+  const fetchImpl = async (_, init) => {
+    bodies.push(JSON.parse(init.body).messages)
+    return chatReply('{"pass":true}')()
+  }
+  await semanticReview('Texte', config({ prompt }), { fetchImpl, trigger: 'merge' })
+  await optimizePrompt(prompt, { ...config().semantic, fetchImpl })
+  assert.equal(bodies.length, 2)
+  assert.equal(bodies[0][0].content, 'Relire avec ***')
+  assert.ok(bodies[1][1].content.endsWith('Relire avec ***'))
+  assert.doesNotMatch(JSON.stringify(bodies), /ghp_/)
 })

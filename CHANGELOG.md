@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.50] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La consigne de relecture par défaut concerne les fusions et les publications. Les consignes personnelles restent inchangées sur disque. Le contrôle masque les secrets reconnus avant de transmettre une consigne au modèle.
+- Le panneau indique si un refus bloque la fusion ou la publication. Il précise que l’optimisation manuelle envoie la consigne au modèle même si la relecture automatique est désactivée.
+- Si le service de modèles ne répond pas, le panneau explique comment réessayer et conserve le modèle choisi. Les erreurs de transport et de lecture ne révèlent plus le détail technique renvoyé par le service.
+- Les champs d’aperçu et de relecture ont chacun un libellé associé. Le bouton de chargement garde le focus au clavier et ignore une nouvelle demande pendant l’attente.
+
 ## [1.0.49] - 2026-12-18
 
 Version en préparation, non publiée.
