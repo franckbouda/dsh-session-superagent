@@ -1,5 +1,11 @@
 # Journal des versions
 
+## [1.0.7] - 2026-12-18
+
+- Les veilles GitHub et GitLab reconnaissent le compte par son identifiant sur la forge. Un changement de compte suspend la collecte et les actions concernées. Les droits estimés restent distincts des autorisations effectives.
+- Une session peut consulter sur demande la santé d’une veille de l’autre profil. Le partage local se confirme et se révoque sans copier les messages ni créer une seconde veille.
+- Le rattrapage des listes de tâches et de revues alterne les changements récents et les lectures en attente pour avancer aussi sur les gros dépôts.
+
 ## [1.0.6] - 2026-12-18
 
 Version en préparation, non publiée.

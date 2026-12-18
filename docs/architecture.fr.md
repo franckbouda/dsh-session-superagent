@@ -17,6 +17,12 @@
 
 `watch.js`, `redact.js` et `body.js` ne dépendent d’aucun paquet `@deepseek-ai/*`. Le moteur de tests de Node peut les exercer sans hôte DSH. Les autres contrôles vérifient les routes, le rendu du client, le rechargement entre instances et les métadonnées. Utilisez `npm test` pour activer le mode hors ligne du dépôt.
 
+## Compte et profil propriétaire
+
+Après mise à jour, recharger le serveur DSH de chaque profil pour utiliser les contrôles de `lib/index.js`. Le serveur interroge le compte effectif sur `/user` avant la collecte authentifiée. La connexion GitLab anonyme ne fait pas cet appel. Le serveur compare le numéro de compte et l’hôte à l’identité de la veille, indépendamment du contrôle du numéro de projet. Le premier rattachement se fait sous verrou. Une réponse ancienne ne remplace jamais l’identité déjà associée. Le contrôle s’applique aussi à la reprise des envois et aux mutations après lecture du projet. Les points de contrôle ne rendent pas atomiques deux appels réseau distincts.
+
+Le propriétaire peut publier une [vue limitée en lecture seule](migration-etat.fr.md#consulter-une-veille-depuis-lautre-profil). Après chaque enregistrement, `lib/watch-sharing.js` renouvelle les vues autorisées sous le même verrou. Leur écriture est indépendante de la réussite de la sauvegarde principale. Une révision obsolète est ignorée. La consultation via `watch_status` n’ajoute ni minuterie ni nouvelle destination.
+
 ## Cycle d’interrogation d’une veille d’issues
 
 Ces onze étapes décrivent les décisions prises à chaque période `intervalSec`. Certains contrôles interviennent également avant la requête pour économiser un appel, notamment la plage horaire.

@@ -1,6 +1,6 @@
 {
   "name": "dabou-dsh-superagent",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "workspaces": [
     "packages/*"
   ],
@@ -41,6 +41,9 @@
     "lib/server-copy.js",
     "lib/tool-descriptions-fr.js",
     "lib/watch.js",
+    "lib/forge-access.js",
+    "lib/profile-files.js",
+    "lib/watch-sharing.js",
     "lib/repository-rules.js",
     "lib/repository-events.js",
     "lib/repository-webhooks.js",
@@ -107,6 +110,7 @@
     "docs/migration-etat.fr.md",
     "scripts/webhooks.mjs",
     "scripts/migrer-etat.mjs",
+    "scripts/partager-veille.mjs",
     "scripts/rapprocher-envoi.mjs",
     "docs/architecture.fr.md",
     "docs/design-system.fr.md",

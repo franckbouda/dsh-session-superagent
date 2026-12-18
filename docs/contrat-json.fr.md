@@ -15,8 +15,23 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 | `schemaVersion` | Stable |
 | `session` | Stable |
 | `watchers` | Stable |
+| `shared` | Facultatif |
 | `prWatchersOnly` | Facultatif |
 | `hint` | Facultatif |
+
+**`shared[]`**
+
+| Champ | Stabilité |
+|---|---|
+| `ownerProfile` | Stable |
+| `readOnly` | Stable |
+| `provider` | Stable |
+| `host` | Stable |
+| `repo` | Stable |
+| `kind` | Stable |
+| `status` | Stable |
+| `lastPoll` | Stable |
+| `lastCompleteAt` | Stable |
 
 **`session`**
 
@@ -70,6 +85,8 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 | `kind` | Facultatif |
 | `repositoryRule` | Facultatif |
 | `repositoryStatus` | Facultatif |
+| `forgeAccount` | Facultatif |
+| `forgeRights` | Facultatif |
 
 **`repositoryRule`**
 
@@ -344,6 +361,8 @@ Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne
 | `consecutiveFailures` | Stable |
 | `nextAt` | Facultatif |
 | `lastError` | Facultatif |
+| `forgeAccount` | Facultatif |
+| `forgeRights` | Facultatif |
 
 ## watch_pr_start
 

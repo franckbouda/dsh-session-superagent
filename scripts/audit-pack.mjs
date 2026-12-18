@@ -39,11 +39,11 @@ if (hasPnpm && packed.status !== 0 && /(?:unknown|unexpected|unsupported).*(?:--
 }
 
 // Seules ces deux commandes documentées font partie de la livraison.
-const commands = new Set(['scripts/migrer-etat.mjs', 'scripts/rapprocher-envoi.mjs', 'scripts/webhooks.mjs'])
+const commands = new Set(['scripts/migrer-etat.mjs', 'scripts/partager-veille.mjs', 'scripts/rapprocher-envoi.mjs', 'scripts/webhooks.mjs'])
 const required = [
   ...commands,
   'lib/index.js', 'lib/watch.js', 'lib/gh-format.js', 'lib/gitee.js', 'lib/redact.js', 'lib/body.js',
-  'lib/gitlab.js', 'lib/gitlab-actions.js', 'lib/repository-rules.js', 'lib/repository-events.js',
+  'lib/gitlab.js', 'lib/gitlab-actions.js', 'lib/repository-rules.js', 'lib/repository-events.js', 'lib/forge-access.js', 'lib/profile-files.js', 'lib/watch-sharing.js',
   'lib/repository-webhooks.js', 'lib/rooms/skill-pack.js',
   'skills/dsh-session-superagent-github/SKILL.md', 'skills/dsh-session-superagent-github/SKILL.en.md',
   'client.js', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE',

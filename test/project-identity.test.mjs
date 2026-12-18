@@ -87,3 +87,63 @@ for (const provider of ['github', 'gitlab']) {
     assert.equal(limited.deferReason, 'ratelimit')
   })
 }
+
+for (const provider of ['github', 'gitlab']) {
+  const identity = (id, name = 'membre') => async path => {
+    assert.equal(path, 'user')
+    return { status: 200, data: { id, login: name, username: name, email: 'prive@example.invalid' } }
+  }
+
+  for (const kind of ['issue', 'pr', 'repository']) {
+    test(provider + ' · ' + kind + ' bloque le changement de compte avant le contenu et conserve le dernier relevé', async () => {
+      const w = create(provider, kind)
+      const poll = accountRequest => __test.pollWatcher({}, w, 60000, brand, {
+        accountRequest, request: async () => ({ status: 404 }), wake: assert.fail,
+      })
+      await poll(identity(35))
+      const expected = live(w.id).forgeAccount
+      assert.equal(expected.id, '35')
+      assert.equal(expected.login, 'membre')
+      assert.ok(!JSON.stringify(expected).includes('prive@'))
+      await poll(identity(35, 'renomme'))
+      assert.equal(live(w.id).forgeAccount.login, 'renomme')
+      const pending = [{ id: 'attente', at: new Date().toISOString() }]
+      const lastCompleteAt = '2026-09-10T00:00:00.000Z'
+      if (kind === 'repository') {
+        __test.writeState({}, { ackWatcher: { id: w.id, settle: stored => ({ ...stored,
+          repositoryJournal: { ...stored.repositoryJournal, pending, lastCompleteAt, complete: true } }) } })
+      }
+      for (const accountRequest of [identity(88, 'renomme'), async () => ({ status: 403 }), async () => { throw Error('réseau') }]) {
+        let content = 0
+        await __test.pollWatcher({}, w, 60000, brand, {
+          accountRequest, request: async () => { content++; return { status: 404 } }, wake: assert.fail,
+        })
+        assert.equal(content, 0)
+        assert.match(w.lastError, /compte/)
+        assert.equal(live(w.id).forgeAccount.id, '35')
+        if (kind === 'repository') {
+          const journal = live(w.id).repositoryJournal
+          assert.equal(journal.complete, false)
+          assert.deepEqual(journal.pending, pending)
+          assert.equal(journal.lastCompleteAt, lastCompleteAt)
+          assert.equal(journal.coverage.issues.status, 'partial')
+          assert.equal(journal.requests, 1)
+        }
+      }
+      __test.writeState({ watchers: { [w.id]: { ...w, forgeAccount: { ...expected, id: '999' } } } })
+      assert.equal(live(w.id).forgeAccount.id, '35')
+    })
+  }
+  test(provider + ' · deux sondages concurrents ne peuvent pas associer deux identités', async () => {
+    const first = create(provider, 'issue')
+    const second = structuredClone(first)
+    const calls = []
+    const poll = (w, id) => __test.pollWatcher({}, w, 60000, brand, {
+      accountRequest: identity(id), request: async () => { calls.push(id); return { status: 404 } },
+    })
+    await Promise.all([poll(first, 17), poll(second, 18)])
+    assert.equal(calls.length, 1)
+    assert.equal(live(first.id).forgeAccount.id, String(calls[0]))
+    assert.ok([first, second].some(w => w.lastError.includes('compte')))
+  })
+}

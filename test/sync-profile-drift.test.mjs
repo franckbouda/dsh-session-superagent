@@ -192,8 +192,8 @@ test('TARGETS doivent couvrir tous les fichiers d’exécution, sans mettre test
     'ces fichiers d’exécution ne sont pas dans TARGETS : les modifier ne se synchronisera pas dans le profil, alors que --check reste tout à zéro (tout nouveau fichier d’exécution doit être ajouté à la liste) : ' + missing.join(', '))
 
   // dans l’autre sens : la liste ne doit pas contenir d’éléments de développement — sinon le profil aurait des tests et de la documentation en trop (et on ne devrait pas les y faire entrer par récursion de répertoire)
-  // Le module de contrôle est déjà recopié dans node_modules. Seules les deux commandes sont livrées en plus.
-  const exceptions = new Set(['scripts/migrer-etat.mjs', 'scripts/rapprocher-envoi.mjs', 'scripts/webhooks.mjs'])
+  // Les commandes d’administration locale sont livrées avec le module de contrôle.
+  const exceptions = new Set(['scripts/migrer-etat.mjs', 'scripts/partager-veille.mjs', 'scripts/rapprocher-envoi.mjs', 'scripts/webhooks.mjs'])
   for (const command of exceptions) {
     assert.ok(listed.has(command), command)
     assert.ok(readFileSync(join(ROOT, command), 'utf8').startsWith('#!/usr/bin/env node'))

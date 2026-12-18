@@ -897,6 +897,7 @@ for (const [provider, scenario, credentials, expectedAuth] of [
       const authorized = Object.keys(expectedAuth).length > 0
       t.mock.method(globalThis, 'fetch', async (url, options) => {
         requests.push({ url: new URL(url), method: options.method, headers: Object.fromEntries(new Headers(options.headers)), body: options.body })
+        if (new URL(url).pathname === '/api/v4/user') return Response.json({ id: 21, username: 'testbot' })
         return authorized
           ? new Response(JSON.stringify([{ id: 47, body: 'note' }]), { status: 200 })
           : new Response('fixture 401', { status: 401 })
@@ -910,8 +911,14 @@ for (const [provider, scenario, credentials, expectedAuth] of [
       writeFileSync(join(process.env.DSH_SUPERAGENT_STATE, 'secrets.json'), JSON.stringify(credentials), { mode: 0o600 })
       const result = await prAckFr.execute({ repo, pr: 7, format: 'json' })
 
-      assert.equal(requests.length, 1)
-      const [request] = requests
+      const withIdentity = provider === 'gitlab' && authorized
+      assert.equal(requests.length, withIdentity ? 2 : 1)
+      if (withIdentity) {
+        assert.equal(requests[0].url.href, 'https://gitlab.com/api/v4/user')
+        assert.equal(requests[0].method, 'GET')
+        assert.deepEqual(requests[0].headers, { accept: 'application/json', ...expectedAuth })
+      }
+      const request = requests.at(-1)
       assert.equal(request.method, 'GET')
       assert.equal(request.url.origin, 'https://' + provider + '.com')
       assert.equal(request.url.pathname, provider === 'gitlab'

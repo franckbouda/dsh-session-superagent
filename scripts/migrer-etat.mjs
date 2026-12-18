@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 // Migration locale et explicite. Aucun chargement de DSH, aucun accès aux secrets.
-import { createHash, randomBytes } from 'node:crypto'
-import {
-  closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync,
-  realpathSync, renameSync, unlinkSync, writeFileSync,
-} from 'node:fs'
-import { isAbsolute, join, dirname, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
+import { checkPath, read, write, lock } from '../lib/profile-files.js'
 import { parseArgs } from 'node:util'
 import { migrateState, CURRENT_STATE_SCHEMA } from '../lib/state-migration.js'
 import { migrateV1Watermark } from '../lib/rooms/watermark-state.js'
@@ -17,57 +15,6 @@ const digest = value => value === null ? null : createHash('sha256').update(valu
 const backupPattern = /^[a-f0-9]{64}$/
 const paused = 'Migration suspendue. Vérifier la forge, le profil et la session avant toute reprise.'
 const held = 'Envoi suspendu lors de la migration. Vérifier sa cible et son reçu avant toute nouvelle tentative.'
-
-function checkPath(path, directory = false) {
-  let stat
-  try { stat = lstatSync(path) } catch (error) {
-    if (error.code === 'ENOENT') return false
-    throw error
-  }
-  if (stat.isSymbolicLink() || (!directory && stat.nlink > 1)) throw new Error('Lien de fichiers refusé.')
-  if (!(directory ? stat.isDirectory() : stat.isFile())) throw new Error('Chemin de migration invalide.')
-  return true
-}
-
-function read(path) {
-  return checkPath(path) ? readFileSync(path, 'utf8') : null
-}
-
-function write(path, data) {
-  const temp = path + '.tmp-' + randomBytes(10).toString('hex')
-  const fd = openSync(temp, 'wx', 0o600)
-  try {
-    try {
-      writeFileSync(fd, data)
-      fsyncSync(fd)
-    } finally { closeSync(fd) }
-    renameSync(temp, path)
-  } catch (error) {
-    if (checkPath(temp)) unlinkSync(temp)
-    throw error
-  }
-  if (process.platform !== 'win32') {
-    const dir = openSync(dirname(path), 'r')
-    try { fsyncSync(dir) } finally { closeSync(dir) }
-  }
-}
-
-function lock(file, execute) {
-  const path = file + '.lock'
-  const token = [process.pid, Date.now(), randomBytes(10).toString('hex')].join(':')
-  let fd
-  try { fd = openSync(path, 'wx', 0o600) } catch (error) {
-    if (error.code === 'EEXIST') throw new Error('Verrou du profil déjà présent.')
-    throw error
-  }
-  try {
-    writeFileSync(fd, token)
-    return execute()
-  } finally {
-    closeSync(fd)
-    if (read(path) === token) unlinkSync(path)
-  }
-}
 
 function parseState(raw, owner = 'desktop') {
   const value = JSON.parse(raw)

@@ -5,8 +5,20 @@
       "schemaVersion": "stable",
       "session": "stable",
       "watchers": "stable",
+      "shared": "optional",
       "prWatchersOnly": "optional",
       "hint": "optional"
+    },
+    "shared[]": {
+      "ownerProfile": "stable",
+      "readOnly": "stable",
+      "provider": "stable",
+      "host": "stable",
+      "repo": "stable",
+      "kind": "stable",
+      "status": "stable",
+      "lastPoll": "stable",
+      "lastCompleteAt": "stable"
     },
     "session": {
       "id": "stable",
@@ -53,7 +65,9 @@
       "id": "optional",
       "kind": "optional",
       "repositoryRule": "optional",
-      "repositoryStatus": "optional"
+      "repositoryStatus": "optional",
+      "forgeAccount": "optional",
+      "forgeRights": "optional"
     },
     "repositoryRule": {
       "trustedBots": "optional",
@@ -258,7 +272,9 @@
       "lastWakeCount": "stable",
       "consecutiveFailures": "stable",
       "nextAt": "optional",
-      "lastError": "optional"
+      "lastError": "optional",
+      "forgeAccount": "optional",
+      "forgeRights": "optional"
     }
   },
   "watch_pr_start": {

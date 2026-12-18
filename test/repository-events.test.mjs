@@ -369,7 +369,9 @@ test('GitLab lit les six listes de tâches à tour de rôle et retient les chang
     if (turn === 8) assert.equal(result.coverage.ci.reason, '5 listes de tâches en attente')
     if (turn >= 6) assert.doesNotMatch(result.coverage.ci.reason, /initialisation/)
   }
-  assert.equal(reads.join(''), '123456123456')
+  // Ne pas relire deux fois les mêmes notes dans un tour libère une
+  // treizième lecture, sans dépasser les douze requêtes de chaque sondage.
+  assert.equal(reads.join(''), '1234561234561')
   assert.deepEqual(events.map(e => [e.resourceId, e.action, e.at]), [
     ['601', 'failed', instant(15)], ['602', 'pending', instant(16)],
   ])
@@ -428,6 +430,156 @@ const listing = (rows, gl = false) => page => {
     : { link: '<https://api.github.com/ignored?page=' + (page + 1) + '>; rel="next"' }
   return { status: 200, headers, data: rows.slice(offset, offset + 100) }
 }
+
+function completedPipelines(provider, count, families = ['ci']) {
+  const gl = provider === 'gitlab'
+  const h = harness(provider, families)
+  const rows = Array.from({ length: count }, (_, n) => ({
+    id: count - n, updated_at: instant(count - n),
+    ...(gl ? { status: 'success', ref: 'main' } : { status: 'completed', conclusion: 'success', head_branch: 'main' }),
+  }))
+  const path = gl ? '/pipelines' : '/actions/runs'
+  h.replies.set(path, (n, params) => {
+    if (params.get('source') === 'parent_pipeline') return []
+    const page = listing(rows, gl)(n)
+    if (!gl) page.data = { workflow_runs: page.data }
+    return page
+  })
+  return { ...h, rows, jobs: (id, jobs) => h.replies.set(path + '/' + id + '/jobs', gl ? jobs : { jobs }),
+    reads: () => h.calls.flatMap(call => call.match(/\/(\d+)\/jobs\?/)?.slice(1) || []) }
+}
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' reprend plus de 500 listes, garde le premier relevé et réexamine les tâches terminées', async () => {
+    const h = completedPipelines(provider, 531)
+    const old = { id: 20, status: 'success', finished_at: instant(2) }
+    h.jobs(31, [old])
+    const reads = [], events = []
+    let result, deferred = false
+    for (let turn = 0; turn < 90; turn++) {
+      result = await h.poll({ now: Date.parse(instant(600 + turn)) })
+      assert.ok(result.requests <= 12 && result.state.queues.job.length <= 500)
+      reads.push(...h.reads())
+      events.push(...result.events)
+      if (result.state.streams.job.deferred?.['31:']) {
+        assert.match(result.coverage.ci.reason, /à reprendre au prochain passage du parent/)
+        assert.match(result.coverage.ci.reason, /pour l’initialisation/)
+        h.jobs(31, [old, { id: 21, status: 'failed', finished_at: instant(605) }])
+        deferred = true
+      }
+      if (result.coverage.ci.status === 'active') break
+      assert.equal(result.coverage.ci.status, 'partial')
+    }
+    assert.ok(deferred)
+    assert.equal(result.coverage.ci.status, 'active')
+    assert.equal(reads.length, 531)
+    assert.equal(new Set(reads).size, 531)
+    assert.deepEqual(events.map(event => [event.resourceId, event.action]), [['21', 'failed']])
+    // Changer seulement une tâche d'un pipeline stable après la première passe.
+    h.jobs(reads[0], [{ id: 22, status: 'failed', finished_at: instant(700) }])
+    const next = await h.poll({ now: Date.parse(instant(701)) })
+    assert.deepEqual(next.events.map(event => [event.resourceId, event.action]), [['22', 'failed']])
+    assert.equal(next.coverage.ci.status, 'partial')
+  })
+}
+
+test('GitHub partage les douze requêtes entre une longue file de tâches, les revues et les autres sources', async () => {
+  const h = completedPipelines('github', 263, REPOSITORY_EVENT_FAMILIES)
+  h.replies.set('/pulls', Array.from({ length: 64 }, (_, n) => ({ ...ticket(n + 1), state: 'closed' })))
+  const jobs = [], reviews = new Set(), events = []
+  for (let turn = 0; turn < 50; turn++) {
+    const result = await h.poll({ now: Date.parse(instant(300 + turn)) })
+    assert.ok(result.requests <= 12)
+    events.push(...result.events)
+    jobs.push(...h.reads())
+    for (const path of h.calls) if (path.includes('/reviews?')) reviews.add(path)
+    if (turn === 10) h.replies.set('/issues', [ticket(310)])
+    if (turn === 12) assert.equal(result.state.streams.issue.size, 1)
+  }
+  assert.ok(jobs.length >= 70 && jobs.length === new Set(jobs).size)
+  assert.ok(reviews.size >= 50)
+  assert.deepEqual(events.map(event => [event.resourceId, event.action]), [['310', 'created']])
+})
+
+test('GitHub alterne les changements prioritaires, les tâches encore en cours et les anciennes listes', async () => {
+  const h = completedPipelines('github', 10)
+  Object.assign(h.rows[0], { status: 'in_progress', conclusion: null })
+  h.jobs(1, [{ id: 11, status: 'in_progress', started_at: instant(5) }])
+  const poll = t => h.poll({ maxRequests: 5, now: Date.parse(instant(t)) })
+  assert.deepEqual((await poll(20)).events, [])
+  assert.deepEqual(h.reads(), ['10', '1', '2'])
+  Object.assign(h.rows[2], { conclusion: 'failure', updated_at: instant(22) })
+  h.jobs(1, [{ id: 11, status: 'completed', conclusion: 'failure', completed_at: instant(23) }])
+  const next = await poll(25)
+  assert.deepEqual(h.reads(), ['8', '3', '1'])
+  assert.deepEqual(next.events.map(e => [e.resourceId, e.action]), [['8', 'failed'], ['11', 'failed']])
+  await poll(30)
+  assert.ok(h.reads().includes('10') && h.reads().includes('4') && !h.reads().includes('1'))
+})
+
+test('GitHub conserve la page et la tentative des anciennes files quand une relance arrive', async () => {
+  const h = completedPipelines('github', 1)
+  h.rows[0].run_attempt = 1
+  const old = Array.from({ length: 101 }, (_, n) => ({ id: n + 1, status: 'success', completed_at: instant(n) }))
+  h.replies.set('/actions/runs/1/attempts/1/jobs', n => {
+    const page = listing(old)(n)
+    page.data = { jobs: page.data }
+    return page
+  })
+  const { state } = await h.poll({ maxRequests: 3, now: Date.parse(instant(110)) })
+  const stream = state.streams.job
+  delete stream.turn
+  delete stream.round
+  delete stream.checked
+  assert.equal(state.queues.job[0].page, 2)
+  assert.equal(stream.size, 100)
+  Object.assign(h.rows[0], { run_attempt: 2, updated_at: instant(115) })
+  h.replies.set('/actions/runs/1/attempts/2/jobs', { jobs: [{ id: 102, status: 'failed', updated_at: instant(114) }] })
+  const result = await h.poll({ state, now: Date.parse(instant(120)) })
+  assert.deepEqual(h.calls.filter(path => path.includes('/jobs?')).map(path => path.split('/attempts/')[1]),
+    ['2/jobs?per_page=100&page=1', '1/jobs?per_page=100&page=2'])
+  assert.deepEqual(result.events.map(e => [e.resourceId, e.attempt]), [['102', 2], ['1', 2]])
+  assert.equal(result.state.streams.job.size, 102)
+  assert.deepEqual((await h.poll({ now: Date.parse(instant(130)) })).events, [])
+})
+
+test('GitHub termine la page en cours puis retrouve une modification sur la première page de la même tentative', async () => {
+  const h = completedPipelines('github', 1)
+  const jobs = Array.from({ length: 101 }, (_, n) => ({ id: n + 1, status: 'success', updated_at: instant(n) }))
+  h.replies.set('/actions/runs/1/jobs', n => {
+    const page = listing(jobs)(n)
+    page.data = { jobs: page.data }
+    return page
+  })
+  await h.poll({ maxRequests: 3, now: Date.parse(instant(110)) })
+  h.rows[0].updated_at = instant(120)
+  Object.assign(jobs[0], { status: 'failed', updated_at: instant(119) })
+  const resumed = await h.poll({ maxRequests: 3, now: Date.parse(instant(121)) })
+  assert.ok(h.calls.at(-1).endsWith('page=2'))
+  assert.equal(resumed.state.queues.job[0].page, 1)
+  assert.equal(resumed.state.streams.job.size, 101)
+  const replay = await h.poll({ now: Date.parse(instant(122)) })
+  assert.deepEqual(replay.events.map(e => [e.type, e.resourceId, e.action]), [['job', '1', 'failed']])
+  assert.equal(replay.coverage.ci.status, 'active')
+})
+
+test('Une ancienne file pleine conserve sa dernière page même en cas de nouveau pipeline urgent', async () => {
+  const h = completedPipelines('github', 1)
+  const { state } = await h.poll({ maxRequests: 2, now: Date.parse(instant(600)) })
+  state.next = 0 // Le prochain sondage commence par la liste des pipelines.
+  state.queues.job = Array.from({ length: 500 }, (_, n) => ({ id: String(n + 1), page: 1, initial: true }))
+  const last = state.queues.job.at(-1)
+  Object.assign(last, { page: 2, lastPageKey: 'empreinte' })
+  h.rows.unshift({ id: 501, status: 'in_progress', updated_at: instant(601) })
+  const first = await h.poll({ state, maxRequests: 3, now: Date.parse(instant(602)) })
+  assert.deepEqual(h.reads(), ['1'])
+  assert.deepEqual(first.state.queues.job.at(-1), last)
+  assert.match(first.coverage.ci.reason, /500 listes de tâches en attente, dont 499 pour l’initialisation/)
+  const next = await h.poll({ maxRequests: 3, now: Date.parse(instant(603)) })
+  assert.deepEqual(h.reads(), ['501'])
+  assert.deepEqual(next.state.queues.job.at(-1), last)
+  assert.equal(next.state.streams.job.deferred, undefined)
+})
 
 for (const provider of ['github', 'gitlab']) {
   test(provider + ' reprend plus de 200 tickets et rattrape une création et une édition sans réannoncer le stock', async () => {

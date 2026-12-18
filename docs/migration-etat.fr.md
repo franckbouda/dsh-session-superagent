@@ -67,3 +67,24 @@ node scripts/rapprocher-envoi.mjs --home "$DSH_HOME" --profil web \
 La commande vérifie l’empreinte sous verrou et refuse un état modifié depuis la simulation. Elle sauvegarde l’état précédent dans `watchers.json.bak` avant de remplacer le fichier principal. Avec `recu`, elle enregistre le reçu à l’heure de la réservation, comptabilise un seul réveil et retire uniquement le lot confirmé. Avec `rejouer`, elle conserve la file intacte pour la prochaine remise autorisée. Elle laisse les veilles suspendues en pause.
 
 Au redémarrage, contrôlez que `repositoryStatus.uncertain` vaut `false`, puis vérifiez la file et le dernier message. Une commande déjà appliquée est refusée si vous la répétez. En cas d’interruption, relisez l’état et recommencez par une simulation avant toute autre intervention.
+
+## Consulter une veille depuis l’autre profil
+
+Le partage est facultatif. Pour une veille GitHub ou GitLab avec un projet identifié, relevez sa clé exacte et l’identifiant de sa session. Indiquez aussi la session qui doit voir son état dans l’autre profil du même répertoire DSH. Dans cet exemple Desktop reste propriétaire et la session Web `lecture` reçoit le droit de consultation.
+
+```sh
+node scripts/partager-veille.mjs --home "$DSH_HOME" --profil desktop \
+  --veille 'repo:demo/app#suivi' --session suivi --lecteur lecture
+```
+
+Vérifiez l’aperçu puis répétez la commande en ajoutant `--confirmer` suivi de la valeur du champ `confirmation`. Conservez la référence `partage` pour la révocation. Avec `--profil web`, le lecteur se trouve sur Desktop. Les chemins d’état personnalisés par `DSH_SUPERAGENT_STATE` ne prennent pas en charge ce partage.
+
+Dans la session lectrice, demandez `watch_status`. La rubrique JSON facultative `shared` indique le profil propriétaire, la forge, le chemin du projet, le type, l’état et les dates de sondage. Elle ne contient ni contenus, ni messages, ni compte, ni règle, ni secret. Aucun sondage ou réveil supplémentaire ne démarre. Seul le propriétaire gère la veille. Le fichier privé `partages-lecture.json` est tenu à jour avec son état. Il ne protège pas contre un autre programme qui aurait déjà accès aux fichiers du même utilisateur du système.
+
+Pour retirer le droit, simulez d’abord la révocation avec la référence conservée. Remplacez `REFERENCE` par sa valeur.
+
+```sh
+node scripts/partager-veille.mjs --home "$DSH_HOME" --profil desktop --revoquer REFERENCE
+```
+
+Relisez le résultat et ajoutez `--confirmer` avec la nouvelle valeur de `confirmation`. La vue disparaît à la prochaine consultation. La suppression ou recréation de la veille, le changement de cible ou le premier rattachement d’un compte à une ancienne veille rendent également la vue caduque. Si nécessaire, créez un nouveau partage après la vérification du compte.
