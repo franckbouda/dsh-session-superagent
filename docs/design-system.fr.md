@@ -150,6 +150,10 @@ Le formulaire reprend le bouton de DSH, les classes de carte et de liste de vale
 
 Les étiquettes conservent le fond de leur état. Leur texte utilise la couleur principale de DSH, celle des horodatages la couleur secondaire. Les teintes d’état seules rendaient de petits textes difficiles à lire sur fond clair. La référence de comparaison est le paquet de composants installé `@deepseek-ai/dsh-client-ui-primitives` 0.3.0-rc.4. Les ressources de référence du profil étaient absentes. Le banc Chromium contrôle le diagnostic et sa barre de confirmation entre 157 et 700 pixels CSS. Ces mesures ne couvrent pas la lecture d’écran ou la saisie tactile.
 
+### Notifications de la version 1.0.11
+
+La vue d’ensemble réutilise la section de SuperAgent, le compteur, les cartes, les liens et le bouton de DSH. La liste par dépôt reprend le volet dépliable natif du navigateur utilisé pour la couverture. L’adaptation se limite au retour à la ligne, à la séparation des alertes et au contraste des heures avec `--dsw-alias-label-primary`. La date de l’historique utilise le libellé secondaire, également appliqué au titre de la liste des éléments filtrés par surcharge locale du jeton tertiaire de DSH. La couleur d’origine de ces deux textes donnait un contraste de 3,71 pour 1 en thème clair. Le message d’ajout utilise la notification de DSH. Il rappelle le dépôt, la session et la réaction choisie. En cas de refus, la barre du formulaire conserve la cible. Les primitives et le thème de référence sont ceux de DSH 0.3.0-rc.4 installés sur le Mac. Contrôler le retour du focus après lecture, les deux thèmes, le zoom et la largeur du volet de session.
+
 ### Captures de référence
 
 | Vue | Thème clair | Thème sombre |

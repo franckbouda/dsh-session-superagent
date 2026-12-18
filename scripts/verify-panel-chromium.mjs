@@ -782,6 +782,41 @@ try {
   check('Un statut par suivi et des détails de taille homogène', presentation.length === 3
     && presentation.every(row => !row.duplicated && row.detailSizes.length && row.detailSizes.every(size => size === expanded.noteSize))
     && expanded.summarySize === expanded.noteSize && Number.parseFloat(expanded.noteSize) >= 13, presentation)
+  // Mesurer aussi lorsque les captures sont désactivées. On vise les textes
+  // de l’hôte et ceux du plugin, sans dépendre des classes générées par DSH.
+  const checkReadableTexts = async view => {
+    const readings = await page.evaluate(async tab => {
+      const nodes = tab === 'overview'
+        ? [...document.querySelectorAll('.dt-page *')].filter(el => el.childElementCount === 0 && el.textContent.startsWith('Voir les éléments filtrés'))
+        : [...document.querySelectorAll('.dt-timeline .dt-event-foot')].filter(el => /^\d{4}-/.test(el.textContent))
+      const previous = document.body.getAttribute('data-ds-dark-theme')
+      const result = []
+      try {
+        for (const dark of [false, true]) {
+          if (dark) document.body.setAttribute('data-ds-dark-theme', 'true')
+          else document.body.removeAttribute('data-ds-dark-theme')
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          await Promise.all(document.getAnimations()
+            .filter(animation => animation.transitionProperty === 'color' && nodes.some(n => animation.effect?.target?.contains(n)))
+            .map(animation => animation.finished.catch(() => undefined)))
+          result.push(nodes.map(node => {
+            const style = getComputedStyle(node)
+            const color = style.color
+            const readable = ['primary', 'secondary'].some(level =>
+              style.getPropertyValue('--dsw-alias-label-' + level).trim() === color)
+            return { color, readable: readable && node.getBoundingClientRect().width > 0 }
+          }))
+        }
+      } finally {
+        if (previous === null) document.body.removeAttribute('data-ds-dark-theme')
+        else document.body.setAttribute('data-ds-dark-theme', previous)
+      }
+      return result
+    }, view)
+    check(view === 'overview' ? 'Contraste du titre des éléments filtrés' : 'Contraste des heures de l’historique',
+      readings.every(rows => (view === 'overview' ? rows.length === 1 : rows.length >= 4) && rows.every(row => row.readable)), readings)
+  }
+  await checkReadableTexts('overview')
   await shot('overview')
   for (const host of ['github.com', 'git.exemple.fr']) {
     const filter = `.dt-row-name:text-is("${host}/acme/widgets")`
@@ -871,6 +906,7 @@ try {
     && judge.traceEvents.includes('acme/widgets · Événement de réveil #42'), judge)
   check('La trace contient la détection, le filtrage, le signalement et le réveil', JSON.stringify(judge.traceEvents.slice(0, 4))
     === JSON.stringify(["Première détection", 'Écarté par le filtre : Événement filtré', "Dernier signalement", "Réveil réussi"]), judge.traceEvents)
+  await checkReadableTexts('judge')
   await shot('judge')
   await page.fill("input[aria-label='Rechercher par dépôt, numéro ou titre']", '')
 
@@ -1359,9 +1395,18 @@ try {
       closed.open === 'false' && closed.id === null && open.open === 'true' && open.mounted
       && folded.open === 'false' && folded.id === null, { closed, open, folded })
   }
-  const outcomes = { observe: 'consigné dans le journal', notify: 'session serait prévenue', digest: 'prochain résumé quotidien' }
+  const outcomes = { observe: 'consigné dans le journal', inbox: 'panneau sans réveiller', notify: 'session serait prévenue', digest: 'prochain résumé quotidien' }
   for (const [delivery, effect] of Object.entries(outcomes)) {
     await page.selectOption('#watcher-new-delivery', delivery)
+    if (delivery === 'inbox') {
+      await page.fill('#watcher-new-delay', '30')
+      const mode = await page.evaluate(() => ({
+        summary: document.querySelector('#watcher-new-rule-summary')?.textContent,
+        wakeLimits: document.querySelectorAll('#watcher-new-sessionMaxWakes, #watcher-new-batchLimit, #watcher-new-maxWakesPerHour').length,
+      }))
+      check('Une alerte dans le panneau conserve son délai sans réglage de réveil',
+        mode.wakeLimits === 0 && mode.summary.includes('panneau sans réveil') && mode.summary.includes('30 s'), mode)
+    }
     if (delivery === 'notify') {
       await page.fill('#watcher-new-delay', '90')
       await page.fill('#watcher-new-zone', 'Europe/Paris')
@@ -1391,9 +1436,10 @@ try {
       && result.text.includes(effect) && !result.text.includes('retenu'), result)
   }
   const simulations = apiLog.filter(isSimulation).map(row => JSON.parse(row.body).repositoryRule)
-  check('Trois simulations locales, sans identifiant de session ni écriture de suivi', simulations.length === 3
-    && simulations[1].delaySec === 90 && !Object.hasOwn(simulations[2], 'delaySec'))
-  const digest = repositoryRule(simulations[2])
+  check('Quatre simulations locales, sans identifiant de session ni écriture de suivi', simulations.length === 4
+    && simulations[1].delivery === 'inbox' && simulations[1].delaySec === 30
+    && simulations[2].delivery === 'notify' && simulations[2].delaySec === 90 && !Object.hasOwn(simulations[3], 'delaySec'))
+  const digest = repositoryRule(simulations[3])
   const before = deliveryWindow(digest, {}, '2026-07-12T07:29:59Z')
   const at = deliveryWindow(digest, {}, '2026-07-12T07:30:00Z')
   const delivered = deliveryWindow(digest, { digestDay: at.day }, '2026-07-12T08:30:00Z')

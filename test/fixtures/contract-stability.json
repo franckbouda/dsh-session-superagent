@@ -99,6 +99,25 @@
         "ok": "stable",
         "error": "stable"
       }
+    },
+    "mark-read": {
+      "request": {
+        "action": "stable",
+        "sessionId": "stable",
+        "id": "stable",
+        "createdAt": "stable",
+        "notificationIds": "stable"
+      },
+      "response": {
+        "ok": "stable",
+        "read": "stable",
+        "unread": "stable"
+      },
+      "failure": {
+        "ok": "stable",
+        "code": "stable",
+        "error": "stable"
+      }
     }
   },
   "watch_status": {
@@ -180,6 +199,23 @@
     "repositoryStatus.decisions[]": {
       "pushKind": "optional",
       "commits": "optional"
+    },
+    "repositoryStatus": {
+      "unread": "optional",
+      "notifications": "optional",
+      "lastNotifiedAt": "optional"
+    },
+    "repositoryStatus.notifications[]": {
+      "id": "stable",
+      "notificationId": "stable",
+      "at": "stable",
+      "notifiedAt": "stable",
+      "title": "stable",
+      "action": "stable",
+      "family": "stable",
+      "type": "stable",
+      "branch": "optional",
+      "url": "optional"
     }
   },
   "watch_doctor": {

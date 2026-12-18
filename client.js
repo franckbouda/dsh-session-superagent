@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.10'
+    const CLIENT_VERSION = '1.0.11'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -981,7 +981,15 @@ window.__ModuleLoader__.load({
 /* Le fond exprime l’état. Le libellé et la date restent lisibles dans les deux thèmes. */
 :is(.dt-page, .sa-dock-rows) .dt-tag[data-tone], .dt-page span.sa-readable-tag,
 .sa-dock-metric .dt-stat-unit { color: var(--dsw-alias-label-primary); }
-.dt-page .dt-event-time { color: var(--dsw-alias-label-secondary); }
+.dt-page .dt-event-time { color: var(--dsw-alias-label-primary); }
+.dt-page .dt-event-foot { color: var(--dsw-alias-label-secondary); }
+/* Adapter la couleur du titre officiel dans cette seule liste. */
+.dt-page .sa-filtered { --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary); }
+.dt-page .sa-inbox { overflow-wrap: anywhere; min-width: 0; }
+.dt-page .sa-inbox summary { cursor: pointer; color: var(--dsw-alias-label-primary); }
+.dt-page .sa-inbox .dt-actions { flex-wrap: wrap; }
+.dt-page .sa-inbox li { padding-block: 8px; border-bottom: 1px solid var(--dsw-alias-border-l3); }
+.dt-page .sa-inbox button { white-space: normal; height: auto; min-height: 28px; }
 .dt-page button.dt-stat-btn { appearance: none; border: 0; border-radius: 6px; font-family: inherit; }
 .dt-page button.dt-stat-btn[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); box-shadow: inset 0 0 0 1px var(--dsw-alias-label-tertiary); }
 .sa-watch-edit { color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 400; text-decoration: underline; pointer-events: none; }
@@ -1490,7 +1498,7 @@ window.__ModuleLoader__.load({
     const repositoryPayload = rule => {
       const payload = { ...rule }
       if (rule.delivery !== 'digest') delete payload.digestAt
-      if (rule.delivery !== 'notify') delete payload.delaySec
+      if (!['inbox', 'notify'].includes(rule.delivery)) delete payload.delaySec
       else if (rule.delaySec !== undefined) payload.delaySec = /^\d+$/.test(String(rule.delaySec || 0)) ? Number(rule.delaySec || 0) : -1
       for (const [key] of REPOSITORY_FILTERS) {
         payload[key] = repositoryList(rule[key])
@@ -1783,19 +1791,22 @@ window.__ModuleLoader__.load({
       }[family]
       return { family, type, action, status: status || '', branch: branch || '' }
     }
-    const describeSimulation = (event, decision) => {
-      const actual = decision.action || event.action
-      const action = {
+    const repositoryActionLabel = actual => ({
+        unapproved: 'approbation retirée', unapproval: 'approbation retirée', conflict: 'conflit de fusion',
         failed: 'échec', recovered: 'retour au vert', success: 'réussite', created: 'création',
         updated: 'modification', edited: 'modification', submitted: 'envoi', published: 'publication',
         canceled: 'annulation', running: 'en cours', manual: 'intervention manuelle', resolved: 'résolution',
         approved: 'approbation', withdrawn: 'retrait d’approbation', pending: 'en attente', skipped: 'ignoré',
         reopened: 'réouverture', closed: 'fermeture', merged: 'fusion', deleted: 'suppression', pushed: 'envoi de commits',
-      }[actual] || actual
+      })[actual] || 'changement'
+    const describeSimulation = (event, decision) => {
+      const actual = decision.action || event.action
+      const action = actual && repositoryActionLabel(actual)
       const subject = event.family === 'ci' && event.type === 'pipeline' ? 'Pipeline'
         : event.family === 'ci' && event.type === 'job' ? 'Tâche' : REPOSITORY_FAMILIES[event.family]
       const condition = subject + (action ? ' · ' + action : '') + (event.branch ? ' sur la branche « ' + event.branch + ' »' : '')
       const effect = !decision.matched ? decision.reason + ' La session ne serait pas prévenue.'
+        : decision.delivery === 'inbox' ? 'Cet événement apparaîtrait dans le panneau sans réveiller la session.'
         : decision.delivery === 'digest' ? 'Cet événement serait inclus dans le prochain résumé quotidien.'
         : decision.delivery === 'notify' ? 'La session serait prévenue pendant les plages actives.'
         : 'Cet événement serait consigné dans le journal sans réveiller la session.'
@@ -1816,12 +1827,17 @@ window.__ModuleLoader__.load({
       return rule.families.map(f => REPOSITORY_FAMILIES[f]).join(', ')
     }
 
+    const PANEL_REACTION = 'Afficher dans le panneau'
+    const WAKE_REACTION = 'Réveiller la session'
+    const reactions = { observe: 'Consigner dans le journal uniquement', inbox: PANEL_REACTION, notify: WAKE_REACTION, digest: 'Résumé quotidien' }
     function repositoryPlan(rule, target, activeHours) {
       const branches = repositoryList(rule.branches)
       const events = rule.preset === 'ci-incidents' ? 'échecs et retours au vert des pipelines'
         : repositoryScope(rule)
       const effect = rule.delivery === 'digest' ? 'Résumé quotidien à ' + (rule.digestAt || '09:00')
-        : rule.delivery === 'notify' ? 'Prévenir la session' + (Number(rule.delaySec) > 0 ? ' après regroupement de ' + rule.delaySec + ' s' : '')
+        : ['inbox', 'notify'].includes(rule.delivery)
+          ? (rule.delivery === 'inbox' ? PANEL_REACTION + ' sans réveil' : WAKE_REACTION)
+            + (Number(rule.delaySec) > 0 ? ' après regroupement de ' + rule.delaySec + ' s' : '')
         : 'Journal uniquement, sans réveil'
       const when = rule.delivery === 'observe' ? ''
         : [activeHours, rule.timeZone || 'heure du serveur'].filter(Boolean).join(' · ')
@@ -1878,7 +1894,6 @@ window.__ModuleLoader__.load({
         update({ preset: 'custom', types: type ? [type] : [] })
       }
       const pushChoices = { forced: 'Envoi forcé', normal: 'Envoi ordinaire' }
-      const reactions = { observe: 'Consigner dans le journal uniquement', notify: 'Prévenir la session', digest: 'Résumé quotidien' }
       const filterField = ([key, label, example, explanation]) => {
         if (key === 'pushKinds') return h('div', { key },
           choice('rule-pushKinds', label, { '': 'Sans restriction', ...pushChoices, 'forced,normal': 'Type connu uniquement' },
@@ -1960,11 +1975,13 @@ window.__ModuleLoader__.load({
           h(Hint, null, 'Réaction choisie · ' + reactions[rule.delivery]),
           rule.delivery === 'digest'
             ? namedField('digest-at', 'Heure du résumé', rule.digestAt ?? '09:00', digestAt => update({ digestAt }), 'HH:MM · Un seul résumé par jour, s’il y a des changements.')
-            : rule.delivery === 'notify'
+            : ['notify', 'inbox'].includes(rule.delivery)
               ? namedField('delay', 'Regrouper pendant (secondes)', String(rule.delaySec ?? 0), delaySec => update({ delaySec }), 'De 0 à 86 400 secondes à partir du premier changement.')
               : null,
           rule.delivery !== 'observe' ? namedField('zone', 'Fuseau horaire', rule.timeZone, timeZone => update({ timeZone }), 'Par exemple Europe/Paris. Laissez vide pour utiliser le fuseau du serveur DSH.') : null,
-          h(Hint, null, rule.delivery !== 'observe'
+          h(Hint, null, rule.delivery === 'inbox'
+            ? 'Les alertes restent dans « Notifications à lire » sur la vue d’ensemble. Elles ne réveillent jamais la session.'
+            : rule.delivery !== 'observe'
             ? 'La session peut être réveillée pendant les plages actives. Une plage peut passer minuit.'
             : 'Collecte continue sans réveil. Vos horaires de notification sont conservés.'),
           h(Hint, null, 'Des vérifications fréquentes risquent d’épuiser le quota de la forge.'),
@@ -2236,7 +2253,8 @@ window.__ModuleLoader__.load({
             creating: mode === 'create', activeHours: values.activeHours,
             onChange: next => change('repositoryRule', next),
             schedule: schema.filter(spec => spec.key === 'intervalSec'
-              || (['activeHours', 'sessionMaxWakes'].includes(spec.key) && repositoryRule.delivery !== 'observe')
+              || (spec.key === 'activeHours' && repositoryRule.delivery !== 'observe')
+              || (spec.key === 'sessionMaxWakes' && ['notify', 'digest'].includes(repositoryRule.delivery))
               || (repositoryRule.delivery === 'notify' && ['maxWakesPerHour', 'batchLimit'].includes(spec.key)))
               .map(spec => renderField(spec.key === 'intervalSec' ? { ...spec, label: 'Intervalle entre les vérifications (secondes)' } : spec)),
           }) : h(DisclosureRow, {
@@ -2245,7 +2263,9 @@ window.__ModuleLoader__.load({
             onToggle: () => { if (!busyRef.current && !busy && !disabled) setAdvancedOpen((current) => !current) },
             collapsedContent: collapsedAdvanced, bodyId: idPrefix + '-advanced-body',
           }, h('div', { className: 'dt-disclosure-body' }, advanced))),
-        h(SaveBar, { dirty, busy, error: error?.message || error, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel,
+        h(SaveBar, { dirty, busy, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel,
+          error: error && repository && mode === 'create' && repositoryTarget?.label
+            ? (error.message || error) + ' · ' + repositoryTarget.label : error?.message || error,
           busyLabel: verifying ? 'Vérification…' : 'Enregistrement…',
           status: busy ? undefined : repository && anchor ? 'Lecture vérifiée · ' + checked.host + '/' + checked.repo + ' · ' + sessionLabel
             : mode === 'create' && repo && repositoryTarget?.destination
@@ -3026,7 +3046,7 @@ window.__ModuleLoader__.load({
         : /^[\w.-]+\/[\w.-]+$/.test(spec) ? 'github.com/' + spec : target || 'Dépôt à préciser'
       const related = existing ? watchers.filter(w => watcherAddress(w) === destination) : []
       const otherCount = related.filter(w => w !== current).length
-      const label = [destination, sessionId ? 'Session ' + sessionTag(sessionId) : 'Session à choisir',
+      const label = [destination, sessionId ? (sessionName ? sessionName + ' · ' : '') + 'Session ' + sessionId : 'Session à choisir',
         otherCount ? otherCount + panelPlural(otherCount, ' autre suivi sur ce dépôt', ' autres suivis sur ce dépôt') : null].filter(Boolean).join(' · ')
       return { label, destination, otherCount, noIssues: related.some(w => w.repoAccess?.hasIssues === false), sessionId, sessionName,
         ...(current ? { id: watcherId(current), createdAt: current.createdAt, address: watcherRepoSpec(current) } : {}) }
@@ -4535,6 +4555,10 @@ window.__ModuleLoader__.load({
         setDraft(next)
       }
       const setCreateField = (key, value) => {
+        if (['repo', 'watchKind', 'createSessionId'].includes(key) && value !== form[key]) {
+          clearToast()
+          if (notice) setNotice(null)
+        }
         if (watcherSameValue(value, createSnapshotRef.current[key])) createTouchedRef.current.delete(key)
         else createTouchedRef.current.add(key)
         setForm({ ...form, [key]: value })
@@ -4680,7 +4704,7 @@ window.__ModuleLoader__.load({
       const ACK_DEFAULTS = body.defaultAckLabels || null
       const watchers = body.watchers || []
       const allPaused = watchers.length > 0 && watchers.every(w => w.enabled === false)
-      const canNotify = watchers.some(w => w.enabled !== false && !w.observe && w.repositoryRule?.delivery !== 'observe')
+      const canNotify = watchers.some(w => w.enabled !== false && !w.observe && !['observe', 'inbox'].includes(w.repositoryRule?.delivery))
       const modular = body.modular && typeof body.modular === 'object' ? body.modular : null
       const hasExternalModularActions = Boolean(props.modularActions || typeof props.onModularAction === 'function')
       const scopedWriteSessionId = scope === 'session' ? sessionId : null
@@ -4894,6 +4918,12 @@ window.__ModuleLoader__.load({
             const filtersPatch = {}
             const priorityPatch = {}
             for (const key of touchedRef.current) {
+              if (watcher.kind === 'repository') {
+                const mode = draft.repositoryRule?.delivery || watcher.repositoryRule?.delivery
+                if (['batchLimit', 'maxWakesPerHour'].includes(key) && mode !== 'notify') continue
+                if (key === 'sessionMaxWakes' && !['notify', 'digest'].includes(mode)) continue
+                if (key === 'activeHours' && mode === 'observe') continue
+              }
               if (key in FILTER_SUBFIELD) filtersPatch[FILTER_SUBFIELD[key]] = full.filters[FILTER_SUBFIELD[key]]
               else if (key in PRIORITY_SUBFIELD) priorityPatch[PRIORITY_SUBFIELD[key]] = full.priority[PRIORITY_SUBFIELD[key]]
               else if (Object.prototype.hasOwnProperty.call(full, key)) out[key] = full[key]
@@ -4968,7 +4998,7 @@ window.__ModuleLoader__.load({
               return {
                 ...payload, ...anchor, watchKind: 'repository', createOnly: true, repositoryRule: repositoryPayload(value.repositoryRule),
                 intervalSec: numberOrUndefined(value.intervalSec) ?? 60, activeHours: value.activeHours || '',
-                ...(value.repositoryRule.delivery !== 'observe' ? { sessionMaxWakes: numberOrUndefined(value.sessionMaxWakes) } : {}),
+                ...(['notify', 'digest'].includes(value.repositoryRule.delivery) ? { sessionMaxWakes: numberOrUndefined(value.sessionMaxWakes) } : {}),
                 ...(value.repositoryRule.delivery === 'notify' ? {
                   batchLimit: numberOrUndefined(value.batchLimit), maxWakesPerHour: numberOrUndefined(value.maxWakesPerHour),
                 } : {}),
@@ -5023,7 +5053,11 @@ window.__ModuleLoader__.load({
         createSnapshotRef.current = { ...CREATE_WATCHER_VALUES }
         createTouchedRef.current = new Set()
         const warnings = (created && Array.isArray(created.warnings)) ? created.warnings : []
-        const added = warnings.length ? 'Suivi ajouté. À noter : ' + warnings.join(' / ') : 'Suivi ajouté. La première vérification commence maintenant.'
+        const destination = repositoryTarget(value.repo, createSessionId, watchers).destination
+        const context = value.watchKind === 'repository'
+          ? ' · Session ' + createSessionId + ' · ' + reactions[value.repositoryRule.delivery] : ''
+        const added = 'Suivi ajouté · ' + destination + context + (warnings.length
+          ? ' · ' + warnings.join(' / ') : ' · Première vérification en cours.')
         if (value.watchKind === 'repository' && created?.id) {
           return { id: created.id, verifyRule: value.repositoryRule, added, warning: warnings.length > 0 }
         }
@@ -5143,7 +5177,7 @@ window.__ModuleLoader__.load({
           d.title === d.branch ? '' : d.branch, d.commits?.join(', '), d.reason].filter(Boolean).join(' · ')
         const latest = recent && detail(recent)
         return h('div', { className: 'dt-ticket-note' },
-          h('div', null, [scope, rule.branches?.join(', '), rule.delivery === 'digest' ? 'Résumé à ' + rule.digestAt : rule.delivery === 'notify' ? 'Prévenir la session' : 'Journal uniquement', rule.timeZone].filter(Boolean).join(' · ')),
+          h('div', null, [scope, rule.branches?.join(', '), rule.delivery === 'digest' ? 'Résumé à ' + rule.digestAt : rule.delivery === 'notify' ? WAKE_REACTION : rule.delivery === 'inbox' ? PANEL_REACTION : 'Journal uniquement', rule.timeZone].filter(Boolean).join(' · ')),
           status.uncertain ? h('div', { role: 'alert' }, 'Envoi interrompu. Consultez le dernier message de la session.') : null,
           status.pending ? h('div', null, 'Changements en attente de livraison · ' + status.pending) : null,
           latest ? h('div', null, latest) : null,
@@ -5151,7 +5185,8 @@ window.__ModuleLoader__.load({
             h('summary', null, !Object.keys(coverage).length ? 'Couverture à vérifier' : limited.length ? 'Couverture partielle · voir les limites' : 'Couverture et décisions'),
             status.requests ? h('div', null, 'Requêtes de collecte · ' + status.requests) : null,
             status.lastReceivedAt ? h('div', null, 'Dernier changement · ' + ageText(status.lastReceivedAt)) : null,
-            status.lastDeliveredAt ? h('div', null, 'Dernière notification · ' + ageText(status.lastDeliveredAt)) : null,
+            status.lastNotifiedAt ? h('div', null, 'Dernière alerte du panneau · ' + ageText(status.lastNotifiedAt)) : null,
+            status.lastDeliveredAt ? h('div', null, 'Dernière remise à la session · ' + ageText(status.lastDeliveredAt)) : null,
             status.duplicates ? h('div', null, 'Doublons écartés · ' + status.duplicates) : null,
             status.hookStatus ? h('div', null, 'Relais · ' + status.hookStatus) : null,
             h('div', { className: 'dt-actions' },
@@ -5558,8 +5593,71 @@ window.__ModuleLoader__.load({
           hubColumn('Sources', hubSourceList))
         : null
 
+      // La lecture est locale. La requête contient uniquement les identifiants
+      // affichés, même si d’autres alertes arrivent avant le retour du serveur.
+      const markRead = (watcher, rows, event) => {
+        const button = event?.currentTarget
+        const group = button?.closest?.('details')?.querySelector('summary')
+        const hadFocus = button && typeof document !== 'undefined' && document.activeElement === button
+        return run(async () => {
+          const receipt = await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({
+            action: 'mark-read', id: watcherId(watcher), sessionId: watcher.sessionId,
+            createdAt: watcher.createdAt, notificationIds: rows.map(row => row.notificationId),
+          })) })
+          if (!receipt?.ok || receipt.read !== rows.length) throw new Error('Lecture non confirmée. Actualisez le panneau.')
+        }, rows.length === 1 ? 'Notification marquée comme lue.' : 'Notifications affichées marquées comme lues.', {
+          requireReload: true,
+        }).then(ok => {
+          if (ok && hadFocus) {
+            const restore = () => {
+              if (typeof document !== 'undefined' && document.activeElement !== document.body && document.activeElement !== button) return
+              if (!focusIfConnected(group)) focusIfConnected(bulkListTitleRef.current)
+            }
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore)
+            else restore()
+          }
+          return ok
+        })
+      }
+      const inboxWatchers = visible.filter(w => w.kind === 'repository' && w.repositoryStatus?.notifications?.length)
+      const inboxCount = inboxWatchers.reduce((count, w) => count + w.repositoryStatus.unread, 0)
+      const inboxView = inboxCount ? h(Section, {
+        key: 'notifications', title: 'Notifications à lire', count: inboxCount,
+        hint: 'Ouvrez un dépôt pour lire ses alertes. La lecture reste locale et ne modifie aucun ticket.',
+      }, inboxWatchers.map(w => {
+        const { unread, notifications } = w.repositoryStatus
+        const destination = [watcherAddress(w), w.title || 'Session', w.sessionId].join(' · ')
+        return h('details', { key: watcherId(w), className: 'dt-card sa-inbox' },
+          h('summary', null, destination, ' · ', unread + panelPlural(unread, ' alerte', ' alertes')),
+          unread > notifications.length ? h(Hint, null, 'Les ' + notifications.length + ' plus anciennes sont affichées. Marquez-les comme lues pour voir la suite.') : null,
+          h('ul', { className: 'dt-plain-list' }, notifications.map(row => {
+            const label = repositoryActionLabel(row.action)
+            const description = [label.charAt(0).toUpperCase() + label.slice(1), row.title, row.branch !== row.title ? row.branch : ''].filter(Boolean).join(' · ')
+            // Le lien de la forge peut provenir du relais. Refuser les liens
+            // qui changent de dépôt, d’hôte ou de protocole.
+            let link
+            try {
+              const url = new URL(row.url)
+              if (url.protocol === 'https:' && !url.username && !url.password && url.host === watcherHost(w)
+                && url.pathname.startsWith('/' + w.repo + '/')) link = url.href
+            } catch {}
+            return h('li', { key: row.notificationId },
+              h('div', null, description),
+              h('div', { className: 'dt-actions' },
+                h('time', { dateTime: row.at, title: row.at, className: 'dt-event-time' }, ageText(row.at)),
+                link ? h('a', { className: 'dt-textlink', href: link, target: '_blank', rel: 'noopener noreferrer',
+                  'aria-label': 'Ouvrir sur la forge · ' + description }, 'Ouvrir sur la forge') : null,
+                h(Btn, { size: 'sm', variant: 'outline', 'aria-label': 'Marquer comme lue · ' + description,
+                  'aria-description': destination, onClick: event => markRead(w, [row], event) }, 'Marquer comme lue')))
+          })),
+          notifications.length > 1 ? h('div', { className: 'dt-actions' },
+            h(Btn, { variant: 'outline', size: 'sm', 'aria-description': destination,
+              onClick: event => markRead(w, notifications, event) }, 'Marquer les ' + notifications.length + ' affichées comme lues')) : null)
+      })) : null
+
       const overview = [
         filterSummary,
+        inboxView,
         h('div', { className: 'dt-stats', key: 'stats', style: scope === 'session' ? { display: 'none' } : undefined },
           h(Stat, {
             key: 'all', value: watchers.length, unit: (watchers.length > 1 ? 'suivis ' : 'suivi ') + BRAND,
@@ -5583,7 +5681,7 @@ window.__ModuleLoader__.load({
           }) : null),
         filteredEntries.length > 0 && scope !== 'session'
           ? h(Section, { key: 'filtered', title: 'Éléments filtrés récemment' },
-            h(CollapsibleList, {
+            h('div', { className: 'sa-filtered' }, h(CollapsibleList, {
               title: 'Voir les éléments filtrés',
               items: filteredEntries.map(({ watcher, entry, sourceIndex }) => {
                 const head = watcher.repo + ' · session ' + sessionTag(watcher.sessionId)
@@ -5597,7 +5695,7 @@ window.__ModuleLoader__.load({
                     h('time', { dateTime: at || undefined, title: at || undefined }, at || 'Heure inconnue')),
                 }
               }),
-            }))
+            })))
           : null,
         (() => {
           const deduped = [...new Map(problems.map((item) => [item.key, item])).values()]

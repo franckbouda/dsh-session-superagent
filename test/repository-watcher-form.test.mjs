@@ -34,6 +34,7 @@ function panel({ draft, entry, persisted, others = [], preview } = {}) {
         posts.push(body)
         payload = body.action === 'simulate'
           ? { ok: true, decision: simulateRepositoryEvent(repositoryRule(body.repositoryRule), body.event, body.previousFailure) }
+          : body.action === 'mark-read' ? { ok: true, read: body.notificationIds.length, unread: 0 }
           : { ok: true, id: persisted?.id }
       }
       return { ok: true, status: 200, text: async () => JSON.stringify(payload) }
@@ -100,7 +101,7 @@ test('Surveillance CI · la simulation ne transmet ni identifiant ni session et 
   const ui = panel({ draft: { repo: 'gitlab:groupe/sous-groupe/projet', watchKind: 'repository' } })
   ui.change('preset', 'ci-incidents')
   ui.change('delivery', 'notify')
-  assert.ok(ui.render().some(n => n.type === 'p' && label(n) === 'Réaction choisie · Prévenir la session'))
+  assert.ok(ui.render().some(n => n.type === 'p' && label(n) === 'Réaction choisie · Réveiller la session'))
   assert.equal(ui.item('rule-branches').props.value, 'main')
   await ui.button('Simuler cet événement').props.onClick()
   assert.equal(ui.posts.length, 1)
@@ -230,6 +231,10 @@ test('Un échec de vérification ou un compte non identifié ne permettent pas l
     assert.equal(ui.posts.length, 0)
     assert.equal(ui.checks.length, 2)
     assert.ok(ui.render().some(node => node.props?.role === (preview.ok ? 'status' : 'alert')))
+    if (!preview.ok) {
+      const alert = ui.render().find(node => node.props?.role === 'alert' && label(node).includes('Lecture refusée'))
+      assert.match(label(alert), /groupe\/projet.*Session s1/)
+    }
   }
 })
 
@@ -306,7 +311,7 @@ test('La règle est relue après création et la simulation du préréglage CI a
   ui.change('delivery', 'notify')
   ui.change('sessionMaxWakes', '9')
   const summary = label(ui.item('rule-summary'))
-  assert.match(summary, /organisation\/demo.*Session s1.*échecs.*main.*Prévenir/)
+  assert.match(summary, /organisation\/demo.*Session du projet courant.*Session s1.*échecs.*main.*Réveiller la session/)
   for (const [button, accepted] of [['Exemple exclu sur develop', false], ['Exemple sur main', true]]) {
     await ui.interact(() => ui.button(button).props.onClick())
     await ui.interact(() => ui.button('Simuler cet événement').props.onClick())
@@ -372,4 +377,47 @@ test('Le résumé quotidien conserve son heure et son fuseau lors de la simulati
   assert.equal(ui.posts[1].sessionMaxWakes, 7)
   assert.equal(rule.digestAt, '17:45')
   assert.equal(rule.timeZone, 'Europe/Paris')
+})
+
+test('La réaction du panneau conserve le délai et les horaires sans demander de plafond de réveil', async () => {
+  const ui = panel({ draft: { watchKind: 'repository', sessionMaxWakes: '6', batchLimit: '8', maxWakesPerHour: '4' } })
+  ui.change('preset', 'ci-incidents')
+  ui.change('delivery', 'inbox')
+  assert.match(label(ui.item('delivery')), /Afficher dans le panneau/)
+  ui.change('delay', '30')
+  ui.change('zone', 'Europe/Paris')
+  ui.change('activeHours', '09:00')
+  ui.change('activeHours-end', '17:00')
+  for (const id of ['sessionMaxWakes', 'maxWakesPerHour', 'batchLimit']) {
+    assert.ok(!ui.render().some(n => n.props?.id === 'watcher-new-' + id))
+  }
+  assert.match(label(ui.item('rule-summary')), /panneau.*sans réveil.*30.*09:00-17:00.*Europe\/Paris/i)
+  await ui.interact(() => ui.button('Exemple sur main').props.onClick())
+  await ui.interact(() => ui.button('Simuler cet événement').props.onClick())
+  assert.ok(ui.render().some(n => n.props?.role === 'status' && /panneau.*sans réveiller/.test(label(n))))
+  await ui.save()
+  const posted = ui.posts.at(-1)
+  assert.equal(posted.activeHours, '09:00-17:00')
+  for (const key of ['sessionMaxWakes', 'maxWakesPerHour', 'batchLimit']) assert.ok(!(key in posted))
+  assert.deepEqual(repositoryRule(posted.repositoryRule),
+    repositoryRule({ preset: 'ci-incidents', delivery: 'inbox', delaySec: 30, timeZone: 'Europe/Paris' }))
+})
+
+test('La commande de lecture cible les lignes affichées et garde la génération et la session', async () => {
+  const notifications = ['a', 'b'].map((key, i) => ({
+    notificationId: key.repeat(64), id: key, action: i ? 'recovered' : 'failed', family: 'ci',
+    at: '2026-12-17T10:00:00Z', title: 'Pipeline ' + key, branch: 'main', url: 'https://ailleurs.invalid/liens',
+  }))
+  const entry = watcher('equipe/demo', { id: 'repo:equipe/demo#s1', sessionId: 's1', kind: 'repository',
+    createdAt: '2026-12-01T10:00:00Z', repositoryRule: repositoryRule({ preset: 'ci-incidents', delivery: 'observe' }),
+    repositoryStatus: { notifications, unread: 14 } })
+  const ui = panel({ entry })
+  assert.ok(ui.render().some(n => n.type === 'h2' && label(n).includes('Notifications à lire')))
+  assert.ok(ui.render().some(n => n.type === 'li' && /Retour au vert.*Pipeline b/.test(label(n))))
+  assert.ok(!ui.render().some(n => n.props?.href?.includes('ailleurs.invalid')))
+  await ui.interact(async () => assert.equal(await ui.button('Marquer comme lue').props.onClick(), true))
+  const expected = { action: 'mark-read', id: entry.id, createdAt: entry.createdAt, sessionId: entry.sessionId }
+  assert.deepEqual(ui.posts[0], { ...expected, notificationIds: [notifications[0].notificationId] })
+  await ui.interact(() => ui.button('Marquer les 2 affichées comme lues').props.onClick())
+  assert.deepEqual(ui.posts[1], { ...expected, notificationIds: notifications.map(n => n.notificationId) })
 })

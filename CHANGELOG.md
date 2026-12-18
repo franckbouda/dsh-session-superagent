@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.11] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La nouvelle réaction « Afficher dans le panneau » conserve les notifications à lire sans réveiller la session. Le passage à un autre mode ne déclenche aucun réveil pour une ancienne alerte du panneau.
+- Marquer une ou plusieurs notifications comme lues agit seulement dans le profil propriétaire. Les nouvelles arrivées restent visibles.
+- La confirmation d’ajout précise le dépôt concerné et disparaît quand on change de cible. Le journal est plus lisible en thème clair.
+
 ## [1.0.10] - 2026-12-18
 
 Version en préparation, non publiée.

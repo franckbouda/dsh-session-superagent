@@ -91,7 +91,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Déclencheurs
 
-105 libellés.
+106 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -169,7 +169,8 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 3. Choisir la réaction et la fréquence
 - Pour chaque événement retenu
 - Consigner dans le journal uniquement
-- Prévenir la session
+- Afficher dans le panneau
+- Réveiller la session
 - Résumé quotidien
 - Réaction choisie · Consigner dans le journal uniquement
 - Collecte continue sans réveil. Vos horaires de notification sont conservés.
@@ -177,7 +178,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Intervalle entre les vérifications (secondes)
 - 4. Tester la règle
 - Exemple fictif, sans enregistrement ni réveil de la session. Seuls les filtres de cette règle sont testés, sans accès à la forge ni contrôle des droits et horaires.
-- Dépôt à préciser · Session s1 · Toutes les activités accessibles · Journal uniquement, sans réveil
+- Dépôt à préciser · Session de maintenance · Session s1 · Toutes les activités accessibles · Journal uniquement, sans réveil
 - Ce modèle inclut toutes les familles. Ajoutez un filtre pour écarter certains événements.
 - Famille à tester
 - Tickets

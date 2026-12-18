@@ -95,6 +95,12 @@ Les essais amont du 2 décembre 2026 ont distingué le fonctionnement vérifié 
 - **Risque de double envoi.** L’équipe n’a pas pu vérifier le comportement du client dans l’archive `app.asar` de 198 Mo. Il s’agit d’une hypothèse conservée pour justifier l’attente.
 - **Échantillon local.** Sur quatorze veilles examinées, la fiche détaille neuf valeurs `unchanged` et trois `etag-stale` de `deferReason` et ne rapporte aucune valeur `busy`. Elle ne précise pas les deux autres valeurs. Le délai observé sur cette machine s’expliquait principalement par la période d’interrogation et l’absence de changement.
 
+## Notifications de dépôt dans le panneau
+
+Après installation de la 1.0.11, rechargez le serveur de chaque profil et rouvrez le panneau. Aucune minuterie supplémentaire ne démarre. Les anciennes règles conservent leur destination. Pour la réaction `inbox`, `deliverRepositoryBatch` déplace les changements prêts de `pending` vers `repositoryJournal.inbox` sous le verrou du journal. Cette branche précède la recherche de session et le calcul des plafonds. Elle ne sollicite ni le modèle, ni le canal de messages de DSH, ni la forge pour écrire.
+
+Une notification a son propre identifiant lié à la génération, à la révision du journal et à l’événement. La lecture cible une liste précise de notifications dans une seule veille. Le serveur compare la session et la génération puis relit la liste sous verrou. La révision change après lecture afin qu’un ancien sondage ne rétablisse pas des éléments déjà lus. En cas de conflit, actualisez la vue. La lecture ne vaut pas `watch_ack`. La limite de la boîte est distincte de celle des décisions récentes.
+
 ## Fichier d’état
 
 Le chemin par défaut présenté dans la fiche est `~/.dsh/state/session-superagent/watchers.json`. Cet exemple illustre les champs. Les dates conservées dans les anciens champs `cursor` et `seen` restent au format ISO.

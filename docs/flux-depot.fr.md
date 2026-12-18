@@ -45,12 +45,13 @@ En l’absence d’un filtre, sa clé facultative peut être omise. Les choix re
 Les modèles disponibles sont `all` pour toutes les familles, `conversations` pour les tickets et commentaires, `reviews` pour les contributions et revues, `ci-incidents` pour les échecs et rétablissements, `deliveries` pour les versions et déploiements et `custom` pour choisir les familles. Un filtre qui exige une information absente exclut l’événement. Les exclusions sont prioritaires. Le caractère `*` remplace une suite de caractères.
 
 - `observe` consigne uniquement la décision. Les champs de présentation masquent les passages externes en caractères Han sans réécrire les données sur la forge.
+- `inbox` affiche les alertes dans le panneau. Le délai de regroupement et les plages actives s’appliquent sans réveiller la session, même si elle est disponible. Les limites de réveils ne s’appliquent pas à cette réaction.
 - `notify` réveille la session quand elle est libre. L’option `delaySec` regroupe les notifications pendant 0 à 86 400 secondes après le premier changement en attente. Un doublon ne repousse pas l’envoi.
 - `digest` regroupe les changements pour un résumé quotidien dès `digestAt` (par défaut `09:00`). La première vérification dans une plage active après cette heure le remet à la session disponible. Il comporte le nombre total de changements et le détail des vingt premiers. Un jour sans changement ne déclenche aucun réveil. Un résumé déjà livré ne sera pas rejoué pendant le passage à l’heure d’hiver.
 
 À chaque relevé, le plugin vérifie la connexion et l’identité du dépôt avant de transmettre les alertes, y compris celles déjà en attente. En cas de refus, de remplacement du projet ou d’impossibilité de le vérifier, les alertes attendent le retour de la cible d’origine. Un incident sur un flux particulier, par exemple la liste des tickets, n’empêche pas la livraison d’une alerte déjà prête si le dépôt est confirmé.
 
-Modifier uniquement l’horaire conserve les notifications en attente. Modifier les filtres ou revenir à l’observation annule la livraison de l’ancien lot. Le journal conserve les décisions récentes, le motif et les identifiants des événements concernés. Une remise interrompue interdit la modification de la règle tant que son résultat est incertain. Le relais reste suspendu quand la forge ne confirme plus l’identité du projet.
+Modifier uniquement l’horaire conserve les notifications en attente. Modifier les filtres, revenir à l’observation ou passer du panneau à la session et inversement annule la livraison de l’ancien lot en attente. Les notifications déjà dans le panneau restent à lire. Le journal conserve les décisions récentes, le motif et les identifiants des événements concernés. Une remise interrompue interdit la modification de la règle tant que son résultat est incertain. Le relais reste suspendu quand la forge ne confirme plus l’identité du projet.
 
 Définir `timeZone` sur un fuseau tel que `Europe/Paris` pour les heures actives et le résumé. Par défaut le plugin reprend le fuseau du Mac. L’heure de remise dépend également du prochain sondage, de la disponibilité de la session et de la limite horaire. Un envoi interrompu reste en attente de vérification. Vérifier la dernière notification dans DSH avant de rétablir les envois.
 
@@ -63,6 +64,14 @@ Définir `timeZone` sur un fuseau tel que `Europe/Paris` pour les heures actives
   "excludeActors": ["robot-ci"]
 }
 ```
+
+### Lire les notifications sans réveiller la session
+
+Dans **Déclencheurs**, choisissez **Activité du dépôt**, puis **Afficher dans le panneau**. Réglez le délai et les horaires, simulez la règle et enregistrez le suivi. La réaction apparaît dans le résumé. Un incident survenu dans ce mode ne peut pas réveiller la session au retour au vert après un changement de mode.
+
+Dans **Vue d’ensemble**, la liste **Notifications à lire** regroupe les alertes par dépôt et par session. Ouvrez le groupe pour consulter les changements. Utilisez **Marquer comme lue** pour une alerte ou la commande de groupe pour les lignes affichées. Les autres alertes restent disponibles, y compris celles arrivées depuis l’ouverture de la liste. Une lecture ne pose pas d’étiquette et n’envoie pas de commentaire. Le journal des décisions reste consultable après la lecture.
+
+La liste affiche les douze alertes les plus anciennes de chaque suivi. Elle est enregistrée dans le profil propriétaire et reste disponible après rechargement. À 2 000 alertes non lues, les suivantes attendent dans la file de livraison. Libérez de la place pour reprendre au prochain relevé. Une suppression du suivi retire aussi sa liste. Les [champs du panneau](contrat-json.fr.md#marquer-des-notifications-comme-lues) décrivent la lecture par API.
 
 ### Modifier une surveillance existante
 

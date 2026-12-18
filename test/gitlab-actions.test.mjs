@@ -144,7 +144,7 @@ test('Refus avant tout accès pour une mauvaise session, une autre instance ou d
     [{ ...detail, number: '1?x=y' }], [{ ...detail, action: 'DELETE' }], [{ ...detail, host }],
     [{ ...comment, confirm: false }], [{ ...label, confirm: 'true' }], [{ ...comment, body: 'Merci\n /close' }],
     [{ ...comment, body: secret }], [{ ...label, label: 'deux,autres' }], [{ ...label, label: 'type::urgent' }],
-    [{ ...comment, projectId: 2 }], [comment, { observe: true }], [comment, { enabled: 'false' }],
+    [{ ...comment, projectId: 2 }], [comment, { observe: true }], [comment, { repositoryRule: { delivery: 'inbox' } }], [comment, { enabled: 'false' }],
     [comment, {}, { tokenFor: () => '' }], [comment, { createdAt: undefined }], [comment, { repositoryJournal: {} }],
     [{ action: 'jobs', pipelineId: -1 }], [{ action: 'pipelines', page: 1.1 }], [detail, { kind: 'pr', id: 'pr:gitlab:' + host + '/' + repo + '#s' }],
   ]) {
