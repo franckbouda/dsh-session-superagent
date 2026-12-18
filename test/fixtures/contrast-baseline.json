@@ -1,13 +1,12 @@
 {
-  "_comment": "Le nombre de défauts de contraste ne doit pas augmenter. Les exemptions ont réduit le décompte de 34 à 16 groupes en thème clair et de 32 à 13 en thème sombre. Les écarts restants concernent les bordures fines des commandes DSH, dont le contraste varie de 1,19 à 1,92.",
+  "_comment": "Aucun groupe de texte ou de commandes sous le seuil dans les deux thèmes, y compris la zone de brouillon.",
   "light": {
-    "groups": 16,
-    "nodes": 242
+    "groups": 0,
+    "nodes": 0
   },
   "dark": {
-    "groups": 13,
-    "nodes": 183
+    "groups": 0,
+    "nodes": 0
   },
-  "inheritedSelectors": ["textarea.dt-textarea"],
-  "_inheritedComment": "La zone de brouillon reprend la bordure du composant DSH dt-textarea. Seul ce sélecteur peut compenser un groupe supplémentaire par thème. Tout autre nouveau défaut reste bloquant."
+  "inheritedSelectors": []
 }

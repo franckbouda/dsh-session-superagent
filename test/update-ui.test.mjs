@@ -354,6 +354,20 @@ test('Les variants officiels de Btn : primary/ghost/outline/toolbar tous délég
   assert.equal(link.props.children[0].props.className, 'dt-btn-icon')
 })
 
+test('Seul le bouton DSH à contour reçoit le réglage de couleur du plugin, sans remplacer la classe native', () => {
+  const client = loadClient({ primitives: HOST, captureBtn: true })
+  for (const variant of ['primary', 'ghost', 'outline', 'toolbar', 'link']) {
+    const { props } = client.Btn({ variant, className: 'commande', children: 'Contrôler' })
+    assert.equal(props['data-sa-outline'], variant === 'outline' ? '' : undefined)
+    if (variant !== 'link') assert.equal(props.className, 'commande')
+    assert.equal(props.style, undefined)
+  }
+  const fallback = loadClient({ primitives: {}, captureBtn: true })
+  const { props } = fallback.Btn({ variant: 'outline', children: 'Contrôler' })
+  assert.equal(props['data-sa-outline'], undefined)
+  assert.ok(props.className.split(' ').includes('dt-btn-outline'))
+})
+
 test('Btn tous variants : sur un ancien hôte sans Button ou sans primitives entiers, repli complet sur l’ancien DOM et les props', () => {
   for (const primitives of [undefined, {}]) {
     const client = loadClient({ primitives, captureBtn: true })

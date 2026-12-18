@@ -6,6 +6,16 @@ Le panneau SuperAgent réutilise la feuille de style officielle intégrée à `c
 
 Ouvrez d’abord `$DSH_HOME/DSH-UI-official.md` et les ressources `$DSH_HOME/dsh-ui-official/`. Cherchez le composant officiel, puis vérifiez les adaptateurs existants. Pour chaque adaptation, consignez la source, la version ou l’empreinte, la raison et la vérification restante.
 
+### Contours des commandes, DSH 0.3.0-rc.4
+
+La 1.0.49 conserve les primitives de DSH et les dimensions de chaque commande. Sur le banc des deux thèmes, la couleur des bordures de repli donnait un rapport de 1,19 à 1,92 avec le fond. Le seuil est de 3. La couche d’adaptation utilise `--dsw-alias-label-tertiary` dans le panneau, les fenêtres et la barre d’état. Les commandes désactivées gardent leurs propres styles. Le bouton natif sans bordure reste sans bordure.
+
+| Source dans `dsh-client-ui-primitives/src/client` | Adaptation et vérification |
+|---|---|
+| `Button.module.css` · SHA-256 `90183bb1a427e52cecbf08981e51177f12b3a97d61bb5f50446be49c1975ed3d` | La variante `outline` dessine un trait intérieur. Le bouton du plugin porte `data-sa-outline` afin de renseigner la couleur officielle `--dsh-button-outline-color`. Mesurer le trait intérieur et vérifier le survol et la navigation au clavier. |
+| `Input.module.css` · SHA-256 `9e720c81ec2956e847d663656a78c882b72987bd001140e5656117bcd14a5727` | La bordure entoure le champ complet. Au clavier, un contour extérieur matérialise le focus. Vérifier la lisibilité simultanée de la bordure d’erreur et de ce contour. |
+| `PORTED_CSS` et `DOCK_CSS` dans `client.js` · 1.0.49 | Les commandes locales et le repli sans primitives utilisent le même alias. Le contrôle automatique des deux thèmes exige zéro groupe hors seuil, sans dérogation pour le brouillon. Refaire la mesure sur les composants natifs de chaque nouvelle version de DSH. |
+
 ### Formulaire de surveillance, DSH 0.3.0-rc.3
 
 Dans les bannières d’erreur et le pied du formulaire, les alias DSH `label-primary` et `state-error-primary` servent respectivement au texte et au liseré. Dans le thème clair, le rouge appliqué au texte descendait sous le rapport de contraste de 4,5 pour 1. Le formulaire porte un nom accessible. Après une modification concurrente, seule la barre d’enregistrement annonce le conflit, à côté de la commande de reprise.

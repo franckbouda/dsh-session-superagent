@@ -546,7 +546,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.48'
+    const CLIENT_VERSION = '1.0.49'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -962,8 +962,19 @@ window.__ModuleLoader__.load({
     /** Accroche les styles portés au document ; une seule fois. */
     /** Réserver le style calculé à la position du panneau flottant. */
     const DOCK_CSS = `
-/* Le sélecteur conserve un contraste minimal de 3:1 avec les couleurs de DSH. */
-.dt-page .dt-select { border-color: var(--dsw-alias-label-tertiary); }
+/* Le bouton natif dessine le trait à l’intérieur de sa bordure transparente. */
+button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
+  --dsh-button-outline-color: var(--dsw-alias-label-tertiary);
+}
+/* Conserver la géométrie des commandes, y compris dans les fenêtres et la barre d’état. */
+:is(.dt-page, .dt-modal-root, .sa-dock-panel)
+:is(.dt-select, .dt-textarea, .dt-time, .dt-btn-outline, .dt-btn-ghost, .dt-input:not(:focus-within)):where(:not(:disabled, [aria-disabled="true"], :has(input:disabled))) {
+  border-color: var(--dsw-alias-label-tertiary);
+}
+.dt-page .dt-input:has(input:focus-visible) {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
 /* Le rouge de DSH seul passe sous 4,5:1 sur fond clair. */
 .dt-page .dt-error, .dt-page .dt-banner.dt-danger {
   color: var(--dsw-alias-label-primary);
@@ -1173,7 +1184,9 @@ window.__ModuleLoader__.load({
       if (hostButton && HOST_BUTTON_VARIANTS.has(variant)) {
         // Ne pas écraser les styles fournis par le composant hôte.
         // Dans React, key identifie le composant et ne fait pas partie de ses propriétés.
-        return h(hostButton, { type: 'button', ...rest, variant, size, icon, className }, displayExternal(children))
+        return h(hostButton, { type: 'button', ...rest, variant, size, icon, className,
+          ...(variant === 'outline' ? { 'data-sa-outline': '' } : {}),
+        }, displayExternal(children))
       }
       // Ne pas écraser les styles fournis par le composant hôte.
       return h('button', { type: 'button', ...rest, className: cx('dt-btn', 'dt-btn-' + variant, 'dt-btn-' + size, className) },

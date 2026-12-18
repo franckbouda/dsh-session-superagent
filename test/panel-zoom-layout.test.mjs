@@ -44,3 +44,23 @@ test('À 200 % dans une fenêtre de 314 à 480 px, les titres et commandes du pa
   assert.match(rule('.dt-ticket-actions'), /white-space:\s*normal/)
   assert.doesNotMatch(narrow, /overflow(?:-x)?:\s*(?:hidden|clip)/, 'Les débordements ne doivent pas être masqués')
 })
+
+test('Les champs du plugin ont un contour au repos et gardent un indicateur de focus distinct en cas d’erreur', () => {
+  const css = injectedStyles()
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const native = rules.find(([, selector]) => selector.includes('button[data-sa-outline]'))
+  assert.ok(native)
+  assert.match(native[2], /--dsh-button-outline-color:\s*var\(--dsw-alias-label-tertiary\)/)
+  assert.doesNotMatch(native[2], /(?:box-shadow|border|padding):/)
+  for (const selector of ['.dt-input', '.dt-textarea', '.dt-time', '.dt-btn-outline', '.dt-btn-ghost']) {
+    const rule = rules.find(([, list, style]) => list.includes(selector) &&
+      style.includes('border-color: var(--dsw-alias-label-tertiary)'))
+    assert.ok(rule, selector)
+    assert.match(rule[1], /\.dt-page/)
+    assert.match(rule[1], /:disabled/)
+  }
+  const focus = rules.find(([, list]) => list.includes('.dt-input:has(input:focus-visible)'))
+  assert.ok(focus)
+  assert.match(focus[2], /outline: 2px solid var\(--dsw-alias-brand-primary\)/)
+  assert.match(css, /\.dt-input:has\(input\[aria-invalid="true"\]\)[^{}]*\{[^}]*border-color: var\(--dsw-alias-state-error-primary\)/)
+})

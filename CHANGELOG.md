@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.49] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Les contours des champs, des horaires, des zones de texte et des boutons secondaires sont plus visibles dans les deux thèmes. Au clavier, le champ actif reçoit un contour extérieur distinct de la bordure d’erreur.
+- Le contrôle du contraste exige désormais que chaque groupe de commandes respecte le seuil, y compris la zone de brouillon.
+
 ## [1.0.48] - 2026-12-18
 
 Version en préparation, non publiée.
