@@ -176,3 +176,113 @@ test('GitLab rapproche la même édition de ticket par Note Hook et sondage dans
     assert.deepEqual(journal.pending.map(e => [e.action, e.url]), [['edited', note.url]])
   }
 })
+
+// Chaque transport peut arriver le premier, y compris avant un redémarrage.
+function bothOrders(hook, rest, { quietBefore, ...filters } = {}) {
+  const rule = repositoryRule({ families: ['comments'], delivery: 'inbox', ...filters })
+  return [[hook, rest], [rest, hook]].map(pair => {
+    let journal = { quietBefore }
+    for (const event of pair) {
+      journal = repositoryBatch(JSON.parse(JSON.stringify(journal)), { events: [event], coverage: {} }, rule, now)
+    }
+    return journal
+  })
+}
+
+test('GitHub date la suppression après la reprise même si le commentaire a été édité la veille', async () => {
+  const h = relay(github)
+  const quietBefore = '2026-03-01T09:50:00.000Z'
+  const previous = '2026-02-28T08:30:00.000Z'
+  const row = { id: 47, body: 'Réponse', updated_at: previous, issue_url: 'https://api.github.com/repos/demo/app/issues/17' }
+  const poll = (state, at, visible) => collectRepositoryEvents({
+    ...github, state, families: ['comments'], now: Date.parse(at),
+    request: async path => ({ status: 200, data: path === 'repos/demo/app' ? repository :
+      visible && path.startsWith('repos/demo/app/issues/comments?') ? [row] : [] }),
+  })
+  const present = await poll({}, '2026-03-01T09:55:00.000Z', true)
+  assert.deepEqual(present.events, [])
+  const send = (action, extra = {}) => h.send('issue_comment', {
+    action, issue: { number: 17 }, sender: { login: 'alice' }, comment: { ...row, ...extra },
+  })
+  assert.equal(send('deleted'), 202)
+  const [hook] = h.read()
+  assert.equal(hook.at, now)
+  assert.equal(hook.commentAt, previous)
+  const missing = await poll(present.state, '2026-03-01T10:01:00.000Z', false)
+  assert.deepEqual(missing.events, [])
+  const [absent] = (await poll(missing.state, '2026-03-01T10:02:00.000Z', false)).events
+  assert.equal(absent.action, 'unavailable')
+  // Un ancien relais a déjà copié updated_at dans le champ at de la suppression.
+  for (const event of [hook, { ...hook, at: previous }]) {
+    for (const journal of bothOrders(event, absent, { quietBefore, actions: ['deleted'] })) {
+      assert.deepEqual(journal.pending.map(e => [e.action, e.at]), [['deleted', now]])
+      assert.equal(journal.duplicates, 1)
+    }
+    for (const journal of bothOrders(event, absent, { quietBefore })) assert.equal(journal.pending.length, 1)
+    for (const journal of bothOrders(event, absent, { quietBefore, excludeActors: ['alice'] })) {
+      assert.deepEqual(journal.pending, [])
+    }
+  }
+  // Une suppression reçue avant la reprise, une suppression datée explicitement
+  // et une édition ancienne restent silencieuses même si on les récupère après.
+  assert.equal(send('deleted', { deleted_at: previous }), 202)
+  assert.equal(send('edited'), 202)
+  const [, dated, edited] = h.read()
+  assert.equal(dated.at, previous)
+  assert.equal(edited.at, previous)
+  for (const event of [{ ...hook, receivedAt: previous }, dated, edited]) {
+    assert.deepEqual(batch([event], { quietBefore }).pending, [])
+  }
+})
+
+test('GitLab rapproche une édition de note déjà résolue malgré un relais sans état du fil', async () => {
+  const h = relay(gitlab)
+  const merge_request = { id: 500, iid: 18, web_url: project.web_url + '/-/merge_requests/18' }
+  const url = merge_request.web_url + '#note_56'
+  const earlier = '2026-03-01T09:00:00.000Z'
+  const poll = (state, body, updated_at, resolved) => collectRepositoryEvents({
+    ...gitlab, state, families: ['comments'], now: Date.parse(now),
+    request: async path => {
+      const route = path.split('?')[0]
+      const base = 'projects/demo%2Fapp'
+      const data = route === base ? project : route === base + '/merge_requests' ? [{ ...merge_request, updated_at }]
+        : route === base + '/merge_requests/18/notes' ? [{ id: note.id, body, updated_at, resolvable: true, resolved }] : []
+      return { status: 200, data }
+    },
+  })
+  const send = (extra = {}) => {
+    const object_attributes = { ...note, noteable_type: 'MergeRequest', url, ...extra }
+    assert.equal(h.send('note', { merge_request, object_attributes, user: { username: 'alice' } }), 202)
+    return h.read().at(-1)
+  }
+  const before = await poll({}, 'Avant', earlier, true)
+  assert.deepEqual(before.events, [])
+  const [edit] = (await poll(before.state, note.note, now, true)).events
+  assert.equal(edit.action, 'edited')
+  const unknown = send()
+  assert.doesNotMatch(readFileSync(h.file, 'utf8'), /réponse modifiée/)
+  assert.ok(!JSON.stringify(edit).includes(note.note))
+  for (const hook of [unknown, send({ resolved: true })]) {
+    for (const journal of bothOrders(hook, edit)) {
+      assert.deepEqual(journal.pending.map(row => [row.action, row.url]), [['edited', url]])
+      assert.equal(journal.duplicates, 1)
+      assert.deepEqual(journal.commentPairs, [])
+    }
+    for (const journal of bothOrders(hook, edit, { actors: ['alice'] })) {
+      assert.deepEqual(journal.pending.map(row => row.actor), ['alice'])
+    }
+    for (const journal of bothOrders(hook, edit, { excludeActors: ['alice'] })) assert.deepEqual(journal.pending, [])
+  }
+  // Aucun rapprochement sur le seul numéro de note. Deux états explicites
+  // contraires, une autre date ou un autre texte désignent des versions distinctes.
+  for (const hook of [send({ resolved: false }), send({ note: 'Autre texte' }), send({ updated_at: earlier })]) {
+    for (const journal of bothOrders(hook, edit)) assert.equal(journal.pending.length, 2)
+  }
+  const open = await poll({}, 'Avant', earlier, false)
+  const [resolved] = (await poll(open.state, note.note, now, true)).events
+  assert.equal(resolved.action, 'resolved')
+  // L’autrice de l’édition ne devient pas la personne qui a résolu le fil.
+  for (const journal of bothOrders(unknown, resolved, { actions: ['resolved'], actors: ['alice'] })) {
+    assert.deepEqual(journal.pending, [])
+  }
+})

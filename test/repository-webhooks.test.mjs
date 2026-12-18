@@ -772,6 +772,64 @@ test('Un job GitLab sans bloc project doit prouver l’identité, le chemin et l
   assert.equal(event.at, '2026-03-01T09:01:00.000Z')
 })
 
+for (const target of [github, gitlab]) {
+  test(target.provider + ' rapproche les publications et les éditions dans les deux ordres, sans confondre un retour au texte précédent', async () => {
+    const { relay, client, config } = setup(target)
+    const gl = target === gitlab
+    const at = new Date(now).toISOString()
+    const base = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+    const project = gl ? gitlabProject : githubPayload().repository
+    const rule = repositoryRule({ families: ['releases'], types: ['release'], delivery: 'inbox' })
+    let state
+    const rest = []
+    for (const [i, note] of ['Première version', 'Ancienne note', 'Nouvelle note', 'Ancienne note'].entries()) {
+      const row = { tag_name: 'v1', name: 'Version 1', created_at: at, ...(gl
+        ? { description: note, released_at: at } : { body: note, id: 45, published_at: at, draft: false }) }
+      const post = delivery => gl
+        ? sendGitlab(relay, { object_kind: 'release', project, ...row, tag: row.tag_name, id: 45,
+            action: i === 0 ? 'create' : 'update' }, delivery)
+        : send(relay, { repository: project, release: row, action: i === 0 ? 'created' : 'edited' },
+            delivery, { 'x-github-event': 'release' })
+      assert.equal(post('version-' + i).status, 202)
+      assert.equal(post('copie-' + i).status, 200)
+      const result = await collectRepositoryEvents({
+        ...target, families: rule.families, comparisonRule: rule, includeInitial: true, state, now,
+        request: async path => ({ status: 200, data: path === base ? project : [row] }),
+      })
+      state = result.state
+      assert.equal(result.events.length, 1)
+      rest.push(result.events[0])
+    }
+    const hooks = await collectRepositoryHooks(client)
+    assert.equal(hooks.events.length, 4)
+    assert.equal(readFileSync(config.file, 'utf8').includes('Ancienne note'), false)
+    assert.deepEqual(hooks.events.map(e => e.correlationKey), rest.map(e => e.correlationKey))
+    for (const [actions, expected] of [[['published'], 1], [['created'], 1], [['edited'], 3], [['updated'], 3], [[], 4]]) {
+      const filter = repositoryRule({ ...rule, actions })
+      for (const [first, second] of [[hooks.events, rest], [rest, hooks.events]]) {
+        const batch = (journal, events) => repositoryBatch(journal, { events, coverage: {} }, filter, at, at)
+        const journal = batch(JSON.parse(JSON.stringify(batch({}, first))), second)
+        assert.equal(journal.pending.length, expected)
+        assert.equal(journal.duplicates, 4)
+        assert.equal(journal.decisions.length, 4)
+      }
+    }
+  })
+}
+
+test('GitHub ne confond pas la création d’un brouillon avec une publication', async () => {
+  const { relay, client } = setup()
+  const release = { id: 45, tag_name: 'v1', draft: true }
+  assert.equal(send(relay, { repository: githubPayload().repository, release, action: 'created' },
+    'brouillon', { 'x-github-event': 'release' }).status, 202)
+  const hooks = await collectRepositoryHooks(client)
+  const rule = repositoryRule({ families: ['releases'], actions: ['published'], delivery: 'notify' })
+  const at = new Date(now).toISOString()
+  const journal = repositoryBatch({}, { ...hooks, coverage: {} }, rule, at, at)
+  assert.deepEqual(journal.decisions.map(e => e.action), ['created'])
+  assert.deepEqual(journal.pending, [])
+})
+
 test('Les paquets et les fils de revue passent, les alertes privées restent hors du relais commun', async () => {
   const { relay, client } = setup()
   const sendKind = (kind, body) => send(relay, { repository: githubPayload().repository, ...body }, kind, { 'x-github-event': kind })

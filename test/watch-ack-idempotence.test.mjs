@@ -194,11 +194,59 @@ test('Une livraison et un acquittement de même position ne provoquent pas une s
   assert.deepEqual(h.writes, ['PUT'])
 })
 
+function removeLegacyCursor() {
+  const file = join(process.env.DSH_SUPERAGENT_STATE, 'watchers.json')
+  const state = JSON.parse(readFileSync(file, 'utf8'))
+  const sent = state.outbox.find(m => m.channel.type === 'ack' && m.status === 'sent')
+  assert.ok(sent.receipt.cursor)
+  delete sent.receipt
+  writeFileSync(file, JSON.stringify(state))
+  assert.equal(readState().outbox.find(m => m.id === sent.id).receipt, undefined)
+}
+
+test('Un ancien reçu sans position ni clôture ne doit pas absorber la réponse reçue après l’envoi', async t => {
+  const h = fixture(t)
+  h.markDelivery()
+  const entry = { ...h.get(), executionMode: 'worker' }
+  const { ticket } = await mod.__test.recordRuntimeDelivery(entry, { number: 7, key, title: 'Ticket' }, h.ctx)
+  let attempts = 0
+  h.ctx.sessionController = {
+    async resolveAgent() {
+      return { agent: { cancel() { if (++attempts === 1) throw new Error('Annulation impossible') } } }
+    },
+  }
+  assert.equal((await h.ack({}, false)).failed.phase, 'local')
+  assert.equal(readState().tickets[ticket.id].status, 'assigned')
+  removeLegacyCursor()
+  const before = h.get().obs[key]
+  h.addNote('collègue', 'Une question après envoi')
+  assert.equal(h.decide().fresh.length, 1)
+  for (let i = 0; i < 2; i++) {
+    const { failed } = await h.ack({}, false)
+    assert.equal(failed.phase, 'local')
+    assert.equal(failed.retryable, false)
+    assert.match(failed.text, /version traitée/)
+    assert.equal(readState().tickets[ticket.id].status, 'assigned')
+    assert.deepEqual(h.get().obs[key], before)
+    assert.equal(h.decide().fresh.length, 1)
+    assert.deepEqual(h.writes, ['PUT', 'POST'])
+    assert.equal(attempts, 1)
+  }
+
+  // La véritable livraison de la réponse autorise une nouvelle commande.
+  h.markDelivery()
+  await h.ack()
+  assert.equal(readState().tickets[ticket.id].status, 'ended')
+  assert.deepEqual(h.writes, ['PUT', 'POST', 'PUT', 'POST'])
+  assert.equal(h.get().obs[key].handled.cursor, h.current())
+})
+
 for (const delivered of [false, true]) {
   test('Un reçu antérieur à la mise à niveau reste utilisable · livraison initiale ' + delivered, async t => {
     const h = fixture(t)
     if (delivered) h.markDelivery()
     await h.ack()
+    removeLegacyCursor()
     const old = h.get()
     delete old.obs[key].handled.ackSource
     assert.ok(!writeState({}, { ackWatcher: { id, settle: () => old } }).writeError)

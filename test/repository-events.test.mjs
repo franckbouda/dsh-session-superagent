@@ -872,6 +872,88 @@ test('GitHub · les filtres de publication utilisent le brouillon, le compte et 
   assert.equal(repositoryBatch({}, publication, repositoryRule({ drafts: false, delivery: 'notify' }), event.at).pending.length, 1)
 })
 
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const rule = repositoryRule({ families: ['releases'], types: ['release'], delivery: 'notify' })
+  const version = (id, note = 'Texte initial') => ({
+    name: 'Version ' + id, tag_name: 'v' + id, created_at: instant(id),
+    ...(gl ? { description: note, released_at: instant(id) } : { id, body: note, published_at: instant(id) }),
+  })
+
+  test(provider + ' distingue les éditions successives des notes de version sans date de modification', async () => {
+    const h = harness(provider, rule.families)
+    const notes = ['', 'Texte initial', 'Texte confidentiel', 'Texte initial', 'Texte initial']
+    let journal = {}
+    for (const [i, note] of notes.entries()) {
+      h.replies.set('/releases', note ? [version(1, note)] : [])
+      const result = await h.poll({ comparisonRule: rule, now: Date.parse(instant(i + 1)) })
+      journal = repositoryBatch(JSON.parse(JSON.stringify(journal)), result, rule, instant(i + 1))
+      assert.equal(JSON.stringify(journal).includes('Texte confidentiel'), false)
+    }
+    assert.deepEqual(journal.pending.map(e => e.action), ['published', 'updated', 'updated'])
+    assert.equal(new Set(journal.pending.map(e => e.id)).size, 3)
+    assert.equal(journal.duplicates, 0)
+  })
+
+  test(provider + ' borne une édition de notes non datée par les deux relevés qui la distinguent', async () => {
+    const h = harness(provider, rule.families)
+    const poll = n => h.poll({ comparisonRule: rule, now: Date.parse(instant(n)) })
+    h.replies.set('/releases', [version(1)])
+    await poll(2)
+    h.replies.set('/releases', [version(1, 'Pendant la pause')])
+    const reprise = await poll(4)
+    let journal = repositoryBatch({ quietBefore: instant(3) }, reprise, rule, instant(4))
+    assert.deepEqual(journal.pending, [])
+    assert.deepEqual(journal.decisions.map(e => e.delivery), ['observe'])
+    h.replies.set('/releases', [version(1, 'Après la reprise')])
+    const suite = await poll(5)
+    journal = repositoryBatch(journal, suite, rule, instant(5))
+    assert.deepEqual(journal.pending.map(e => [e.action, e.at]), [['updated', instant(5)]])
+  })
+
+  for (const initial of [true, false]) {
+    test(provider + ' relit les versions récentes malgré une deuxième page en panne ' +
+      (initial ? 'pendant le premier inventaire' : 'après le premier inventaire'), async () => {
+      const h = harness(provider, rule.families)
+      const rows = Array.from({ length: 101 }, (_, i) => version(101 - i))
+      const list = listing(rows, gl)
+      const poll = n => h.poll({ comparisonRule: rule, now: Date.parse(instant(n)), maxRequests: 3 })
+      h.replies.set('/releases', list)
+      if (!initial) assert.deepEqual((await poll(110)).events, [])
+      h.replies.set('/releases', p => p === 2 ? { status: 503 } : list(p))
+      assert.deepEqual((await poll(111)).events, [])
+      const fresh = version(112)
+      if (!gl) fresh.created_at = instant(1) // Brouillon préparé avant la veille.
+      rows.unshift(fresh)
+      const observed = await poll(113)
+      assert.deepEqual(observed.events.map(e => [e.action, e.tag, e.at]), [['published', 'v112', instant(112)]])
+      assert.equal(observed.state.streams.release.page, 2)
+      assert.deepEqual((await poll(114)).events, [])
+      h.replies.set('/releases', list)
+      assert.deepEqual((await poll(115)).events, [])
+      const complete = await poll(116)
+      assert.deepEqual(complete.events, [])
+      assert.equal(complete.state.streams.release.ready, true)
+      assert.equal(complete.state.streams.release.size, rows.length)
+    })
+  }
+}
+
+test('GitHub conserve la référence des versions déjà publiées avant la migration', async () => {
+  const h = harness('github', ['releases'])
+  const row = { name: 'Version 2', tag_name: 'v2', created_at: instant(1), published_at: instant(2), id: 2, body: 'Texte initial' }
+  h.replies.set('/releases', [row])
+  const state = { schemaVersion: 1, repo: 'demo/app', provider: 'github', host: 'github.com', projectId: '12',
+    streams: { release: { page: 1, ready: true, size: 1, seen: {
+      // Ligne persistée en 1.0.50, avant la prise en compte de published_at.
+      '8841a68883677fda9332e9867c670fcb': { revision: 'cfa8528e5fa7a0115457aa7ccb0a4667',
+        change: 1, ordinal: instant(1) + '|00000000000000000002', at: instant(1), status: '' },
+    } } } }
+  assert.deepEqual((await h.poll({ state, now: Date.parse(instant(3)) })).events, [])
+  row.body = 'Nouveau texte'
+  assert.deepEqual((await h.poll({ now: Date.parse(instant(4)) })).events.map(e => e.action), ['updated'])
+})
+
 test('Les mentions restent distinctes des adresses électroniques et de la ponctuation', async () => {
   for (const provider of ['github', 'gitlab']) {
     const gl = provider === 'gitlab'

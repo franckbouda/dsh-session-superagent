@@ -338,6 +338,12 @@ Le premier sondage prend l’historique visible comme référence silencieuse. L
 
 Après la mise à jour, rechargez le plugin et, si vous l’utilisez, le relais. Les [contrats de collecte et de reprise du wiki](architecture.fr.md#pages-du-wiki) précisent les contrôles de cible et de confidentialité.
 
+### Publications et notes de version
+
+Choisissez « Versions et déploiements » et le type `release`. Pour une version publique, les actions `created` et `published` sont équivalentes dans les filtres. Un brouillon créé ne correspond pas au filtre `published`. Les éditions acceptent `edited` et `updated`. Le rapprochement des événements de l’API et du relais compare notamment une empreinte des notes. Le journal de suivi ne conserve pas le texte de ces notes. Une correction suivie d’un retour à la version initiale est détectable si la correction intermédiaire a été observée.
+
+Si une page suivante reste inaccessible, le suivi relit aussi les publications en tête de liste. La date de publication d’une version peut être postérieure à la création de son brouillon. Une édition sans date de modification se situe entre deux relevés lorsqu’ils sont disponibles. En reprise discrète, un intervalle qui chevauche la reprise reste incertain. Le sondage ne permet pas de reconstituer les éditions intermédiaires absentes des relevés.
+
 ### Paquets du dépôt
 
 Choisissez « Versions et déploiements » et filtrez le type de ressource sur `package` pour surveiller uniquement les paquets. Le journal indique le nom et la version, ou le numéro de la ressource si la forge ne fournit pas de version. Les filtres d’auteur ou de robot peuvent exclure une publication sans auteur vérifiable. Les noms et les numéros viennent de la forge.
@@ -405,9 +411,15 @@ Un échec de lecture annule la première absence constatée sur la liste concern
 
 Une indisponibilité ne permet pas d’identifier la personne à l’origine du changement. Les exclusions d’auteurs ou de robots empêchent alors une notification. Une suppression confirmée peut apporter la précision manquante. À règle inchangée, un commentaire déjà signalé comme inaccessible ne produit pas une deuxième notification pour la même disparition.
 
+Pour une suppression de commentaire GitHub, le suivi utilise la date de suppression fournie ou, à défaut, la date de réception par le relais. Une ancienne date d’édition ne doit pas masquer une suppression reçue après une reprise discrète. Une livraison retardée peut donc être signalée après la reprise si la date de suppression est inconnue.
+
 ### Commentaires modifiés plusieurs fois
 
 Chaque version reçue par le relais peut correspondre à une seule lecture dans l’API. Le rapprochement compare l’instance, le projet, le canal, l’identifiant du commentaire, l’empreinte du contenu et la date native si elle est fournie. Une édition qui rétablit le texte antérieur reste visible si la version intermédiaire a été observée. La date de réception locale ne remplace pas une date native manquante pour cette comparaison.
+
+Une édition de note GitLab peut arriver sans préciser si le fil est résolu. Si l’API montre la même édition sur un fil déjà résolu, elle complète l’information sans provoquer de seconde alerte. Deux états explicites opposés restent distincts. La correction ne déduit aucune résolution de l’identité de la personne qui a modifié la note.
+
+À partir de la 1.0.51, rechargez DSH et le relais pour rapprocher les éditions et les publications. Un ancien relais ne distinguait pas une information de résolution absente d’un état ouvert. Les anciens journaux ne permettent pas toujours de rétablir cette distinction.
 
 Le journal conserve jusqu’à 2 000 rapprochements en attente et les dernières empreintes de 2 000 commentaires par veille. Une édition non observée, des notifications identiques sans révision distincte ou la sortie de cette fenêtre peuvent rendre le rapprochement incertain.
 

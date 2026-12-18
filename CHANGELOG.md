@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.51] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si un ancien acquittement a été envoyé sans position enregistrée et que sa clôture reste incertaine, le ticket et les nouvelles réponses restent en attente. L’agent poursuit son travail.
+- Une suppression de commentaire GitHub après une reprise discrète reste visible même si le texte a été modifié bien avant. L’édition d’une note GitLab déjà résolue n’entraîne plus deux alertes lorsque le relais ignore son état.
+- Les modifications successives des notes de version sont suivies même sans date d’édition. Les filtres de publication fonctionnent dans les deux ordres d’arrivée de l’API et du relais. Une panne de la deuxième page n’empêche plus la lecture des dernières versions.
+- Rechargez le serveur DSH et, si vous l’utilisez, le relais pour bénéficier du nouveau rapprochement des événements.
+
 ## [1.0.50] - 2026-12-18
 
 Version en préparation, non publiée.
