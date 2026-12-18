@@ -939,6 +939,93 @@ for (const provider of ['github', 'gitlab']) {
   }
 }
 
+test('GitLab suit la programmation et la vraie parution, sans alerte anticipée', async () => {
+  const h = harness('gitlab', ['releases'])
+  const row = { tag_name: 'v1', name: 'Version', created_at: instant(2), released_at: instant(50) }
+  const rule = repositoryRule({ families: ['releases'], types: ['release'], actions: ['published'], delivery: 'inbox' })
+  let journal = {}
+  const poll = async n => {
+    const result = await h.poll({ comparisonRule: rule, now: Date.parse(instant(n)) })
+    journal = repositoryBatch(JSON.parse(JSON.stringify(journal)), result, rule, instant(n))
+    return result.events.map(e => [e.action, e.status, e.at])
+  }
+  await poll(1)
+  h.replies.set('/releases', [row])
+  assert.deepEqual(await poll(3), [['created', 'upcoming', instant(2)]])
+  row.released_at = instant(7)
+  assert.deepEqual(await poll(4), [['updated', 'upcoming', instant(4)]])
+  row.description = 'Nouvelles notes'
+  assert.deepEqual(await poll(5), [['updated', 'upcoming', instant(5)]])
+  assert.deepEqual(await poll(6), [])
+  assert.deepEqual(journal.pending, [])
+  assert.deepEqual(await poll(7), [['published', '', instant(7)]])
+  assert.deepEqual(await poll(8), [])
+  assert.deepEqual(journal.pending.map(e => e.action), ['published'])
+})
+
+test('GitLab prévient à la date de parution même si la dernière édition précède la reprise', async () => {
+  const h = harness('gitlab', ['releases'])
+  const row = { tag_name: 'v1', name: 'Version', created_at: instant(1), updated_at: instant(2), released_at: instant(50) }
+  const rule = repositoryRule({ families: ['releases'], types: ['release'], actions: ['published'], delivery: 'inbox' })
+  const poll = n => h.poll({ comparisonRule: rule, now: Date.parse(instant(n)) })
+  h.replies.set('/releases', [row])
+  assert.deepEqual((await poll(3)).events, [])
+  row.released_at = instant(9)
+  const moved = await poll(4)
+  assert.deepEqual(moved.events.map(e => e.action), ['updated'])
+  const due = await poll(9)
+  assert.deepEqual(due.events.map(e => [e.action, e.at]), [['published', instant(9)]])
+  const journal = repositoryBatch({ quietBefore: instant(7), state: moved.state }, due, rule, instant(9))
+  assert.equal(journal.pending.length, 1)
+  assert.deepEqual((await poll(10)).events, [])
+})
+
+test('GitLab tient compte de l’indication explicite même lorsque la date ne suffit pas', async () => {
+  const h = harness('gitlab', ['releases'])
+  const row = { tag_name: 'v1', created_at: instant(1), released_at: instant(2), upcoming_release: true }
+  h.replies.set('/releases', [row])
+  const poll = n => h.poll({ now: Date.parse(instant(n)), comparisonRule: { types: ['release'] } })
+  assert.deepEqual((await poll(3)).events, [])
+  assert.deepEqual((await poll(4)).events, [])
+  delete row.upcoming_release
+  assert.deepEqual((await poll(5)).events.map(e => e.action), ['published'])
+  assert.deepEqual((await poll(6)).events, [])
+})
+
+test('GitLab accepte une date de sortie avancée sans rétablir une ancienne révision datée', async () => {
+  const h = harness('gitlab', ['releases'])
+  const poll = async (now, update, publication) => {
+    h.replies.set('/releases', [{ tag_name: 'v1', created_at: instant(1), updated_at: instant(update), released_at: instant(publication) }])
+    const result = await h.poll({ now: Date.parse(instant(now)), comparisonRule: { types: ['release'] } })
+    return result.events.map(e => e.action)
+  }
+  assert.deepEqual(await poll(2, 2, 50), [])
+  assert.deepEqual(await poll(4, 4, 4), ['published'])
+  assert.deepEqual(await poll(5, 3, 50), [])
+  assert.deepEqual(await poll(6, 4, 4), [])
+})
+
+test('GitLab adopte en silence une version déjà programmée dans un ancien inventaire', async () => {
+  const h = harness('gitlab', ['releases'])
+  h.replies.set('/releases', [{ tag_name: 'v2', created_at: instant(1), released_at: instant(7) }])
+  const poll = n => h.poll({ now: Date.parse(instant(n)), comparisonRule: { types: ['release'] } })
+  const { state } = await poll(2)
+  Object.values(state.streams.release.seen)[0].status = ''
+  assert.deepEqual((await h.poll({ state, now: Date.parse(instant(3)) })).events, [])
+  assert.deepEqual((await poll(7)).events.map(e => e.action), ['published'])
+  assert.deepEqual((await poll(8)).events, [])
+})
+
+test('GitLab préserve la révision des parutions antérieures à la prise en charge des dates programmées', async () => {
+  const h = harness('gitlab', ['releases'])
+  const row = { name: 'Version 2', tag_name: 'v2', created_at: instant(1), released_at: instant(2), description: 'Texte initial' }
+  h.replies.set('/releases', [row])
+  const result = await h.poll({ includeInitial: true, now: Date.parse(instant(3)), comparisonRule: { types: ['release'] } })
+  // Identité émise par la version 1.0.51.
+  assert.deepEqual(result.events.map(e => e.id), ['e037dbf45c13ef55e7d288dfec12a7ac'])
+  assert.deepEqual((await h.poll({ now: Date.parse(instant(4)) })).events, [])
+})
+
 test('GitHub conserve la référence des versions déjà publiées avant la migration', async () => {
   const h = harness('github', ['releases'])
   const row = { name: 'Version 2', tag_name: 'v2', created_at: instant(1), published_at: instant(2), id: 2, body: 'Texte initial' }
@@ -1018,3 +1105,78 @@ test('Un commentaire supprimé sans auteur de la suppression ne contourne aucune
     }
   }
 })
+
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const rule = repositoryRule({ families: ['releases'], types: ['release'], delivery: 'inbox' })
+  const at = instant(1)
+  const target = { provider, host: gl ? 'gitlab.example.org' : 'github.com',
+    repo: gl ? 'demo/sub/app' : 'demo/app', projectId: '12' }
+  const release = (name, body) => ({ name, tag_name: 'v3', created_at: at, ...(gl
+    ? { description: body, released_at: at } : { body, id: 45, published_at: at, draft: false }) })
+  const hook = (row, delivery, action = 'edited') => normalizeRepositoryHook({
+    target, key: 'release', delivery, row: { ...row, id: 45 }, action, receivedAt: instant(5),
+  })
+  const poll = async (h, item) => {
+    h.replies.set('/releases', [item])
+    return h.poll({ comparisonRule: rule, now: Date.parse(instant(5)) })
+  }
+
+  test(provider + ' distingue deux titres de version qui diffèrent après le texte affiché', async () => {
+    const h = harness(provider, rule.families)
+    const prefix = 'v'.repeat(201)
+    const before = release(prefix + 'ancien', 'Notes')
+    const after = release(prefix + 'nouveau', 'Notes')
+    const prior = await poll(h, before)
+    const change = await poll(h, after)
+    assert.equal(change.events.length, 1)
+    const [event] = change.events
+    assert.equal(event.title, prefix.slice(0, 200))
+    assert.notEqual(event.correlationKey, hook(before, 'initiale').correlationKey)
+    const copy = hook(after, 'nouvelle')
+    assert.equal(event.correlationKey, copy.correlationKey)
+    const journal = repositoryBatch({ state: prior.state }, { ...change, events: [copy, event] }, rule, instant(6))
+    assert.equal(journal.pending.length, 1)
+    assert.equal(journal.duplicates, 1)
+    assert.equal(JSON.stringify([journal, copy]).includes('nouveau'), false)
+    assert.deepEqual((await poll(h, after)).events, [])
+    assert.equal((await poll(h, release(prefix.slice(0, 200), 'Notes'))).events.length, 1)
+
+    // Une ancienne installation n’avait pas d’empreinte au-delà du titre affiché.
+    const legacy = structuredClone(prior.state)
+    delete Object.values(legacy.streams.release.seen)[0].releaseTitleKey
+    h.replies.set('/releases', [before])
+    const restored = await h.poll({ state: legacy, comparisonRule: rule, now: Date.parse(instant(6)) })
+    assert.deepEqual(restored.events, [])
+    assert.equal((await poll(h, after)).events.length, 1)
+  })
+
+  test(provider + ' annonce le retour à une version quand une seule source a vu la modification intermédiaire', async () => {
+    const h = harness(provider, rule.families)
+    await h.poll({ comparisonRule: rule })
+    const a = release('Version', 'A')
+    const b = release('Version', 'B')
+    const c = release('Version', 'C')
+    const [first] = (await poll(h, a)).events
+    const [next] = (await poll(h, b)).events
+    const [back] = (await poll(h, a)).events
+    const [last] = (await poll(h, c)).events
+    const initial = hook(a, 'premier', 'created')
+    const second = hook(b, 'suivant')
+    const returned = hook(a, 'retour')
+    for (const sequence of [
+      [initial, first, next, returned, last],
+      [first, initial, second, back, last],
+    ]) {
+      let journal = {}
+      for (const [i, event] of sequence.entries()) {
+        const batch = repositoryBatch(journal, { events: [event], coverage: {} }, rule, instant(6))
+        assert.equal(batch.pending.length, [1, 1, 2, 3, 4][i])
+        journal = JSON.parse(JSON.stringify(batch))
+      }
+      const replay = repositoryBatch(journal, { events: sequence, coverage: {} }, rule, instant(7))
+      assert.equal(replay.pending.length, 4)
+      assert.equal(replay.duplicates, 6)
+    }
+  })
+}

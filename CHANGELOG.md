@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.52] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Une version programmée sur GitLab peut être suivie dès sa création. Le filtre de publication attend la parution, y compris si sa date est avancée. Une exclusion de compte ou de robot reste en attente si le relais ne précise pas l’auteur.
+- Le retour d’une publication GitHub à l’état de brouillon, ses modifications et sa nouvelle publication restent visibles pour les comptes qui peuvent les lire.
+- Une modification à la fin d’un titre long et un retour au texte précédent après une modification vue par une seule source restent détectables. Mettez à jour le relais et le serveur DSH ensemble si vous utilisez les deux sources.
+
 ## [1.0.51] - 2026-12-18
 
 Version en préparation, non publiée.

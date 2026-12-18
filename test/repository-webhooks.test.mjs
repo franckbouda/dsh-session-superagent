@@ -817,6 +817,95 @@ for (const target of [github, gitlab]) {
   })
 }
 
+test('GitLab rapproche le webhook de programmation et attend la preuve REST après avancement de la parution', async () => {
+  const { relay, client } = setup(gitlab)
+  const at = n => new Date(now + n * 1000).toISOString()
+  const row = { tag_name: 'v3', created_at: at(-3), name: 'Version 3', released_at: at(50) }
+  const receive = action => sendGitlab(relay, { object_kind: 'release', project: gitlabProject, id: 45,
+    tag: row.tag_name, name: row.name, released_at: row.released_at, created_at: row.created_at, action }, action)
+  const rule = repositoryRule({ families: ['releases'], types: ['release'], actions: ['published'], delivery: 'inbox' })
+  const poll = (state, n) => collectRepositoryEvents({
+    ...gitlab, families: rule.families, comparisonRule: rule, state, includeInitial: true, now: Date.parse(at(n)),
+    request: async path => ({ status: 200, data: path.includes('/releases?') ? [row] : gitlabProject }),
+  })
+  assert.equal(receive('create').status, 202)
+  const planned = await poll({}, 0)
+  row.released_at = at(-1)
+  assert.equal(receive('update').status, 202)
+  const published = await poll(planned.state, 1)
+  const { events } = await collectRepositoryHooks(client)
+  assert.deepEqual(events.map(e => [e.action, e.status]), [['created', 'upcoming'], ['edited', '']])
+  assert.deepEqual(published.events.map(e => [e.action, e.at]), [['published', at(-1)]])
+  assert.deepEqual(events.map(e => e.correlationKey), [planned, published].map(r => r.events[0].correlationKey))
+  const batch = (journal, events) => repositoryBatch(journal, { events, coverage: {} }, rule, at(1), at(-5))
+  for (const first of [true, false]) {
+    const start = batch({}, first ? [events[0], ...planned.events] : [...planned.events, events[0]])
+    assert.deepEqual(start.pending, [])
+    const next = batch(start, first ? [events[1]] : published.events)
+    if (first) assert.deepEqual(next.pending, [])
+    const end = batch(JSON.parse(JSON.stringify(next)), first ? published.events : [events[1]])
+    assert.deepEqual(end.pending.map(e => e.action), ['published'])
+    assert.equal(end.duplicates, 2)
+  }
+  row.description = 'Après parution'
+  assert.deepEqual((await poll(published.state, 2)).events.map(e => e.action), ['updated'])
+})
+
+test('GitLab attend l’auteur de la parution avant de lever les exclusions de personnes et de robots', async () => {
+  const { relay, client } = setup(gitlab)
+  const at = new Date(now).toISOString()
+  const row = { name: 'Version 1', created_at: at, released_at: at }
+  assert.equal(sendGitlab(relay, { ...row, project: gitlabProject, object_kind: 'release',
+    id: 45, tag: 'v1', action: 'create' }, 'edition-1').status, 202)
+  const hooks = await collectRepositoryHooks(client)
+  for (const [filters, author, expected] of [
+    [{ excludeActors: ['alice'] }, { username: 'alice' }, 0],
+    [{ bots: false }, { username: 'robot', bot: true }, 0],
+    [{ excludeActors: ['alice'] }, { username: 'bob' }, 1],
+  ]) {
+    const rule = repositoryRule({ families: ['releases'], types: ['release'], delivery: 'inbox', ...filters })
+    const rest = await collectRepositoryEvents({ ...gitlab, families: rule.families, comparisonRule: rule, includeInitial: true, now,
+      request: async path => ({ status: 200, data: path.includes('/releases?') ? [{ ...row, tag_name: 'v1', author }] : gitlabProject }) })
+    const batch = (journal, events) => repositoryBatch(journal, { events, coverage: {} }, rule, at, at)
+    assert.deepEqual(batch({}, hooks.events).pending, [])
+    for (const events of [[...hooks.events, ...rest.events], [...rest.events, ...hooks.events]]) {
+      assert.equal(batch({}, events).pending.length, expected)
+    }
+  }
+})
+
+test('GitHub rapproche le retour en brouillon, une édition puis la republication malgré une date antérieure', async () => {
+  const { relay, client } = setup()
+  const at = n => new Date(now + n * 1000).toISOString()
+  const row = { id: 45, tag_name: 'v3', draft: false, created_at: at(-15), published_at: at(-10) }
+  const rule = repositoryRule({ families: ['releases'], types: ['release'], delivery: 'notify' })
+  const poll = state => collectRepositoryEvents({ ...github, families: rule.families, comparisonRule: rule, state, now,
+    request: async path => ({ status: 200, data: path.includes('/releases?') ? [row] : githubPayload().repository }) })
+  let { state } = await poll()
+  const rest = []
+  for (const [action, edit] of [['unpublished', { draft: true, published_at: null }],
+    ['edited', { body: 'Révision' }], ['published', { draft: false, published_at: at(0) }]]) {
+    Object.assign(row, edit)
+    assert.equal(send(relay, { repository: githubPayload().repository, release: row, action },
+      action, { 'x-github-event': 'release' }).status, 202)
+    const result = await poll(state)
+    state = JSON.parse(JSON.stringify(result.state))
+    rest.push(...result.events)
+  }
+  assert.deepEqual(rest.map(e => [e.action, e.status, e.at]), [
+    ['unpublished', 'draft', at(0)], ['updated', 'draft', at(0)], ['published', '', at(0)],
+  ])
+  const hooks = await collectRepositoryHooks(client)
+  assert.deepEqual(hooks.events.map(e => e.correlationKey), rest.map(e => e.correlationKey))
+  for (const events of [[...hooks.events, ...rest], [...rest, ...hooks.events]]) {
+    const onlyPublished = repositoryRule({ ...rule, actions: ['published'] })
+    const batch = filter => repositoryBatch({}, { events, coverage: {} }, filter, at(0), at(-20))
+    assert.equal(batch(rule).pending.length, 3)
+    assert.deepEqual(batch(onlyPublished).pending.map(e => e.action), ['published'])
+  }
+  assert.deepEqual((await poll(state)).events, [])
+})
+
 test('GitHub ne confond pas la création d’un brouillon avec une publication', async () => {
   const { relay, client } = setup()
   const release = { id: 45, tag_name: 'v1', draft: true }
