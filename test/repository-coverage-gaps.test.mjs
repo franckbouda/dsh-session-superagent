@@ -261,3 +261,19 @@ test('La perte des droits avant la relecture du relais empêche toute seconde re
   assert.equal(result.inbox?.length || 0, 0)
   assert.equal(result.accessSuspended, true)
 })
+
+test('Une lacune après une lecture lente couvre aussi la durée du sondage précédent', () => {
+  const previous = repositoryBatch({}, {
+    events: [], state: { streams: { issue: {} } }, coverage: { issues: { status: 'active' } },
+    sources: [{ key: 'issue', status: 'active' }], relayCheck: { complete: true, gaps: [] },
+  }, rule, instant(40), instant(0), instant(1))
+  assert.equal(previous.lastCompleteAt, instant(40))
+  const next = repositoryBatch(previous, {
+    events: [], state: { streams: { issue: { overflow: true } } }, coverage: { issues: { status: 'partial' } },
+    sources: [{ key: 'issue', status: 'partial' }], relayCheck: { complete: false, gaps: ['retention'] },
+  }, rule, instant(90), instant(0), instant(60))
+  assert.deepEqual(next.coverageGaps.map(x => [x.code, x.from, x.to]), [
+    ['history', instant(1), instant(90)], ['retention', instant(1), instant(90)],
+  ])
+  assert.equal(next.lastCompleteAt, instant(40))
+})

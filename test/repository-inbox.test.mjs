@@ -38,7 +38,7 @@ async function post(data) {
 
 const instant = n => new Date(Date.UTC(2026, 0, 14, 12, 0, n)).toISOString()
 const rule = { families: ['ci'], delivery: 'inbox' }
-async function fixture({ provider = 'github', status = 'running', settings = {}, activeHours } = {}) {
+async function fixture({ provider = 'github', status = 'running', settings = {}, activeHours, onLookup, onWake } = {}) {
   process.env.DSH_SUPERAGENT_STATE = tempDir('boite-notifications-')
   assertTempStateDir()
   const gl = provider === 'gitlab'
@@ -60,10 +60,10 @@ async function fixture({ provider = 'github', status = 'running', settings = {},
 
   // Le contexte de remise est distinct de celui qui a créé la veille.
   const calls = []
-  const agent = { id: sessionId, status, followup() { calls.push('réveil') } }
+  const agent = { id: sessionId, status, followup() { calls.push('réveil'); onWake?.() } }
   const ctx = {
     agents: {
-      get() { calls.push('consultation'); return status === 'absent' ? undefined : agent },
+      get() { calls.push('consultation'); onLookup?.(); return status === 'absent' ? undefined : agent },
       list() { calls.push('liste'); return [] },
     },
     sessionPersistence: { stat() { calls.push('stockage') } },
@@ -346,3 +346,126 @@ for (const provider of ['github', 'gitlab']) {
     })
   }
 }
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' · dater la réception et la remise après une lecture lente', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T10:00:00Z') })
+    const f = await fixture({ provider, settings: { preset: 'ci-incidents' } })
+    await f.poll(2, () => t.mock.timers.tick(13000))
+    const { notifications, lastNotifiedAt, lastReceivedAt, lastCompleteAt, coverage } = await f.box()
+    assert.equal(coverage.ci.status, 'active', coverage.ci.reason)
+    const received = new Date().toISOString()
+    assert.equal(notifications.length, 1)
+    assert.equal(notifications[0].at, instant(2), 'La date de la forge reste intacte')
+    assert.equal(lastReceivedAt, received)
+    assert.equal(lastCompleteAt, received)
+    assert.equal(lastNotifiedAt, received)
+    assert.equal(notifications[0].notifiedAt, received)
+  })
+
+  test(provider + ' · respecter tout le délai de regroupement après la collecte', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T10:00:00Z') })
+    const f = await fixture({ provider, settings: { delaySec: 60 } })
+    await f.poll(2, () => t.mock.timers.tick(35000))
+    const pendingSince = new Date().toISOString()
+    t.mock.timers.tick(59000)
+    await f.poll(2)
+    assert.equal(f.journal().pending.length, 1)
+    assert.equal(f.journal().pendingSince, pendingSince)
+    await f.poll(2, () => t.mock.timers.tick(1000))
+    assert.equal(f.journal().inbox.length, 1)
+    assert.equal(f.journal().inbox[0].notifiedAt, new Date().toISOString())
+  })
+
+  for (const delivery of ['inbox', 'notify']) {
+    test(provider + ' · ' + delivery + ' · le créneau se ferme pendant la collecte', async t => {
+      t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T10:59:58Z') })
+      const f = await fixture({ provider, settings: { delivery, timeZone: 'UTC' },
+        status: 'idle', activeHours: '10:00-11:00' })
+      await f.poll(2, () => t.mock.timers.tick(2000))
+      assert.equal(f.journal().pending.length, 1)
+      assert.equal(f.journal().inbox?.length ?? 0, 0)
+      assert.deepEqual(f.calls, [])
+      t.mock.timers.tick(23 * 3600000)
+      await f.poll(2)
+      assert.equal(f.journal().pending.length, 0)
+      assert.equal(f.journal().inbox?.length ?? 0, delivery === 'inbox' ? 1 : 0)
+      assert.equal(f.calls.filter(v => v === 'réveil').length, delivery === 'notify' ? 1 : 0)
+    })
+
+    test(provider + ' · ' + delivery + ' · le créneau s’ouvre pendant la collecte', async t => {
+      t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T09:59:58Z') })
+      const f = await fixture({ provider, settings: { delivery, timeZone: 'UTC' },
+        status: 'idle', activeHours: '10:00-11:00' })
+      await f.poll(2, () => t.mock.timers.tick(2000))
+      assert.equal(f.journal().pending.length, 0)
+      assert.equal(f.journal().inbox?.length ?? 0, delivery === 'inbox' ? 1 : 0)
+      assert.equal(f.calls.filter(v => v === 'réveil').length, delivery === 'notify' ? 1 : 0)
+    })
+  }
+}
+
+test('Une session dont la recherche dépasse le créneau ne reçoit rien avant la réouverture', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T10:59:59Z') })
+  const f = await fixture({ status: 'idle', settings: { delivery: 'notify', timeZone: 'UTC' },
+    activeHours: '10:00-11:00', onLookup: () => t.mock.timers.tick(1000) })
+  await f.poll(2)
+  assert.ok(f.calls.includes('consultation'))
+  assert.ok(!f.calls.includes('réveil'))
+  assert.equal(f.journal().pending.length, 1)
+  assert.equal(f.journal().reservation ?? null, null)
+  assert.equal(f.live().wakeTimes?.length ?? 0, 0)
+  t.mock.timers.tick(23 * 3600000)
+  await f.poll(2)
+  assert.equal(f.calls.filter(v => v === 'réveil').length, 1)
+  assert.equal(f.journal().pending.length, 0)
+})
+
+test('Un résumé prêt la veille reste en attente si la session devient disponible après minuit', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T23:59:59Z') })
+  const f = await fixture({ status: 'idle', settings: { delivery: 'digest', timeZone: 'UTC', digestAt: '09:00' },
+    onLookup: () => t.mock.timers.tick(1000) })
+  await f.poll(2)
+  assert.ok(!f.calls.includes('réveil'))
+  assert.equal(f.journal().pending.length, 1)
+  assert.ok(!f.journal().digestDay)
+  t.mock.timers.tick(9 * 3600000)
+  await f.poll(2)
+  assert.equal(f.calls.filter(v => v === 'réveil').length, 1)
+  assert.equal(f.journal().digestDay, '2026-01-16')
+})
+
+test('Le plafond horaire se calcule depuis le réveil effectif après une recherche lente', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T10:00:00Z') })
+  let first = true
+  const f = await fixture({ status: 'idle', settings: { delivery: 'notify' },
+    onLookup: () => { if (first) { first = false; t.mock.timers.tick(11000) } } })
+  await f.poll(2)
+  const wake = new Date().toISOString()
+  assert.equal(f.journal().receipts[0].at, wake)
+  assert.equal(f.journal().lastDeliveredAt, wake)
+  assert.deepEqual(f.live().wakeTimes, [Date.parse(wake)])
+  t.mock.timers.tick(3599000)
+  await f.poll(3)
+  assert.equal(f.calls.filter(v => v === 'réveil').length, 1)
+  assert.equal(f.journal().pending.length, 1)
+  t.mock.timers.tick(2000)
+  await f.poll(3)
+  assert.equal(f.calls.filter(v => v === 'réveil').length, 2)
+  assert.equal(f.journal().pending.length, 0)
+})
+
+test('Le reçu normal et la reprise utilisent le même instant malgré une remise synchrone lente', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T10:00:00Z') })
+  let reservation
+  const f = await fixture({ status: 'idle', settings: { delivery: 'notify' }, onWake: () => {
+    reservation = f.journal().reservation
+    t.mock.timers.tick(1000)
+  } })
+  await f.poll(2, () => t.mock.timers.tick(9000))
+  assert.equal(reservation.at, '2026-01-15T10:00:09.000Z')
+  assert.deepEqual(f.journal().receipts.at(-1), reservation)
+  assert.equal(f.journal().lastDeliveredAt, reservation.at)
+  assert.deepEqual(f.live().wakeTimes, [Date.parse(reservation.at)])
+  assert.equal(f.journal().pending.length, 0)
+})

@@ -53,6 +53,8 @@ Les modèles disponibles sont `all` pour toutes les familles, `conversations` po
 
 Modifier uniquement l’horaire conserve les notifications en attente. Modifier les filtres, revenir à l’observation ou passer du panneau à la session et inversement annule la livraison de l’ancien lot en attente. Les notifications déjà dans le panneau restent à lire. Le journal conserve les décisions récentes, le motif et les identifiants des événements concernés. Une remise interrompue interdit la modification de la règle tant que son résultat est incertain. Le relais reste suspendu quand la forge ne confirme plus l’identité du projet.
 
+Le début du sondage (`lastPoll`), la date de l’événement sur la forge (`at`), sa réception après la collecte (`lastReceivedAt`) et sa remise au panneau (`notifiedAt`) correspondent à des étapes différentes. Le délai de regroupement commence à la réception du premier changement en attente. Le temps de lecture de la forge ne réduit pas ce délai. Si le créneau se ferme pendant la collecte ou pendant la recherche de la session, les notifications attendent le prochain créneau autorisé. Le rafraîchissement de la vue peut ajouter un délai après la remise au panneau.
+
 Définir `timeZone` sur un fuseau tel que `Europe/Paris` pour les heures actives et le résumé. Par défaut le plugin reprend le fuseau du Mac. L’heure de remise dépend également du prochain sondage, de la disponibilité de la session et de la limite horaire. Un envoi interrompu reste en attente de vérification. Vérifier la dernière notification dans DSH avant de rétablir les envois.
 
 ```json

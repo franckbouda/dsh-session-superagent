@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.29] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La réception et la remise au panneau sont datées après la réponse de la forge. Une collecte lente ne raccourcit plus le délai de regroupement.
+- Les heures actives et les résumés quotidiens sont contrôlés après la collecte, puis de nouveau après la recherche de la session. Si le créneau se ferme, la notification reste en attente.
+- Les plafonds de réveil tiennent compte de l’heure de remise à la session. Le suivi conserve la borne de départ des périodes à vérifier, même après un sondage lent.
+
 ## [1.0.28] - 2026-12-18
 
 Version en préparation, non publiée.

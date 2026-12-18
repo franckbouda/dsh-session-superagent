@@ -176,6 +176,12 @@ Les essais amont du 2 décembre 2026 ont distingué le fonctionnement vérifié 
 - **Risque de double envoi.** L’équipe n’a pas pu vérifier le comportement du client dans l’archive `app.asar` de 198 Mo. Il s’agit d’une hypothèse conservée pour justifier l’attente.
 - **Échantillon local.** Sur quatorze veilles examinées, la fiche détaille neuf valeurs `unchanged` et trois `etag-stale` de `deferReason` et ne rapporte aucune valeur `busy`. Elle ne précise pas les deux autres valeurs. Le délai observé sur cette machine s’expliquait principalement par la période d’interrogation et l’absence de changement.
 
+## Horaires de collecte et de remise
+
+Le sondage de dépôt dans `lib/index.js` conserve sa date de départ pour le contrôle des sources et la reprise du relais. Cette borne inclut la durée du dernier sondage si la lecture suivante révèle une lacune. La fin de la collecte date les nouveaux éléments du lot et lance le délai de regroupement. La remise recalcule le créneau après les lectures réseau et après la recherche de la session et de ses sous-agents. La réservation utilise alors le créneau courant. Une remise confirmée utilise la date de réservation du réveil pour le reçu et pour le compteur horaire. Une reprise après interruption retrouve ainsi la même heure.
+
+Les intervalles et les routes ne changent pas. Le rechargement du serveur DSH active ces contrôles pour les veilles existantes. Les anciennes dates déjà enregistrées sont conservées.
+
 ## Reprise après une lacune de collecte
 
 Le sondage du dépôt dans `lib/index.js` réutilise la connexion vérifiée et la minuterie existante. Une réponse 410 avec des bornes cohérentes autorise une seule relecture dans ce cycle. Les restrictions de visibilité restent applicables à cette page. La position et le relevé des périodes à vérifier suivent la transaction du lot. Les dates observées par source et la génération du relais restent internes. Les décisions et les reçus conservent leurs protections contre les doublons.
