@@ -23,6 +23,11 @@ mod.apply({
 }, { locale: 'fr', gitlabHosts })
 const invoke = async (name, repo, extra = {}) => JSON.parse(await tools[name].execute({ repo, format: 'json', ...extra }))
 const state = () => mod.__test.readState()
+test('Un refus de cible par l’outil GitHub donne le motif sans proposer de diagnostic réseau', async () => {
+  const result = await tools.github.execute({ method: 'POST', path: 'https://exemple.invalid/a/b', confirm: true })
+  assert.match(result, /chemin de l’API GitHub/)
+  assert.doesNotMatch(result, /non classée|watch_doctor/)
+})
 for (const order of [repos, repos.toReversed()]) {
   test('Homonymes sur quatre forges, première cible ' + order[0], async () => {
     process.env.DSH_SUPERAGENT_STATE = tempDir('homonymes-')
@@ -97,7 +102,7 @@ test('Une ancienne veille publique garde son identifiant lorsque son groupe devi
   assert.equal(state().watchers[watcher.id].createdAt, watcher.createdAt)
 })
 
-for (const change of ['aucun', 'génération', 'identifiant', 'jeton', 'projet distant']) {
+for (const change of ['aucun', 'génération', 'identifiant', 'jeton', 'projet distant', 'archivage pendant la lecture des étiquettes']) {
   test('Acquittement GitLab, relecture entre deux requêtes · ' + change, async t => {
     process.env.DSH_SUPERAGENT_STATE = tempDir('cible-gitlab-')
     const id = 'gitlab:acme/demo#locale'
@@ -113,7 +118,8 @@ for (const change of ['aucun', 'génération', 'identifiant', 'jeton', 'projet d
     globalThis.fetch = async (url, options) => {
       const { pathname } = new URL(url)
       calls.push([options.method, pathname])
-      if (pathname.endsWith('/projects/acme%2Fdemo')) return Response.json({ id: change === 'projet distant' ? 99 : 11, path_with_namespace: entry.repo })
+      if (pathname.endsWith('/projects/acme%2Fdemo')) return Response.json({ id: change === 'projet distant' ? 99 : 11,
+        path_with_namespace: entry.repo, archived: change.startsWith('archivage') && calls.some(([, path]) => path.endsWith('/labels')) })
       if (pathname.endsWith('/labels')) {
         if (change === 'génération') save({ createdAt: '2026-01-02T03:05:00Z' })
         if (change === 'identifiant') save({ projectId: 99 })
@@ -130,7 +136,7 @@ for (const change of ['aucun', 'génération', 'identifiant', 'jeton', 'projet d
   })
 }
 
-for (const change of ['aucun', 'génération', 'projet distant']) {
+for (const change of ['aucun', 'génération', 'projet distant', 'archivage', 'désactivation']) {
   test('Acquittement GitHub, vérification avant chaque mutation · ' + change, async () => {
     let active = true
     const writes = []
@@ -141,7 +147,8 @@ for (const change of ['aucun', 'génération', 'projet distant']) {
         if (change === 'génération') active = false
       }
       const id = change === 'projet distant' && writes.length ? 99 : 11
-      return { code: 0, stdout: JSON.stringify({ id, full_name: 'acme/demo', number: 7 }), stderr: '' }
+      return { code: 0, stdout: JSON.stringify({ id, full_name: 'acme/demo', number: 7,
+        archived: change === 'archivage' && writes.length > 0, disabled: change === 'désactivation' && writes.length > 0 }), stderr: '' }
     } })
     const result = await provider.acknowledge({ repo: 'acme/demo', number: '7', label: 'ok', note: 'test',
       projectId: 11, isCurrent: () => active })
@@ -168,7 +175,7 @@ test('Une ancienne veille acquiert son numéro de projet une seule fois et refus
   globalThis.fetch = async (url, init) => {
     const { pathname } = new URL(url)
     if (init.method !== 'GET') writes.push(pathname)
-    if (pathname.endsWith('/projects/acme%2Fdemo')) return Response.json({ id: project, path_with_namespace: 'acme/demo' })
+    if (pathname.endsWith('/projects/acme%2Fdemo')) return Response.json({ id: project, path_with_namespace: 'acme/demo', archived: false })
     if (pathname.endsWith('/labels')) return Response.json([{ name: 'ok' }])
     return Response.json({ id: 70, project_id: project, iid: 7, labels: ['ok'] })
   }
@@ -183,6 +190,30 @@ test('Une ancienne veille acquiert son numéro de projet une seule fois et refus
   assert.equal(state().watchers[created.id].projectId, 17)
   assert.equal(state().outbox.at(-1).channel.projectId, 17)
   assert.deepEqual(writes, ['/api/v4/projects/17/issues/7'])
+})
+
+test('Un projet archivé refuse l’acquittement et reste accessible pour rapprocher un reçu existant', async () => {
+  const methods = []
+  const github = createGithubProvider({ run: async (_file, args) => {
+    methods.push(args.includes('POST') ? 'POST' : 'GET')
+    if (args.includes('--jq')) assert.match(args.at(-1), /archived/)
+    return { code: 0, stdout: JSON.stringify({ id: 7, number: 7, full_name: 'acme/demo', archived: true }) }
+  } })
+  const gitlab = createGitlabProvider({ fetchImpl: async (url, init) => {
+    methods.push(init.method)
+    return Response.json({ id: 7, iid: 7, project_id: 7, path_with_namespace: 'acme/demo', archived: true })
+  } })
+  for (const provider of [github, gitlab]) {
+    const args = { repo: 'acme/demo', projectId: 7, number: 7, label: 'ok', note: 'texte' }
+    const result = await provider.acknowledge(args)
+    assert.equal(result.ok, false)
+    assert.match(result.error, /archiv/)
+    assert.deepEqual(methods.splice(0), ['GET'])
+    const receipt = await provider.acknowledge({ ...args, readOnly: true })
+    assert.equal(receipt.ok, true)
+    assert.ok(receipt.cursor)
+    assert.deepEqual(methods.splice(0), ['GET', 'GET'])
+  }
 })
 
 test('Une reprise en lecture seule ne pose ni étiquette ni commentaire', async () => {

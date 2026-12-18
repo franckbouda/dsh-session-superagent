@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.6] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Un flux ignoré faute de quota ou de budget reste partiel. La date de dernière lecture complète reste inchangée.
+- Les acquittements et les opérations sur un dépôt GitHub ou GitLab vérifient son état avant écriture. Un projet archivé reste consultable.
+- La surveillance de dépôt et le relais écartent les notes GitLab marquées internes, confidentielles ou automatiques. Une suppression et une approbation retirée restent visibles même si la date de modification n’a pas changé.
+- Les conflits de fusion GitLab, les erreurs de statut GitHub et les échecs de déploiement sont mieux identifiés. Le résumé des familles de surveillance est en français dans les outils de session.
+
 ## [1.0.5] - 2026-12-17
 
 Version en préparation, non publiée.

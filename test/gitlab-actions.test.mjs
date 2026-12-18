@@ -6,7 +6,7 @@ import { gitlabParameters, runGitlabAction } from '../lib/gitlab-actions.js'
 const host = 'gitlab.example.org'
 const repo = 'groupe/equipe/app'
 const secret = randomBytes(24).toString('hex')
-const project = { id: 17, path_with_namespace: repo }
+const project = { id: 17, path_with_namespace: repo, archived: false }
 const item = { id: 123, iid: 42, project_id: 17, title: 'Interface', labels: ['urgent'], state: 'opened' }
 const note = { id: 31, noteable_id: 123, noteable_iid: 42, body: 'Merci', author: { username: 'Alice' } }
 const watcher = {
@@ -78,19 +78,22 @@ test('Les commentaires et les listes de CI exposent une page à la fois, sans va
 test('Écritures explicites sur les tickets et demandes de fusion, sans remplacement des autres étiquettes', async () => {
   for (const kind of ['issue', 'mr']) {
     const path = '/projects/17/' + (kind === 'issue' ? 'issues' : 'merge_requests') + '/42'
-    const { json, calls } = make([project, item, note, project, item, { name: 'Interface' },
-      { ...item, labels: ['urgent', 'Interface'] }])
+    const { json, calls } = make([project, item, project, note, project, item, { name: 'Interface' },
+      project, { ...item, labels: ['urgent', 'Interface'] }])
     const posted = await json({ ...comment, kind })
     assert.equal(posted.data.noteId, 31)
-    assert.equal(calls[2].method, 'POST')
-    assert.ok(calls[2].url.endsWith(path + '/notes'))
-    assert.deepEqual(JSON.parse(calls[2].body), { body: 'Merci' })
+    assert.equal(calls[2].url, calls[0].url)
+    assert.equal(calls[3].method, 'POST')
+    assert.ok(calls[3].url.endsWith(path + '/notes'))
+    assert.deepEqual(JSON.parse(calls[3].body), { body: 'Merci' })
     const tagged = await json({ ...label, kind })
     assert.equal(tagged.data.changed, true)
-    assert.ok(calls[5].url.endsWith('/projects/17/labels/Interface'))
-    assert.equal(calls[6].method, 'PUT')
-    assert.ok(calls[6].url.endsWith(path))
-    assert.deepEqual(JSON.parse(calls[6].body), { add_labels: 'Interface' })
+    assert.ok(calls[6].url.endsWith('/projects/17/labels/Interface'))
+    assert.equal(calls[7].url, calls[0].url)
+    assert.equal(calls[8].method, 'PUT')
+    assert.ok(calls[8].url.endsWith(path))
+    assert.deepEqual(JSON.parse(calls[8].body), { add_labels: 'Interface' })
+    assert.deepEqual(calls.map(c => c.method), ['GET', 'GET', 'GET', 'POST', 'GET', 'GET', 'GET', 'GET', 'PUT'])
   }
   const existing = make([project, item])
   assert.equal((await existing.json({ ...label, label: 'urgent' })).data.changed, false)
@@ -98,6 +101,40 @@ test('Écritures explicites sur les tickets et demandes de fusion, sans remplace
   const missing = make([project, item, Response.json({}, { status: 404 })])
   assert.equal((await missing.json(label)).ok, false)
   assert.ok(missing.calls.every(c => c.method === 'GET'))
+})
+
+test('Un projet GitLab archivé reste consultable et refuse tout commentaire ou ajout d’étiquette', async () => {
+  const archived = { ...project, archived: true }
+  for (const kind of ['issue', 'mr']) {
+    const read = make([archived, item])
+    assert.equal((await read.json({ ...detail, kind })).ok, true)
+    for (const action of [comment, label]) {
+      const { calls, json } = make([archived, item, note])
+      const result = await json({ ...action, kind })
+      assert.equal(result.ok, false)
+      assert.match(result.error, /projet GitLab est archivé/)
+      assert.deepEqual(calls.map(c => c.method), ['GET'])
+    }
+  }
+})
+
+test('Dernière lecture GitLab avant écriture même après la vérification d’une étiquette', async () => {
+  for (const action of [comment, label]) {
+    const before = action === comment ? [project, item] : [project, item, { name: 'Interface' }]
+    for (const changed of [
+      { ...project, archived: true }, { ...project, archived: undefined },
+      { ...project, id: 18 }, { ...project, path_with_namespace: 'groupe/autre' },
+      w => { w.createdAt = 'demain'; return Response.json(project) },
+      (w, ctx) => { ctx.tokenFor = () => 'autre'; return Response.json(project) },
+    ]) {
+      const { calls, json } = make([...before, changed])
+      const result = await json(action)
+      assert.equal(result.ok, false)
+      assert.equal(calls.length, before.length + 1)
+      assert.equal(calls.at(-1).url, calls[0].url)
+      assert.ok(calls.every(c => c.method === 'GET'))
+    }
+  }
 })
 
 test('Refus avant tout accès pour une mauvaise session, une autre instance ou des paramètres dangereux', async () => {
@@ -121,13 +158,13 @@ test('Refus avant tout accès pour une mauvaise session, une autre instance ou d
 
 test('Une veille classique sur GitLab.com exige de confirmer le projet lu et utilise son propre jeton', async () => {
   const classic = { id: 'gitlab:' + repo + '#s', kind: 'issue', host: undefined, repositoryJournal: undefined }
-  const { json, calls } = make([project, item, project, item, note], classic)
+  const { json, calls } = make([project, item, project, item, project, note], classic)
   const read = await json(detail)
   assert.equal(read.data.host, 'gitlab.com')
   assert.equal((await json(comment)).ok, false)
   const posted = await json({ ...comment, projectId: read.data.projectId })
   assert.equal(posted.ok, true)
-  assert.equal(calls.length, 5)
+  assert.equal(calls.length, 6)
   assert.ok(calls.every(c => c.url.startsWith('https://gitlab.com/') && c.headers['private-token'] === 'autre-connexion'))
 })
 
@@ -147,7 +184,7 @@ test('Changement de génération, de connexion ou de cible entre la consultation
 
 test('Réponse distante épurée et confirmation incertaine sans double envoi', async () => {
   for (const response of [() => { throw new Error(secret) }, Response.json({ secret }, { status: 500 }), { ...note, noteable_id: 2 }]) {
-    const { json, calls } = make([project, item, response])
+    const { json, calls } = make([project, item, project, response])
     const result = await json(comment)
     assert.equal(result.ok, false)
     assert.match(result.error, /incertain/)

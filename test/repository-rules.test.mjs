@@ -19,6 +19,22 @@ const invoke = async (name, args) => JSON.parse(await tools[name].execute({ ...a
 const rule = repositoryRule({ preset: 'ci-incidents', delivery: 'notify' })
 const event = { id: '1', family: 'ci', type: 'pipeline', action: 'failed', branch: 'main' }
 
+test('Le suivi du dépôt affiche les familles en français et conserve les identifiants en JSON', async () => {
+  const repo = 'github:demo/affichage'
+  const created = await invoke('watch_start', { repo, repositoryRule: { preset: 'all' } })
+  assert.equal(created.ok, true)
+  try {
+    const text = await tools.watch_status.execute({})
+    assert.match(text, /Tickets · Commentaires · Demandes de fusion et revues/)
+    assert.match(text, /Pipelines et tâches · Versions et déploiements · Autres activités du dépôt/)
+    const status = await invoke('watch_status', {})
+    assert.deepEqual(status.watchers.find(w => w.id === created.id).repositoryRule.families,
+      ['issues', 'comments', 'reviews', 'git', 'ci', 'releases', 'activity'])
+  } finally {
+    assert.equal((await invoke('watch_stop', { repo: created.id, delete: true })).ok, true)
+  }
+})
+
 const instant = n => new Date(Date.parse('2026-03-01T10:00:00Z') + n * 1000).toISOString()
 for (const provider of ['github', 'gitlab']) {
   const gl = provider === 'gitlab'

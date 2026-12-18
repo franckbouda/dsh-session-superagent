@@ -91,6 +91,14 @@ Les veilles de tickets, de PR et de MR effectuent une lecture supplémentaire du
 
 Le collecteur utilise au plus douze requêtes par défaut, dont une pour vérifier l’identifiant natif et la cible du dépôt. Une page contient au plus cent lignes. Chaque source conserve sa position, y compris si une autre source est en erreur. Une réponse de limitation reporte la suite selon la durée ou la date annoncée. La rétention est bornée à 2 000 références récentes par source et 500 lectures de détail en attente. Un dépassement apparaît en couverture partielle. Les transitions annulées entre deux lectures, les éléments trop anciens et certaines révisions simultanées peuvent manquer. Le mode « Tout surveiller » doit être interprété en tenant compte des flux indiqués comme partiels, refusés ou indisponibles.
 
+Si le quota de la forge ou le budget du sondage est épuisé, chaque liste restant à consulter est signalée. Une vérification du projet seul ne décale jamais la date de dernière collecte complète. La dernière page d’une liste reçue avec un quota restant de zéro valide cette liste.
+
+Les notes GitLab signalées comme internes, confidentielles ou automatiques sont exclues des flux de dépôt et du relais. Une note de ticket ou de demande de fusion confidentielle est également exclue lorsque le parent porte cette indication. Le relais accuse réception du message filtré sans conserver son contenu. Ces précautions concernent les nouvelles collectes. Elles ne purgent pas les journaux antérieurs.
+
+Une suppression explicite de ticket ou de version reste distincte d’une modification portant la même date. Pour une demande de fusion GitLab ouverte, le passage constaté à un conflit produit `conflict`, puis sa résolution `resolved`. L’absence de renseignement sur les conflits ne prouve aucune résolution.
+
+Le filtre d’action `failed` inclut les déploiements en échec, y compris si le premier statut reçu annonce déjà cet échec. La valeur native du statut reste disponible dans `status`. Une erreur de vérification de commit GitHub entre dans les échecs de vérification. Le modèle « Échecs de CI » reste limité aux pipelines.
+
 ### Quand le premier relevé dure plusieurs cycles
 
 Sur les listes triées par date de modification, le collecteur garde séparément la date la plus récente de la première page et le numéro de la prochaine page à lire. À la reprise, il relit d’abord les premiers tickets, contributions ou commentaires GitHub de ticket et de revue. Les changements observés pendant la collecte initiale sont transmis sans attendre la fin de l’historique. Une interruption ou un quota ne valide pas la page manquante. Si le budget n’autorise qu’une lecture après la vérification d’identité, la consultation des nouveautés alterne avec la progression dans l’historique.

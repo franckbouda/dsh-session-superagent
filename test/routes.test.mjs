@@ -283,7 +283,7 @@ test('watch_doctor rapporte l’état du montage (l’interface panneau est-elle
   assert.match(text, /Routes du panneau chargées : \d+.*(?:Aucun échec|Échecs)/, 'la ligne de montage doit donner une conclusion précise')
 })
 
-test('cleanup', () => {
+test('Nettoyage du répertoire d’état temporaire', () => {
   rmSync(STATE_DIR, { recursive: true, force: true })
 })
 
@@ -795,7 +795,7 @@ test('isolation en lecture entre deux sessions : watcher/Ticket/Outbox/événeme
 })
 
 for (const clearFirst of [false, true]) {
-  test('draft #92: session B can save after session A ' + (clearFirst ? 'clears' : 'saves'), async () => {
+  test('#92 · La session B peut enregistrer son brouillon après que la session A a ' + (clearFirst ? 'effacé le sien' : 'enregistré le sien'), async () => {
     const f = await createSessionScopeFixture(clearFirst ? 'draft-after-clear' : 'draft-after-save')
     const path = '/session-superagent/draft'
     const post = (sessionId, ticketId, fields) => f.call('POST', path, { sessionId, ticketId, ...fields })
@@ -860,7 +860,7 @@ for (const clearFirst of [false, true]) {
   })
 }
 
-test('draft #92: a persisted legacy draft keeps its body and revision', async () => {
+test('#92 · Un brouillon enregistré dans l’ancien format conserve son contenu et sa révision', async () => {
   const f = await createSessionScopeFixture('draft-legacy')
   const legacy = {
     base: { ticketId: f.ticketA, body: '' }, value: { ticketId: f.ticketA, body: 'Legacy A' },

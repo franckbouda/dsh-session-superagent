@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { collectRepositoryEvents, normalizeRepositoryHook, REPOSITORY_EVENT_FAMILIES } from '../lib/repository-events.js'
+import { repositoryBatch, repositoryNotice, repositoryRule } from '../lib/repository-rules.js'
 
 function harness(provider, families, initial = {}) {
   const gitlab = provider === 'gitlab'
@@ -104,6 +105,84 @@ for (const provider of ['github', 'gitlab']) {
     assert.equal(deferred.retryAfterSec, 67)
     h.replies.set('/issues', [])
     assert.equal((await h.poll()).coverage.issues.status, 'active')
+  })
+
+  test(provider + ' ne décale pas la dernière lecture complète quand le quota ne permet que l’identification', async () => {
+    const h = harness(provider, ['issues'])
+    const rule = repositoryRule({ families: ['issues'] })
+    const project = h.replies.get('')
+    const tour = async (previous, i, options = {}) => {
+      const result = await h.poll({ now: Date.parse(instant(i)), ...options })
+      return repositoryBatch(previous, result, rule, instant(i))
+    }
+    const initial = await tour({}, 1)
+    assert.equal(initial.lastCompleteAt, instant(1))
+    h.replies.set('/issues', { status: 403 })
+    const denied = await tour(initial, 2)
+    assert.equal(denied.coverage.issues.status, 'forbidden')
+    const prefix = gl ? 'ratelimit-' : 'x-ratelimit-'
+    const headers = { [prefix + 'remaining']: '0', [prefix + 'reset']: Date.parse(instant(23)) / 1000 }
+    h.replies.set('', { status: 200, headers, data: project })
+    const quota = await tour(denied, 3)
+    assert.deepEqual(h.calls, [h.base])
+    assert.equal(quota.complete, false)
+    assert.equal(quota.coverage.issues.status, 'partial')
+    assert.match(quota.coverage.issues.reason, /quota/i)
+    assert.equal(quota.lastCompleteAt, initial.lastCompleteAt)
+    h.replies.set('', project)
+    const budget = await tour(quota, 24, { maxRequests: 1 })
+    assert.equal(budget.complete, false)
+    assert.match(budget.coverage.issues.reason, /budget/i)
+    assert.equal(budget.lastCompleteAt, initial.lastCompleteAt)
+    const again = await tour(budget, 25)
+    assert.equal(again.coverage.issues.status, 'forbidden')
+    // Atteindre le quota en recevant la dernière page utile permet de valider cette lecture.
+    h.replies.set('/issues', { status: 200, headers, data: [ticket(26)] })
+    const restored = await tour(again, 27)
+    assert.equal(restored.complete, true)
+    assert.equal(restored.lastCompleteAt, instant(27))
+    assert.deepEqual(restored.decisions.map(e => e.title), ['Ticket 26'])
+  })
+
+  test(provider + ' limite le diagnostic de budget aux familles qui attendent encore une lecture', async () => {
+    const h = harness(provider, ['issues', 'reviews'])
+    assert.equal((await h.poll()).coverage.reviews.status, 'active')
+    const limited = await h.poll({ maxRequests: 2 })
+    const issueRead = h.calls[1].includes('/issues?')
+    assert.equal(limited.coverage[issueRead ? 'issues' : 'reviews'].status, 'active')
+    const absent = limited.coverage[issueRead ? 'reviews' : 'issues']
+    assert.equal(absent.status, 'partial')
+    assert.match(absent.reason, /budget/i)
+    const restored = await h.poll()
+    assert.ok(Object.values(restored.coverage).every(c => c.status === 'active'))
+  })
+
+  test(provider + ' signale un déploiement échoué dès son premier statut par API ou relais', async () => {
+    const h = harness(provider, ['releases'])
+    const rule = repositoryRule({ families: ['releases'], actions: ['failed'], delivery: 'notify' })
+    const key = gl ? 'deployment' : 'deploymentStatus'
+    const route = gl ? '/deployments' : '/deployments/1/statuses'
+    const status = gl ? 'failed' : 'failure'
+    const row = { id: 2, [gl ? 'status' : 'state']: status, created_at: instant(5), environment: 'recette' }
+    if (!gl) h.replies.set('/deployments', [{ id: 1, environment: 'recette' }])
+    const baseline = repositoryBatch({}, await h.poll({ now: Date.parse(instant(1)) }), rule, instant(1))
+    h.replies.set(route, [row])
+    const result = await h.poll({ now: Date.parse(instant(6)) })
+    assert.equal(result.events.length, 1)
+    const { host, repo, projectId } = result.state
+    const hook = normalizeRepositoryHook({ row, key, action: status, target: { provider, repo, projectId, host },
+      receivedAt: instant(7), delivery: 'déploiement' })
+    for (const events of [[hook, ...result.events], [...result.events, hook]]) {
+      const journal = repositoryBatch(baseline, { ...result, events }, rule, instant(8))
+      assert.deepEqual(journal.pending.map(e => [e.action, e.status]), [['failed', status]])
+      assert.equal(journal.duplicates, 1)
+      assert.match(repositoryNotice({ repo, host }, journal.pending), /Échec · recette/)
+    }
+    assert.deepEqual((await h.poll()).events, [])
+    h.replies.set(route, [{ ...row, [gl ? 'status' : 'state']: 'success' }])
+    const success = await h.poll()
+    assert.deepEqual(success.events.map(e => e.action), ['success'])
+    assert.equal(repositoryBatch({}, success, rule, instant(9)).pending.length, 0)
   })
 
   test(provider + ' reprend une page non acquise et n’envoie rien après remplacement du projet', async () => {
