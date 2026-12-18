@@ -84,7 +84,7 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
   const event = normalizeRepositoryHook({ target, key: reviews ? 'pull' : 'issue', delivery: 'arrivee', action: 'created',
     actor: 'membre', receivedAt: timestamp, row: { ...ticket, id: 10, number: 10, iid: 10, confidential: false, title: 'Titre du relais' } })
   let current
-  async function poll({ initial = false, lower = false, projectQuota = false, issueQuota = false,
+  async function poll({ initial = false, lower = false, projectStatus = 200, projectQuota = false, issueQuota = false,
     issueStatus = 200, alertStatus = 200, pullStatus = 200, pullQuota = false, relay = false, readList, collect } = {}) {
     if (relay === 'historique') delete event.projectVisible
     const permissions = gl ? { project_access: { access_level: lower ? 10 : 40 } }
@@ -103,7 +103,7 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
       accountRequest: async () => ({ status: 200, data: { id: 35, username: 'membre', login: 'membre' } }),
       request: async path => {
         paths.push(path)
-        if (path === root) return { status: 200, data: project, headers: projectQuota ? quota : {} }
+        if (path === root) return { status: projectStatus, data: project, headers: projectQuota ? quota : {} }
         const key = path.slice(root.length + 1).split('?')[0]
         if (readList && (key === 'issues' || key === (gl ? 'merge_requests' : 'pulls'))) {
           const page = Number(new URLSearchParams(path.split('?')[1]).get('page'))
@@ -696,5 +696,40 @@ for (const provider of ['github', 'gitlab']) {
     assert.deepEqual(pages, [1])
     assert.equal(denied.state.refusals.issue.list, 403)
     assert.ok(!(await h.poll({ lower: true })).state.refusals?.issue)
+  })
+}
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' · le panneau connaît déjà le quota de la liste quand le relais attend encore', async () => {
+    const h = await fixture(provider, 'inbox', true)
+    const stream = mixedRelay(h)
+    let during
+    await h.poll({ issueStatus: 429, issueQuota: true, relay: async url => {
+      const current = __test.readState().watchers['repo:demo/app#suivi'].repositoryJournal
+      during = { sources: current.sources, visible: current.inbox.filter(repositoryAccess(current).allowed) }
+      return stream.read(url)
+    } })
+    assert.deepEqual(during.sources.map(row => [row.key, row.status, row.httpStatus]), [['issue', 'deferred', 429]])
+    assert.ok(!during.visible.some(row => row.type === 'issue'))
+  })
+
+  test(provider + ' · distinguer un quota de projet des pannes et des refus sans afficher les lignes masquées', async () => {
+    const h = await fixture(provider)
+    for (const projectStatus of [429, 403]) {
+      await h.poll({ projectStatus, projectQuota: true })
+      await verifyViews([])
+      assert.equal(h.current().deferReason, 'ratelimit')
+      assert.match(h.current().lastDeferred, /Quota.*60 s/)
+      await h.poll()
+      await verifyViews(h.all)
+      assert.notEqual(h.current().deferReason, 'ratelimit')
+    }
+    await h.poll({ projectStatus: 503, projectQuota: true })
+    await verifyViews([])
+    assert.notEqual(h.current().deferReason, 'ratelimit')
+    await h.poll({ projectStatus: 403 })
+    await verifyViews([])
+    assert.notEqual(h.current().deferReason, 'ratelimit')
+    assert.ok(h.current().needsReauth)
   })
 }

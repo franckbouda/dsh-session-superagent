@@ -674,7 +674,7 @@ Seule la décision pour l’événement courant est renvoyée. `reason` explique
 
 #### Agir sur la version affichée d’un suivi
 
-Pour les commandes `pause`, `resume`, `poll` et `delete` de `POST /session-superagent/watch`, le panneau recopie le champ opaque `actionRevision` reçu dans `watchers[]` de `GET /session-superagent/state` vers `expectedActionRevision`. Une modification de la cible, de la règle, des filtres ou de l’état de pause invalide cette valeur. Le passage du minuteur seul la conserve.
+Pour les commandes `pause`, `resume`, `poll` et `delete` de `POST /session-superagent/watch`, le panneau recopie le champ opaque `actionRevision` reçu dans `watchers[]` de `GET /session-superagent/state` vers `expectedActionRevision`. Une modification du profil, de la cible, du rôle relevé sur le projet, de la règle, des filtres ou de l’état de pause invalide cette valeur. Le passage du minuteur seul la conserve.
 
 | Emplacement | Stable | Facultatif |
 |---|---|---|

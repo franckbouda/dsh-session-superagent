@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.59] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Si la forge limite temporairement les lectures, la boîte de notifications ouverte se déplie à nouveau quand ses alertes redeviennent disponibles. Le panneau garde uniquement le choix d’ouverture. Un changement de cible ou de rôle, un refus d’accès ou une boîte vidée efface ce choix.
+- Le panneau distingue le quota de lecture du projet d’un refus de connexion ou d’une panne. En cas d’échec de lecture du panneau, l’aide précise que « Réessayer » relit la liste sans envoyer de commande.
+
 ## [1.0.58] - 2026-12-18
 
 Version en préparation, non publiée.

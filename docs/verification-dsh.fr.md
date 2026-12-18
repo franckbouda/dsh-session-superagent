@@ -56,6 +56,12 @@ Ouvrez deux vues de la même session, puis actualisez-les dans un ordre différe
 2. Conservez une saisie en cours. Cliquez sur **Réessayer** et vérifiez que le focus reste dans le panneau. Une nouvelle lecture valide ou une réponse 304 correspondant à la copie affichée permet à nouveau l’enregistrement.
 3. Depuis une autre fenêtre, modifiez la règle avant de confirmer la suppression. La confirmation ouverte sur l’ancienne règle doit être bloquée. Si le changement n’est pas encore visible, le serveur doit refuser la commande avec HTTP 409. Relisez la liste et vérifiez que la nouvelle règle existe toujours.
 
+### Vérifier la réouverture des notifications
+
+Sur deux suivis, ouvrez une seule boîte de notifications. Simulez un quota HTTP 429 sur sa liste. Les titres et compteurs masqués doivent quitter la page, même si le relais attend encore. Après reprise, vérifiez que seule la boîte ouverte retrouve son état. Inversez l’ordre des lignes, puis refaites l’essai au clavier. Une fermeture manuelle doit être respectée.
+
+Recommencez en remplaçant le quota par un refus de lecture puis par une liste réellement vide. Après le retour des alertes, la boîte doit rester fermée. Changez ensuite le rôle ou la révision du suivi sans retirer la ligne. Le nouveau groupe doit être fermé. Aucun de ces parcours ne doit marquer une notification comme lue.
+
 ## Exercer la session en français
 
 - Ouvrez la page globale dans les deux thèmes, puis la colonne de droite d’une session. Faites le même essai en fenêtre étroite.

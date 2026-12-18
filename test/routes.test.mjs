@@ -2844,6 +2844,18 @@ test('Un changement de projet ou de compte invalide une suppression déjà propo
   }
 })
 
+test('La révision opaque du panneau distingue les rôles même quand le compte ne change pas', async () => {
+  const { read, update } = await actionTarget()
+  const journal = admin => ({ state: { projectId: '51', permissions: { pull: true, admin } } })
+  update({ repositoryJournal: journal(true) })
+  const first = await read()
+  update({ repositoryJournal: journal(false) })
+  const next = await read()
+  assert.notEqual(first.actionRevision, next.actionRevision)
+  assert.equal(next.repositoryStatus.permissions, undefined)
+  assert.equal(next.createdAt, first.createdAt)
+})
+
 test('Une lecture périodique préserve la révision des actions et les clients sans révision restent compatibles', async () => {
   const { post, read, target, original, update } = await actionTarget()
   const now = '2026-12-10T12:15:00.000Z'

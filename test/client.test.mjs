@@ -3239,6 +3239,65 @@ test('Après une erreur de trace, il est possible de réessayer ; une ancienne e
     'Après rétablissement de la trace, l’ancien alert doit être retiré')
 })
 
+function notificationPanel() {
+  const box = (id, patch) => watcher('groupe/projet', { id: 'repo:groupe/projet#' + id, sessionId: id,
+    createdAt: '2026-12-01T10:00:00Z', kind: 'repository', actionRevision: id.repeat(64),
+    repositoryRule: { preset: 'all', families: ['issues'], delivery: 'inbox' },
+    repositoryStatus: { unread: 1, notifications: [{ notificationId: id.repeat(64),
+      action: 'created', family: 'issues', title: 'Confidentiel ' + id, at: '2026-12-12T10:00:00Z' }] }, ...patch })
+  let next
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: async (url, init) => {
+      assert.notEqual(init?.method, 'POST')
+      return new URL(url, 'http://fixture.local').pathname.endsWith('/state') ? next : raceResponse({ ok: true })
+    },
+  })
+  const load = async (rows, code = 200) => {
+    next = raceResponse({ watchers: rows }, code)
+    await panel.button(code === 200 && panel.snap().error ? 'Réessayer' : 'Actualiser').props.onClick()
+    return panel.nodes().filter(n => n.type === 'details' && n.props.className?.includes('sa-inbox'))
+  }
+  return { load, box, panel }
+}
+
+test('Notifications · restaurer uniquement le groupe ouvert avant un quota, même en cas de tri', async () => {
+  const { load, box, panel } = notificationPanel()
+  for (const [status, reason] of [[429, null], [403, null], [null, 'ratelimit']]) {
+    const [opened, closed] = await load([box('a'), box('b')])
+    opened.props.onToggle({ currentTarget: { open: true } })
+    assert.ok(!closed.props.open)
+    const hidden = { deferReason: reason, repositoryStatus: {
+      sources: status ? [{ key: 'issue', status: 'deferred', httpStatus: status }] : [] } }
+    const [other] = await load([box('b'), box('a', hidden)])
+    assert.ok(!other.props.open)
+    assert.ok(!panel.nodes().some(n => n.type === '#text' && n.text.includes('Confidentiel a')))
+    const [second, first] = await load([box('b'), box('a')])
+    assert.equal(first.props.open, true)
+    assert.ok(!second.props.open)
+    first.props.onToggle({ currentTarget: { open: false } })
+    await load([box('a', hidden)])
+    assert.ok(!(await load([box('a')]))[0].props.open)
+  }
+})
+
+test('Notifications · une révocation, une boîte vide, une autre cible ou une suppression oublie l’ouverture', async () => {
+  const { load, box } = notificationPanel()
+  for (const [rows, status] of [
+    [[], 401], [[], 403], [[], 200], [[box('a', { repositoryStatus: {} })], 200],
+    [[box('a', { actionRevision: 'c'.repeat(64) })], 200],
+    [[box('a', { needsReauth: true, deferReason: 'ratelimit', repositoryStatus: {} })], 200],
+    [[box('a', { deferReason: 'ratelimit', repositoryStatus: { sources: [{ status: 'forbidden', httpStatus: 403 }] } })], 200],
+    [[box('a', { repositoryStatus: { sources: [{ status: 'unavailable', httpStatus: 404 }] } })], 200],
+  ]) {
+    const [opened] = await load([box('a')])
+    opened.props.onToggle({ currentTarget: { open: true } })
+    for (const group of await load(rows, status)) assert.ok(!group.props.open)
+    opened.props.onToggle({ currentTarget: { open: true, isConnected: false } })
+    assert.ok(!(await load([box('a')]))[0].props.open)
+  }
+})
+
 test('Panneau · une liste ancienne reste consultable, les actions attendent le retour du serveur', async () => {
   const posts = []
   const row = watcher('ancien/depot', { actionRevision: 'a'.repeat(64), createdAt: '2026-12-01T10:00:00Z' })

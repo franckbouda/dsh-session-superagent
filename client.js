@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.58'
+    const CLIENT_VERSION = '1.0.59'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -3448,7 +3448,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const session = title
         ? 'session « ' + title + ' » (#' + tag + ')'
         : 'session ' + tag
-      return ('Supprimer le suivi ' + repo + ' (' + kind + ') de ' + session + ' ?\nSeul ce suivi est retiré ; les autres suivis du même dépôt restent en place.')
+      return ('Supprimer le suivi ' + repo + ' (' + kind + ') de ' + session + ' ?\nSeul ce suivi est retiré. Les autres suivis du même dépôt restent en place.')
     }
 
     /** Compresse les filtres en une ligne lisible ; une configuration vide renvoie une chaîne vide. */
@@ -5061,6 +5061,23 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       // Chaque panneau valide sa propre copie. Une autre vue ouverte sur
       // la même session peut avoir reçu une réponse plus récente.
       const stateCache = useRef(null)
+      // Ne conserver que les empreintes des boîtes ouvertes dans ce panneau.
+      // Aucun titre, contenu, identifiant de ligne ou réglage persistant.
+      const openInboxes = useRef(new Set())
+      const keepOpenInboxes = rows => {
+        const keep = new Set()
+        for (const w of rows || []) {
+          if (w.kind !== 'repository' || !openInboxes.current.has(w.actionRevision)) continue
+          const status = w.repositoryStatus
+          const sources = Array.isArray(status?.sources) ? status.sources : []
+          if (w.needsReauth || w.lastError || Object.values(status?.coverage || {}).some(c => c.status === 'forbidden')) continue
+          if (sources.some(s => s.status === 'forbidden' || [401, 404, 410].includes(s.httpStatus)
+              || (s.httpStatus === 403 && s.status !== 'deferred'))) continue
+          const quota = w.deferReason === 'ratelimit' || sources.some(s => s.status === 'deferred' && [403, 429].includes(s.httpStatus))
+          if (status?.notifications?.length || quota) keep.add(w.actionRevision)
+        }
+        openInboxes.current = keep
+      }
       const loadSeqRef = useRef(0)
       const latestLoadRef = useRef(null)
       const load = useCallback((force = false) => {
@@ -5097,6 +5114,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
               if (seq !== loadSeqRef.current) return await (latestLoadRef.current || null)
               if (meta.notModified) throw new Error('DSH n’a pas renvoyé les données du panneau. Réessayez.')
             }
+            keepOpenInboxes(body?.watchers)
             remember(body ? meta.etag : null, Boolean(body))
             try { syncTabNameBrand(body && body.brandName, body && body.locale) } catch {}
             setSnap({ loading: false, error: null, body })
@@ -5106,6 +5124,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             const message = String((error && error.message) || error)
             if (error?.stateDenied) {
               remember(null, false)
+              openInboxes.current = new Set()
               setGlossary(false)
               setNotice(null)
               clearToast()
@@ -6182,7 +6201,20 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       }, inboxWatchers.map(w => {
         const { unread, notifications } = w.repositoryStatus
         const destination = [watcherAddress(w), w.title || 'Session', w.sessionId].join(' · ')
-        return h('details', { key: watcherId(w), className: 'dt-card sa-inbox' },
+        // Changer de révision remonte le volet, même sans passage par une
+        // liste vide. Une ancienne vue ne peut pas rouvrir la nouvelle.
+        const revision = w.actionRevision
+        const openings = openInboxes.current
+        return h('details', {
+          key: revision || watcherId(w), className: 'dt-card sa-inbox',
+          open: openings.has(revision),
+          onToggle: event => {
+            const node = event.currentTarget
+            if (!revision || node.isConnected === false || openings !== openInboxes.current) return
+            if (node.open) openings.add(revision)
+            else openings.delete(revision)
+          },
+        },
           h('summary', null, destination, ' · ', unread + panelPlural(unread, ' alerte', ' alertes')),
           unread > notifications.length ? h(Hint, null, 'Les ' + notifications.length + ' plus anciennes sont affichées. Marquez-les comme lues pour voir la suite.') : null,
           h('ul', { className: 'dt-plain-list' }, notifications.map(row => {
@@ -7013,7 +7045,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           h('div', { className: 'dt-card-head' }, h('span', { className: 'dt-card-title' }, 'Impossible de lire les données du panneau')),
           h('p', { className: 'dt-error', role: 'alert', 'aria-atomic': 'true' },
             humanizeError(snap.error),
-            snap.body ? ' Les données affichées datent de la dernière lecture réussie. Vous pouvez consulter les réglages. Pour enregistrer des modifications, cliquez sur « Réessayer ».' : null),
+            snap.body ? ' Les données affichées datent de la dernière lecture réussie. « Réessayer » actualise la liste sans envoyer de commande.' : null),
           h('div', { className: 'dt-actions' }, h(Btn, { size: 'sm', variant: 'primary', onClick: event => restoreListFocus(event, () => load()) }, 'Réessayer')))
         : null
       if (snap.denied) {
