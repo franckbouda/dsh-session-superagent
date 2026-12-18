@@ -1,12 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { deskForm, deskQueue, loadClient, walk, watcher } from './fixtures/panel-harness.mjs'
-import { repositoryRule, decideRepositoryEvent } from '../lib/repository-rules.js'
+import { repositoryRule, simulateRepositoryEvent } from '../lib/repository-rules.js'
 
 const label = node => walk(node).map(n => n.text || '').join('')
 
-function panel({ draft, entry, persisted, others = [] } = {}) {
+const anchor = { expectedProjectId: '51', expectedAccountId: '24', expectedTarget: 'identite-opaque' }
+function panel({ draft, entry, persisted, others = [], preview } = {}) {
   const posts = []
+  const checks = []
   const snap = { loading: false, error: null, body: {
     locale: 'fr', credentials: {}, defaults: {}, watchers: entry ? [entry, ...others] : others,
   } }
@@ -17,9 +19,21 @@ function panel({ draft, entry, persisted, others = [] } = {}) {
       if (options?.method === 'POST') {
         assert.match(String(url), /\/watch$/)
         const body = JSON.parse(options.body)
+        if (body.action === 'previewAccess') {
+          checks.push(body)
+          const gitlab = body.repo.startsWith('gitlab:')
+          const value = preview || {
+            ...anchor, ok: true, host: gitlab ? 'gitlab.com' : 'github.com', provider: gitlab ? 'gitlab' : 'github',
+            repo: body.repo.replace(/^gitlab:/, ''), projectId: '51',
+            forgeAccount: { status: 'verified', id: '24', login: 'alice' },
+            forgeRights: { read: 'verified', comment: 'possible', label: 'unknown', ci: 'denied' },
+            limits: ['Consultation des tâches à confirmer.'],
+          }
+          return { ok: value.ok, status: value.ok ? 200 : 403, text: async () => JSON.stringify(value) }
+        }
         posts.push(body)
         payload = body.action === 'simulate'
-          ? { ok: true, decision: decideRepositoryEvent(repositoryRule(body.repositoryRule), body.event) }
+          ? { ok: true, decision: simulateRepositoryEvent(repositoryRule(body.repositoryRule), body.event, body.previousFailure) }
           : { ok: true, id: persisted?.id }
       }
       return { ok: true, status: 200, text: async () => JSON.stringify(payload) }
@@ -50,13 +64,19 @@ function panel({ draft, entry, persisted, others = [] } = {}) {
   }
   const change = (key, value) => update(() => item(key).props.onChange({ target: { value } }))
   const click = name => update(() => button(name).props.onClick())
-  const save = () => render().find(n => n.type === 'form' && n.props['data-mode'] === (entry ? 'edit' : 'create')).props.onSubmit()
+  const submit = () => render().find(n => n.type === 'form' && n.props['data-mode'] === (entry ? 'edit' : 'create')).props.onSubmit()
   const interact = async action => {
     client.resetStateCalls()
     await action()
     for (const { index, next } of client.stateCalls()) queue[index] = next
   }
-  return { render, item, button, click, change, update, save, posts, client, interact }
+  const save = async () => {
+    if (!entry && render().some(n => n.type === 'button' && label(n) === 'Vérifier avant d’ajouter')) {
+      await interact(submit)
+    }
+    return submit()
+  }
+  return { render, item, button, click, change, update, save, submit, posts, checks, client, interact }
 }
 
 test('Surveillance complète du dépôt · le modèle par défaut journalise et ignore les réglages classiques masqués', async () => {
@@ -72,7 +92,7 @@ test('Surveillance complète du dépôt · le modèle par défaut journalise et 
   await ui.save()
   assert.equal(ui.posts.length, 1)
   const { repositoryRule: rule, ...body } = ui.posts[0]
-  assert.deepEqual(body, { repo: 'organisation/demo', sessionId: 's1', watchKind: 'repository', createOnly: true, intervalSec: 60, activeHours: '08:00-17:00' })
+  assert.deepEqual(body, { ...anchor, repo: 'organisation/demo', sessionId: 's1', watchKind: 'repository', createOnly: true, intervalSec: 60, activeHours: '08:00-17:00' })
   assert.deepEqual(repositoryRule(rule), repositoryRule({ preset: 'all' }))
 })
 
@@ -162,7 +182,13 @@ test('Simulation · décrire la condition, le motif de rejet et l’effet sans c
   await event('action', 'recovered')
   await simulate()
   assert.equal(ui.posts.at(-1).event.status, 'success')
+  assert.equal(ui.posts.at(-1).previousFailure, true)
   assert.match(result(), /retour au vert.*session serait prévenue/)
+  await event('action', 'success')
+  await simulate()
+  assert.equal(ui.posts.at(-1).previousFailure, undefined)
+  assert.match(result(), /réussite.*Aucun échec précédent.*ne serait pas prévenue/)
+  await event('action', 'recovered')
   await event('branch', 'stable')
   await simulate()
   assert.match(result(), /« stable ».*Branche hors de la sélection.*ne serait pas prévenue/)
@@ -171,6 +197,53 @@ test('Simulation · décrire la condition, le motif de rejet et l’effet sans c
   assert.equal(ui.posts.at(-1).event.type, 'comment')
   assert.match(result(), /Commentaires · création.*Famille non sélectionnée/)
   assert.ok(ui.posts.every(p => p.action === 'simulate' && !p.sessionId))
+  assert.equal(ui.checks.length, 0)
+})
+
+test('La première validation montre les droits, la seconde enregistre uniquement la destination vérifiée', async () => {
+  const ui = panel({ draft: { watchKind: 'repository' } })
+  assert.equal(ui.checks.length, 0)
+  await ui.interact(ui.submit)
+  assert.deepEqual(ui.posts, [])
+  assert.equal(ui.checks.length, 1)
+  assert.equal(ui.checks[0].sessionId, 's1')
+  assert.equal(ui.checks[0].repo, 'organisation/demo')
+  assert.match(label(ui.item('access')), /github.com\/organisation\/demo.*alice.*Probablement autorisé.*Non vérifié.*Hors du suivi.*à confirmer/)
+  ui.change('repo', 'gitlab:sous/groupe/autre')
+  assert.ok(!ui.render().some(n => n.props?.id === 'watcher-new-access'))
+  await ui.interact(ui.submit)
+  assert.equal(ui.posts.length, 0)
+  assert.equal(ui.checks.length, 2)
+  assert.match(label(ui.item('access')), /gitlab.com\/sous\/groupe\/autre/)
+  await ui.submit()
+  assert.equal(ui.posts.length, 1)
+  for (const [k, v] of Object.entries(anchor)) assert.equal(ui.posts[0][k], v)
+  assert.equal(ui.posts[0].repo, 'gitlab:sous/groupe/autre')
+})
+
+test('Un échec de vérification ou un compte non identifié ne permettent pas la création', async () => {
+  for (const preview of [{ ok: false, error: 'Lecture refusée.' }, { ok: true, provider: 'gitlab', host: 'gitlab.com',
+    repo: 'groupe/projet', projectId: '51', forgeRights: { read: 'verified' }, limits: [], forgeAccount: { status: 'unknown' } }]) {
+    const ui = panel({ draft: { watchKind: 'repository', repo: 'gitlab:groupe/projet' }, preview })
+    await ui.interact(() => ui.button('Vérifier mes accès').props.onClick())
+    await ui.interact(ui.submit)
+    assert.equal(ui.posts.length, 0)
+    assert.equal(ui.checks.length, 2)
+    assert.ok(ui.render().some(node => node.props?.role === (preview.ok ? 'status' : 'alert')))
+  }
+})
+
+test('Les modèles de conversations, revues et versions montrent un cas accepté et une famille exclue', async () => {
+  for (const [preset, name] of [['conversations', 'ticket'], ['reviews', 'revue'], ['deliveries', 'version']]) {
+    const ui = panel({ draft: { watchKind: 'repository' } })
+    ui.change('preset', preset)
+    for (const [button, accepted] of [['Exemple de ' + name, true], ['Exemple exclu de pipeline', false]]) {
+      await ui.interact(() => ui.button(button).props.onClick())
+      await ui.interact(() => ui.button('Simuler cet événement').props.onClick())
+      assert.equal(ui.client.stateCalls().find(n => n.next?.decision).next.decision.matched, accepted)
+    }
+    assert.equal(ui.checks.length, 0)
+  }
 })
 
 test('Édition GitLab · préserver la cible, la date de création, les exclusions et les étiquettes contenant une virgule', async () => {

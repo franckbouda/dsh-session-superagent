@@ -60,7 +60,7 @@ test('En état vide, le panneau ouvert affiche le texte d’accompagnement', () 
   assert.ok(panel, 'En état vide, le panneau doit aussi pouvoir s’ouvrir')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   assert.ok(text.includes('0 en cours'), 'L’indicateur en état vide doit indiquer « 0 en cours » : ' + text.slice(0, 120))
-  assert.ok(text.includes('SuperAgent') && text.includes('owner/name'), 'L’état vide doit indiquer où ajouter : ' + text.slice(0, 120))
+  assert.ok(text.includes('SuperAgent') && text.includes('organisation/projet'), 'L’état vide doit indiquer où ajouter : ' + text.slice(0, 120))
   assert.ok(!text.includes('Suspendre'), 'Sans suivi, la notice pause/suppression ne doit pas apparaître')
   assert.equal(panel.props.style.width, 252, 'Le panneau d’état vide doit être plus étroit que le panneau ordinaire')
 })
@@ -390,6 +390,14 @@ test('Le panneau affiche le résultat du dernier réveil', () => {
   const failed = render(orbit, [[watcher('a/b', { history: [{ at, numbers: [7], ok: false, reason: 'session not live' }] })], null, true, { x: 720, y: 860 }])
   const failedTitles = walk(failed).filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || '')).join(' | ')
   assert.ok(failedTitles.includes('Échec du dernier réveil : #7'), failedTitles.slice(0, 220))
+  const recent = new Date(Date.now() - 15000).toISOString()
+  const older = { at, numbers: [7], ok: false }
+  for (const history of [[older], [{ at: recent, numbers: [12], ok: true }, older]]) {
+    const observed = render(orbit, [[watcher('a/b', { lastWake: recent, history })], null, true, { x: 720, y: 860 }])
+    const title = walk(observed).find(n => n.props?.className === 'sa-dock-row').props.title
+    assert.doesNotMatch(title, /Échec du dernier réveil/)
+    if (history.length > 1) assert.match(title, /Dernier réveil : #12/)
+  }
 })
 
 test('Panneau des suivis : un échec devient un problème lisible dans « Points à vérifier »', () => {
@@ -3833,12 +3841,12 @@ const toggleOf = (nodes, label) => nodes.find((node) => node.type === 'button'
 
 test('Panneau PR : le type de surveillance est un contrôle segmenté natif, la valeur sélectionnée suit watchKind', () => {
   const segments = segmentButtons(segmented(renderPrFormFields({ intervalSec: '60', watchKind: 'pr' }), 'Type de suivi'))
-  assert.deepEqual(segments.map((node) => a11yText(node)), ['Tickets et pull requests reçus', 'Pull requests envoyées'])
-  assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], 'watchKind=pr doit sélectionner « Pull requests envoyées » (PR émises vers l’extérieur)')
+  assert.deepEqual(segments.map((node) => a11yText(node)), ['Tickets et demandes de fusion reçus', 'Mes demandes de fusion'])
+  assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], 'watchKind=pr doit sélectionner « Mes demandes de fusion » (PR émises vers l’extérieur)')
   assert.deepEqual(segments.map((node) => node.props.tabIndex), [-1, 0], 'Le roving tab stop ne peut se poser que sur l’élément sélectionné')
 
   const issue = segmentButtons(segmented(renderPrFormFields({ intervalSec: '60', watchKind: 'issue' }), 'Type de suivi'))
-  assert.deepEqual(issue.map((node) => node.props['aria-checked']), [true, false], 'watchKind=issue doit sélectionner « Tickets et pull requests reçus » (Issue/PR reçues)')
+  assert.deepEqual(issue.map((node) => node.props['aria-checked']), [true, false], 'watchKind=issue doit sélectionner « Tickets et demandes de fusion reçus » (Issue/PR reçues)')
 })
 
 test('Panneau PR : le type PR affiche les interrupteurs d’audit et d’audit adversarial (éteints par défaut, hint lisible)', () => {
@@ -3907,7 +3915,7 @@ test('Panneau PR : à l’ouverture d’un watcher de type PR existant, les quat
   const nodes = walk(render(desk, deskQueue(snapshot, 'pr:a/b#session-a/b'), { sessionId: 'session-a/b' }))
   // L’initialisation des valeurs est dans watcherValuesFrom : kind/audit/auditMode doivent être mappés tels quels sur les quatre champs.
   assert.deepEqual(segmentButtons(segmented(nodes, 'Type de suivi'), 'Type de suivi').map((node) => node.props['aria-checked']),
-    [false, true], 'watcher.kind=pr doit sélectionner « Pull requests envoyées »')
+    [false, true], 'watcher.kind=pr doit sélectionner « Mes demandes de fusion »')
   assert.equal(toggleOf(nodes, 'Audit').props['aria-checked'], true, 'audit:true doit allumer « Audit » (audit)')
   assert.equal(toggleOf(nodes, 'Audit contradictoire').props['aria-checked'], false, 'adversarialAudit par défaut doit être éteint')
   const mode = segmentButtons(segmented(nodes, 'Mode d’exécution'), 'Mode d’exécution')
@@ -6301,8 +6309,8 @@ test('Portée des règles de validation : un segment à choix unique reste un gr
 // adaptable et la règle 430 px).
 test('Issue 145 : le repli SegmentedControl gère haut/bas sans faire défiler la page (délégation hôte supprimée par l’issue 157)', () => {
   const options = [
-    { value: 'issue', label: 'Tickets et pull requests reçus' },
-    { value: 'pr', label: 'Pull requests envoyées' },
+    { value: 'issue', label: 'Tickets et demandes de fusion reçus' },
+    { value: 'pr', label: 'Mes demandes de fusion' },
   ]
   // Repli : haut/bas naviguent comme gauche/droite ; le focus suit sans faire défiler la page.
   const fallback = loadFallbackA11y()
@@ -7112,10 +7120,10 @@ test('Un gh disponible évite une alerte de jeton, seul un suivi GitHub signale 
     return walk(render(desk, deskQueue(snapshot))).filter(n => n.type === '#text').map(n => n.text).join(' ')
   }
   assert.doesNotMatch(textOf({ ok: true, version: 'gh version 2.101.0' }), /Aucun jeton configuré/)
-  assert.match(textOf({ ok: false }), /gh CLI indisponible/)
+  assert.match(textOf({ ok: false }), /Commande gh indisponible/)
   assert.doesNotMatch(textOf({ ok: true }, 'github', 'configured'), /Aucun jeton configuré/)
   for (const provider of ['gitlab', 'gitee']) {
-    assert.doesNotMatch(textOf({ ok: false }, provider), /Aucun jeton configuré|gh CLI indisponible/)
-    assert.doesNotMatch(textOf({ ok: null }, provider), /Aucun jeton configuré|gh CLI indisponible/)
+    assert.doesNotMatch(textOf({ ok: false }, provider), /Aucun jeton configuré|Commande gh indisponible/)
+    assert.doesNotMatch(textOf({ ok: null }, provider), /Aucun jeton configuré|Commande gh indisponible/)
   }
 })

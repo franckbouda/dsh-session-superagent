@@ -1,5 +1,106 @@
 {
   "_comment": "Un champ stable conserve son sens et son nom. Les champs expérimentaux peuvent changer. Les champs facultatifs dépendent du contexte.",
+  "_watchPanel": {
+    "previewAccess": {
+      "request": {
+        "action": "stable",
+        "sessionId": "stable",
+        "repo": "stable",
+        "watchKind": "optional",
+        "repositoryRule": "optional",
+        "id": "optional",
+        "createdAt": "optional",
+        "expectedProjectId": "optional",
+        "expectedAccountId": "optional",
+        "expectedTarget": "optional"
+      },
+      "response": {
+        "ok": "stable",
+        "provider": "stable",
+        "host": "stable",
+        "repo": "stable",
+        "projectId": "stable",
+        "forgeAccount": "stable",
+        "forgeRights": "stable",
+        "limits": "stable",
+        "expectedProjectId": "stable",
+        "expectedAccountId": "stable",
+        "expectedTarget": "stable"
+      },
+      "forgeAccount": {
+        "provider": "stable",
+        "host": "stable",
+        "status": "stable",
+        "id": "optional",
+        "login": "optional"
+      },
+      "forgeRights": {
+        "read": "stable",
+        "comment": "stable",
+        "label": "stable",
+        "ci": "stable"
+      },
+      "failure": {
+        "ok": "stable",
+        "code": "stable",
+        "error": "stable"
+      }
+    },
+    "save": {
+      "request": {
+        "sessionId": "stable",
+        "repo": "stable",
+        "watchKind": "stable",
+        "createOnly": "optional",
+        "id": "optional",
+        "createdAt": "optional",
+        "repositoryRule": "optional",
+        "expectedRepositoryRule": "optional",
+        "expectedProjectId": "optional",
+        "expectedAccountId": "optional",
+        "expectedTarget": "optional",
+        "enabled": "optional",
+        "intervalSec": "optional"
+      },
+      "response": {
+        "ok": "stable",
+        "id": "stable",
+        "repo": "stable",
+        "intervalSec": "stable",
+        "enabled": "stable",
+        "warnings": "stable"
+      },
+      "failure": {
+        "error": "stable",
+        "ok": "optional",
+        "code": "optional",
+        "id": "optional"
+      }
+    },
+    "simulate": {
+      "request": {
+        "action": "stable",
+        "event": "stable",
+        "repositoryRule": "optional",
+        "previousFailure": "optional",
+        "sessionId": "optional"
+      },
+      "response": {
+        "ok": "stable",
+        "decision": "stable"
+      },
+      "decision": {
+        "matched": "stable",
+        "delivery": "stable",
+        "reason": "stable",
+        "action": "optional"
+      },
+      "failure": {
+        "ok": "stable",
+        "error": "stable"
+      }
+    }
+  },
   "watch_status": {
     "root": {
       "schemaVersion": "stable",

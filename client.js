@@ -542,14 +542,14 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.8'
+    const CLIENT_VERSION = '1.0.9'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
     const RIGHT_TAB_KIND = 'sessionSuperagent'
-    const RIGHT_TAB_UNAVAILABLE = localizedDefinition(() => ('Impossible d’ouvrir l’onglet : le service sidebarRight.openTab n’est pas disponible'))
-    const RIGHT_TAB_DEFINITION_UNAVAILABLE = localizedDefinition(() => ('Impossible d’ajouter l’onglet : le service sidebarRightTabs.register n’est pas disponible'))
-    const RIGHT_TAB_DEFINITION_PENDING = localizedDefinition(() => ('L’hôte n’a pas encore enregistré cet onglet dans sidebarRightTabs'))
+    const RIGHT_TAB_UNAVAILABLE = localizedDefinition(() => ('Impossible d’ouvrir l’onglet : le volet droit de DSH est indisponible'))
+    const RIGHT_TAB_DEFINITION_UNAVAILABLE = localizedDefinition(() => ('Impossible d’ajouter l’onglet : DSH ne permet pas d’ajouter un onglet au volet droit'))
+    const RIGHT_TAB_DEFINITION_PENDING = localizedDefinition(() => ('DSH prépare encore cet onglet dans le volet droit'))
     let rightRegistrationError = null
     const HEADER_UTILITY_ID = 'session-superagent-current'
     let hostLayout = null
@@ -978,6 +978,10 @@ window.__ModuleLoader__.load({
 .dt-page .dt-row-meta.sa-outbox-counts > span, .dt-page .dt-stat-unit,
 .dt-page .dt-stat-btn[aria-pressed='true'] .dt-stat-unit { color: var(--dsw-alias-label-primary); }
 .dt-page .dt-textlink { color: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary)); }
+/* Le fond exprime l’état. Le libellé et la date restent lisibles dans les deux thèmes. */
+:is(.dt-page, .sa-dock-rows) .dt-tag[data-tone], .dt-page span.sa-readable-tag,
+.sa-dock-metric .dt-stat-unit { color: var(--dsw-alias-label-primary); }
+.dt-page .dt-event-time { color: var(--dsw-alias-label-secondary); }
 .dt-page button.dt-stat-btn { appearance: none; border: 0; border-radius: 6px; font-family: inherit; }
 .dt-page button.dt-stat-btn[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); box-shadow: inset 0 0 0 1px var(--dsw-alias-label-tertiary); }
 .sa-watch-edit { color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 400; text-decoration: underline; pointer-events: none; }
@@ -985,6 +989,7 @@ window.__ModuleLoader__.load({
 .sa-fit-segmented .dt-choice-segment { display: flex; flex-wrap: wrap; max-width: 640px; overflow-x: visible; }
 .sa-fit-segmented .dt-choice-segment > .dt-segment { flex: 1 1 auto; height: auto; min-height: 28px; padding: 4px 10px; white-space: normal; }
 .dt-page .dt-form .dt-section-name { white-space: normal; overflow-wrap: anywhere; }
+.dt-page .dt-form .dt-card[id$="-access"] { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; gap: 8px; }
 /* Plages horaires alignées sur les lignes et boutons DSH. */
 .sa-hours-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 /* À 200 %, une fenêtre de 314 px ne laisse que 157 px CSS. Garder si possible
@@ -1022,7 +1027,7 @@ window.__ModuleLoader__.load({
 .sa-dock-bar > span[data-tone='ok'] { background: var(--dsw-alias-state-success-primary); }
 .sa-dock-bar > span[data-tone='warn'] { background: var(--dsw-alias-border-l4); }
 .sa-dock-bar > span[data-tone='err'] { background: var(--dsw-alias-state-error-primary); }
-.sa-dock-rows { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 6px 4px; max-height: 264px; overflow: auto; list-style: none; }
+.sa-dock-rows { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 6px 4px; max-height: min(320px, 52vh); overflow: auto; list-style: none; }
 .sa-dock-row { display: flex; flex: none; flex-wrap: wrap; min-width: 0; align-items: flex-start; gap: 6px 8px; padding: 7px 8px; border-radius: 10px; }
 .sa-dock-row:hover, .sa-dock-row:focus-within { background: var(--dsw-alias-interactive-bg-hover); }
 .sa-dock-row > .dt-state-dot { margin-top: 5px; }
@@ -1038,10 +1043,11 @@ window.__ModuleLoader__.load({
 .sa-dock-official-row .sa-dock-body { margin-left: 22px; max-width: calc(100% - 22px); flex: none; }
 .sa-dock-session { flex: none; font-size: 11px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .sa-dock-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-primary); }
-.sa-dock-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); }
+.sa-dock-sub { overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }
 /* Le fond opaque évite la superposition avec la conversation. */
 .sa-dock-wake { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); }
 .sa-dock-err { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-state-error-primary); }
+.sa-dock-err[role='alert'] { white-space: normal; overflow-wrap: anywhere; color: var(--dsw-alias-label-primary); border-inline-start: 3px solid var(--dsw-alias-state-error-primary); padding: 6px 12px; }
 .sa-dock-actions { display: flex; flex-wrap: wrap; flex: 0 0 100%; gap: 2px; }
 .sa-dock-empty { padding: 4px 14px 12px; color: var(--dsw-alias-label-tertiary); }
 .sa-dock-foot { padding: 8px 14px 10px; border-top: 0.5px solid var(--dsw-alias-border-l3); color: var(--dsw-alias-label-secondary); }
@@ -1140,7 +1146,7 @@ window.__ModuleLoader__.load({
 
     function Tag({ tone = 'outline', title, className, children }) {
       if (hostTag) {
-        const tag = h(hostTag, { tone, className }, displayExternal(children))
+        const tag = h(hostTag, { tone, className: className || (tone === 'solid' ? undefined : 'sa-readable-tag') }, displayExternal(children))
         return title === undefined ? tag : h('span', { title }, tag)
       }
       return h('span', { className: cx('dt-tag', className), 'data-tone': tone, title }, children)
@@ -1262,7 +1268,7 @@ window.__ModuleLoader__.load({
     /** À la première ouverture, indiquer comment ajouter une surveillance. */
     function Onboarding({ onStart, sessionScope = false }) {
       const steps = [
-        ['Indiquez le dépôt à suivre', 'GitHub : owner/name. GitLab : gitlab:groupe/projet.'],
+        ['Indiquez le dépôt à suivre', 'GitHub : organisation/projet. GitLab : gitlab:groupe/projet.'],
         ['Choisissez l’intervalle entre les vérifications', 'Pour commencer, choisissez 300 secondes (5 minutes). L’intervalle par défaut de 60 secondes permet un suivi plus rapproché, mais un dépôt public risque d’atteindre la limite de requêtes.'],
         ['Cliquez sur « Ajouter à la session actuelle »', 'La session sera réveillée en cas d’activité sur ce dépôt.'],
       ]
@@ -1582,8 +1588,8 @@ window.__ModuleLoader__.load({
       { key: 'repo', label: 'Dépôt', kind: 'text', modes: ['create'], required: true, placeholder: 'Adresse du dépôt' },
       // Surveillance des réponses PR (task 6) : le type suit le dépôt, donc pas « advanced » ; les trois derniers champs n’apparaissent que pour le type PR.
       { key: 'watchKind', label: 'Type de suivi', kind: 'segmented', options: [
-        { value: 'issue', label: 'Tickets et pull requests reçus' },
-        { value: 'pr', label: 'Pull requests envoyées' },
+        { value: 'issue', label: 'Tickets et demandes de fusion reçus' },
+        { value: 'pr', label: 'Mes demandes de fusion' },
       ] },
       { key: 'audit', label: 'Audit', kind: 'switch', when: (value) => value.watchKind === 'pr', hint: 'Relire les modifications avant de les soumettre.' },
       { key: 'adversarialAudit', label: 'Audit contradictoire', kind: 'switch', when: (value) => value.watchKind === 'pr', hint: 'Chercher les défauts en partant du principe que le code contient un bug.' },
@@ -1594,14 +1600,14 @@ window.__ModuleLoader__.load({
       { key: 'intervalSec', label: 'Intervalle (secondes)', kind: 'number', min: 30, max: 3600, required: true, hint: 'Délai entre deux vérifications du dépôt : 30 secondes minimum.' },
       { key: 'labels', label: 'Étiquettes à inclure', kind: 'text', placeholder: 'Séparez les étiquettes par des virgules. Laissez vide pour tout inclure.' },
       { key: 'ignoreLabels', label: 'Étiquettes à exclure', kind: 'text', placeholder: 'Séparez les étiquettes par des virgules. Laissez vide pour ne rien exclure.', hint: 'Les éléments portant au moins une de ces étiquettes sont ignorés, même s’ils portent aussi une étiquette à inclure.' },
-      { key: 'allowAuthors', label: 'Limiter le suivi à ces auteurs', kind: 'text', placeholder: AUTHOR_LIST_PLACEHOLDER(), hint: 'Les tickets et les pull requests des autres auteurs ne réveillent pas la session. Vous pouvez aussi indiquer des identifiants Gitee.' },
+      { key: 'allowAuthors', label: 'Limiter le suivi à ces auteurs', kind: 'text', placeholder: AUTHOR_LIST_PLACEHOLDER(), hint: 'Les tickets et les demandes de fusion des autres auteurs ne réveillent pas la session. Vous pouvez aussi indiquer des identifiants Gitee.' },
       { key: 'activeHours', label: 'Plages horaires', kind: 'hours', hint: 'Vous pouvez ajouter plusieurs plages. En dehors de ces horaires, les éléments sont mis en attente sans réveiller la session.' },
       { key: 'goal', label: 'Objectif ou règles', kind: 'text', placeholder: 'Facultatif. Ce texte sera joint au message de réveil.' },
       { key: 'ackLabel', label: 'Étiquette des éléments traités', kind: 'text',
         placeholder: (defaults, value) => ackLabelFallback({ repo: value.repo, provider: defaults.provider }, defaults.ackLabels),
         hint: 'watch_ack applique cette étiquette aux tickets traités. Pour le suivi des commentaires d’une PR ou d’une MR, utilisez watch_pr_ack.' },
       { key: 'onlyAssigned', label: 'Éléments attribués uniquement', kind: 'switch', hint: 'Ne traiter que les éléments déjà attribués à quelqu’un.' },
-      { key: 'onlyNewComments', label: 'Nouveaux commentaires uniquement', kind: 'switch', when: (value) => value.watchKind !== 'pr', hint: 'Seuls les nouveaux commentaires de discussion ou de revue de pull request réveillent la session. Les envois de commits et les changements d’étiquette ne la réveillent pas. L’option « Priorité aux commentaires » change l’ordre sans filtrer les éléments.' },
+      { key: 'onlyNewComments', label: 'Nouveaux commentaires uniquement', kind: 'switch', when: (value) => value.watchKind !== 'pr', hint: 'Seuls les nouveaux commentaires de discussion ou de revue de demande de fusion réveillent la session. Les envois de commits et les changements d’étiquette ne la réveillent pas. L’option « Priorité aux commentaires » change l’ordre sans filtrer les éléments.' },
       { key: 'assignee', label: 'Limiter aux éléments attribués à', kind: 'text', when: (value) => !!value.onlyAssigned, placeholder: 'Identifiant sur la forge. Laissez vide pour inclure tous les éléments attribués.' },
       { key: 'observe', label: 'Observation seule', kind: 'switch', hint: 'Enregistre les éléments qui auraient déclenché un réveil, sans réveiller la session.' },
       { key: 'isolated', label: 'Exécution isolée', kind: 'switch', when: (value) => value.watchKind !== 'pr', hint: ISOLATED_HINT() },
@@ -1778,13 +1784,14 @@ window.__ModuleLoader__.load({
       return { family, type, action, status: status || '', branch: branch || '' }
     }
     const describeSimulation = (event, decision) => {
+      const actual = decision.action || event.action
       const action = {
         failed: 'échec', recovered: 'retour au vert', success: 'réussite', created: 'création',
         updated: 'modification', edited: 'modification', submitted: 'envoi', published: 'publication',
         canceled: 'annulation', running: 'en cours', manual: 'intervention manuelle', resolved: 'résolution',
         approved: 'approbation', withdrawn: 'retrait d’approbation', pending: 'en attente', skipped: 'ignoré',
         reopened: 'réouverture', closed: 'fermeture', merged: 'fusion', deleted: 'suppression', pushed: 'envoi de commits',
-      }[event.action] || event.action
+      }[actual] || actual
       const subject = event.family === 'ci' && event.type === 'pipeline' ? 'Pipeline'
         : event.family === 'ci' && event.type === 'job' ? 'Tâche' : REPOSITORY_FAMILIES[event.family]
       const condition = subject + (action ? ' · ' + action : '') + (event.branch ? ' sur la branche « ' + event.branch + ' »' : '')
@@ -1792,7 +1799,11 @@ window.__ModuleLoader__.load({
         : decision.delivery === 'digest' ? 'Cet événement serait inclus dans le prochain résumé quotidien.'
         : decision.delivery === 'notify' ? 'La session serait prévenue pendant les plages actives.'
         : 'Cet événement serait consigné dans le journal sans réveiller la session.'
-      return condition + '. Simulation avec un suivi actif. ' + effect
+      const context = event.family === 'ci' && event.type === 'pipeline' && actual === 'success'
+        ? event.action === 'recovered' ? ' L’échec précédent a été exclu par cette règle.'
+          : ' Aucun échec précédent dans cet exemple.'
+        : actual === 'recovered' ? ' Cette réussite clôt l’incident précédent.' : ''
+      return condition + '.' + context + ' Simulation avec un suivi actif. ' + effect
     }
 
     function repositoryScope(rule) {
@@ -1879,7 +1890,8 @@ window.__ModuleLoader__.load({
       const enabledFilters = REPOSITORY_FILTERS.filter(([key]) => repositoryList(rule[key]).length).map(([, label]) => label)
       const sample = { ...example }
       for (const key of ['labels', 'paths', 'assignees', 'mentions']) sample[key] = repositoryList(example[key])
-      const request = JSON.stringify({ action: 'simulate', repositoryRule: repositoryPayload(rule), event: sample })
+      const request = JSON.stringify({ action: 'simulate', repositoryRule: repositoryPayload(rule), event: sample,
+        ...(sample.family === 'ci' && sample.type === 'pipeline' && sample.action === 'recovered' ? { previousFailure: true } : {}) })
       const simulate = async () => {
         if (testing || disabled || !rule.families.length) return
         setTesting(true)
@@ -1907,8 +1919,9 @@ window.__ModuleLoader__.load({
       const eventField = ([key, label]) => {
         if (key === 'action' && example.family === 'ci') {
           return choice('event-action', label, {
-            failed: 'Échec', ...(example.type === 'pipeline' ? { recovered: 'Retour au vert' } : {}),
-            success: 'Réussite', canceled: 'Annulation', running: 'En cours', pending: 'En attente',
+            failed: 'Échec', ...(example.type === 'pipeline' ? { recovered: 'Réussite après un échec' } : {}),
+            success: example.type === 'pipeline' ? 'Réussite sans échec préalable' : 'Réussite',
+            canceled: 'Annulation', running: 'En cours', pending: 'En attente',
             manual: 'Intervention manuelle', skipped: 'Ignoré',
           }, example.action, next => changeExample(key, next))
         }
@@ -1964,11 +1977,22 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'dt-actions' },
               h(Btn, { type: 'button', size: 'sm', disabled, onClick: () => setExample(repositoryExample('ci')) }, 'Exemple sur main'),
               h(Btn, { type: 'button', size: 'sm', disabled, onClick: () => setExample({ ...repositoryExample('ci'), branch: 'develop' }) }, 'Exemple exclu sur develop'))
-            : null,
+            : rule.preset === 'all'
+              ? h(Hint, null, 'Ce modèle inclut toutes les familles. Ajoutez un filtre pour écarter certains événements.')
+              : ['conversations', 'reviews', 'deliveries'].includes(rule.preset)
+                ? h('div', { className: 'dt-actions' },
+                  h(Btn, { type: 'button', size: 'sm', disabled, onClick: () => setExample(repositoryExample(rule.families[0])) },
+                    { conversations: 'Exemple de ticket', reviews: 'Exemple de revue', deliveries: 'Exemple de version' }[rule.preset]),
+                  h(Btn, { type: 'button', size: 'sm', disabled, onClick: () => setExample(repositoryExample('ci')) }, 'Exemple exclu de pipeline'))
+                : null,
           choice('event-family', 'Famille à tester', REPOSITORY_FAMILIES, example.family, value => changeExample('family', value)),
           [['branch', 'Branche à tester'], ['action', 'Action à tester']].map(eventField),
+          example.family === 'ci' && example.type === 'pipeline' && example.status === 'success'
+            ? h(Hint, null, example.action === 'recovered'
+              ? 'Un échec fictif précède cette réussite sur la même branche. Seul un échec retenu par la règle permet un retour au vert.'
+              : 'Une réussite isolée ne déclenche pas d’alerte de retour au vert.') : null,
           extra('event', 'Détails de l’événement', detailsOpen, setDetailsOpen, [
-            ...[['type', 'Ressource'], ['status', 'État'], ['actor', 'Auteur'], ['labels', 'Étiquettes'],
+            ...[['type', 'Ressource'], ...(example.family === 'ci' ? [] : [['status', 'État']]), ['actor', 'Auteur'], ['labels', 'Étiquettes'],
               ['paths', 'Chemins'], ['tag', 'Tag'], ['assignees', 'Responsables'], ['mentions', 'Mentions']].map(eventField),
             ...(example.family === 'ci' && example.type === 'job' ? [['title', 'Nom de tâche'], ['stage', 'Étape de CI']].map(eventField) : []),
             example.family === 'git' ? choice('event-pushKind', 'Type d’envoi à tester', { '': 'Non précisé', ...pushChoices },
@@ -1985,6 +2009,26 @@ window.__ModuleLoader__.load({
           }, result.error || describeSimulation(sample, result.decision)) : null)))
     }
 
+    function RepositoryAccess({ check, disabled, busy, result, destination, idPrefix }) {
+      const { forgeAccount: account, forgeRights: rights } = result || {}
+      const right = code => ({ verified: 'Vérifié', possible: 'Probablement autorisé', denied: 'Refusé' }[code] || 'Non vérifié')
+      const login = account?.status === 'anonymous' ? 'Lecture anonyme'
+        : account?.status === 'verified' ? (account.login || 'Compte') + ' · nº ' + account.id : 'Identité non vérifiée'
+      return h('div', { className: 'dt-actions' },
+        h(Btn, { type: 'button', size: 'sm', variant: 'outline', disabled, onClick: check },
+          busy ? 'Vérification en cours…' : result ? 'Vérifier à nouveau' : 'Vérifier mes accès'),
+        !result ? h(Hint, null, 'Cette vérification consulte le compte et les droits sans créer de suivi ni écrire dans le dépôt.') : null,
+        result ? h('div', { id: idPrefix + '-access', tabIndex: -1, className: 'dt-card', role: 'status' },
+          h('strong', null, result.host + '/' + result.repo),
+          h(Hint, null, (result.provider === 'gitlab' ? 'GitLab' : 'GitHub') + ' · Projet nº ' + result.projectId + ' · ' + destination),
+          h(KeyValues, { rows: [
+            ['Compte', login], ['Lecture du projet', right(rights.read)], ['Commenter', right(rights.comment)],
+            ['Gérer les étiquettes', right(rights.label)], ['Relancer une tâche', 'Hors du suivi'],
+          ] }),
+          (result.limits || []).map((note, i) => h(Hint, { key: i }, note)),
+          !['anonymous', 'verified'].includes(account?.status) ? h(Hint, null, 'Vérifiez votre connexion avant d’activer ce suivi.') : null) : null)
+    }
+
     function WatcherForm({ mode = 'edit', idPrefix = 'watcher', value, snapshot, defaults = {}, disabled = false,
       onChange, onSave, onDiscard, onReload, submitLabel = 'Enregistrer', sessionId, targetControl = null, repositoryTarget }) {
       const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -1998,6 +2042,55 @@ window.__ModuleLoader__.load({
       const dirty = watcherDirty(values, opening)
       const repository = values.watchKind === 'repository'
       const repositoryRule = values.repositoryRule || CREATE_WATCHER_VALUES.repositoryRule
+      const [access, setAccess] = useState(null)
+      const destination = repositoryTarget?.sessionId || sessionId
+      const sessionLabel = repositoryTarget?.sessionName || (destination ? 'Session ' + destination : 'Session à choisir')
+      const repo = String(repositoryTarget?.address || values.repo || '').trim()
+      // Une vérification n’est valable que pour la sélection qui l’a demandée.
+      // Ne pas contacter la forge à chaque touche ni pendant une simulation.
+      const accessKey = repository && repo && destination && repositoryRule.families.length
+        ? JSON.stringify({ action: 'previewAccess', sessionId: destination, repo,
+          ...(repositoryTarget?.id ? { id: repositoryTarget.id, createdAt: repositoryTarget.createdAt } : {}),
+          repositoryRule: { families: repositoryRule.families } }) : ''
+      const checked = accessKey && access?.key === accessKey ? access.result : null
+      const verifying = busy && access?.checking
+      const anchor = checked?.expectedProjectId && checked.expectedAccountId && checked.expectedTarget
+        && checked.forgeRights?.read === 'verified' && ['verified', 'anonymous'].includes(checked.forgeAccount?.status)
+        ? { expectedProjectId: checked.expectedProjectId, expectedAccountId: checked.expectedAccountId,
+          expectedTarget: checked.expectedTarget } : null
+      const needsCheck = repository && mode === 'create' && !anchor
+      const saveLabel = needsCheck && !disabled ? 'Vérifier avant d’ajouter' : submitLabel
+      useEffect(() => {
+        if (access && access.key !== accessKey) setAccess(null)
+      }, [accessKey])
+      useEffect(() => {
+        if (!checked || busy || typeof document === 'undefined') return
+        const form = formRef.current
+        if (!form || (document.activeElement !== document.body && !form.contains(document.activeElement))) return
+        const node = form.querySelector('[id$="-access"]')
+        node?.focus?.({ preventScroll: true })
+        node?.scrollIntoView?.({ block: 'center' })
+      }, [checked, busy])
+      const verifyAccess = async () => {
+        if (!accessKey || busyRef.current || disabled) return false
+        busyRef.current = true
+        setBusy(true)
+        setAccess({ key: accessKey, checking: true })
+        setError(null)
+        try {
+          const result = await call('/watch', { method: 'POST', body: accessKey })
+          if (!result?.ok || !result.forgeRights || !result.forgeAccount || !result.host || !result.repo ||
+            !result.projectId || !Array.isArray(result.limits)) throw new Error('Droits du dépôt indisponibles.')
+          setAccess({ key: accessKey, result })
+        } catch (failure) {
+          setAccess(null)
+          setError('Vérification impossible. ' + (failure?.message || 'Vérifiez votre connexion à la forge.'))
+        } finally {
+          busyRef.current = false
+          setBusy(false)
+        }
+        return false
+      }
       const change = (key, next) => { setError(null); onChange(key, next) }
       const captureFocus = () => {
         const form = formRef.current
@@ -2026,16 +2119,19 @@ window.__ModuleLoader__.load({
           return false
         }
         if (mode === 'create' && (!sessionId || !String(values.repo || '').trim())) return false
+        if (needsCheck) return verifyAccess()
         const focus = captureFocus()
         busyRef.current = true
         setBusy(true)
         setError(null)
         try {
-          const result = await onSave(values)
+          const result = await onSave(values, anchor)
           if (result === false) throw new Error(SAVE_FAILURE)
+          setAccess(null)
           restoreSaveBarFocus(focus)
           return result
         } catch (failure) {
+          setAccess(null)
           setError(failure?.code === 'watcher_changed' ? failure : String((failure && failure.message) || failure || SAVE_FAILURE))
           return false
         } finally {
@@ -2102,7 +2198,7 @@ window.__ModuleLoader__.load({
         // attendu) devient une aide permanente, reliée au contrôle par aria-describedby.
         // Les champs hours ont leurs propres libellés internes — pas de placeholder dédié.
         return h(Field, { key: spec.key, id, label: spec.label, hint: spec.hint, note: spec.note,
-          help: spec.key === 'repo' ? 'Sur GitHub, indiquez owner/name. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés. Sur Gitee, indiquez gitee:owner/name.'
+          help: spec.key === 'repo' ? 'Sur GitHub, indiquez organisation/projet. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés. Sur Gitee, indiquez gitee:organisation/projet.'
             : spec.kind === 'hours' ? undefined : spec.kind === 'number' && placeholderText
             ? 'Valeur par défaut · ' + placeholderText : placeholderText }, control)
       }
@@ -2133,6 +2229,8 @@ window.__ModuleLoader__.load({
         typeof targetControl === 'function' ? targetControl(busy) : targetControl,
         h(Fields, { disabled: busy || disabled },
           basic,
+          repository ? h(RepositoryAccess, { check: verifyAccess, disabled: busy || disabled || !accessKey,
+            busy: verifying, result: checked, destination: sessionLabel, idPrefix }) : null,
           repository ? h(RepositorySettings, {
             idPrefix, rule: repositoryRule, disabled: busy || disabled, target: repositoryTarget,
             creating: mode === 'create', activeHours: values.activeHours,
@@ -2147,7 +2245,11 @@ window.__ModuleLoader__.load({
             onToggle: () => { if (!busyRef.current && !busy && !disabled) setAdvancedOpen((current) => !current) },
             collapsedContent: collapsedAdvanced, bodyId: idPrefix + '-advanced-body',
           }, h('div', { className: 'dt-disclosure-body' }, advanced))),
-        h(SaveBar, { dirty, busy, error: error?.message || error, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel: submitLabel,
+        h(SaveBar, { dirty, busy, error: error?.message || error, disabled, onDiscard: discard, onSave: submitFromClick, saveLabel,
+          busyLabel: verifying ? 'Vérification…' : 'Enregistrement…',
+          status: busy ? undefined : repository && anchor ? 'Lecture vérifiée · ' + checked.host + '/' + checked.repo + ' · ' + sessionLabel
+            : mode === 'create' && repo && repositoryTarget?.destination
+              ? 'Modifications non enregistrées · ' + repositoryTarget.destination + ' · ' + sessionLabel : undefined,
           recovery: error?.code === 'watcher_changed' && onReload ? h(ConfirmButton, {
             label: 'Actualiser la règle', variant: 'outline', size: 'sm', danger: false,
             confirmLabel: 'Charger la dernière version', title: 'Remplacer votre saisie ?',
@@ -2171,8 +2273,8 @@ window.__ModuleLoader__.load({
         mode === 'create' && !dirty && !busy && !error
           ? h('div', { className: 'dt-actions' }, h(Btn, {
             variant: 'primary', icon: h(Icon, { name: 'plus' }), type: 'submit', onClick: submitFromClick,
-            'aria-label': submitLabel, disabled: disabled || !String(values.repo || '').trim(),
-          }, submitLabel))
+            'aria-label': saveLabel, disabled: disabled || !String(values.repo || '').trim(),
+          }, saveLabel))
           : null)
     }
 
@@ -2914,7 +3016,7 @@ window.__ModuleLoader__.load({
     const watcherKeyOf = (watcher) => watcher?.id || (watcher?.kind === 'repository' ? 'repo:' : watcher?.kind === 'pr' ? 'pr:' : '') + watcherRepoSpec(watcher) + '#' + (watcher?.sessionId || '')
     const watcherId = watcherKeyOf
     // Rappeler la destination sans recopier une URL contenant des identifiants.
-    function repositoryTarget(input, sessionId, watchers, current) {
+    function repositoryTarget(input, sessionId, watchers, current, sessionName) {
       const raw = String(input || '').trim().replace(/\/+$/, '').replace(/\.git$/i, '')
       const safe = raw.replace(/^https?:\/\//i, '')
       const target = /^[\w.:-]+(?:\/[\w.-]+)+$/.test(safe) ? safe : ''
@@ -2926,7 +3028,8 @@ window.__ModuleLoader__.load({
       const otherCount = related.filter(w => w !== current).length
       const label = [destination, sessionId ? 'Session ' + sessionTag(sessionId) : 'Session à choisir',
         otherCount ? otherCount + panelPlural(otherCount, ' autre suivi sur ce dépôt', ' autres suivis sur ce dépôt') : null].filter(Boolean).join(' · ')
-      return { label, otherCount, noIssues: related.some(w => w.repoAccess?.hasIssues === false) }
+      return { label, destination, otherCount, noIssues: related.some(w => w.repoAccess?.hasIssues === false), sessionId, sessionName,
+        ...(current ? { id: watcherId(current), createdAt: current.createdAt, address: watcherRepoSpec(current) } : {}) }
     }
     const orbitActionKey = (w, action) => JSON.stringify([watcherId(w), action])
     const short = (value, width = 19) => (typeof value === 'string' && value.length > width ? value.slice(0, width - 1) + '…' : (value ?? '—'))
@@ -3121,8 +3224,11 @@ window.__ModuleLoader__.load({
     /** Résumer le résultat du dernier réveil. */
     const historyText = (w) => {
       const list = (w && w.history) || []
-      const last = list[list.length - 1]
+      const last = list.reduce((latest, item) =>
+        !latest || !(Date.parse(latest.at) > Date.parse(item.at)) ? item : latest, null)
       if (!last) return ''
+      // L’historique affiché peut être plus ancien que le dernier réveil.
+      if (Date.parse(w.lastWake) > Date.parse(last.at)) return ''
       const nums = (last.numbers || []).map((n) => '#' + n).join(' ')
       return (last.ok ? 'Dernier réveil : ' : 'Échec du dernier réveil : ') + nums + ' · ' + ageText(last.at)
     }
@@ -3500,19 +3606,20 @@ window.__ModuleLoader__.load({
             unit: watchers === null ? (readError ? 'Échec du chargement' : 'Chargement') : 'en cours',
           })),
         bar,
+        readError ? h('div', { className: 'sa-dock-err', role: 'alert' },
+          list.length ? 'La liste peut être périmée. ' + readError : readError) : null,
+        !canOpenRight ? h('div', { className: 'sa-dock-foot', role: 'status' },
+          !hostSidebarRight || typeof hostSidebarRight.openTab !== 'function'
+            ? 'Le volet droit de DSH est indisponible. Le menu reste disponible.'
+            : !props.sessionId
+              ? 'Aucune session sélectionnée pour ouvrir le volet droit. Le menu reste disponible.'
+              : (rightIssue || RIGHT_TAB_UNAVAILABLE()) + ' Le menu reste disponible.') : null,
         watchers === null
           ? (!readError ? h('div', { className: 'sa-dock-empty' }, 'Chargement…') : null)
           : list.length === 0
-            ? h('div', { className: 'sa-dock-empty' }, 'Aucun suivi. Dans l’onglet « ' + brandName + ' », saisissez le dépôt au format owner/name pour ajouter un suivi.')
+            ? h('div', { className: 'sa-dock-empty' }, 'Aucun suivi. Dans l’onglet « ' + brandName + ' », saisissez le dépôt au format organisation/projet pour ajouter un suivi.')
             : h(hostOrbitRow ? 'ul' : 'div', { className: 'sa-dock-rows' }, rows),
-        readError ? h('div', { className: 'sa-dock-err', role: 'alert' }, readError) : null,
         !readError && orbitError ? h('div', { className: 'sa-dock-err', role: 'alert' }, 'Échec de l’action : ' + orbitError) : null,
-        !canOpenRight ? h('div', { className: 'sa-dock-foot', role: 'status' },
-          !hostSidebarRight || typeof hostSidebarRight.openTab !== 'function'
-            ? 'Le service sidebarRight de l’application hôte est indisponible. La liste d’actions précédente reste affichée.'
-            : !props.sessionId
-              ? 'Le dock n’a pas d’identifiant de session (sessionId). La liste d’actions précédente reste affichée ; le volet droit n’a pas été consulté.'
-              : (rightIssue || RIGHT_TAB_UNAVAILABLE()) + ' ; la liste d’actions précédente reste affichée.') : null,
         list.length > 0
           ? h('div', { className: 'sa-dock-foot' }, 'Consultez l’état détaillé et les identifiants dans l’onglet « ' + brandName + ' ».')
           : null)
@@ -4168,7 +4275,7 @@ window.__ModuleLoader__.load({
                         ? 'Cette règle a été désactivée au niveau local (.superagent/gates.local.json), qui est prioritaire sur tous les autres. Vous ne pouvez pas la réactiver dans ce panneau : modifiez directement ce fichier.'
                         : '« ' + GATE_LAYER_LABELS()[disabledLayer] + ' », qui est prioritaire. Vous ne pouvez pas la réactiver ici : passez au niveau « ' + GATE_LAYER_LABELS()[disabledLayer] + ' ».'
                       : disabledLayer === scope
-                        ? 'Désactivée à ce niveau, cette règle ne participe pas aux vérifications. Si vous la réactivez, la règle complète sera enregistrée à ce niveau avec enabled:true.'
+                        ? 'Désactivée à ce niveau, cette règle ne participe pas aux vérifications. Si vous la réactivez, la règle complète sera enregistrée à ce niveau.'
                         : 'Un niveau précédent a désactivé cette règle. Si vous la réactivez ici, la règle complète sera enregistrée à ce niveau.')
                   : null,
                 h(DisclosureRow, {
@@ -4228,7 +4335,7 @@ window.__ModuleLoader__.load({
         status
           ? h('p', { className: status.tone === 'error' ? 'dt-error' : 'dt-hint', role: status.tone === 'error' ? 'alert' : 'status' }, status.text)
           : null,
-        h(Hint, null, 'L’enregistrement remplace la configuration de tout le niveau, mais conserve les règles déjà redéfinies ici. Les règles héritées que vous n’avez pas modifiées continuent de suivre les niveaux précédents. Désactiver une règle l’exclut des vérifications (enabled:false). La réactiver enregistre la règle complète avec enabled:true.'),
+        h(Hint, null, 'L’enregistrement remplace la configuration de tout le niveau, mais conserve les règles déjà redéfinies ici. Les règles héritées que vous n’avez pas modifiées continuent de suivre les niveaux précédents. Désactiver une règle l’exclut des vérifications. Sa réactivation enregistre la règle complète à ce niveau.'),
         data
           ? h('div', { className: 'dt-part' },
             h('div', { className: 'dt-subhead' }, h('span', null, 'Aperçu de la validation')),
@@ -4711,7 +4818,7 @@ window.__ModuleLoader__.load({
       }
 
       /** Envoyer les modifications de la surveillance avec sa cible et sa génération. */
-      const saveEdit = (watcher) => run(async () => {
+      const saveEdit = (watcher, anchor) => run(async () => {
         const verifyRule = watcher.kind === 'repository' && touchedRef.current.has('repositoryRule') && draft.repositoryRule
         const saved = await call('/watch', {
           method: 'POST',
@@ -4776,7 +4883,8 @@ window.__ModuleLoader__.load({
               priorityStale: 'stale',
             }
             const opened = editSnapshotRef.current
-            const out = { repo: full.repo, sessionId: full.sessionId, id: watcher.id, createdAt: opened?.createdAt || watcher.createdAt }
+            const out = { repo: full.repo, sessionId: full.sessionId, id: watcher.id, createdAt: opened?.createdAt || watcher.createdAt,
+              ...(watcher.kind === 'repository' && anchor ? anchor : {}) }
             // Le type doit partir inconditionnellement. Il est fixe en édition,
             // et n’envoyer que les champs touchés laisserait le serveur calculer l’id comme « issue » — modifier une veille PR en créerait silencieusement une veille issue.
             out.watchKind = full.watchKind
@@ -4831,7 +4939,7 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const addWatcher = () => run(async () => {
+      const addWatcher = (_values, anchor) => run(async () => {
         if (!createSessionReady) throw new Error('Session cible indisponible : ' + (sessionCatalogMessage || 'choisissez une session cible'))
         const value = { ...CREATE_WATCHER_VALUES, ...form }
         const created = await call('/watch', {
@@ -4855,7 +4963,7 @@ window.__ModuleLoader__.load({
             const payload = { repo: value.repo.trim(), sessionId: createSessionId }
             if (value.watchKind === 'repository') {
               return {
-                ...payload, watchKind: 'repository', createOnly: true, repositoryRule: repositoryPayload(value.repositoryRule),
+                ...payload, ...anchor, watchKind: 'repository', createOnly: true, repositoryRule: repositoryPayload(value.repositoryRule),
                 intervalSec: numberOrUndefined(value.intervalSec) ?? 60, activeHours: value.activeHours || '',
                 ...(value.repositoryRule.delivery !== 'observe' ? { sessionMaxWakes: numberOrUndefined(value.sessionMaxWakes) } : {}),
                 ...(value.repositoryRule.delivery === 'notify' ? {
@@ -5187,10 +5295,11 @@ window.__ModuleLoader__.load({
           ? h(WatcherForm, {
             mode: 'edit', idPrefix: 'watcher-edit-' + encodeURIComponent(key),
             value: editorValue, snapshot: opening, defaults: { ...DEFAULTS, provider: watcher.provider }, sessionId,
-            repositoryTarget: watcher.kind === 'repository' ? repositoryTarget(watcher.repo, watcher.sessionId, watchers, watcher) : undefined,
+            repositoryTarget: watcher.kind === 'repository' ? repositoryTarget(watcher.repo, watcher.sessionId, watchers, watcher,
+              watcher.title || sessionCatalog?.byId?.[watcher.sessionId]?.title) : undefined,
             submitLabel: 'Enregistrer',
             onChange: (name, next) => setField({ ...draft, [name]: next }),
-            onSave: () => saveEdit(watcher),
+            onSave: (_values, anchor) => saveEdit(watcher, anchor),
             onReload: async () => {
               const refreshed = await load(true)
               const current = refreshed?.watchers?.find(w => watcherKeyOf(w) === key)
@@ -5248,7 +5357,7 @@ window.__ModuleLoader__.load({
           problems.push({
             key: 'silent-' + watcher.repo,
             rank: 2, kind: 'silent',
-            text: watcher.repo + ' : ' + watcher.silentWakes + ' réveils consécutifs sans action (aucune étiquette watch_ack). Vérifiez que la session suit les consignes du dépôt.',
+            text: watcher.repo + ' : ' + watcher.silentWakes + ' réveils consécutifs sans action (aucun traitement confirmé). Vérifiez que la session suit les consignes du dépôt.',
             action: { label: 'Voir la règle suggérée', onClick: () => setGlossary('rules:' + watcher.repo) },
           })
         }
@@ -5269,7 +5378,7 @@ window.__ModuleLoader__.load({
       // requête authentifiée est déjà détaillé sur la ligne correspondante.
       const needsGithub = watchers.some(w => watcherHost(w) === 'github.com' && w.enabled !== false)
       if (needsGithub && body.gh?.ok === false) {
-        problems.push({ key: 'gh', rank: 0, kind: 'gh', text: 'gh CLI indisponible. Les vérifications GitHub sont bloquées. Installez ou réparez la commande gh, puis vérifiez le compte dans Réglages → Identifiants.' })
+        problems.push({ key: 'gh', rank: 0, kind: 'gh', text: 'Commande gh indisponible. Les vérifications GitHub sont bloquées. Installez ou réparez la commande gh, puis vérifiez le compte dans Réglages → Identifiants.' })
       } else if (needsGithub && credentials.token === 'none' && body.gh?.ok !== true) {
         problems.push({ key: 'cred', rank: 7, kind: 'cred', text: 'Aucun jeton configuré. Vérifiez le compte utilisé par gh dans Réglages → Identifiants.' })
       }
@@ -5569,7 +5678,7 @@ window.__ModuleLoader__.load({
         qualityTotals.woken > 0
           ? h('div', { key: 'quality', className: 'dt-banner', role: 'status' },
             // Issue #52 : pluriel français — singulier pour 0 et 1 (Intl.PluralRules).
-            h('p', null, 'Réveils utiles : ' + qualityTotals.acked + ' / ' + qualityTotals.woken + panelPlural(qualityTotals.woken, ' réveil a été suivi d’une action (ack). ', ' réveils ont été suivis d’une action (ack). ')),
+            h('p', null, 'Réveils utiles : ' + qualityTotals.acked + ' / ' + qualityTotals.woken + panelPlural(qualityTotals.woken, ' réveil a été suivi d’une action confirmée. ', ' réveils ont été suivis d’une action confirmée. ')),
             h('p', null, qualityTotals.acked / qualityTotals.woken >= 0.7
               ? 'La plupart des réveils ont nécessité une intervention.'
               : 'En dessous de 70 %, ajustez les filtres ou les priorités pour réduire les réveils inutiles.'))
@@ -5787,7 +5896,8 @@ window.__ModuleLoader__.load({
         h(WatcherForm, {
           mode: 'create', idPrefix: 'watcher-new', value: { ...CREATE_WATCHER_VALUES, ...form },
           snapshot: createSnapshotRef.current, defaults: DEFAULTS, disabled: !createSessionReady, sessionId: createSessionId,
-          repositoryTarget: form.watchKind === 'repository' ? repositoryTarget(form.repo, createSessionId, watchers) : undefined,
+          repositoryTarget: repositoryTarget(form.repo, createSessionId, watchers, null,
+            scope === 'global' ? sessionCatalog?.byId?.[createSessionId]?.title || sessionCatalog?.byId?.[createSessionId]?.name : body.sessionTitle),
           submitLabel: scope === 'global'
             ? (createSessionReady ? 'Ajouter à la session sélectionnée' : 'Choisir la session cible')
             : (sessionId ? 'Ajouter à la session actuelle' : 'Ouvrez d’abord une session'),
@@ -5852,7 +5962,7 @@ window.__ModuleLoader__.load({
         h(Section, { key: 'source', title: 'Sources' },
           h(KeyValues, { rows: [
             ['Dépôts', watchers.length === 0 ? 'Aucun dépôt associé' : repoListText(watchers)],
-            ['gh CLI', !body.gh
+            ['Commande GitHub (gh)', !body.gh
               ? 'Vérification en cours…'
               : body.gh.ok === null || body.gh.ok === undefined
                 ? 'Inutile ici : aucun dépôt GitHub suivi' + (body.gh.skipped ? ' · ' + String(body.gh.skipped) : '')
@@ -5863,7 +5973,7 @@ window.__ModuleLoader__.load({
             // Les deux forges ont leur propre sonde ; une session sans watcher GitLab
             // n'est pas promptée à configurer un jeton GitLab.
             ['GitLab', gitlabSource()],
-            ['Identifiants GitHub', credentials.token === 'none' ? 'À défaut de jeton, le plugin utilise le compte déjà connecté via gh CLI' : 'Jeton du panneau (gh login n’est plus nécessaire)'],
+            ['Identifiants GitHub', credentials.token === 'none' ? 'À défaut de jeton, le plugin utilise le compte déjà connecté avec la commande gh' : 'Jeton du panneau, sans connexion supplémentaire'],
             ['Autorisations du jeton', (() => {
               const info = body.tokenScopes
               // issue 159 : sonde ignorée (aucun dépôt GitHub suivi dans ce périmètre) —
@@ -5876,7 +5986,7 @@ window.__ModuleLoader__.load({
               return info.scopes.join(', ')
             })()],
             (body.tokenScopes && body.tokenScopes.broad && body.tokenScopes.broad.length > 0)
-              ? ['Conseil', 'Autorisations de ce jeton : ' + body.tokenScopes.broad.join(', ') + '. Le plugin a seulement besoin de lire les tickets et les pull requests, de publier des commentaires et de gérer les étiquettes. Préférez un jeton à permissions ciblées avec la seule autorisation « Issues » en lecture et en écriture.']
+              ? ['Conseil', 'Autorisations de ce jeton : ' + body.tokenScopes.broad.join(', ') + '. Le plugin a seulement besoin de lire les tickets et les demandes de fusion, de publier des commentaires et de gérer les étiquettes. Préférez un jeton à permissions ciblées avec la seule autorisation « Issues » en lecture et en écriture.']
               : null,
             ['Dossiers d’isolation', (() => {
               const roots = (body.isolation && body.isolation.roots) || []
@@ -5901,7 +6011,7 @@ window.__ModuleLoader__.load({
         ),
         // Issue 148 : identifiant du titre — openSettings('creds') y transfère le focus.
         h(Section, { key: 'creds', id: 'sa-settings-title-creds', title: 'Identifiants' },
-          h(KeyValues, { rows: [['Jeton GitHub', credentials.token === 'none' ? 'Non configuré (le plugin utilise le compte déjà connecté via gh CLI)' : 'En place'], ['Clé privée SSH', credentials.sshKeyPath === 'none' ? 'Non configurée (cette version ne l’utilise pas)' : 'En place'],
+          h(KeyValues, { rows: [['Jeton GitHub', credentials.token === 'none' ? 'Non configuré (le plugin utilise le compte déjà connecté avec la commande gh)' : 'En place'], ['Clé privée SSH', credentials.sshKeyPath === 'none' ? 'Non configurée (cette version ne l’utilise pas)' : 'En place'],
             ['Compte gh', credentials.ghConfigDir === 'configured' ? 'Dossier de configuration dédié associé (commentaires publiés au nom de l’agent)' : 'Compte actuellement connecté sur l’hôte'],
             ['Jeton Gitee', credentials.giteeToken === 'configured' ? 'En place' : 'Non configuré (facultatif pour lire les dépôts publics, nécessaire pour les dépôts privés)'],
             ['Jeton GitLab', credentials.gitlabToken === 'configured' ? 'En place' : 'Non configuré (nécessaire pour les dépôts privés)']] }),
@@ -5915,7 +6025,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'dt-actions' }, h(Btn, { variant: 'ghost', size: 'sm', onClick: clearGhDir }, 'Dissocier le dossier du compte gh'))
             : null,
           h('div', { className: 'dt-actions' }, h(Btn, { variant: 'primary', onClick: saveCredentials, disabled: !credentialsDirty }, 'Enregistrer les identifiants')),
-          h(Hint, null, 'Ces champs sont facultatifs : le plugin peut utiliser le compte déjà connecté via gh CLI. Si vous indiquez un dossier de configuration gh, le plugin publie ses commentaires au nom du compte associé à ce dossier. La commande git push continue d’utiliser l’identité de la session ; un rappel figure dans le message de réveil.')),
+          h(Hint, null, 'Ces champs sont facultatifs : le plugin peut utiliser le compte déjà connecté avec la commande gh. Si vous indiquez un dossier de configuration gh, le plugin publie ses commentaires au nom du compte associé à ce dossier. La commande git push continue d’utiliser l’identité de la session ; un rappel figure dans le message de réveil.')),
         h(GateSettings, { key: 'gate', repo: gateRepo, notify }),
         h(Section, { key: 'update', title: 'Version et mises à jour' },
           h(KeyValues, { rows: [
@@ -5957,7 +6067,7 @@ window.__ModuleLoader__.load({
             : null,
           h('div', { className: 'dt-actions' },
             h(Btn, { size: 'sm', variant: 'ghost', onClick: () => checkUpdate(true), disabled: checking }, checking ? 'Vérification en cours…' : 'Relancer la vérification')),
-          h(Hint, null, 'La mise à jour modifie la copie installée sans redémarrage automatique. Une fois l’installation réussie, rechargez l’application hôte pour activer la mise à jour. Vous pouvez aussi copier la commande pour effectuer la mise à jour manuellement.'),
+          update?.hasUpdate && !updateAwaitingReload ? h(Hint, null, 'Installez la mise à jour ici ou copiez la commande pour l’exécuter dans un terminal. Rechargez ensuite DSH pour activer la nouvelle version.') : null,
           h(Hint, null, 'Si vous signalez un problème, joignez le diagnostic ci-dessous. Il indique la version, l’état de chargement du plugin et la dernière erreur de chaque suivi. Les identifiants y sont masqués.'),
           h('div', { className: 'dt-actions' },
             h(Btn, {
@@ -6355,7 +6465,7 @@ window.__ModuleLoader__.load({
           title: 'Règle suggérée pour ' + String(glossary).replace('rules:', '') + ' (AGENTS.md)',
           onClose: () => setGlossary(false),
         },
-          h('p', { className: 'dt-hint' }, 'Une session peut se réveiller sans intervenir. Cette règle lui rappelle de confirmer le traitement (ack), même si elle décide de ne pas agir.'),
+          h('p', { className: 'dt-hint' }, 'Une session peut se réveiller sans intervenir. Cette règle lui rappelle de confirmer le traitement, même si elle décide de ne pas agir.'),
           h('pre', { className: 'dt-pre' }, AGENTS_SNIPPET),
           h('div', { className: 'dt-actions' },
             h(Btn, {

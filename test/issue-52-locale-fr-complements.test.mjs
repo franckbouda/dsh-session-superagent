@@ -10,7 +10,7 @@
 //      2026-12-10T14:30:00.000Z ». ageText et dayLabel suivaient déjà la locale du
 //      panneau, mais aucune date absolue ne passait par Intl.DateTimeFormat.
 //   2. Pluriels — deux comptes restaient au pluriel à 1, contre la règle française
-//      (singulier pour 0 et 1) : « 1 réveils ont été suivis d'une action (ack) »
+//      (singulier pour 0 et 1) : « 1 réveils ont été suivis d'une action confirmée »
 //      (qualité des réveils, onglet Décisions) et « Éléments sans destination : 1.
 //      Ils ont reçu… » (événements non routés). Les autres compteurs (suivis,
 //      incidents, plafond horaire, jours, groupes) étaient déjà conditionnels — ce
@@ -133,14 +133,14 @@ test('#52 pluriels : la qualité des réveils passe au singulier à 1 (règle fr
     const body = { sessionGoal: null, sessionTitle: 'session', credentials: {}, watchers: [item], locale }
     return flatText(renderTab(client, body, 'judge').nodes)
   }
-  assert.ok(rendu(1, 1).includes('1 / 1 réveil a été suivi d’une action (ack)'), 'qualité des réveils : singulier à 1')
+  assert.ok(rendu(1, 1).includes('1 / 1 réveil a été suivi d’une action confirmée'), 'qualité des réveils : singulier à 1')
   // Le pluriel suit le nombre d’éléments réveillés (woken), pas le nombre d’acquittements.
-  assert.ok(rendu(2, 1).includes('1 / 2 réveils ont été suivis d’une action (ack)'), 'qualité des réveils : pluriel à 2')
+  assert.ok(rendu(2, 1).includes('1 / 2 réveils ont été suivis d’une action confirmée'), 'qualité des réveils : pluriel à 2')
   assert.ok(rendu(0, 0).includes('Réveils utiles') === false, 'à 0 réveil, le bandeau de qualité ne s’affiche pas')
-  assert.ok(rendu(1, 0).includes('0 / 1 réveil a été suivi d’une action (ack)'), 'qualité des réveils : singulier même sans acquittement')
+  assert.ok(rendu(1, 0).includes('0 / 1 réveil a été suivi d’une action confirmée'), 'qualité des réveils : singulier même sans acquittement')
   assert.ok(!rendu(1, 1).includes('réveils ont été suivis'), 'pas de pluriel fuité à 1')
   const zh = rendu(1, 1, 'zh')
-  assert.ok(zh.includes('1 / 1 réveil a été suivi d’une action (ack)'))
+  assert.ok(zh.includes('1 / 1 réveil a été suivi d’une action confirmée'))
 })
 
 test('#52 pluriels : les éléments sans destination passent au singulier à 1', () => {

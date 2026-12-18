@@ -43,7 +43,7 @@ if (!REPO || !existsSync(join(REPO, 'client.js')) || !existsSync(join(REPO, 'pac
 // Charger la liste unique des scénarios avec un chemin absolu, même lors de la lecture depuis stdin.
 const { GATE_MODEL_SCENARIOS, GATE_MODEL_SCENARIO_IDS } = await import(
   pathToFileURL(join(REPO, 'scripts', 'gate-model-scenarios.mjs')).href)
-const { repositoryRule, decideRepositoryEvent, deliveryWindow } = await import(
+const { repositoryRule, simulateRepositoryEvent, deliveryWindow } = await import(
   pathToFileURL(join(REPO, 'lib', 'repository-rules.js')).href)
 
 // Le contrôle hors ligne compare les scénarios déclarés et les appels réels du banc.
@@ -105,7 +105,16 @@ const isSimulation = row => {
   if (row.method !== 'POST' || row.path !== '/session-superagent/watch') return false
   try {
     const body = JSON.parse(row.body)
-    return body.action === 'simulate' && Object.keys(body).sort().join(',') === 'action,event,repositoryRule'
+    return body.action === 'simulate' && Object.keys(body).sort().join(',') === (body.previousFailure === true
+      ? 'action,event,previousFailure,repositoryRule' : 'action,event,repositoryRule')
+  } catch { return false }
+}
+const isAccessCheck = row => {
+  if (row.method !== 'POST' || row.path !== '/session-superagent/watch') return false
+  try {
+    const body = JSON.parse(row.body)
+    return body.action === 'previewAccess' && body.sessionId === SESSION_ID && body.repo === 'gitlab:acme/widgets'
+      && Object.keys(body).sort().join(',') === 'action,repo,repositoryRule,sessionId'
   } catch { return false }
 }
 const isIssue58WatchMutation = (row) => {
@@ -501,7 +510,15 @@ async function startServer(installed, clientSource, fixture) {
       if (url.pathname === '/session-superagent/watch' && method === 'POST') {
         const next = JSON.parse(requestBody || '{}')
         if (isSimulation({ method, path: url.pathname, body: requestBody })) {
-          return json(response, 200, { ok: true, decision: decideRepositoryEvent(repositoryRule(next.repositoryRule), next.event) })
+          return json(response, 200, { ok: true, decision: simulateRepositoryEvent(repositoryRule(next.repositoryRule), next.event, next.previousFailure) })
+        }
+        if (isAccessCheck({ method, path: url.pathname, body: requestBody })) {
+          if (apiLog.filter(isAccessCheck).length > 1) await new Promise(resolve => setTimeout(resolve, 450))
+          return json(response, 200, { ok: true, provider: 'gitlab', host: 'gitlab.com', repo: 'acme/widgets', projectId: '51',
+            forgeAccount: { status: 'verified', id: '24', login: 'alice' },
+            forgeRights: { read: 'verified', comment: 'possible', label: 'unknown', ci: 'denied' },
+            expectedTarget: 'verification', expectedProjectId: '51', expectedAccountId: '24',
+            limits: ['Consultation des tâches à confirmer.'] })
         }
         if (next.repo === ISSUE58_REPO && next.sessionId === SESSION_ID) {
           const id = `${ISSUE58_REPO}#${SESSION_ID}`
@@ -880,6 +897,8 @@ try {
   check('Les champs du formulaire sont modifiables', triggerEdited.repo === 'fixture/editable'
     && triggerEdited.goal === 'Essai de saisie sans enregistrement'
     && triggerEdited.savebar?.includes('non enregistrées'), triggerEdited)
+  check('La confirmation des tickets rappelle le dépôt et la session',
+    triggerEdited.savebar?.includes('github.com/fixture/editable · Session de recette'), triggerEdited)
   const switchBefore = await page.evaluate(() => ({
     count: document.querySelectorAll('#watcher-new [role=switch]').length,
     checked: document.querySelector('#watcher-new [role=switch]')?.getAttribute('aria-checked'),
@@ -1381,15 +1400,62 @@ try {
   check('À Paris, le résumé configuré devient disponible à 9 h 30 et une seule fois par jour',
     digest.delivery === 'digest' && digest.timeZone === 'Europe/Paris' && digest.digestAt === '09:30'
     && !before.ready && at.ready && !delivered.ready, { before: before.ready, at: at.ready, delivered: delivered.ready })
-  if (SCREENSHOTS) {
-    const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio, mobile: false }))
-    try {
-      await page.cdp('Emulation.setDeviceMetricsOverride', { ...viewport, height: 2000 })
-      await shot('repository')
-    } finally {
-      await page.cdp('Emulation.setDeviceMetricsOverride', viewport)
-    }
+  for (const [action, phrase] of [['success', 'Aucun échec précédent'], ['recovered', 'Cette réussite clôt l’incident précédent']]) {
+    await page.selectOption('#watcher-new-event-action', action)
+    await page.click('#watcher-new button:text-is("Simuler cet événement")')
+    await page.waitForFunction(text => document.querySelector('#watcher-new p[role="status"]')?.textContent.includes(text),
+      phrase, { timeout: 5000 })
+    const decision = await page.evaluate(() => document.querySelector('#watcher-new p[role="status"]').textContent)
+    check('La simulation distingue la réussite isolée du retour au vert · ' + action,
+      decision.includes(action === 'success' ? 'ne serait pas prévenue' : 'prochain résumé quotidien')
+        && apiLog.filter(isAccessCheck).length === 0, { decision })
   }
+  await page.click('#watcher-new button:text-is("Vérifier mes accès")')
+  await page.waitForFunction(() => document.activeElement?.id === 'watcher-new-access', null, { timeout: 5000 })
+  const access = await page.evaluate(() => {
+    const node = document.getElementById('watcher-new-access')
+    const box = node.getBoundingClientRect()
+    return { text: node.textContent, width: box.width, overflow: node.scrollWidth - node.clientWidth,
+      footer: document.querySelector('#watcher-new .dt-savebar')?.innerText,
+      button: document.querySelector('#watcher-new .dt-savebar button[type=submit]')?.textContent }
+  })
+  check('Le diagnostic montre la cible et les droits avant toute création', apiLog.filter(isAccessCheck).length === 1
+    && access.text.includes('gitlab.com/acme/widgets') && access.text.includes('alice') && access.text.includes('Non vérifié')
+    && access.footer.includes('Session de recette') && access.footer.includes('Lecture vérifiée')
+    && access.button === 'Ajouter à la session sélectionnée' && access.overflow <= 1, access)
+  const originalViewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio, mobile: false }))
+  try {
+    for (const width of [157, 314, 320, 390, 480, 700]) {
+      await page.cdp('Emulation.setDeviceMetricsOverride', { ...originalViewport, width })
+      await page.waitForTimeout(100)
+      const bounds = await page.evaluate(() => {
+        const nodes = [document.getElementById('watcher-new-access'), document.querySelector('#watcher-new .dt-savebar')]
+        return nodes.map(node => {
+          const box = node.getBoundingClientRect()
+          return { width: box.width, left: box.left, right: box.right, overflow: node.scrollWidth - node.clientWidth }
+        })
+      })
+      check('Le diagnostic et la confirmation restent lisibles à ' + width + ' px CSS',
+        bounds.every(box => box.width > 0 && box.left >= -1 && box.right <= width + 1 && box.overflow <= 1), bounds)
+    }
+    if (SCREENSHOTS) {
+      await page.cdp('Emulation.setDeviceMetricsOverride', { ...originalViewport, height: 2570 })
+      await page.evaluate(() => document.querySelector('.dt-page').scrollTo(0, 0))
+      await shot('repository')
+    }
+  } finally {
+    await page.cdp('Emulation.setDeviceMetricsOverride', originalViewport)
+  }
+  await page.fill('#watcher-new-repo', 'gitlab:autre/projet')
+  check('Modifier la cible efface le diagnostic et oblige à vérifier le nouveau dépôt',
+    await page.evaluate(() => !document.getElementById('watcher-new-access')
+      && document.querySelector('#watcher-new .dt-savebar button[type=submit]')?.textContent === 'Vérifier avant d’ajouter'))
+  await page.fill('#watcher-new-repo', 'gitlab:acme/widgets')
+  await page.click('#watcher-new button:text-is("Vérifier mes accès")')
+  await page.evaluate(() => document.querySelector('[role=tab][aria-selected=true]').focus())
+  await page.waitForFunction(() => !!document.getElementById('watcher-new-access'), null, { timeout: 5000 })
+  check('Une réponse tardive respecte le déplacement du focus hors du formulaire',
+    await page.evaluate(() => document.activeElement === document.querySelector('[role=tab][aria-selected=true]')))
 
   // Ouvrir chaque rubrique des réglages.
   await openTab('Réglages')
@@ -1411,7 +1477,7 @@ try {
     values: [...document.querySelectorAll('.dt-settings-body dd')].map((node) => node.textContent),
   }))
   check('Les sources affichent tous les renseignements attendus', source.current === "Sources" && source.title === "Sources"
-    && JSON.stringify(source.keys) === JSON.stringify(["Dépôts", 'gh CLI', 'GitLab', "Identifiants GitHub", "Autorisations du jeton", "Dossiers d’isolation"])
+    && JSON.stringify(source.keys) === JSON.stringify(["Dépôts", 'Commande GitHub (gh)', 'GitLab', "Identifiants GitHub", "Autorisations du jeton", "Dossiers d’isolation"])
     && source.values[0]?.includes('github.com/acme/widgets') && source.values[0]?.includes('git.exemple.fr/acme/paused')
     && source.values[2]?.includes('git.exemple.fr · Aucun jeton GitLab configuré.')
     && source.values[1]?.includes('gh version 2.101.0-fixture'), source)
@@ -1467,6 +1533,15 @@ try {
     && diagnose.title === "Critères de tri"
     && JSON.stringify(diagnose.signals) === JSON.stringify(['Ticket rouvert', 'Commentaire reçu', 'Sans attribution'])
     && JSON.stringify(diagnose.weights) === JSON.stringify(['+100 au score', '+10 au score', '+3 au score']), diagnose)
+  const tagColors = await page.evaluate(() => {
+    const labels = [...document.querySelectorAll('.dt-signal-lead span')].filter(el => ['Fait', 'Appréciation'].includes(el.textContent))
+    return labels.map(el => {
+      const style = getComputedStyle(el)
+      return { label: el.textContent, color: style.color, expected: style.getPropertyValue('--dsw-alias-label-primary').trim() }
+    })
+  })
+  check('Les étiquettes du diagnostic utilisent le texte principal du thème DSH',
+    new Set(tagColors.map(item => item.label)).size === 2 && tagColors.every(item => item.color === item.expected), tagColors)
   await shot('settings-diagnose')
 
   await openSettings("Objectif de la session")
@@ -1951,6 +2026,15 @@ try {
     && !orbitOpened.targets[0].disabled && orbitOpened.targets[1].disabled
     && orbitOpened.targets.every(t => !t.overflow), orbitOpened.targets)
   await shot('orbit-open')
+  const lastRow = await page.evaluate(() => {
+    const list = document.querySelector('.sa-dock-rows')
+    const end = list.lastElementChild
+    list.scrollTop = list.scrollHeight
+    const delta = end.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom
+    list.scrollTop = 0
+    return { delta, height: list.clientHeight, total: list.scrollHeight }
+  })
+  check('Le bas de la dernière ligne est accessible dans le menu des suivis', lastRow.height > 0 && lastRow.delta <= 1, lastRow)
 
   // Un second clic ferme la fenêtre sans perdre le focus.
   await page.click(orbitTrigger)
@@ -2044,7 +2128,7 @@ try {
   }))
   check('Aucune erreur de page ni requête externe', errors.capture.length === 0 && errors.network.length === 0, errors)
   // Écarter uniquement les écritures prévues sur le serveur local.
-  const mutations = apiLog.filter((row) => row.method !== 'GET' && !row.path.startsWith('/session-superagent/gates') && !isIssue58WatchMutation(row) && !isIssue60WatchMutation(row) && !isSimulation(row))
+  const mutations = apiLog.filter((row) => row.method !== 'GET' && !row.path.startsWith('/session-superagent/gates') && !isIssue58WatchMutation(row) && !isIssue60WatchMutation(row) && !isSimulation(row) && !isAccessCheck(row))
   const traceCalls = apiLog.filter((row) => row.path.startsWith('/session-superagent/trace'))
   const updateCalls = apiLog.filter((row) => row.path.startsWith('/session-superagent/update'))
   check('Les trois routes locales répondent aux appels du panneau', apiLog.some((row) => row.path === '/session-superagent/state')
@@ -2059,7 +2143,7 @@ try {
   })
   check('La tentative d’écriture interdite reçoit une réponse 403', guardProbe.status === 403
     && String(guardProbe.body).includes('fixture-read-only')
-    && apiLog.filter((row) => row.method !== 'GET' && !row.path.startsWith('/session-superagent/gates') && !isIssue58WatchMutation(row) && !isIssue60WatchMutation(row) && !isSimulation(row)).length === 1
+    && apiLog.filter((row) => row.method !== 'GET' && !row.path.startsWith('/session-superagent/gates') && !isIssue58WatchMutation(row) && !isIssue60WatchMutation(row) && !isSimulation(row) && !isAccessCheck(row)).length === 1
     && apiLog.at(-1)?.body.includes('fixture-read-only-guard-probe'),
   { status: guardProbe.status, body: guardProbe.body, request: apiLog.at(-1) })
   // Ticket 35 · Le dock étroit cumule transform, contain et overflow hidden.

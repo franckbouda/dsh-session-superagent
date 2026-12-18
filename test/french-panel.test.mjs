@@ -27,7 +27,7 @@ test('Le panneau utilise la locale du serveur pour ses onglets, ses noms accessi
     const form = renderPanel(client, locale, 'trigger')
     assert.equal(form.find((node) => node.props?.id === 'watcher-new-repo').props.placeholder,
       'Adresse du dépôt')
-    assert.ok(textNodes(form).some(text => text.includes('gitee:owner/name')))
+    assert.ok(textNodes(form).some(text => text.includes('gitee:organisation/projet')))
     assert.equal(form.find((node) => node.props?.id === 'watcher-new-ackLabel').props.placeholder, 'SuperAgent:traité')
     assert.ok(textNodes(form).includes('Éléments attribués uniquement'))
   }

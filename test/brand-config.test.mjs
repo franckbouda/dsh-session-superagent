@@ -334,7 +334,7 @@ test('le titre principal / le titre du dock / l’état vide du client utilisent
   const orbit = orbitRegistration(branded)
   const orbitText = textOf(walk(branded.render(orbit, [[], null, true, { x: 720, y: 860 }, BRAND])))
   assert.ok(orbitText.includes(BRAND), 'le titre du dock doit afficher le nom de marque : ' + orbitText.slice(0, 400))
-  assert.ok(orbitText.includes('Aucun suivi. Dans l’onglet « ' + BRAND + ' », saisissez le dépôt au format owner/name pour ajouter un suivi.'))
+  assert.ok(orbitText.includes('Aucun suivi. Dans l’onglet « ' + BRAND + ' », saisissez le dépôt au format organisation/projet pour ajouter un suivi.'))
 
   const plain = loadClient()
   const plainText = textOf(walk(plain.render(deskRegistration(plain), deskQueue({ loading: false, error: null, body: { ...stateBody(), brandName: undefined } }))))

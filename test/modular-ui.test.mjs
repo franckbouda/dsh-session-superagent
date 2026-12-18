@@ -1003,7 +1003,7 @@ test('Quand sidebarRightTabs.register manque, l’en-tête est désactivé et ex
   const nodes = walk(client.render(header, [null, false], { sessionId: 'session-a' }))
   const trigger = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === 'SuperAgent de cette session')
   assert.equal(trigger.props.disabled, true)
-  assert.match(trigger.props.title, /sidebarRightTabs\.register n’est pas disponible/)
+  assert.match(trigger.props.title, /DSH ne permet pas d’ajouter un onglet au volet droit/)
 })
 
 test('Quand les services de l’hôte sont prêts après le plugin, l’en-tête peut quand même s’accrocher (cause racine du « service inexistant » de sidebarRight sur machine réelle)', () => {
@@ -1096,7 +1096,7 @@ test('Quand sidebarRight arrive après sidebarRightTabs, l’en-tête doit deven
     const earlyTrigger = walk(client.render(early, [null, false], { sessionId: 'session-a' }))
       .find((node) => node.type === 'button' && node.props['aria-label'] === 'SuperAgent de cette session')
     assert.equal(earlyTrigger.props.disabled, true, 'Tant que sidebarRight n’est pas prêt, ne pas afficher disponible')
-    assert.match(earlyTrigger.props.title, /sidebarRight\.openTab n’est pas disponible/)
+    assert.match(earlyTrigger.props.title, /le volet droit de DSH est indisponible/)
   }
   // L’hôte complète ensuite sidebarRight — la definition est déjà enregistrée, l’en-tête doit devenir disponible.
   live.sidebarRight = services.sidebarRight
@@ -1161,7 +1161,7 @@ test('Quand la definition n’est pas enregistrée, l’entrée Dock ne doit pas
   const errors = client.stateCalls().filter((call) => call.index === 1 && typeof call.next === 'string')
   assert.equal(errors.some((call) => /no tab type is registered/.test(call.next)), false,
     'Le Dock ne doit pas prendre une erreur interne de l’hôte pour un message utilisateur (et de toute façon elle est invisible tant que la couche n’est pas ouverte)')
-  assert.match(flatText(nodes), /liste d’actions précédente reste affichée/)
+  assert.match(flatText(nodes), /Le menu reste disponible/)
 })
 
 test('Quand layout est prêt après apply, la page globale de gauche et l’entrée de marque doivent être rebranchées', () => {
@@ -1232,7 +1232,7 @@ test('L’en-tête réutilise d’abord le Tooltip officiel ; il ne retombe sur 
   assert.equal(withoutButtonTrigger.props.title, 'SuperAgent de cette session', 'Avec seulement Tooltip et sans Button forwardRef, le repli doit être explicite')
 })
 
-test('Quand les services de l’hôte manquent, l’en-tête est explicitement désactivé et le Dock affiche la raison de dégradation avec l’ancienne liste d’actions', () => {
+test('Quand les services de l’hôte manquent, le menu explique le repli sans annoncer un défaut de lecture', () => {
   const { services } = navigationFixture()
   delete services.sidebarRight
   delete services.sidebarRightTabs
@@ -1241,12 +1241,26 @@ test('Quand les services de l’hôte manquent, l’en-tête est explicitement d
   const headerNodes = walk(client.render(header, [null, false], { sessionId: 'session-a' }))
   const headerButton = headerNodes.find((node) => node.type === 'button' && node.props['aria-label'] === 'SuperAgent de cette session')
   assert.equal(headerButton.props.disabled, true)
-  assert.match(headerButton.props.title, /sidebarRight\.openTab n’est pas disponible/)
+  assert.match(headerButton.props.title, /le volet droit de DSH est indisponible/)
 
   const orbit = registered(client, 'conversation.composer.dock', 'session-superagent-orbit')
   const nodes = walk(client.render(orbit, [[], null, true, { x: 200, y: 400 }, 'SuperAgent']))
-  assert.ok(flatText(nodes).includes('Le service sidebarRight de l’application hôte est indisponible. La liste d’actions précédente reste affichée.'))
+  assert.ok(flatText(nodes).includes('Le volet droit de DSH est indisponible. Le menu reste disponible.'))
+  assert.doesNotMatch(flatText(nodes), /peut être périmée/)
   assert.ok(registered(client, 'main', GLOBAL_PANEL_ID), 'L’absence du service de colonne droite ne doit pas pénaliser la page globale de gauche')
+})
+
+test('Le menu signale une liste potentiellement périmée avant les actions si la lecture a échoué', () => {
+  const { services } = navigationFixture()
+  const client = loadClient({ services })
+  const orbit = registered(client, 'conversation.composer.dock', 'session-superagent-orbit')
+  const rows = [watcher('atelier/projet', { sessionId: 'session-a' })]
+  for (const error of ['Échec de la lecture : indisponible', 'Enregistrement effectué. L’actualisation de la liste a échoué : indisponible']) {
+    const nodes = walk(client.render(orbit, [rows, error, true, { x: 200, y: 400 }, 'SuperAgent'], { sessionId: 'session-a' }))
+    const text = flatText(nodes)
+    assert.ok(text.includes('La liste peut être périmée.'))
+    assert.ok(text.indexOf('La liste peut être périmée.') < text.indexOf('atelier/projet'))
+  }
 })
 
 test('L’ancien enregistrement de la colonne centrale a été supprimé ; le renommage de la marque ré-enregistre quand même la definition et le titre de la colonne droite', () => {

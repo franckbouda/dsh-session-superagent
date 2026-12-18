@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.9] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La création d’une veille de dépôt montre le compte, le projet et les droits observés avant l’enregistrement. La vérification est aussi disponible lors d’une modification.
+- La simulation distingue une réussite isolée du retour au vert après un incident. Les modèles de conversations, de revues et de versions proposent chacun deux exemples à comparer.
+- Lorsque le quota se renouvelle par petites quantités, la veille reprend les autres sources sans laisser les tâches de CI monopoliser les lectures. Elle conserve les tentatives antérieures dont la lecture a été différée.
+- Le panneau précise les commandes de suivi en français et écarte les résultats de réveil périmés.
+
 ## [1.0.8] - 2026-12-18
 
 Version en préparation, non publiée.

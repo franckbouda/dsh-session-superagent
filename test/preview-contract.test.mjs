@@ -151,8 +151,8 @@ test('#145 : le conteneur adaptable du Type de suivi est dans les deux thèmes',
   assert.ok(wrappers.length >= 2, 'attendu un conteneur adaptable par thème : ' + wrappers.length)
 
   // Les deux libellés français complets sont rendus dans la vue Déclencheurs.
-  assert.ok(desktop.includes('Tickets et pull requests reçus'), 'le premier libellé doit être complet')
-  assert.ok(desktop.includes('Pull requests envoyées'), 'le second libellé doit être complet')
+  assert.ok(desktop.includes('Tickets et demandes de fusion reçus'), 'le premier libellé doit être complet')
+  assert.ok(desktop.includes('Mes demandes de fusion'), 'le second libellé doit être complet')
 
   // Sous 430 px : retour à la ligne et pas de défilement horizontal.
   assert.match(desktop, /@container \(max-width: 430px\)/, 'la règle 430 px manque')

@@ -144,6 +144,12 @@ Empreinte : adaptations relevées sur l'hôte DSH Desktop 0.2.2-rc.5 (recette de
 
 Le prototype SuperAgent de référence était à la révision `8c32a9d`. Les relevés d’origine donnent les symboles exportés, l’arbre DOM et les écarts observés. [Arbre de l’hôte](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/01-dsh-ui-tree.md) · [Inventaire des composants](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/02-superagent-assets.md) · [Carte historique des écarts](https://github.com/franckbouda/dsh-session-superagent/blob/f5cdd82ef3cd61bbcc1f637e90e1a58a385d77af/docs/ui-decomp/03-gap-map.md)
 
+### Diagnostic de lecture et avertissements de la version 1.0.9
+
+Le formulaire reprend le bouton de DSH, les classes de carte et de liste de valeurs `dt-card` et `dt-kv`, puis la barre `dt-savebar`. La carte réunit le projet, la session, le compte et les limites constatées. Son adaptation autorise le retour à la ligne des noms longs. Le résultat reçoit le focus tant que la personne n’a pas quitté le formulaire. Une erreur de lecture dans le menu précède les actions. Une indisponibilité du volet droit est indiquée séparément.
+
+Les étiquettes conservent le fond de leur état. Leur texte utilise la couleur principale de DSH, celle des horodatages la couleur secondaire. Les teintes d’état seules rendaient de petits textes difficiles à lire sur fond clair. La référence de comparaison est le paquet de composants installé `@deepseek-ai/dsh-client-ui-primitives` 0.3.0-rc.4. Les ressources de référence du profil étaient absentes. Le banc Chromium contrôle le diagnostic et sa barre de confirmation entre 157 et 700 pixels CSS. Ces mesures ne couvrent pas la lecture d’écran ou la saisie tactile.
+
 ### Captures de référence
 
 | Vue | Thème clair | Thème sombre |

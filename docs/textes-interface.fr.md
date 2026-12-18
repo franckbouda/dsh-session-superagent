@@ -36,7 +36,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 3
 - 3 incidents · 1 suivi concerné
 - acme/widgets · échec de la vérification : Requête API GitHub : EOF
-- acme/widgets : 2 réveils consécutifs sans action (aucune étiquette watch_ack). Vérifiez que la session suit les consignes du dépôt.
+- acme/widgets : 2 réveils consécutifs sans action (aucun traitement confirmé). Vérifiez que la session suit les consignes du dépôt.
 - Voir la règle suggérée
 - Accès à acme/widgets en lecture seule : vous pouvez consulter le dépôt et recevoir les réveils, mais pas publier de commentaires ni d’étiquettes. Utilisez un jeton avec accès en écriture ou consignez le résultat localement ou dans la description de la PR.
 - Suivis
@@ -91,7 +91,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Déclencheurs
 
-101 libellés.
+105 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -107,10 +107,10 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Session A · session-a
 - Ce choix concerne uniquement le nouveau suivi.
 - Dépôt
-- Sur GitHub, indiquez owner/name. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés. Sur Gitee, indiquez gitee:owner/name.
+- Sur GitHub, indiquez organisation/projet. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés. Sur Gitee, indiquez gitee:organisation/projet.
 - Type de suivi
-- Tickets et pull requests reçus
-- Pull requests envoyées
+- Tickets et demandes de fusion reçus
+- Mes demandes de fusion
 - Activité du dépôt
 - Intervalle (secondes)
 - Étiquettes à inclure
@@ -146,6 +146,8 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Limites et priorités
 - Modifications non enregistrées
 - Abandonner
+- Vérifier mes accès
+- Cette vérification consulte le compte et les droits sans créer de suivi ni écrire dans le dépôt.
 - 1. Choisir les événements
 - Disponible pour GitHub et GitLab, selon les droits d’accès au dépôt.
 - Modèle de surveillance
@@ -176,6 +178,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 4. Tester la règle
 - Exemple fictif, sans enregistrement ni réveil de la session. Seuls les filtres de cette règle sont testés, sans accès à la forge ni contrôle des droits et horaires.
 - Dépôt à préciser · Session s1 · Toutes les activités accessibles · Journal uniquement, sans réveil
+- Ce modèle inclut toutes les familles. Ajoutez un filtre pour écarter certains événements.
 - Famille à tester
 - Tickets
 - Commentaires
@@ -185,8 +188,8 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Branche à tester
 - Action à tester
 - Échec
-- Retour au vert
-- Réussite
+- Réussite après un échec
+- Réussite sans échec préalable
 - Annulation
 - En cours
 - En attente
@@ -194,6 +197,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Ignoré
 - Détails de l’événement
 - Simuler cet événement
+- Vérifier avant d’ajouter
 
 ## Réglages
 
@@ -215,12 +219,12 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - · Glossaire
 - Dépôts
 - 1 · github.com/acme/widgets
-- gh CLI
+- Commande GitHub (gh)
 - Vérification en cours…
 - GitLab
 - Aucun dépôt GitLab suivi
 - Identifiants GitHub
-- Jeton du panneau (gh login n’est plus nécessaire)
+- Jeton du panneau, sans connexion supplémentaire
 - Autorisations du jeton
 - Dossiers d’isolation
 - L’exécution isolée n’est pas activée
@@ -249,7 +253,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Suivre un dépôt depuis cette session en trois étapes
 - 1
 - Indiquez le dépôt à suivre
-- GitHub : owner/name. GitLab : gitlab:groupe/projet.
+- GitHub : organisation/projet. GitLab : gitlab:groupe/projet.
 - 2
 - Choisissez l’intervalle entre les vérifications
 - Pour commencer, choisissez 300 secondes (5 minutes). L’intervalle par défaut de 60 secondes permet un suivi plus rapproché, mais un dépôt public risque d’atteindre la limite de requêtes.

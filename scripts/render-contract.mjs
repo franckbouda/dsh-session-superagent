@@ -9,9 +9,10 @@ const manifest = JSON.parse(readFileSync(join(root, 'test', 'fixtures', 'contrac
 const language = {
   file: 'contrat-json.fr.md',
   intro: [
-    '# Contrat JSON des outils de SuperAgent',
+    '# Contrat JSON des outils et du panneau de SuperAgent',
     "Les outils proposant `format: 'json'` renvoient un objet qui contient `schemaVersion`. Sa valeur actuelle est `1`.",
     'Les outils `repo_here` et `github` renvoient du texte brut et ajoutent une ligne `[exit code: N]`. Pour obtenir directement les données JSON de GitHub, utilisez `gh api`.',
+    'Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON avec le serveur DSH. Ses réponses ne contiennent pas de `schemaVersion`.',
     '**Stabilité des champs.** Un champ stable conserve son nom et son rôle. Un champ expérimental peut changer ou disparaître. Un champ facultatif conserve son nom et apparaît dans certaines situations.',
   ],
   groups: { root: 'Racine', watcher: 'Chaque entrée de `watchers[]`', check: 'Chaque entrée de `checks[]`', result: 'Chaque entrée de `results[]`' },
@@ -19,6 +20,23 @@ const language = {
   levels: { stable: 'Stable', experimental: 'Expérimental', optional: 'Facultatif' },
   footer: ['Chaque nouveau champ doit être déclaré dans `test/fixtures/contract-stability.json`.',
     'Pour actualiser ce document, exécutez `node scripts/render-contract.mjs --write`.'],
+}
+
+// Les groupes préfixés par « _ » restent en dehors de la liste des outils.
+// Les noms techniques sont tirés du même manifeste que le reste du contrat.
+function panelFields(operation) {
+  const labels = { request: 'Requête', response: 'Réponse HTTP 200', failure: 'Refus de l’opération' }
+  const groups = manifest._watchPanel[operation]
+  const levels = ['stable', 'optional']
+  if (Object.values(groups).some(group => Object.values(group).includes('experimental'))) levels.push('experimental')
+  const table = ['| Emplacement | ' + levels.map(key => language.levels[key]).join(' | ') + ' |',
+    '|' + '---|'.repeat(levels.length + 1)]
+  for (const [group, fields] of Object.entries(groups)) {
+    if (Object.values(fields).some(level => !levels.includes(level))) throw new Error('Stabilité inconnue pour ' + operation + '.' + group)
+    const names = level => Object.keys(fields).filter(key => fields[key] === level).map(key => '`' + key + '`').join(', ') || '—'
+    table.push('| ' + (labels[group] || '`' + group + '`') + ' | ' + levels.map(names).join(' | ') + ' |')
+  }
+  return [...table, '']
 }
 
 function render() {
@@ -42,11 +60,71 @@ function render() {
   lines.push(
     "## Modification depuis le panneau",
     "",
-    "Dans `GET /state`, `sessionUsage` vaut `null` sans session ciblée ou si aucun suivi ne lui est associé. Avec `?sessionId=…`, les compteurs horaires et le plafond concernent uniquement cette session.",
+    "Les chemins commencent par `/session-superagent`. Envoyez un corps JSON à `POST /session-superagent/watch` depuis le panneau DSH. Le tableau de chaque opération distingue la requête, le succès et le refus. Les contrôles communs de méthode, d’origine, de décodage et de portée peuvent renvoyer une erreur avant le traitement de l’action.",
     "",
-    "Sur `GET /state` et dans les veilles de `watch_status`, `nextPollAt` donne l'échéance estimée en UTC, au format ISO 8601. Elle tient compte du premier passage et d'un délai imposé par la forge. Sa valeur est `null` lorsqu'aucun passage automatique n'est prévu. Une collecte en cours ou la suspension de l'ordinateur peut retarder le passage effectif.",
+    "Dans `GET /session-superagent/state`, `sessionUsage` vaut `null` sans session ciblée ou si aucun suivi ne lui est associé. Avec `?sessionId=…`, les compteurs horaires et le plafond concernent uniquement cette session.",
     "",
-    "Lors de la modification d'une surveillance de dépôt, `POST /watch` accepte `expectedRepositoryRule`, la règle affichée à l'ouverture du formulaire, avec `repositoryRule`, la règle souhaitée. Le serveur compare les valeurs normalisées et renvoie HTTP 409 avec le code `watcher_changed` si la règle a changé. Il faut relire la surveillance avant d'enregistrer à nouveau. Une règle de comparaison invalide renvoie HTTP 400. La création peut imposer `createOnly: true` pour refuser tout remplacement.",
+    "Sur `GET /session-superagent/state` et dans les veilles de `watch_status`, `nextPollAt` donne l'échéance estimée en UTC, au format ISO 8601. Elle tient compte du premier passage et d'un délai imposé par la forge. Sa valeur est `null` lorsqu'aucun passage automatique n'est prévu. Une collecte en cours ou la suspension de l'ordinateur peut retarder le passage effectif.",
+    "",
+    '### Vérifier l’accès au dépôt',
+    '',
+    'Envoyez `action: "previewAccess"` avec la session et le dépôt GitHub ou GitLab. Une instance GitLab privée doit être déclarée dans DSH. En édition, reprenez `id` et `createdAt` de la veille ouverte. Si la session figure aussi dans l’URL, ses deux valeurs doivent correspondre.',
+    '',
+    '```json',
+    '{',
+    '  "action": "previewAccess",',
+    '  "sessionId": "session-exemple",',
+    '  "repo": "gitlab:groupe/projet",',
+    '  "repositoryRule": {"families": ["issues", "ci"]}',
+    '}',
+    '```',
+    '',
+    ...panelFields('previewAccess'),
+    'Le diagnostic consulte la forge sans enregistrer la veille. `provider` vaut `github` ou `gitlab`. `host` désigne l’instance, port compris si nécessaire. `repo` contient le chemin du projet. Conservez l’adresse d’origine pour l’enregistrement, car le chemin seul ne désigne pas la forge.',
+    '',
+    '- `forgeAccount.status` vaut `verified` si le compte est identifié, `anonymous` pour une lecture publique GitLab ou `unknown` si l’identité reste incertaine. Dans ce dernier cas, vérifiez la connexion puis recommencez. Un refus explicite donne HTTP 403.',
+    '- `forgeRights.read` vaut `verified` pour les métadonnées du projet. Les valeurs `comment` et `label` indiquent une possibilité déduite du rôle (`possible`), une restriction connue (`denied`) ou des droits à vérifier (`unknown`). Le diagnostic ne teste aucune écriture.',
+    '- `forgeRights.ci` vaut `denied` pour le pilotage des exécutions. La veille peut lire la CI. Le tableau de textes `limits` précise les vérifications restantes, notamment l’accès aux flux sélectionnés au premier relevé.',
+    '',
+    '| HTTP | Code | Suite à donner |',
+    '|---|---|---|',
+    '| 400 | `invalid_session`, `invalid_target`, `invalid_rule`, `invalid_identity` | Corriger la session, l’adresse, la règle ou les valeurs de comparaison. |',
+    '| 403 | `cross_session_write`, `access_denied` | Ouvrir la session de la veille ou vérifier les droits du compte. |',
+    '| 404 | `project_missing` | Vérifier le chemin et la visibilité du projet avec ce compte. |',
+    '| 409 | `watcher_changed`, `project_changed`, `account_changed` | Relire la veille et contrôler la destination avant un nouveau diagnostic. |',
+    '| 429 | `rate_limited` | Attendre le renouvellement du quota. |',
+    '| 503 | `credentials_unavailable`, `access_unknown` | Vérifier le fichier de connexion, le profil et la disponibilité de la forge. |',
+    '',
+    '### Enregistrer une veille de dépôt',
+    '',
+    'Envoyez `watchKind: "repository"` sans champ `action`. La clé interne `save` désigne ce cas dans le manifeste. Le tableau présente les champs utiles au contrôle de la cible et de la règle.',
+    '',
+    ...panelFields('save'),
+    'Renvoyez ensemble les trois valeurs reçues du diagnostic, sans les recalculer. `expectedProjectId` est le numéro du projet sous forme de chaîne. `expectedAccountId` est le numéro du compte sous forme de chaîne ou `anonymous`. La valeur `unknown` ne permet pas cet enregistrement. `expectedTarget` est une empreinte opaque qui distingue notamment deux instances attribuant les mêmes numéros.',
+    '',
+    'Les anciens clients peuvent omettre ces champs. Dès que l’un est fourni, les deux identifiants sont obligatoires et le serveur revérifie la connexion. L’empreinte est comparée si elle est fournie. Tout écart détecté interrompt l’enregistrement.',
+    '',
+    'À la création, `createOnly: true` empêche de remplacer une veille existante. En édition, transmettez `id`, `createdAt`, la règle ouverte dans `expectedRepositoryRule` et la nouvelle règle dans `repositoryRule`. Si les règles normalisées montrent une modification concurrente, le serveur renvoie HTTP 409 avec `watcher_changed`. Relisez la veille avant de réessayer. Une règle invalide donne HTTP 400.',
+    '',
+    '### Simuler une règle',
+    '',
+    'Envoyez `action: "simulate"` avec un événement d’exemple et, de préférence, la règle à tester. La simulation reste locale, sans lecture de la forge ni du journal réel. Elle ne modifie aucun suivi et ne réveille aucune session.',
+    '',
+    ...panelFields('simulate'),
+    '```json',
+    '{',
+    '  "action": "simulate",',
+    '  "repositoryRule": {"preset": "ci-incidents", "delivery": "notify"},',
+    '  "event": {"family": "ci", "type": "pipeline", "workflow": "tests", "branch": "main", "status": "success"},',
+    '  "previousFailure": true',
+    '}',
+    '```',
+    '',
+    'Ici, `decision.matched` vaut `true`, `decision.action` vaut `recovered` et `decision.delivery` vaut `notify`. Avec `previousFailure: false` ou sans ce champ, cette réussite isolée reste `success` et la règle l’écarte (`matched: false`, `delivery: "ignore"`).',
+    '',
+    'Pour un pipeline, `previousFailure: true` ajoute un échec antérieur sur la même cible. Un objet peut préciser les différences, par exemple `{"branch":"autre"}`. Un échec filtré ou concernant une autre cible ne suffit pas à établir un retour au vert. Une règle, un événement ou un antécédent de pipeline invalide donne HTTP 400.',
+    '',
+    'Seule la décision pour l’événement courant est renvoyée. `reason` explique le résultat en français. `delivery` indique l’exclusion (`ignore`), le journal seul (`observe`), une notification (`notify`) ou le résumé (`digest`). Le champ `action` est propre à la simulation d’un pipeline.',
     '',
   )
   lines.push('---')

@@ -17,6 +17,15 @@ Dans `watch_start`, le champ `repositoryRule` accepte notamment cette sélection
 
 Le préréglage conserve les échecs de pipeline et le retour au vert sur la branche principale. Un succès isolé, une tâche du même pipeline et la branche de développement sont exclus. Le mode `observe` permet d’examiner les décisions. Avec `notify`, les événements retenus attendent la disponibilité de la session. Ces réglages n’autorisent aucune écriture sur la forge.
 
+### Vérifier le résultat avant l’ajout
+
+1. Dans **Déclencheurs**, choisissez la session et renseignez le dépôt. Sélectionnez **Activité du dépôt**, puis le modèle des échecs et rétablissements.
+2. Comparez une réussite sans échec préalable à une réussite après un échec. La simulation utilise un incident fictif correspondant au même pipeline. Le premier succès reste silencieux. Le second clôt l’incident si la règle retient cet échec. La simulation ne contacte aucune forge, n’enregistre rien et ne réveille personne.
+3. Sélectionnez **Vérifier mes accès** ou **Vérifier avant d’ajouter**. Contrôlez l’hôte, le numéro du projet, la session et le compte affiché. La vérification lit le projet, sans publier de commentaire ni modifier d’étiquette. Les droits probables et les limites encore à vérifier sont indiqués séparément. La première collecte indiquera quelles sources sont effectivement accessibles.
+4. Confirmez l’ajout. Changer la cible ou les familles à surveiller invalide la vérification. Si la connexion change entre la vérification et l’enregistrement, vérifiez à nouveau le compte et le projet avant de reprendre. Une identité inconnue empêche la confirmation. Une lecture anonyme autorisée est signalée comme telle.
+
+Lors d’une modification, **Vérifier mes accès** est facultatif. Pour connaître les champs contrôlés par le serveur, consultez le [contrat des échanges](contrat-json.fr.md).
+
 ### Affiner une règle
 
 Ouvrez **Autres filtres**. Chaque critère supplémentaire réduit la sélection. Vérifiez le résultat avec un événement admis et un événement exclu.
@@ -92,6 +101,8 @@ Les veilles de tickets, de PR et de MR effectuent une lecture supplémentaire du
 Le collecteur utilise au plus douze requêtes par défaut, dont une pour vérifier l’identifiant natif et la cible du dépôt et, sur une connexion authentifiée, une pour [vérifier le compte](regles-des-outils.fr.md#reconnaître-la-connexion). Une page contient au plus cent lignes. Chaque source conserve sa position, y compris si une autre source est en erreur. Une réponse de limitation reporte la suite selon la durée ou la date annoncée. La rétention est bornée à 2 000 références récentes par source et 500 lectures de détail en attente. Un dépassement apparaît en couverture partielle. Les transitions annulées entre deux lectures, les éléments trop anciens et certaines révisions simultanées peuvent manquer. Le mode « Tout surveiller » doit être interprété en tenant compte des flux indiqués comme partiels, refusés ou indisponibles.
 
 Si le quota de la forge ou le budget du sondage est épuisé, chaque liste restant à consulter est signalée. Une vérification du projet seul ne décale jamais la date de dernière collecte complète. La dernière page d’une liste reçue avec un quota restant de zéro valide cette liste.
+
+Lorsque les lectures des tâches de CI consomment les dernières requêtes disponibles, le sondage suivant laisse passer une autre source en premier. Les tentatives précédentes encore en attente restent à lire même après une relance. Un pipeline devenu indisponible ne doit pas bloquer les autres listes. Sa couverture reste partielle et le suivi reprend si le pipeline redevient accessible. Un quota durablement insuffisant peut empêcher de terminer un inventaire.
 
 Les notes GitLab signalées comme internes, confidentielles ou automatiques sont exclues des flux de dépôt et du relais. Une note de ticket ou de demande de fusion confidentielle est également exclue lorsque le parent porte cette indication. Le relais accuse réception du message filtré sans conserver son contenu. Ces précautions concernent les nouvelles collectes. Elles ne purgent pas les journaux antérieurs.
 

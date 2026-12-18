@@ -342,7 +342,7 @@ test('L84c issue 156 : consignes permanentes et aria-describedby avant puis apr�
       ['Limiter le suivi à ces auteurs', 'virgules'],
       ['Objectif ou règles', 'réveil'],
       ['Étiquette des éléments traités', ''],
-      ...(kind === 'add' ? [['Dépôt', 'owner/name']] : []),
+      ...(kind === 'add' ? [['Dépôt', 'organisation/projet']] : []),
     ]
     for (const [label, expected] of guidance) {
       const container = field(before, label)

@@ -5,6 +5,7 @@
 | Fichier | Responsabilité |
 |---|---|
 | `lib/index.js` | Assemble le plugin, obtient les services `tools`, `agents` et `webServer`, enregistre les outils et routes HTTP et gère les minuteurs, les fichiers d’état et le cycle de vie des worktrees isolés. |
+| `lib/forge-access.js` | Identifie le compte, vérifie le projet et distingue les droits constatés des possibilités déduites du rôle. |
 | `lib/repository-events.js` | Répartit le budget de requêtes entre les flux sélectionnés et reprend les pages interrompues. |
 | `lib/git-references.js` | Compare des listes complètes de branches et de tags. Conserve les positions antérieures tant que le relevé est incomplet. |
 | `lib/repository-ci.js` | Rattrape les tentatives GitHub intermédiaires et retrouve une tâche en échec dans les derniers relevés des deux forges. |
@@ -28,6 +29,20 @@ Lors d’un sondage de dépôt, `lib/index.js` transmet la règle active au coll
 Après mise à jour, recharger le serveur DSH de chaque profil pour utiliser les contrôles de `lib/index.js`. Le serveur interroge le compte effectif sur `/user` avant la collecte authentifiée. La connexion GitLab anonyme ne fait pas cet appel. Le serveur compare le numéro de compte et l’hôte à l’identité de la veille, indépendamment du contrôle du numéro de projet. Le premier rattachement se fait sous verrou. Une réponse ancienne ne remplace jamais l’identité déjà associée. Le contrôle s’applique aussi à la reprise des envois et aux mutations après lecture du projet. Les points de contrôle ne rendent pas atomiques deux appels réseau distincts.
 
 Le propriétaire peut publier une [vue limitée en lecture seule](migration-etat.fr.md#consulter-une-veille-depuis-lautre-profil). Après chaque enregistrement, `lib/watch-sharing.js` renouvelle les vues autorisées sous le même verrou. Leur écriture est indépendante de la réussite de la sauvegarde principale. Une révision obsolète est ignorée. La consultation via `watch_status` n’ajoute ni minuterie ni nouvelle destination.
+
+### Vérifications du panneau avant activation
+
+Le panneau envoie les actions `previewAccess` et `simulate` à `POST /session-superagent/watch`. Le serveur les traite avant toute opération sur une veille. Les [champs et exemples du panneau](contrat-json.fr.md#modification-depuis-le-panneau) figurent dans le groupe `_watchPanel` du manifeste. Les outils conservent leur propre contrat avec `schemaVersion`.
+
+**Diagnostic de la cible.** Dans `lib/index.js`, `diagnosticForWatch` vérifie la session, l’adresse et la règle. Si DSH fournit une session initiatrice, son identifiant doit correspondre. Sinon, le serveur recherche une session active ou enregistrée. En édition, il contrôle aussi la veille ouverte et sa date de création. Il lit le fichier d’état sans lancer la restauration d’une sauvegarde. Un fichier de connexion absent permet le recours à `gh` ou à la lecture publique GitLab. Un fichier présent mais illisible ou invalide bloque le diagnostic et l’enregistrement avec vérification.
+
+`previewRepositoryAccess` utilise la connexion du profil pour lire successivement le compte, le projet puis le compte. La consultation anonyme de GitLab lit seulement le projet. Le contrôle compare les identifiants, le chemin annoncé et l’instance. À la fin, le serveur vérifie de nouveau la session, la connexion et les identités enregistrées. Il renvoie uniquement les informations prévues par le contrat. La lecture des métadonnées laisse à confirmer la couverture des différents flux lors du premier relevé. Aucun essai d’écriture sur la forge n’est effectué.
+
+**Enregistrement.** Pour une création ou une modification vérifiée, le panneau renvoie les identifiants attendus du compte et du projet avec `expectedTarget`. Cette empreinte lie le profil, la session, la forge, l’instance, le chemin et, en édition, la génération de la veille. Elle permet de détecter un changement de sélection et ne confère aucun droit. Le serveur répète le diagnostic, compare la règle ouverte si elle est fournie et contrôle sous verrou que la veille n’a pas changé avant d’écrire. Seule la sauvegarde réussie d’une veille active permet de lancer sa minuterie. Ces contrôles ne remplacent pas ceux des interrogations périodiques.
+
+**Simulation.** Dans `lib/repository-rules.js`, `simulateRepositoryEvent` applique les filtres à l’événement fourni. Pour un pipeline, il exécute `repositoryBatch` avec un journal temporaire vide. Le paramètre `previousFailure` peut introduire un échec juste avant la réussite. Le moteur rapproche les deux événements selon la forge, l’instance, le numéro de projet, la branche native et le flux de CI. Il ne conclut à un retour au vert que si la règle a retenu cet échec sur la même cible. La réponse contient la décision sur le dernier événement. La simulation ne consulte ni la forge ni l’historique de la veille. Elle ne modifie aucun curseur, quota ou minuteur et ne livre aucun message.
+
+Après installation de la version 1.0.9, rechargez le serveur de chaque profil DSH pour activer ces actions, puis rouvrez le panneau. Le diagnostic et la simulation ne changent pas la fréquence des relevés.
 
 ## Cycle d’interrogation d’une veille d’issues
 
