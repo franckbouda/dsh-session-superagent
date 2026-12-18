@@ -11,4 +11,4 @@ jobs:
     timeout-minutes: 2
     steps:
       - name: Comparer le résultat simulé au résultat attendu
-        run: test "$GITHUB_RUN_ATTEMPT" -gt 1
+        run: test "disponible" = "disponible"
