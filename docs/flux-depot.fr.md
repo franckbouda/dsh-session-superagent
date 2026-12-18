@@ -99,7 +99,7 @@ Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour
 | `reviews` | PR de tous les auteurs et revues | MR de tous les auteurs et [approbations](https://docs.gitlab.com/api/merge_request_approvals/) | Les ajouts et retraits sont suivis par personne. Le statut global de la MR reste distinct. |
 | `git` | [Journal du dépôt](https://docs.github.com/en/rest/activity/events), [branches](https://docs.github.com/en/rest/branches/branches) et [tags](https://docs.github.com/en/rest/repos/repos#list-repository-tags) | [Journal du projet](https://docs.gitlab.com/api/events/), [branches](https://docs.gitlab.com/api/branches/) et [tags](https://docs.gitlab.com/api/tags/) | Les envois groupés peuvent omettre des références. Les relevés retrouvent les changements persistants. Un envoi suivi de son annulation entre deux lectures peut leur échapper. |
 | `releases` | Versions, déploiements, statuts, environnements et paquets par relais | Versions, déploiements, environnements et paquets | L’accès aux registres peut nécessiter un droit supplémentaire. |
-| `activity` | Membres, wiki, protections de branches, ensembles de règles et autres événements | Membres, wiki, protections de branches et de tags et autres événements | Les protections visibles dépendent du compte. Les journaux d’audit privés et certains réglages nécessitent d’autres intégrations. |
+| `activity` | Paramètres, membres, wiki, protections de branches, ensembles de règles et autres événements | Paramètres, membres, wiki, protections de branches et de tags et autres événements | Les protections visibles dépendent du compte. Les journaux d’audit privés et certains réglages nécessitent d’autres intégrations. |
 
 Les flux spécialisés restent responsables des tickets, contributions, commentaires, livraisons et tâches de CI. Le journal d’activité général écarte leurs copies même si le flux spécialisé est décoché ou inaccessible. Une note de commit GitLab peut être lue dans le journal si le projet, le commentaire, le commit et le texte de la note sont vérifiables. Les notes internes, confidentielles ou système n’empruntent pas ce chemin. Le relais d’envoi conserve au plus cent identifiants de commits valides transmis par la forge. Le journal de décision en affiche au plus trois sous forme abrégée.
 
@@ -151,6 +151,34 @@ Un filtre de chemin déclenche une comparaison des deux commits d’un déplacem
 Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
 
 Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
+
+### Paramètres du dépôt
+
+Dans **Autres activités du dépôt**, ouvrez **Autres filtres** et indiquez `settings` dans **Ressources**. Pour recevoir une notification dans le panneau sans réveiller la session, utilisez cette règle.
+
+```json
+{
+  "families": ["activity"],
+  "types": ["settings"],
+  "delivery": "inbox"
+}
+```
+
+**Ce que vous recevrez.** La première lecture de chaque réglage est silencieuse. Ensuite, une modification produit une alerte `updated` par réglage, même si plusieurs changent ensemble. Le titre indique par exemple « Branche par défaut ». La description, les thèmes, les adresses et les valeurs des réglages ne sont pas repris dans l’alerte. Le lien ouvre le projet vérifié.
+
+| Source | Réglages suivis quand la réponse les fournit |
+|---|---|
+| Les deux forges | Description, branche par défaut, visibilité, archivage et thèmes du dépôt. Réordonner les thèmes ne déclenche rien. |
+| [Dépôt GitHub](https://docs.github.com/en/rest/repos/repos#get-a-repository) | Site, tickets, wiki, projets, discussions, modèle, copies, modes de fusion, fusion automatique, suppression de la branche après fusion et attestation des commits sur le Web. |
+| [Projet GitLab](https://docs.gitlab.com/api/projects/#retrieve-a-project) | Accès aux tickets, au wiki, aux pipelines, au code, aux demandes de fusion, aux copies et au registre de conteneurs. Activation des paquets, méthode de fusion, regroupement des commits, conditions de fusion, suppression de la branche source, exécuteurs partagés et automatisation des déploiements. |
+
+**Droits et rythme.** Le compte doit pouvoir lire les métadonnées du projet. Les paramètres visibles dépendent du rôle, de l’offre et de l’instance. Les compteurs, les dates d’activité et les droits du compte ne sont pas des réglages. Le contrôle réutilise la lecture du projet à chaque sondage. Il n’ajoute ni appel ni page à parcourir. Avec cette seule règle, le journal général des événements n’est pas interrogé. La couverture reste partielle et indique le nombre de réglages reconnus lors du dernier relevé.
+
+**Interruptions.** Un champ omis ou mal formé ne remplace pas sa dernière valeur connue. À son retour, une différence avec cette référence produit une alerte. Si la forge refuse le projet ou si son identité change, la vérification s’arrête. Une lecture ultérieure peut retrouver l’état final, mais un aller-retour entre deux relevés peut passer inaperçu. Une modification dont la date est incertaine pendant une pause reste dans le journal selon la politique de reprise. Le sondage ne désigne aucun auteur. Un filtre exigeant une personne connue ou excluant des auteurs ou des robots peut donc empêcher la notification.
+
+**Relais facultatif.** Sur GitHub, les événements [repository](https://docs.github.com/en/webhooks/webhook-events-and-payloads#repository) et [public](https://docs.github.com/en/webhooks/webhook-events-and-payloads#public) complètent le suivi pour l’archivage, le passage en public ou privé et les éditions qui précisent le champ et sa valeur antérieure. Une opération sans détail exploitable peut rester une activité générale. Le journal GitHub peut aussi signaler une mise en visibilité publique. Sur GitLab, la comparaison repose sur la lecture du projet. Elle ne demande aucun accès au journal d’audit de l’instance.
+
+Après mise à jour, rechargez le serveur de chaque profil et mettez à jour le relais séparé si vous l’utilisez. Un ancien relais peut encore présenter une activité générale à côté du changement détaillé.
 
 ### Protections des branches et des tags
 

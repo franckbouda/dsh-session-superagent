@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.22] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La famille **Autres activités du dépôt** surveille les paramètres visibles sur GitHub et GitLab. Le filtre `settings` permet de limiter les notifications à ces changements.
+- La première lecture de chaque paramètre reste silencieuse. Les notifications nomment les réglages sans recopier la description, le site ou les valeurs du projet.
+- Sur GitHub, le relais rapproche les changements détaillés du dépôt avec les relevés. Un changement de visibilité publique peut également apparaître dans le journal de la forge.
+
 ## [1.0.21] - 2026-12-18
 
 Version en préparation, non publiée.
