@@ -280,9 +280,11 @@ for (const provider of ['github', 'gitlab']) {
     const result = await h.poll({ includeInitial: true })
     assert.deepEqual(result.events.map(e => e.resourceId), ['21'])
     assert.equal(result.coverage.activity.status, 'partial')
-    assert.equal(result.requests, gl ? 4 : 3)
+    assert.equal(result.requests, gl ? 6 : 5)
     assert.deepEqual(h.calls.map(path => path.split('?')[0]), [h.base, h.base + '/events',
-      h.base + (gl ? '/members/all' : '/collaborators'), ...(gl ? [h.base + '/wikis'] : [])])
+      h.base + (gl ? '/members/all' : '/collaborators'), ...(gl
+        ? [h.base + '/wikis', h.base + '/protected_branches', h.base + '/protected_tags']
+        : [h.base + '/branches', h.base + '/rulesets'])])
     if (gl) {
       assert.equal(new URLSearchParams(h.calls[3].split('?')[1]).get('with_content'), '1')
       const wiki = harness(provider, ['activity'])
@@ -499,23 +501,26 @@ for (const provider of ['github', 'gitlab']) {
   })
 }
 
-test('GitHub partage les douze requêtes entre une longue file de tâches, les revues et les autres sources', async () => {
-  const h = completedPipelines('github', 263, REPOSITORY_EVENT_FAMILIES)
-  h.replies.set('/pulls', Array.from({ length: 64 }, (_, n) => ({ ...ticket(n + 1), state: 'closed' })))
-  const jobs = [], reviews = new Set(), events = []
-  for (let turn = 0; turn < 50; turn++) {
-    const result = await h.poll({ now: Date.parse(instant(300 + turn)) })
-    assert.ok(result.requests <= 12)
-    events.push(...result.events)
-    jobs.push(...h.reads())
-    for (const path of h.calls) if (path.includes('/reviews?')) reviews.add(path)
-    if (turn === 10) h.replies.set('/issues', [ticket(310)])
-    if (turn === 12) assert.equal(result.state.streams.issue.size, 1)
-  }
-  assert.ok(jobs.length >= 70 && jobs.length === new Set(jobs).size)
-  assert.ok(reviews.size >= 50)
-  assert.deepEqual(events.map(event => [event.resourceId, event.action]), [['310', 'created']])
-})
+// Le contrôle du compte de la session peut consommer un appel avant le collecteur.
+for (const maxRequests of [12, 11]) {
+  test('GitHub partage ' + maxRequests + ' requêtes entre une longue file de tâches, les revues et les autres sources', async () => {
+    const h = completedPipelines('github', 263, REPOSITORY_EVENT_FAMILIES)
+    h.replies.set('/pulls', Array.from({ length: 64 }, (_, n) => ({ ...ticket(n + 1), state: 'closed' })))
+    const jobs = [], reviews = new Set(), events = []
+    for (let turn = 0; turn < 50; turn++) {
+      const result = await h.poll({ maxRequests, now: Date.parse(instant(300 + turn)) })
+      assert.ok(result.requests <= maxRequests)
+      events.push(...result.events)
+      jobs.push(...h.reads())
+      for (const path of h.calls) if (path.includes('/reviews?')) reviews.add(path)
+      if (turn === 10) h.replies.set('/issues', [ticket(310)])
+      if (turn === 12) assert.equal(result.state.streams.issue.size, 1)
+    }
+    assert.ok(jobs.length >= 70 && jobs.length === new Set(jobs).size)
+    assert.ok(reviews.size >= 50)
+    assert.deepEqual(events.map(event => [event.resourceId, event.action]), [['310', 'created']])
+  })
+}
 
 test('GitHub alterne les changements prioritaires, les tâches encore en cours et les anciennes listes', async () => {
   const h = completedPipelines('github', 10)

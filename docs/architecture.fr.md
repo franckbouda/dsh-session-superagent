@@ -8,7 +8,9 @@
 | `lib/forge-access.js` | Identifie le compte, vérifie le projet et distingue les droits constatés des possibilités déduites du rôle. |
 | `lib/repository-events.js` | Répartit le budget de requêtes entre les flux sélectionnés et reprend les pages interrompues. |
 | `lib/git-references.js` | Compare des listes complètes de branches et de tags. Conserve les positions antérieures tant que le relevé est incomplet. |
-| `lib/repository-inventory.js` | Compare les listes complètes des membres et des pages du wiki GitLab. |
+| `lib/repository-inventory.js` | Compare les listes complètes des membres, des pages du wiki GitLab et des protections. |
+| `lib/repository-protections.js` | Compare les protections et rapproche les annonces GitHub des relevés. |
+| `lib/repository-webhooks.js` | Vérifie la signature et la cible des livraisons, puis prépare les événements du relais. |
 | `lib/repository-members.js` | Identifie les membres et rapproche les changements de droits. |
 | `lib/repository-wiki.js` | Identifie les pages et rapproche les révisions du wiki signalées par les deux sources. |
 | `lib/repository-deliveries.js` | Compare les inventaires complets des environnements et rattache chaque statut de déploiement à sa cible. |
@@ -28,11 +30,34 @@ Lors d’un sondage de dépôt, `lib/index.js` transmet la règle active au coll
 
 `watch.js`, `redact.js` et `body.js` ne dépendent d’aucun paquet `@deepseek-ai/*`. Le moteur de tests de Node peut les exercer sans hôte DSH. Les autres contrôles vérifient les routes, le rendu du client, le rechargement entre instances et les métadonnées. Utilisez `npm test` pour activer le mode hors ligne du dépôt.
 
-### Inventaires des membres et du wiki GitLab
+### Inventaires des accès, du wiki et des protections
 
 Le serveur de `lib/index.js` utilise le même compte pour identifier le projet et lire ses ressources. Le collecteur de `lib/repository-events.js` répartit le budget existant entre les sources demandées, sans ajouter de minuteur. Les lectures du wiki GitLab sont réservées aux règles qui incluent la famille `activity` et acceptent le type `wiki`.
 
 `lib/repository-inventory.js` prépare chaque inventaire séparément. La comparaison porte sur des listes complètes, avec une limite de 5 000 entrées et de 300 changements traités par passage. L’épuisement du budget de requêtes permet de reprendre une lecture paginée. Une erreur de page, une identité invérifiable ou des droits modifiés interrompent la confirmation des absences sans remplacer le dernier relevé validé. Le journal, la position du relais et l’état de collecte sont enregistrés dans la même transaction.
+
+### Inventaires des protections
+
+En 1.0.20, `lib/repository-events.js` ouvre les inventaires de la famille `activity` acceptés par le filtre `types`. Un filtre absent ou vide accepte tous les types de la forge. Le journal `/events` reste commun aux activités. Une règle limitée à `branchProtection` ajoute une seule liste, indépendamment des lectures des références Git et des vérifications de CI.
+
+| Source | Requête de liste | Identité dans le projet |
+|---|---|---|
+| GitHub `branchProtection` | `GET /repos/{owner}/{repo}/branches?protected=true` | Nom exact de branche |
+| GitHub `ruleset` | `GET /repos/{owner}/{repo}/rulesets?includes_parents=true` | Identifiant numérique de l’ensemble |
+| GitLab `branchProtection` | `GET /projects/:id/protected_branches` | Nom ou motif de branche |
+| GitLab `tagProtection` | `GET /projects/:id/protected_tags` | Nom ou motif de tag |
+
+**Comparaison.** `lib/repository-protections.js` sépare les identités par forge, instance, projet et type. Pour une branche GitHub, il compare les contrôles requis visibles, leur niveau d’application, les associations aux applications et l’option stricte. Un nouveau commit ou un changement d’ordre des contrôles laisse l’empreinte intacte. Pour un ensemble de règles, le résumé comprend le nom, le mode d’application, la cible, la source et la date de modification lorsqu’elle existe. Le mode `enabled` est normalisé en `active`. Le collecteur ne demande aucun détail par règle.
+
+Sur GitLab, les droits d’envoi, de fusion et de création de tags sont convertis en ensembles d’empreintes triées. La comparaison tient compte du niveau et des bénéficiaires visibles, y compris les comptes, groupes, clés de déploiement et rôles personnalisés. Les numéros des lignes d’attribution et leurs descriptions sont ignorés. Les options absentes servent de référence inconnue au relevé suivant. Une variation de visibilité des bénéficiaires peut modifier l’empreinte sans prouver une décision d’administration.
+
+**Données conservées.** Le relevé conserve le nom ou le motif, les empreintes, les indicateurs observables et, pour les ensembles, leur identifiant, leur état et leur date. Les listes de bénéficiaires, leurs identifiants en clair, leurs courriels et les exceptions de contournement restent hors du journal. Un relais GitHub peut fournir le pseudonyme de l’auteur. Les [filtres et limites par forge](flux-depot.fr.md#protections-des-branches-et-des-tags) précisent quand cette information peut manquer.
+
+**Rapprochement.** `lib/repository-webhooks.js` vérifie la livraison GitHub et sa cible. Une livraison sans objet `rule` ou `repository_ruleset` reste une activité générique. `lib/repository-rules.js` appelle `pairProtection` pour rapprocher une annonce et un relevé de même identité reçus à quinze minutes d’intervalle au plus. Les actions doivent être compatibles. Le nom et le mode d’un ensemble, sa date et les contrôles requis lorsqu’ils sont comparables permettent de distinguer des modifications proches. Une suppression explicite peut absorber l’absence confirmée ensuite. Un motif et une branche de noms différents restent distincts. Des signaux incomplets ou trop éloignés peuvent donc produire deux alertes pour une seule opération.
+
+**Partage des lectures.** Quand le budget transmis au collecteur atteint au moins neuf requêtes et que le nombre de sources atteint ce budget, les pipelines, les pipelines enfants GitLab et les tâches ont chacun un tour prioritaire s’ils sont sélectionnés et prêts. Le curseur commun continue d’avancer entre les autres sources. Si une lecture prioritaire épuise le quota de la forge, une source du tour commun passe avant la reprise de la CI. Au plus un quart du budget finance des lectures de détail supplémentaires. Les longues files de détail hors des créneaux de CI se partagent également une lecture prioritaire, à tour de rôle. Les revues peuvent ainsi progresser même si le contrôle préalable du compte ramène le budget de douze à onze appels. Une limite de budget conserve la page suivante de chaque inventaire. Une erreur de page, une cible invérifiable ou un changement des droits détecté par `lib/index.js` ou le collecteur impose une reprise en tête sans effacer la dernière liste complète.
+
+Les tests hors ligne du dépôt se trouvent dans `test/repository-protections-github.test.mjs`, `test/repository-protections-gitlab.test.mjs` et `test/repository-quota-progress.test.mjs`.
 
 ### Inventaire des membres
 

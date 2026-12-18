@@ -27,7 +27,8 @@ function fixture(provider, families = REPOSITORY_EVENT_FAMILIES) {
     const request = async path => {
       const [route, query] = path.slice(base.length).split('?')
       const params = new URLSearchParams(query)
-      const key = params.get('source') ? route + '-enfants' : route
+      const key = params.get('source') ? route + '-enfants'
+        : params.get('protected') === 'true' ? route + '-protegees' : route
       calls.push(key)
       const page = Number(params.get('page') || 1)
       const headers = calls.length === quota ? { 'x-ratelimit-remaining': '0', 'retry-after': '60' } : {}
@@ -149,9 +150,9 @@ for (const provider of ['github', 'gitlab']) {
   const ci = gl ? [pipeline, '/pipelines-enfants', job] : [pipeline, job]
   const other = gl
     ? ['/merge_requests', '/issues/1/notes', '/merge_requests/2/notes', '/merge_requests/2/approvals',
-      '/repository/branches', '/repository/tags', '/packages', '/members/all', '/wikis']
+      '/repository/branches', '/repository/tags', '/packages', '/members/all', '/wikis', '/protected_branches', '/protected_tags']
     : ['/pulls', '/issues/comments', '/pulls/comments', '/comments', '/pulls/2/reviews',
-      '/branches', '/tags', '/deployments/3/statuses', '/collaborators']
+      '/branches', '/tags', '/deployments/3/statuses', '/collaborators', '/branches-protegees', '/rulesets']
   for (const quota of [2, ci.length + 1]) {
     test(provider + ' répartit les lectures si le quota tombe à zéro à la requête ' + quota, async () => {
       const h = fixture(provider)

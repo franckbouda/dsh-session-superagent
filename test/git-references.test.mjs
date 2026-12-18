@@ -24,6 +24,10 @@ function fixture(provider) {
     const url = new URL(path.slice(base.length + 1), 'https://test.invalid/')
     if (url.pathname === '/events') return { status: 200, data: env.events }
     if (url.pathname === (gl ? '/members/all' : '/collaborators')) return { status: 200, data: [] }
+    if (gl && ['/protected_branches', '/protected_tags'].includes(url.pathname) ||
+        !gl && (url.pathname === '/rulesets' || url.pathname === '/branches' && url.searchParams.get('protected') === 'true')) {
+      return { status: 200, data: [] }
+    }
     if (gl && url.pathname === '/wikis') return { status: 200, data: [] }
     if (url.pathname.includes('compare')) return env.comparison
     const page = Number(url.searchParams.get('page'))
@@ -65,17 +69,22 @@ for (const provider of ['github', 'gitlab']) {
     }
     assert.equal(j.pending.length, 12)
     assert.equal(j.duplicates, 0)
-    // Hors de la famille Git, aucune lecture des branches ou des tags.
-    // Sans filtre ou avec une liste vide, consulter aussi les membres et le wiki GitLab.
+    // Hors de la famille Git, seules les protections nécessitent le nom
+    // des branches et des tags. Leurs changements ne sont pas des envois.
     for (const comparisonRule of [undefined, { types: [] }]) {
       const activity = await h.poll({ families: ['activity'], comparisonRule })
       assert.deepEqual(activity.events, [])
-      assert.equal(h.calls.length, provider === 'gitlab' ? 4 : 3)
+      assert.equal(h.calls.length, provider === 'gitlab' ? 6 : 5)
       assert.match(h.calls[1], /\/events\?/)
       assert.ok(h.calls[2].includes(provider === 'gitlab' ? '/members/all?' : '/collaborators?'))
       if (provider === 'gitlab') {
+        assert.match(h.calls[4], /\/protected_branches\?/)
+        assert.match(h.calls[5], /\/protected_tags\?/)
         assert.match(h.calls[3], /\/wikis\?/)
         assert.equal(new URLSearchParams(h.calls[3].split('?')[1]).get('with_content'), '1')
+      } else {
+        assert.match(h.calls[3], /\/branches\?protected=true&/)
+        assert.match(h.calls[4], /\/rulesets\?includes_parents=true&/)
       }
     }
     await h.poll({ families: ['activity'], comparisonRule: { types: ['activity'] } })

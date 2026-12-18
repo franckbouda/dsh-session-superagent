@@ -99,7 +99,7 @@ Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour
 | `reviews` | PR de tous les auteurs et revues | MR de tous les auteurs et [approbations](https://docs.gitlab.com/api/merge_request_approvals/) | Les ajouts et retraits sont suivis par personne. Le statut global de la MR reste distinct. |
 | `git` | [Journal du dépôt](https://docs.github.com/en/rest/activity/events), [branches](https://docs.github.com/en/rest/branches/branches) et [tags](https://docs.github.com/en/rest/repos/repos#list-repository-tags) | [Journal du projet](https://docs.gitlab.com/api/events/), [branches](https://docs.gitlab.com/api/branches/) et [tags](https://docs.gitlab.com/api/tags/) | Les envois groupés peuvent omettre des références. Les relevés retrouvent les changements persistants. Un envoi suivi de son annulation entre deux lectures peut leur échapper. |
 | `releases` | Versions, déploiements, statuts, environnements et paquets par relais | Versions, déploiements, environnements et paquets | L’accès aux registres peut nécessiter un droit supplémentaire. |
-| `activity` | Membres, pages du wiki et autres événements du dépôt | Membres, pages du wiki et autres événements du projet | Les journaux d’audit privés, les réglages et certaines alertes requièrent des intégrations supplémentaires. |
+| `activity` | Membres, wiki, protections de branches, ensembles de règles et autres événements | Membres, wiki, protections de branches et de tags et autres événements | Les protections visibles dépendent du compte. Les journaux d’audit privés et certains réglages nécessitent d’autres intégrations. |
 
 Les flux spécialisés restent responsables des tickets, contributions, commentaires, livraisons et tâches de CI. Le journal d’activité général écarte leurs copies même si le flux spécialisé est décoché ou inaccessible. Une note de commit GitLab peut être lue dans le journal si le projet, le commentaire, le commit et le texte de la note sont vérifiables. Les notes internes, confidentielles ou système n’empruntent pas ce chemin. Le relais d’envoi conserve au plus cent identifiants de commits valides transmis par la forge. Le journal de décision en affiche au plus trois sous forme abrégée.
 
@@ -109,7 +109,7 @@ Consulter les droits de lecture du compte sur chaque ressource. La visibilité d
 
 Les veilles de tickets, de PR et de MR effectuent une lecture supplémentaire du projet par sondage actif, y compris lors d’un contrôle manuel. Une erreur ou une identité différente empêche la lecture du contenu. En cas de quota, le serveur reporte la vérification. Pour appliquer ce changement au planificateur et au panneau, rechargez le serveur et le client ensemble.
 
-Le collecteur utilise au plus douze requêtes par défaut, dont une pour vérifier l’identifiant natif et la cible du dépôt et, sur une connexion authentifiée, une pour [vérifier le compte](regles-des-outils.fr.md#reconnaître-la-connexion). Une page contient au plus cent lignes. Chaque source conserve sa position, y compris si une autre source est en erreur. Une réponse de limitation reporte la suite selon la durée ou la date annoncée. La rétention est bornée à 2 000 références récentes par source et 500 lectures de détail en attente. Un dépassement apparaît en couverture partielle. Les transitions annulées entre deux lectures, les éléments trop anciens et certaines révisions simultanées peuvent manquer. Le mode « Tout surveiller » doit être interprété en tenant compte des flux indiqués comme partiels, refusés ou indisponibles.
+Le collecteur utilise au plus douze requêtes par défaut, dont une pour vérifier l’identifiant natif et la cible du dépôt et, sur une connexion authentifiée, une pour [vérifier le compte](regles-des-outils.fr.md#reconnaître-la-connexion). Les listes paginées demandent jusqu’à cent lignes par page. Le wiki GitLab peut tenir dans une seule réponse plus longue. Chaque source conserve sa position, y compris si une autre source est en erreur. Une réponse de limitation reporte la suite selon la durée ou la date annoncée. Les flux chronologiques retiennent au plus 2 000 références récentes par source et 500 lectures de détail en attente. Les inventaires ont leurs propres limites. Un dépassement apparaît en couverture partielle. Les transitions annulées entre deux lectures, les éléments trop anciens et certaines révisions simultanées peuvent manquer. Le mode « Tout surveiller » doit être interprété en tenant compte des flux indiqués comme partiels, refusés ou indisponibles.
 
 Si le quota de la forge ou le budget du sondage est épuisé, chaque liste restant à consulter est signalée. Une vérification du projet seul ne décale jamais la date de dernière collecte complète. La dernière page d’une liste reçue avec un quota restant de zéro valide cette liste.
 
@@ -141,6 +141,41 @@ Un filtre de chemin déclenche une comparaison des deux commits d’un déplacem
 Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
 
 Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
+
+### Protections des branches et des tags
+
+Depuis la version 1.0.20, choisissez **Autres activités du dépôt**, ouvrez **Autres filtres** et indiquez les types voulus dans **Ressources**. Pour recevoir dans le panneau les changements de protection des branches de livraison, utilisez par exemple cette règle.
+
+```json
+{
+  "version": 1,
+  "families": ["activity"],
+  "types": ["branchProtection"],
+  "branches": ["release/*"],
+  "delivery": "inbox"
+}
+```
+
+| Ressource | Ce que le sondage compare | Filtre conseillé |
+|---|---|---|
+| `branchProtection` sur GitHub | Branches protégées visibles et contrôles obligatoires exposés dans la liste | `branches`, par exemple `release/*` |
+| `ruleset` sur GitHub | Ensembles de règles applicables au dépôt, y compris les règles héritées | `statuses` avec `active`, `evaluate` ou `disabled` pour les règles visibles |
+| `branchProtection` sur GitLab | Droits d’envoi et de fusion, options de protection visibles | `branches` sur le nom ou le motif renvoyé |
+| `tagProtection` sur GitLab | Droits de création des tags protégés et héritage visible | `tags`, par exemple `v*` |
+
+**Nom ou motif.** GitHub peut lister la branche `release/2` et signaler par le relais une règle portant sur `release/*`. GitLab peut renvoyer directement le motif `release/*`. Le filtre `release/*` accepte les deux libellés. Un filtre exact `release/2` écarte le motif. Le plugin ne développe pas la règle de la forge en une liste de branches. Pour suivre également les ensembles de règles GitHub, retirez le filtre de branche, car leur résumé ne désigne aucune branche précise. Pour suivre les commits, choisissez la famille Git avec un filtre qui accepte les changements de référence.
+
+**Lire les alertes.** Le premier inventaire complet sert de référence silencieuse. `created` signale une protection nouvellement visible ou une création annoncée par GitHub. `edited` signale une modification observée. Après deux listes complètes consécutives où la protection manque, `unavailable` indique une perte de visibilité. `available` indique son retour. Seule une suppression explicite reçue du relais GitHub produit `deleted`. Une protection peut changer puis revenir à son état initial entre deux sondages sans laisser de trace dans les listes.
+
+**GitHub.** Pour un jeton à permissions fines, accordez la lecture de `Contents` pour les [branches protégées](https://docs.github.com/en/rest/branches/branches#list-branches) et de `Metadata` ou `Rulesets` pour les [ensembles de règles](https://docs.github.com/en/rest/repos/rules#get-all-repository-rulesets). Certaines ressources publiques sont accessibles sans authentification. Le titre de la notification précise le nombre de contrôles configurés lorsque GitHub en fournit la liste. Deux modifications qui conservent le même nombre de contrôles peuvent avoir le même titre. La liste des branches ne détaille pas toutes les obligations de revue. Un changement interne à un ensemble peut aussi rester invisible si son résumé et sa date de modification restent identiques.
+
+Pour compléter les listes, configurez le [relais](#configurer-le-relais-facultatif) avec [`branch_protection_rule`](https://docs.github.com/en/webhooks/webhook-events-and-payloads#branch_protection_rule) et [`repository_ruleset`](https://docs.github.com/en/webhooks/webhook-events-and-payloads#repository_ruleset). Une GitHub App qui s’abonne à ces événements doit disposer de la lecture de `Administration` sur le dépôt, ou sur l’organisation pour le second événement lorsque l’abonnement s’y applique. Le relais du plugin exige une cible de dépôt vérifiable.
+
+**GitLab.** Utilisez un compte autorisé à consulter les [branches protégées](https://docs.gitlab.com/api/protected_branches/#list-protected-branches) et les [tags protégés](https://docs.gitlab.com/api/protected_tags/#list-protected-tags). La portée [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) permet de lire l’API dans les limites des droits du compte. Selon les droits, la version et l’offre, GitLab peut masquer des groupes, des clés ou des options. L’héritage, les envois forcés, l’approbation des propriétaires du code et les droits de retrait de la protection ne sont comparés que si les deux relevés fournissent le champ. Une modification des droits d’envoi ou de fusion reste détectable dans une réponse réduite.
+
+**Coût et refus.** Chaque liste sélectionnée ajoute une requête par page de 100 entrées au budget partagé. Avec les deux types de la forge, une seule page par liste et une connexion authentifiée, comptez normalement cinq lectures de la forge par passage, pour le compte, le projet, le journal et les deux listes. Un refus HTTP 403 sur une liste interrompt sa comparaison. Les autres sources peuvent continuer si le projet est vérifié et si le quota le permet. Un passage traite au plus 300 changements par liste complète. Au-delà de 5 000 entrées, la liste ne remplace pas la référence. La couverture reste partielle, même après lecture des protections visibles.
+
+Les listes ne désignent pas l’auteur de la décision. Les filtres qui exigent un auteur identifiable ou excluent un compte ou les robots peuvent donc laisser la règle silencieuse. Le [fonctionnement des inventaires de protection](architecture.fr.md#inventaires-des-protections) précise la reprise, les informations conservées et le rapprochement des annonces. Rechargez le serveur du plugin et le relais éventuel pour appliquer la mise à jour.
 
 ### Membres et changements de droits
 

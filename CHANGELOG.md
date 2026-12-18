@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.20] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La surveillance des autres activités du dépôt distingue les protections de branches (`branchProtection`), les protections de tags GitLab (`tagProtection`) et les ensembles de règles GitHub (`ruleset`).
+- Les alertes séparent les changements de droits des nouveaux commits. Un relevé incomplet ou la perte de visibilité d’une règle ne confirme aucune suppression.
+- Le sondage partage les requêtes supplémentaires entre les tâches de CI et les autres files longues pour continuer à traiter les revues. La réception des modifications GitHub tient compte des révisions arrivées dans le désordre.
+
 ## [1.0.19] - 2026-12-18
 
 Version en préparation, non publiée.
