@@ -455,6 +455,22 @@ const modularHooks = ({ detail = false, confirm = false, snap = snapshot, tab = 
   return hooks
 }
 const scenarios = [
+  { name: 'Couverture par source', hooks: deskHooks({ snap: { loading: false, error: null, body: baseBody({
+    sessionTitle: 'Suivi du projet', watchers: [baseWatcher({
+      id: 'repo:equipe/projet#s1', repo: 'equipe/projet', kind: 'repository', provider: 'github', title: 'Suivi du projet',
+      repositoryRule: { preset: 'custom', delivery: 'inbox', families: ['issues', 'activity'], branches: [],
+        types: ['issue', 'dependencyAlert', 'secretAlert'] },
+      repositoryStatus: { requests: 5, coverage: { issues: { status: 'active' },
+        activity: { status: 'partial', reason: 'Certaines alertes ne sont pas accessibles à ce compte.' } },
+        sources: [
+          { key: 'issue', label: 'Tickets', families: ['issues'], status: 'active', reason: 'Lecture réussie.' },
+          { key: 'dependencyAlert', label: 'Sécurité des dépendances', families: ['activity'], status: 'forbidden',
+            reason: 'Accès refusé. Vérifiez les droits.', httpStatus: 403 },
+          { key: 'secretAlert', label: 'Détection de secret', families: ['activity'], status: 'unavailable',
+            reason: 'Source introuvable ou inaccessible.', httpStatus: 404 },
+        ] },
+    })],
+  }) } }) },
   { name: 'Vue d’ensemble', hooks: deskHooks({}) },
   { name: 'Édition sur place', hooks: editingHooks(false) },
   { name: 'Édition sur place avec modifications', hooks: editingHooks(true) },

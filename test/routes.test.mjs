@@ -2730,6 +2730,32 @@ test('Un filtre contenant un identifiant ne sort pas dans un export de règle', 
   assert.match(out.body, /export/i)
 })
 
+test('Changer de sélection retire les anciennes sources du panneau sans perdre les refus', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('sources-regle-')
+  const post = data => call('POST', '/session-superagent/watch', data)
+  const base = { repo: 'o/r', watchKind: 'repository', sessionId: 's1', enabled: false }
+  const initial = { preset: 'ci-incidents', delivery: 'notify' }
+  const created = await post({ ...base, repositoryRule: initial })
+  const id = created.json().id
+  const state = __test.readState()
+  const before = state.watchers[id]
+  const refusals = { pipeline: { list: 403 } }
+  before.repositoryJournal = { revision: 1, sources: [{ key: 'pipeline' }], state: { refusals },
+    coverage: { ci: { status: 'forbidden' } }, lastCompleteAt: before.createdAt, requests: 9 }
+  __test.writeState({}, { ackWatcher: { id, settle: w => ({ ...w, repositoryJournal: before.repositoryJournal }) } })
+  const read = async () => (await call('GET', '/session-superagent/state')).json().watchers.find(w => w.id === id).repositoryStatus
+  assert.deepEqual((await read()).sources, [{ key: 'pipeline' }])
+  const edit = { ...base, id, createdAt: before.createdAt, expectedRepositoryRule: initial, repositoryRule: { preset: 'all' } }
+  assert.equal((await post(edit)).statusCode, 200)
+  const after = await read()
+  assert.equal(after.sources, undefined)
+  assert.deepEqual(after.coverage, {})
+  assert.equal(after.requests, 0)
+  assert.equal(after.lastCompleteAt, null)
+  assert.deepEqual(__test.readState().watchers[id].repositoryJournal.state.refusals, refusals)
+  await post({ action: 'delete', id })
+})
+
 test('Une règle modifiée depuis une autre fenêtre reste intacte, même en cas de réouverture tardive', async () => {
   process.env.DSH_SUPERAGENT_STATE = tempDir('conflit-regle-')
   const post = data => call('POST', '/session-superagent/watch', data)

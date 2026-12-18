@@ -274,7 +274,16 @@
     "repositoryStatus": {
       "unread": "optional",
       "notifications": "optional",
-      "lastNotifiedAt": "optional"
+      "lastNotifiedAt": "optional",
+      "sources": "optional"
+    },
+    "repositoryStatus.sources[]": {
+      "key": "stable",
+      "label": "stable",
+      "families": "stable",
+      "status": "stable",
+      "reason": "stable",
+      "httpStatus": "optional"
     },
     "repositoryStatus.notifications[]": {
       "id": "stable",

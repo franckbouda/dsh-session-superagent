@@ -48,6 +48,10 @@ Les nouvelles pages peuvent reprendre les familles suivantes. Les valeurs chiffr
 
 La feuille importée contient aussi les familles `dt-ticket*`, `dt-admission*`, `dt-changed-*`, `dt-prompt*` et `dt-rule*` du système officiel de tickets, de distribution et d’évaluation. La fiche initiale les recensait comme disponibles pour de futurs écrans. Leur présence dans la feuille ne suffit pas à déterminer si une vue de la version examinée les utilise.
 
+### Couverture par source dans la vue d’ensemble
+
+La version 1.0.26 réutilise la zone dépliable de la veille et la liste de définitions `KeyValues` déjà employée dans les réglages. Chaque libellé est associé à son résultat dans `dt` et `dd`. Le panneau classe les sources inaccessibles en tête. Aucun nouveau composant, style ou raccourci. Contrôler le clic, Espace, Entrée, le focus et le retour à la ligne dans les deux thèmes, sur le banc puis dans les hôtes. La lecture par synthèse vocale reste à vérifier.
+
 ### Diagnostics dans Réglages → Sources
 
 La version 1.0.25 conserve la liste de définitions de DSH et le composant `KeyValues` existant. Chaque instance GitLab dispose de sa propre ligne dans la valeur du champ. Cette séparation évite de confondre deux conseils sur écran étroit. Aucun style, pictogramme ou contrôle interactif supplémentaire. Vérifier l’habillage des noms d’hôtes et des conseils en clair, en sombre et avec un fort grossissement.

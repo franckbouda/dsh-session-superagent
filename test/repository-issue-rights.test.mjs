@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
+import { collectRepositoryEvents, normalizeRepositoryHook, repositoryAccess } from '../lib/repository-events.js'
+import { repositoryRule } from '../lib/repository-rules.js'
+
+process.env.DSH_HOME = tempDir('droits-tickets-hote-')
+process.env.DSH_SUPERAGENT_STATE = tempDir('droits-tickets-demarrage-')
+process.env.DSH_SUPERAGENT_NO_POLL = '1'
+process.env.DSH_SUPERAGENT_OFFLINE = '1'
+process.env.DSH_SUPERAGENT_UPDATE_OFFLINE = '1'
+for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'GL_TOKEN']) delete process.env[name]
+const { __test, apply } = await import('../lib/index.js')
+const tools = new Map(), routes = new Map()
+const repo = 'demo/app'
+const brand = { locale: 'fr', gitlabHosts: ['git.exemple.fr'] }
+const ctx = {
+  agents: { currentInitiator: () => ({ id: 'suivi' }), get: () => null },
+  tools: { register: tool => tools.set(tool.name, tool) },
+  webServer: { register: route => { routes.set(route.path, route); return () => {} } },
+  get() {}, on() {}, inject() {}, effect(fn) { return fn() },
+}
+apply(ctx, brand)
+
+const types = rows => (rows || []).map(row => row.type).sort()
+const quota = { 'x-ratelimit-remaining': '0', 'retry-after': '60' }
+const title = 'Ticket de test à accès restreint'
+const contribution = 'Proposition de modification restreinte'
+
+async function verifyViews(expected) {
+  const url = '/session-superagent/state'
+  const res = { statusCode: 200, setHeader() {}, end(text) { this.body = JSON.parse(text) } }
+  await routes.get(url).handler({ method: 'GET', url: url + '?sessionId=suivi', headers: {} }, res)
+  assert.equal(res.statusCode, 200)
+  const panel = res.body.watchers[0].repositoryStatus
+  const pages = []
+  let cursor
+  do {
+    const page = JSON.parse(await tools.get('watch_status').execute({ format: 'json', cursor }))
+    assert.ok(page.watchers[0]?.repositoryStatus)
+    pages.push(page.watchers[0].repositoryStatus)
+    cursor = page.page?.nextCursor
+  } while (cursor && pages.length < 20)
+  assert.ok(!cursor)
+  for (const key of ['notifications', 'decisions']) {
+    assert.deepEqual(types(panel[key]), [...expected].sort())
+    assert.deepEqual(pages.flatMap(p => p[key] || []), panel[key] || [])
+  }
+  assert.equal(panel.unread || 0, expected.length)
+  const content = JSON.stringify([res.body, pages])
+  assert.equal(content.includes(title), expected.includes('issue'))
+  assert.equal(content.includes(contribution), expected.includes('pr') || expected.includes('mr'))
+}
+
+async function fixture(provider, delivery = 'inbox', reviews = false) {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('droits-tickets-')
+  process.env.GH_CONFIG_DIR = tempDir('droits-tickets-gh-')
+  assertTempStateDir('droits-tickets')
+  const gl = provider === 'gitlab'
+  const host = gl ? brand.gitlabHosts[0] : 'github.com'
+  const root = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+  const id = 'repo:demo/app#suivi'
+  const restricted = gl ? 'vulnerability' : 'secretAlert'
+  const pullType = gl ? 'mr' : 'pr'
+  const all = ['issue', 'settings', restricted, ...(reviews ? [pullType, 'comment'] : [])]
+  const families = ['issues', 'activity', ...(reviews ? ['reviews', 'comments'] : [])]
+  const rule = repositoryRule({ families, types: all, delivery })
+  const createdAt = new Date(Date.now() - 60000).toISOString()
+  const watcher = { id, kind: 'repository', provider, repo, projectId: 12, sessionId: 'suivi',
+    ...(gl ? { host } : {}), enabled: true, batchLimit: 5, createdAt, repositoryRule: rule }
+  assert.equal(__test.writeState({ watchers: { [id]: watcher } }).writeError, undefined)
+  const live = () => __test.readState().watchers[id].repositoryJournal
+  const messages = []
+  const agent = { id: 'suivi', status: 'running', followup: m => messages.push(m.content[0].text) }
+  const timestamp = new Date().toISOString()
+  const ticket = { id: 8, number: 8, iid: 8, title, created_at: timestamp, updated_at: timestamp }
+  const pull = { ...ticket, id: 21, iid: 11, number: 11, title: contribution, project_id: 12 }
+  const note = { id: 31, created_at: timestamp, updated_at: timestamp, body: 'Texte non conservé',
+    ...(gl ? { project_id: 12, noteable_type: 'MergeRequest', noteable_id: 21, noteable_iid: 11 }
+      : { pull_request_url: 'https://api.github.com/repos/demo/app/pulls/11' }) }
+  const alert = gl ? { id: 9, project_id: 12, state: 'detected' } : { number: 9, state: 'open' }
+  const target = { provider, host, repo, projectId: '12' }
+  const event = normalizeRepositoryHook({ target, key: reviews ? 'pull' : 'issue', delivery: 'arrivee', action: 'created',
+    actor: 'membre', receivedAt: timestamp, row: { ...ticket, id: 10, number: 10, iid: 10, title: 'Titre du relais' } })
+  async function poll({ initial = false, lower = false, projectQuota = false, issueQuota = false,
+    issueStatus = 200, alertStatus = 200, pullStatus = 200, pullQuota = false, relay = false } = {}) {
+    const permissions = gl ? { project_access: { access_level: lower ? 10 : 40 } }
+      : { pull: true, push: !lower, admin: !lower }
+    const project = { id: 12, [gl ? 'path_with_namespace' : 'full_name']: repo, permissions,
+      description: initial ? 'Texte initial' : 'Révision confidentielle' }
+    const paths = []
+    await __test.pollRepository({ agents: { get: () => agent } }, __test.readState().watchers[id], 60000, brand, {
+      ...(relay && {
+        relay: { token: 'fictif', endpoint: 'https://relais.example.org' },
+        fetchImpl: async url => Response.json({ schemaVersion: 1, target, after: 1,
+          events: new URL(url).searchParams.get('after') === '0' ? [event] : [] }),
+      }),
+      accountRequest: async () => ({ status: 200, data: { id: 35, username: 'membre', login: 'membre' } }),
+      request: async path => {
+        paths.push(path)
+        if (path === root) return { status: 200, data: project, headers: projectQuota ? quota : {} }
+        const key = path.slice(root.length + 1).split('?')[0]
+        if (key === 'issues') return { status: issueStatus, headers: issueQuota ? quota : {}, data: initial ? [] : [ticket] }
+        if (key === (gl ? 'merge_requests' : 'pulls')) {
+          return { status: pullStatus, headers: pullQuota ? quota : {}, data: initial ? [] : [pull] }
+        }
+        if (key === (gl ? 'merge_requests/11/notes' : 'pulls/comments')) {
+          return { status: 200, data: initial ? [] : [note] }
+        }
+        if (key === 'merge_requests/11/approvals') return { status: 200, data: { iid: 11, approved_by: [] } }
+        if (key === (gl ? 'vulnerabilities' : 'secret-scanning/alerts')) {
+          return { status: alertStatus, data: initial ? [] : [{ ...alert, created_at: timestamp }] }
+        }
+        return { status: 200, data: [] }
+      },
+    })
+    if (projectQuota) assert.deepEqual(paths, [root])
+    assert.doesNotMatch(JSON.stringify(live()), /Révision confidentielle/)
+    return live()
+  }
+  await poll({ initial: true })
+  const populated = await poll()
+  assert.deepEqual(types(populated.decisions), [...all].sort())
+  assert.deepEqual(messages, [])
+  agent.status = 'idle'
+  return { poll, messages, restricted, all, pullType }
+}
+
+for (const provider of ['github', 'gitlab']) {
+  for (const status of [403, 404, 410]) {
+    test(provider + ' · refus ' + status + ' des tickets maintenu pendant un quota puis levé après relecture', async () => {
+      const h = await fixture(provider)
+      await verifyViews(h.all)
+      const denied = await h.poll({ issueStatus: status, alertStatus: 404 })
+      assert.deepEqual(types(denied.inbox), [...h.all].sort())
+      await verifyViews(['settings'])
+      await h.poll({ projectQuota: true })
+      await verifyViews(['settings'])
+      await h.poll({ issueStatus: 503 })
+      await verifyViews(['settings', h.restricted])
+      const restored = await h.poll()
+      await verifyViews(h.all)
+      assert.deepEqual(restored.inbox.map(r => r.notificationId), denied.inbox.map(r => r.notificationId))
+    })
+  }
+
+  test(provider + ' · après une baisse des droits, le seul accès au projet ne suffit pas pour livrer le ticket', async () => {
+    const h = await fixture(provider, 'notify')
+    for (const options of [{ projectQuota: true }, { projectQuota: true }, { issueStatus: 503 }]) {
+      const waiting = await h.poll({ lower: true, ...options })
+      assert.ok(waiting.pending.some(row => row.type === 'issue'))
+      assert.ok(!h.messages.some(text => text.includes(title)))
+      assert.ok(!waiting.state.refusals?.issue)
+    }
+    assert.ok(h.messages.some(text => text.includes('Description du dépôt')))
+    await h.poll({ lower: true })
+    await h.poll({ lower: true })
+    assert.equal(h.messages.filter(text => text.includes(title)).length, 1)
+  })
+
+  test(provider + ' · un quota sur /issues diffère le ticket sans inscrire un refus permanent', async () => {
+    const h = await fixture(provider)
+    for (const status of [403, 429]) {
+      const deferred = await h.poll({ issueStatus: status, issueQuota: true })
+      assert.ok(!deferred.state.refusals?.issue)
+      await verifyViews(['settings', h.restricted])
+      await h.poll({ projectQuota: true })
+      await verifyViews(['settings'])
+      await h.poll()
+      await verifyViews(h.all)
+    }
+  })
+
+  test(provider + ' · un 404 de liste retient le titre du relais et la position, puis reprend une fois', async () => {
+    const h = await fixture(provider)
+    const refused = await h.poll({ issueStatus: 404, relay: true })
+    assert.equal(refused.hookAfter, 0)
+    assert.doesNotMatch(JSON.stringify(refused), /Titre du relais/)
+    await verifyViews(['settings', h.restricted])
+    await h.poll({ relay: true })
+    const restored = await h.poll({ relay: true })
+    assert.equal(restored.hookAfter, 1)
+    assert.equal(restored.inbox.filter(row => row.title === 'Titre du relais').length, 1)
+  })
+}
+
+test('GitHub · un parent de revue introuvable ne ferme pas la liste des demandes de fusion', async () => {
+  const root = 'repos/demo/app'
+  const paths = []
+  const result = await collectRepositoryEvents({
+    provider: 'github', repo, families: ['reviews'], accountId: 35,
+    request: async path => {
+      paths.push(path.split('?')[0])
+      if (path === root) return { status: 200, data: { id: 12, full_name: repo } }
+      if (path.startsWith(root + '/pulls?')) return { status: 200, data: [{ id: 7, number: 7, title: 'Contribution' }] }
+      return { status: 404 }
+    },
+  })
+  assert.ok(paths.includes(root + '/pulls/7/reviews'))
+  assert.ok(!result.state.refusals?.review)
+  assert.ok(repositoryAccess(result).allowed({ family: 'reviews', type: 'review' }))
+})
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' · aucune autorisation implicite avant la première lecture valide des tickets', async () => {
+    const gl = provider === 'gitlab'
+    const root = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+    const row = { family: 'issues', type: 'issue', title }
+    const settings = { family: 'activity', type: 'settings' }
+    const rule = repositoryRule({ families: ['activity', 'issues'], types: ['settings', 'issue'] })
+    let state
+    async function read(issues, expected, maxRequests = 12) {
+      const result = await collectRepositoryEvents({
+        provider, repo, families: rule.families, comparisonRule: rule, state, maxRequests,
+        request: async path => {
+          if (path === root) return { status: 200, data: { id: 12, description: 'test' } }
+          return path.startsWith(root + '/issues?') ? issues : { status: 200, data: [] }
+        },
+      })
+      state = result.state
+      assert.equal(repositoryAccess(result).allowed(row), expected)
+      assert.ok(repositoryAccess(result).allowed(settings))
+    }
+    const ok = { status: 200, data: [] }
+    await read(ok, false, 1)
+    await read({ status: 503 }, false)
+    await read(ok, true)
+    await read(ok, true, 1)
+    await read({ status: 503 }, true)
+    await read({ status: 200, data: { invalid: true } }, false)
+    await read(ok, true)
+  })
+}
+
+test('GitHub · un 404 de liste des versions reste limité aux versions pendant la rotation', async () => {
+  const versions = { family: 'releases', type: 'release' }
+  const deployments = { family: 'releases', type: 'deployment' }
+  const rule = repositoryRule({ families: ['releases'], types: ['release', 'deployment'] })
+  let state
+  for (const [status, maxRequests, allowed] of [[404, 12, false], [200, 1, false], [200, 12, true]]) {
+    const result = await collectRepositoryEvents({
+      provider: 'github', repo, families: rule.families, comparisonRule: rule, state, maxRequests,
+      request: async path => {
+        if (path === 'repos/demo/app') return { status: 200, data: { id: 12, full_name: repo } }
+        return { status: path.includes('/releases?') ? status : 200, data: [] }
+      },
+    })
+    state = result.state
+    assert.equal(repositoryAccess(result).allowed(versions), allowed)
+    assert.ok(repositoryAccess(result).allowed(deployments))
+  }
+})
+
+for (const provider of ['github', 'gitlab']) {
+  for (const status of [403, 404, 410]) {
+    test(provider + ' · refus ' + status + ' d’une liste de contributions, commentaires de revue inclus', async () => {
+      const h = await fixture(provider, 'inbox', true)
+      await verifyViews(h.all)
+      const denied = await h.poll({ pullStatus: status })
+      assert.equal(denied.state.refusals.pull.list, status)
+      assert.deepEqual(types(denied.inbox), [...h.all].sort())
+      await verifyViews(['issue', 'settings', h.restricted])
+      await h.poll({ projectQuota: true })
+      await verifyViews(['issue', 'settings'])
+      await h.poll({ pullStatus: 503 })
+      await verifyViews(['issue', 'settings', h.restricted])
+      const restored = await h.poll()
+      await verifyViews(h.all)
+      assert.deepEqual(restored.inbox.map(r => r.notificationId), denied.inbox.map(r => r.notificationId))
+    })
+  }
+
+  test(provider + ' · une baisse des droits suspend la contribution et son commentaire jusqu’à relecture', async () => {
+    const h = await fixture(provider, 'notify', true)
+    const limited = await h.poll({ lower: true, projectQuota: true })
+    assert.deepEqual(types(limited.pending), h.all.filter(type => type !== 'settings').sort())
+    const waiting = await h.poll({ lower: true, pullStatus: 503 })
+    assert.deepEqual(types(waiting.pending), [h.pullType, 'comment'].sort())
+    assert.ok(!waiting.state.refusals?.pull)
+    assert.ok(!h.messages.some(text => text.includes(contribution) || text.includes('Commentaire 31')))
+    assert.ok(h.messages.some(text => text.includes(title)))
+    await h.poll({ lower: true })
+    await h.poll({ lower: true })
+    assert.equal(h.messages.filter(text => text.includes(contribution)).length, 1)
+    assert.equal(h.messages.filter(text => text.includes('Commentaire 31')).length, 1)
+  })
+
+  test(provider + ' · le quota des contributions ne crée pas de refus durable et retient le relais', async () => {
+    const h = await fixture(provider, 'inbox', true)
+    const limited = await h.poll({ pullStatus: 403, pullQuota: true, relay: true })
+    assert.ok(!limited.state.refusals?.pull)
+    assert.equal(limited.hookAfter, 0)
+    assert.doesNotMatch(JSON.stringify(limited), /Titre du relais/)
+    await verifyViews(['issue', 'settings', h.restricted])
+    await h.poll({ projectQuota: true })
+    await verifyViews(['issue', 'settings'])
+    await h.poll({ relay: true })
+    const restored = await h.poll({ relay: true })
+    await verifyViews([...h.all, h.pullType])
+    assert.equal(restored.hookAfter, 1)
+    assert.equal(restored.inbox.filter(row => row.title === 'Titre du relais').length, 1)
+  })
+}

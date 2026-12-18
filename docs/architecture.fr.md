@@ -176,6 +176,12 @@ Les essais amont du 2 décembre 2026 ont distingué le fonctionnement vérifié 
 - **Risque de double envoi.** L’équipe n’a pas pu vérifier le comportement du client dans l’archive `app.asar` de 198 Mo. Il s’agit d’une hypothèse conservée pour justifier l’attente.
 - **Échantillon local.** Sur quatorze veilles examinées, la fiche détaille neuf valeurs `unchanged` et trois `etag-stale` de `deferReason` et ne rapporte aucune valeur `busy`. Elle ne précise pas les deux autres valeurs. Le délai observé sur cette machine s’expliquait principalement par la période d’interrogation et l’absence de changement.
 
+## Lecture du panneau pendant un sondage
+
+Dans `lib/index.js`, la route `state` commence par les sondes des forges et la vérification du partage. Elle relit ensuite l’état, applique le périmètre de la session et calcule la réponse sans nouvelle attente réseau. Un refus ou une suppression survenus pendant une sonde prennent ainsi effet sur la réponse en cours. Les refus des listes de tickets et de contributions survivent à un conflit de révision sans avancer le curseur du lot abandonné.
+
+Le journal conserve les résultats par source du dernier sondage. Un changement de sélection invalide leur affichage. Les refus restent applicables aux lignes enregistrées. Aucun minuteur supplémentaire ni nouvelle route ne sont nécessaires. Rechargez le serveur de chaque profil DSH pour activer le traitement et actualisez le panneau pour afficher le détail.
+
 ## Notifications de dépôt dans le panneau
 
 Après installation de la 1.0.11, rechargez le serveur de chaque profil et rouvrez le panneau. Aucune minuterie supplémentaire ne démarre. Les anciennes règles conservent leur destination. Pour la réaction `inbox`, `deliverRepositoryBatch` déplace les changements prêts de `pending` vers `repositoryJournal.inbox` sous le verrou du journal. Cette branche précède la recherche de session et le calcul des plafonds. Elle ne sollicite ni le modèle, ni le canal de messages de DSH, ni la forge pour écrire.

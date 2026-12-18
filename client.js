@@ -542,7 +542,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.25'
+    const CLIENT_VERSION = '1.0.26'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -5295,6 +5295,8 @@ window.__ModuleLoader__.load({
         const stateNames = { active: 'Actif', partial: 'Partiel', forbidden: 'Autorisation requise', unsupported: 'Indisponible', pending: 'En attente' }
         const scope = rule.preset === 'ci-incidents' ? 'Échecs et retours au vert' : repositoryScope(rule)
         const limited = rule.families.filter(f => coverage[f]?.status !== 'active')
+        const priority = { forbidden: 0, unavailable: 0, deferred: 1, partial: 1, pending: 2, relay: 2, idle: 3, active: 3 }
+        const sources = [...(status.sources || [])].sort((a, b) => (priority[a.status] ?? 2) - (priority[b.status] ?? 2))
         const recent = status.decisions?.[0]
         const detail = d => [d.pushKind === 'forced' ? 'Envoi forcé' : '', d.title,
           d.title === d.branch ? '' : d.branch, d.commits?.join(', '), d.reason].filter(Boolean).join(' · ')
@@ -5317,7 +5319,12 @@ window.__ModuleLoader__.load({
                 onClick: () => duplicateRepository(w) }, 'Dupliquer la règle'),
               h(Btn, { size: 'sm', variant: 'outline', ...watcherAction(w, 'Copier la règle en JSON'),
                 onClick: () => exportRepository(w) }, 'Copier la règle en JSON')),
-            ...rule.families.map(f => h('div', { key: f },
+            sources.length ? h('div', null,
+              h('strong', null, 'Sources du dernier sondage'),
+              h(KeyValues, { rows: sources.map(source => [source.label,
+                source.reason + (source.httpStatus ? ' (HTTP ' + source.httpStatus + ')' : '')]) })) : null,
+            sources.length && limited.length ? h('strong', null, 'Limites de la surveillance') : null,
+            ...(sources.length ? limited : rule.families).map(f => h('div', { key: f },
               [REPOSITORY_FAMILIES[f], stateNames[coverage[f]?.status] || 'À vérifier', coverage[f]?.reason].filter(Boolean).join(' · '))),
             ...(status.decisions || []).map(d => h('div', { key: d.id }, [ageText(d.at), REPOSITORY_FAMILIES[d.family], detail(d)].filter(Boolean).join(' · ')))))
       }

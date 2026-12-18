@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.26] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La vue d’ensemble et `watch_status` détaillent les sources du dernier sondage. Les alertes inaccessibles se distinguent des tickets qui continuent à être lus.
+- Un retrait de droits pendant une réponse du panneau masque les titres concernés. Après une baisse des droits, les tickets et demandes de fusion attendent une relecture valide avant de réapparaître.
+- Les listes de sécurité et d’audit repartent de la première page après un refus ou une réponse invalide. Une page répétée ou mal numérotée ne suffit plus à rétablir les accès.
+
 ## [1.0.25] - 2026-12-18
 
 Version en préparation, non publiée.

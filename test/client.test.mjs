@@ -967,6 +967,27 @@ test('Un suivi de dépôt en lecture seule signale les tickets désactivés uniq
   assert.doesNotMatch(mixed, /Utilisez un jeton avec accès en écriture/)
 })
 
+test('Couverture · montrer les sources refusées avant les réussites sans modifier la règle', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const sources = [
+    { label: 'Tickets', status: 'active', reason: 'Lecture réussie.' },
+    { label: 'Sécurité des dépendances', status: 'forbidden', reason: 'Accès refusé. Vérifiez les droits.', httpStatus: 403 },
+  ]
+  const entry = watcher('equipe/demo', {
+    kind: 'repository', provider: 'github', repositoryRule: { preset: 'custom', families: ['issues', 'activity'], delivery: 'observe' },
+    repositoryStatus: { sources, coverage: { issues: { status: 'active' }, activity: { status: 'partial', reason: 'Lecture incomplète.' } } },
+  })
+  const body = { watchers: [entry], credentials: {} }
+  const text = walk(render(desk, deskQueue({ body }))).map(n => n.text || '').join(' ')
+  assert.match(text, /Sources du dernier sondage.*Sécurité des dépendances.*Accès refusé.*HTTP\s403.*Tickets.*Lecture réussie.*Limites de la surveillance.*Lecture incomplète/s)
+  assert.equal(sources[0].label, 'Tickets')
+  delete entry.repositoryStatus.sources
+  const older = walk(render(desk, deskQueue({ body }))).map(n => n.text || '').join(' ')
+  assert.doesNotMatch(older, /Sources du dernier sondage/)
+  assert.match(older, /Tickets · Actif/)
+})
+
 test('Les dates de collecte et de prochaine vérification distinguent une couverture partielle et une pause', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')

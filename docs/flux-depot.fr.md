@@ -121,9 +121,17 @@ Une suppression explicite de ticket ou de version reste distincte d’une modifi
 
 Le filtre d’action `failed` inclut les déploiements en échec, y compris si le premier statut reçu annonce déjà cet échec. La valeur native du statut reste disponible dans `status`. Une erreur de vérification de commit GitHub entre dans les échecs de vérification. Le modèle « Échecs de CI » reste limité aux pipelines.
 
+### Vérifier quelles sources répondent
+
+Dans la **Vue d’ensemble**, dépliez la couverture de la veille. **Sources du dernier sondage** présente d’abord les accès refusés et les sources indisponibles. Lisez le motif à côté de chaque source. Si les tickets sont accessibles et que la lecture des alertes échoue, le suivi des tickets continue. Un code 404 peut désigner une ressource absente ou un accès masqué par la forge. Vérifiez le compte et ses droits avant de conclure à une suppression.
+
+Une lecture réussie décrit le dernier passage. Les limites de la famille restent visibles, par exemple si une partie des changements arrive uniquement par relais. Sans élément parent à contrôler, le plugin ne prétend pas avoir testé les droits de lecture des détails. Après modification des filtres, attendez le prochain sondage pour connaître la couverture de la nouvelle sélection.
+
 ### Reprendre après un refus de lecture
 
 Si le compte peut encore consulter le projet mais que la forge refuse un flux (HTTP 401 ou 403 sans indication de quota), SuperAgent suspend les alertes concernées et masque les décisions et notifications associées. Les éléments déjà enregistrés restent sur le disque. Les messages déjà envoyés aux sessions ne peuvent pas être retirés.
+
+Un code 404 ou 410 sur une liste suspend également l’accès aux données correspondantes. Après un changement des droits du projet ou un quota signalé par HTTP 403 sur les tickets ou les demandes de fusion, leurs titres attendent une nouvelle lecture valide. Les sources de sécurité et d’audit reprennent à la première page après un refus ou une réponse invalide. Un simple quota préserve leur progression. Les notifications cachées restent en attente et les compteurs affichés excluent les lignes inaccessibles.
 
 Un relevé du projet seul, une erreur temporaire et un tour sans budget ne lèvent pas ce refus. Après avoir corrigé les droits, attendez un relevé valide de la liste refusée, jusqu’à sa dernière page. Pour un détail, le même parent doit être relu. Si une ancienne notification ne distingue pas plusieurs sources possibles, la restriction s’applique par précaution au type concerné. Les autres types autorisés continuent d’arriver. Un résumé quotidien contenant un élément suspendu attend le retour des droits.
 

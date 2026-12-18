@@ -132,6 +132,18 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 | `unread` | Facultatif |
 | `notifications` | Facultatif |
 | `lastNotifiedAt` | Facultatif |
+| `sources` | Facultatif |
+
+**`repositoryStatus.sources[]`**
+
+| Champ | Stabilité |
+|---|---|
+| `key` | Stable |
+| `label` | Stable |
+| `families` | Stable |
+| `status` | Stable |
+| `reason` | Stable |
+| `httpStatus` | Facultatif |
 
 **`repositoryStatus.notifications[]`**
 
@@ -665,6 +677,12 @@ Après accord, conservez la même cible, remplacez `action` par `share-apply`, a
 | 409 | `share_changed` | Relisez la veille et vérifiez le compte, le projet et les droits. Si l’état est accessible, demandez un nouvel aperçu. |
 
 Le [guide du partage](migration-etat.fr.md#consulter-une-veille-depuis-lautre-profil) détaille les limites et la commande locale équivalente.
+
+### Vérifier la couverture par source
+
+Pour les veilles de dépôt, `watch_status` et la route `state` peuvent fournir `repositoryStatus.sources`. Chaque entrée associe un identifiant `key`, un libellé français `label`, les familles concernées et le résultat du dernier sondage. Le champ `reason` explique le résultat. Le code HTTP est facultatif. Aucun corps d’erreur distant ni identifiant de ressource ne figure dans ces lignes.
+
+Les valeurs possibles de `status` sont `active` (lecture réussie), `partial` (lecture limitée), `forbidden` (accès refusé), `unavailable` (source inaccessible), `deferred` (quota), `pending` (vérification attendue), `idle` (aucun élément à contrôler) et `relay` (relais uniquement). Une liste absente ne prouve aucun droit. La couverture globale de chaque famille reste dans `coverage`.
 
 ### Marquer des notifications comme lues
 

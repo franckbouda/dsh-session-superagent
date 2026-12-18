@@ -255,3 +255,18 @@ test('Le changement de compte, de cible, de droit ou de consigne invalide la sui
     assert.equal(JSON.parse(read(pager, next, cursor, 'watch_pr_status')).ok, false)
   }
 })
+
+test('Le changement des droits d’une source invalide la suite des décisions', () => {
+  const data = list(1)
+  data.watchers[0] = journal()
+  const status = data.watchers[0].repositoryStatus
+  status.sources = [{ key: 'issue', status: 'active' }]
+  const pager = createStatusPager(host(1800))
+  const { page } = JSON.parse(read(pager, data))
+  assert.equal(page.detailOffset, 0)
+  assert.ok(page.nextCursor)
+  status.sources[0].status = 'forbidden'
+  assert.equal(JSON.parse(read(pager, data, page.nextCursor)).ok, false)
+  status.sources = Array.from({ length: 32 }, (_, i) => ({ key: 's' + i, status: 'active', reason: 'Lecture réussie.' }))
+  assert.deepEqual(JSON.parse(pages(data, 1800).map(p => p.page.fragment).join('')), data.watchers[0])
+})
