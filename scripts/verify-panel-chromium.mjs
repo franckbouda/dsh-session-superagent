@@ -895,11 +895,13 @@ try {
     selected: document.querySelector('[role=tab][aria-selected=true]')?.textContent,
     sections: [...document.querySelectorAll('.dt-section-name')].map((node) => node.textContent.trim()),
     decisionRepos: [...document.querySelectorAll('.dt-list .dt-event-actor')].map((node) => node.textContent),
+    explainsLimit: document.body.innerText.includes('5 dernières décisions de chaque suivi'),
     decisionNumbers: [...document.querySelectorAll('.dt-list .dt-event-nums')].map((node) => node.textContent),
     traceEvents: [...document.querySelectorAll('.dt-event-text')].map((node) => node.textContent),
   }))
   check('Les décisions et les événements s’affichent dans le DOM', judge.selected === 'Décisions'
-    && judge.sections.includes('Journal des décisions (5 derniers réveils)')
+    && judge.sections.includes('Journal des décisions')
+    && judge.explainsLimit
     && judge.sections.includes('Événements récents (20 derniers)')
     && JSON.stringify(judge.decisionRepos) === JSON.stringify(['acme/widgets', 'acme/widgets'])
     && JSON.stringify(judge.decisionNumbers) === JSON.stringify(['#42', '#41'])

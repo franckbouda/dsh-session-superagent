@@ -56,6 +56,12 @@ Ouvrez deux vues de la même session, puis actualisez-les dans un ordre différe
 2. Conservez une saisie en cours. Cliquez sur **Réessayer** et vérifiez que le focus reste dans le panneau. Une nouvelle lecture valide ou une réponse 304 correspondant à la copie affichée permet à nouveau l’enregistrement.
 3. Depuis une autre fenêtre, modifiez la règle avant de confirmer la suppression. La confirmation ouverte sur l’ancienne règle doit être bloquée. Si le changement n’est pas encore visible, le serveur doit refuser la commande avec HTTP 409. Relisez la liste et vérifiez que la nouvelle règle existe toujours.
 
+### Repérer une interruption de lecture
+
+1. Sur un suivi avec affichage dans le panneau, comparez une réponse HTTP 403 avec délai de reprise et une réponse 403 pour manque de droits. La ligne repliée doit annoncer respectivement **Quota atteint** et **Accès refusé**. Une période à vérifier reste signalée dans les deux cas.
+2. En présence d’un suivi interrompu, vérifiez l’avertissement de la rubrique **Notifications**, même si la liste est vide. Filtrez sur un autre dépôt en bon état. L’avertissement doit disparaître, comme après une reprise normale.
+3. Dans les deux thèmes, utilisez **Avec incidents uniquement** à la souris puis au clavier. Vérifiez le contour, le focus et la sélection des suivis interrompus. Une restriction habituelle de couverture, comme une source accessible seulement par relais, ne constitue pas un incident à elle seule.
+
 ### Vérifier la réouverture des notifications
 
 Sur deux suivis, ouvrez une seule boîte de notifications. Simulez un quota HTTP 429 sur sa liste. Les titres et compteurs masqués doivent quitter la page, même si le relais attend encore. Après reprise, vérifiez que seule la boîte ouverte retrouve son état. Inversez l’ordre des lignes, puis refaites l’essai au clavier. Une fermeture manuelle doit être respectée.

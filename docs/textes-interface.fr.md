@@ -78,9 +78,9 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Décisions
 - Déclencheurs
 - Réglages
-- Journal des décisions (5 derniers réveils)
+- Journal des décisions
 - 0
-- Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.
+- Le journal affiche les 5 dernières décisions de chaque suivi, y compris les observations sans réveil. Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.
 - Historique d’un élément
 - Dans le champ « Rechercher », saisissez son numéro pour retrouver la décision.
 - Dernier résultat ·

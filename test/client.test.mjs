@@ -1475,7 +1475,7 @@ test('« Points à vérifier » est trié par gravité : ce qui perd des message
   assert.ok(silentPos < structurePos, '« Sans retour » doit précéder « Archivé »')
 })
 
-test('Le titre du journal de la page Décisions doit dire clairement « les 5 derniers réveils » (la donnée existait déjà, le nom ne le disait pas)', () => {
+test('Décisions · préciser la limite par suivi sans compter les observations comme des réveils', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1489,7 +1489,9 @@ test('Le titre du journal de la page Décisions doit dire clairement « les 5 de
       ] })] },
   }
   const text = walk(render(desk, deskQueue(snap, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('5 derniers réveils'), 'Le titre doit montrer qu’il s’agit des derniers cycles : ' + text.slice(0, 240))
+  assert.ok(text.includes('Journal des décisions'))
+  assert.ok(text.includes('5 dernières décisions de chaque suivi'))
+  assert.doesNotMatch(text, /5 derniers réveils/)
   assert.ok(text.includes('#3 #4'), 'Les entrées du dernier réveil doivent être visibles')
   assert.ok(text.includes('agent busy'), 'La cause de l’échec doit s’afficher')
 })
@@ -1875,35 +1877,32 @@ test('Ligne d’événement de la page Décisions plafonnée à deux rangées : 
   assert.ok(texts.includes('10 min plus tôt'), 'L’heure doit être dans la rangée (alignée à droite) : ' + texts.slice(0, 240))
 })
 
-test('Chronologie de la page Décisions groupée par jour : titres de section « Aujourd’hui » (aujourd’hui) / « Hier » (hier)', () => {
-  const { registrations, render } = loadClient()
-  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
-  const hours = (n) => new Date(Date.now() - n * 3600000).toISOString()
-  // Un moment d’aujourd’hui (sinon il y a une minute), pour que le groupage « Aujourd’hui » ne dépende pas du fuseau d’exécution
-  const todayAt = (h, m) => {
-    const d = new Date(); d.setHours(h, m, 0, 0)
-    return (d.getTime() > Date.now() ? new Date(Date.now() - 60000) : d).toISOString()
+test('Décisions · regrouper selon le jour local après minuit et pendant les changements d’heure', () => {
+  // À Paris, la veille du 30 mars dure 23 h et le 25 octobre dure 25 h.
+  // Une soustraction de 24 h donnerait le mauvais jour dans les deux cas.
+  for (const [month, day, hour, older] of [[11, 19, 0, '17 décembre'], [2, 30, 0, '28 mars'], [9, 25, 23, '23 octobre']]) {
+    const local = (offset, h, m, sec = 0) => new Date(2026, month, day + offset, h, m, sec).toISOString()
+    const now = Date.parse(local(0, hour, 0, 15))
+    class PanelDate extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])) }
+      static now() { return now }
+    }
+    const { registrations, render } = loadClient({ clock: { Date: PanelDate } })
+    const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+    const entry = (at, number) => ({ at, numbers: [number], ok: true, reason: null })
+    const history = [
+      entry(local(-1, 23, 59, 59), 10),
+      entry(local(0, 0, 0), 12),
+      entry(local(-2, 12, 0), 9),
+      entry(local(-1, 0, 5), 11),
+    ]
+    const snap = { body: { credentials: {}, watchers: [watcher('a/b', { id: 'a/b#s1', history })] } }
+    const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
+    const days = nodes.filter(n => n.props?.className === 'dt-timeline-day').map(a11yText)
+    assert.deepEqual(days, ['Aujourd’hui', 'Hier', older])
+    const timeline = nodes.filter(n => n.type === '#text').map(n => n.text).join(' ')
+    assert.match(timeline, /Aujourd’hui.*#12.*Hier.*#10.*#11.*#9/s)
   }
-  const snap = {
-    loading: false, error: null,
-    body: {
-      sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [
-        watcher('a/b', {
-          id: 'a/b#s1',
-          history: [
-            // L’entrée « Aujourd’hui » ne doit pas être figée sur « il y a une demi-heure » : à 00:18 du matin, elle tombe la veille (cela s’est produit)
-            { at: todayAt(0, 30), numbers: [12], ok: true, reason: null },
-            { at: hours(26), numbers: [10], ok: true, reason: null },
-            { at: hours(50), numbers: [9], ok: false, reason: 'cap-session' },
-          ],
-        }),
-      ],
-    },
-  }
-  const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
-  const days = nodes.filter((n) => n.props && n.props.className === 'dt-timeline-day').map((n) => String((n.props.children || []).join('')))
-  assert.ok(days.includes('Aujourd’hui'), 'Le groupage « Aujourd’hui » doit exister : ' + days.join('|'))
-  assert.ok(days.some((d) => d === 'Hier' || /^\d{1,2} [a-zéû]+$/.test(d)), 'Les plus anciens doivent être groupés à part : ' + days.join('|'))
 })
 
 test('Chaque suivi de la vue d’ensemble a trois boutons d’action (maintenant / pause ou reprise / supprimer)', () => {
@@ -3260,6 +3259,83 @@ function notificationPanel() {
   }
   return { load, box, panel }
 }
+
+test('Notifications · signaler un accès interrompu même sans liste, puis effacer le message à la reprise', async () => {
+  const { load, box, panel } = notificationPanel()
+  const summary = () => panel.nodes().filter(n => n.type === 'summary').map(a11yText).join(' ')
+  const warnings = () => panel.nodes().filter(n => n.props?.role === 'status' && /Certaines alertes peuvent manquer/.test(a11yText(n)))
+  for (const [status, httpStatus, expected] of [
+    ['deferred', 429, /Quota atteint/], ['deferred', 403, /Quota atteint/], ['deferred', undefined, /Quota atteint/],
+    ['forbidden', 401, /Connexion refusée/], ['forbidden', 403, /Accès refusé/],
+    ['unavailable', 404, /Source indisponible/], ['unavailable', 503, /Source indisponible/],
+  ]) {
+    const source = { key: 'issue', label: 'Tickets', status, httpStatus }
+    const blocked = box('a', { repositoryStatus: { sources: [source], coverage: { issues: { status: 'partial' } } } })
+    assert.equal((await load([blocked])).length, 0)
+    assert.match(summary(), expected)
+    assert.equal(warnings().length, 1)
+    assert.doesNotMatch(a11yText(warnings()[0]), /Confidentiel|[0-9]/)
+    assert.match(a11yText(warnings()[0]), /github\.com\/groupe\/projet/)
+    const wake = box('a', { ...blocked, repositoryRule: { families: ['issues'], delivery: 'notify' } })
+    await load([wake])
+    assert.ok(!panel.nodes().some(n => n.type === '#text' && n.text.includes('Pour essayer, cliquez sur')))
+    assert.equal(warnings().length, 0)
+    assert.equal((await load([blocked, box('b')])).length, 1)
+    assert.equal(warnings().length, 1)
+    await load([box('a', { repositoryStatus: { sources: [{ ...source, status: 'active', httpStatus: 200 }] } })])
+    assert.equal(warnings().length, 0)
+  }
+})
+
+test('Couverture · priorité aux droits, conserver les périodes et distinguer une limite ordinaire', async () => {
+  const { load, box, panel } = notificationPanel()
+  const quota = { key: 'issue', status: 'deferred', httpStatus: 429 }
+  const denied = { key: 'pull', status: 'forbidden', httpStatus: 403 }
+  const problem = box('a', { repositoryRule: { families: ['reviews', 'issues'], delivery: 'observe' },
+    repositoryStatus: { sources: [quota, denied], coverageGaps: [{ from: null, to: '2026-12-18T10:00:00Z' }] } })
+  const limited = box('b', { repositoryStatus: { sources: [{ key: 'issue', status: 'partial' }],
+    coverage: { issues: { status: 'partial' } } } })
+  await load([problem, limited])
+  const summaries = panel.nodes().filter(n => n.type === 'summary').map(a11yText).join(' ')
+  assert.match(summaries, /Accès refusé.*[Pp]ériodes à vérifier/)
+  assert.match(summaries, /Couverture partielle · voir les limites/)
+  assert.ok(!panel.nodes().some(n => n.type === '#text' && n.text.includes('Certaines alertes peuvent manquer')))
+  assert.ok(panel.button('Avec incidents uniquement (1)'))
+})
+
+test('Incidents · sélectionner uniquement les suivis interrompus et retirer les alertes hors filtre', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const watchers = ['deferred', 'forbidden', 'unavailable', 'active', 'partial', 'pending'].map((status, i) =>
+    watcher('equipe/depot' + i, { id: 'suivi' + i, kind: 'repository',
+      repositoryRule: { families: ['issues'], delivery: 'inbox' }, repositoryStatus: { sources: [{ key: 'issue', status }] } }))
+  const queue = deskQueue({ body: { watchers, credentials: {} } })
+  queue[17] = true
+  const nodes = walk(render(desk, queue))
+  const filter = nodes.find(n => n.type === 'button' && a11yText(n).includes('Avec incidents uniquement (3)'))
+  assert.equal(filter?.props['aria-pressed'], true)
+  assert.match(filter.props.className, /sa-incident-filter/)
+  const rows = nodes.filter(n => n.props?.className === 'dt-open').map(n => a11yText(n))
+  assert.deepEqual(rows, ['equipe/depot0', 'equipe/depot1', 'equipe/depot2'])
+  const byRepo = nodes.filter(n => n.props?.className === 'dt-row' && walk(n).some(c => c.props?.className === 'dt-textlink dt-row-name'))
+  assert.equal(byRepo.length, 3)
+  for (const [i, message] of ['Quota atteint', 'Accès refusé', 'Source indisponible'].entries()) {
+    const row = byRepo.find(r => a11yText(r).includes('equipe/depot' + i))
+    assert.ok(a11yText(row).includes(message), message)
+    assert.ok(walk(row).some(c => c.props?.className === 'dt-state-dot' && c.props['data-state'] === 'warning'))
+  }
+  assert.equal(nodes.filter(n => n.props?.role === 'status' && /Certaines alertes peuvent manquer/.test(a11yText(n))).length, 1)
+  const warning = nodes.find(n => n.props?.role === 'status' && /Certaines alertes peuvent manquer/.test(a11yText(n)))
+  assert.match(a11yText(warning), /depot0.*depot1.*depot2/)
+  assert.doesNotMatch(a11yText(warning), /depot[345]/)
+  queue[17] = false
+  queue[10] = 'equipe/depot3'
+  const filtered = walk(render(desk, queue))
+  assert.ok(filtered.some(n => n.props?.className === 'dt-open' && a11yText(n) === 'equipe/depot3'))
+  assert.ok(filtered.some(c => c.props?.className === 'dt-state-dot' && c.props['data-state'] === 'done'))
+  assert.ok(!filtered.some(c => c.props?.className === 'dt-state-dot' && c.props['data-state'] === 'warning'))
+  assert.ok(!filtered.some(n => n.type === '#text' && n.text.includes('Certaines alertes peuvent manquer')))
+})
 
 test('Notifications · restaurer uniquement le groupe ouvert avant un quota, même en cas de tri', async () => {
   const { load, box, panel } = notificationPanel()

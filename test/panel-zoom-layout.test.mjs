@@ -11,12 +11,19 @@ function injectedStyles() {
 }
 
 test('Les alertes de formulaire et les bannières conservent le contraste du texte principal de DSH', () => {
-  const css = injectedStyles()
-  // Le paragraphe d'erreur imbriqué dans une bannière a sa propre couleur dans la feuille native.
-  for (const selector of ['.dt-page .dt-error', '.dt-page .dt-banner.dt-danger']) {
-    const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, list]) => list.includes(selector))
+  const css = injectedStyles().replace(/\/\*[\s\S]*?\*\//g, '')
+  // Comparer chaque sélecteur entier. « .dt-error-text » commence aussi par « .dt-error ».
+  const colorRule = selector => {
+    const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, list, body]) =>
+      list.split(',').some(item => item.trim() === selector) && /(?:^|;)\s*color:/.test(body))
     assert.ok(rule, selector)
-    assert.match(rule[2], /\bcolor:\s*var\(--dsw-alias-label-primary\);/)
+    return rule[2]
+  }
+  for (const selector of ['.dt-page .dt-error', '.dt-page .dt-banner.dt-danger']) {
+    assert.match(colorRule(selector), /\bcolor:\s*var\(--dsw-alias-label-primary\);/)
+  }
+  for (const selector of [".dt-page .dt-stage[data-state='error']", '.dt-page .dt-ticket-note-error', '.dt-page .dt-error-text']) {
+    assert.match(colorRule(selector), /color:\s*color-mix\(in srgb, var\(--dsw-alias-state-error-primary\) 80%, var\(--dsw-alias-label-primary\)\)/)
   }
   assert.match(css, /\.dt-page \.dt-savebar \.dt-error[^{}]*\{[^}]*border-inline-start:[^;]+var\(--dsw-alias-state-error-primary\)/)
 })
@@ -61,6 +68,9 @@ test('Les champs du plugin ont un contour au repos et gardent un indicateur de f
   }
   const focus = rules.find(([, list]) => list.includes('.dt-input:has(input:focus-visible)'))
   assert.ok(focus)
+  const incident = rules.find(([, list]) => list.includes('button.sa-incident-filter:focus-visible'))
+  assert.ok(incident)
+  assert.match(incident[2], /outline: 2px solid var\(--dsw-alias-brand-primary\)/)
   assert.match(focus[2], /outline: 2px solid var\(--dsw-alias-brand-primary\)/)
   assert.match(css, /\.dt-input:has\(input\[aria-invalid="true"\]\)[^{}]*\{[^}]*border-color: var\(--dsw-alias-state-error-primary\)/)
 })

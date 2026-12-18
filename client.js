@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.59'
+    const CLIENT_VERSION = '1.0.60'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -1009,11 +1009,20 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 :is(.dt-select, .dt-textarea, .dt-time, .dt-btn-outline, .dt-btn-ghost, .dt-input:not(:focus-within)):where(:not(:disabled, [aria-disabled="true"], :has(input:disabled))) {
   border-color: var(--dsw-alias-label-tertiary);
 }
+/* Après un clic suivi d’Entrée, DSH peut encore appliquer le mode pointeur. */
+.dt-page[data-scope] button.sa-incident-filter:focus-visible,
 .dt-page .dt-input:has(input:focus-visible) {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 2px;
 }
 /* Le rouge de DSH seul passe sous 4,5:1 sur fond clair. */
+.dt-page .dt-stage[data-state='error'], .dt-page .dt-ticket-note-error, .dt-page .dt-error-text {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 80%, var(--dsw-alias-label-primary));
+}
+.dt-page[data-scope='global'] .dt-page-head > div:first-child .dt-hint {
+  display: block;
+  overflow-wrap: anywhere;
+}
 .dt-page .dt-error, .dt-page .dt-banner.dt-danger, .dt-error.sa-confirm-error {
   color: var(--dsw-alias-label-primary);
 }
@@ -1057,7 +1066,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 .dt-page .dt-event-foot { color: var(--dsw-alias-label-secondary); }
 /* Adapter la couleur du titre officiel dans cette seule liste. */
 .dt-page .sa-filtered { --dsw-alias-label-tertiary: var(--dsw-alias-label-secondary); }
-.dt-page .sa-inbox, .dt-page .sa-sharing, .dt-page .sa-shared { overflow-wrap: anywhere; min-width: 0; }
+.dt-page .sa-inbox, .dt-page .sa-inbox-warning, .dt-page .sa-sharing, .dt-page .sa-shared { overflow-wrap: anywhere; min-width: 0; }
 .dt-page .sa-sharing summary { cursor: pointer; color: var(--dsw-alias-label-primary); }
 .dt-page .sa-sharing .dt-form { padding-top: 12px; }
 .dt-page .sa-sharing .dt-select { min-width: 0; max-width: 100%; }
@@ -1065,6 +1074,18 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 .dt-page .sa-sharing button { white-space: normal; height: auto; min-height: 28px; }
 .dt-page .sa-sharing code { user-select: text; }
 .dt-page .sa-inbox summary { cursor: pointer; color: var(--dsw-alias-label-primary); }
+.dt-page button.sa-incident-filter {
+  border: 1px solid var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-primary);
+  min-height: 28px;
+  max-width: 100%;
+  white-space: normal;
+}
+.dt-page button.sa-incident-filter[aria-pressed='true'] {
+  border-color: currentColor;
+  background: var(--dsw-alias-interactive-bg-hover);
+  font-weight: 600;
+}
 .dt-page .sa-inbox .dt-actions { flex-wrap: wrap; }
 .dt-page .sa-inbox li { padding-block: 8px; border-bottom: 1px solid var(--dsw-alias-border-l3); }
 .dt-page .sa-inbox button { white-space: normal; height: auto; min-height: 28px; }
@@ -5682,12 +5703,37 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         if (!result?.repositoryRule) throw new Error('Export de la règle indisponible.')
         await copyText(JSON.stringify(result.repositoryRule, null, 2), 'Règle copiée en JSON, sans dépôt ni session.')
       })
+      // Une couverture partielle peut être normale (relais, historique limité).
+      // Pour un 403, le collecteur distingue déjà quota et refus d’accès.
+      const sourceIncident = w => {
+        const status = w.repositoryStatus
+        const sources = status?.sources || []
+        if (w.needsReauth || sources.some(s => s.status === 'forbidden' && s.httpStatus === 401)) {
+          return { label: 'Connexion refusée', hint: 'vérifier le compte' }
+        }
+        if (sources.some(s => s.status === 'forbidden') ||
+            Object.values(status?.coverage || {}).some(c => c?.status === 'forbidden')) {
+          return { label: 'Accès refusé', hint: 'vérifier les droits' }
+        }
+        if (sources.some(s => s.status === 'unavailable')) return { label: 'Source indisponible', hint: 'voir le détail' }
+        if (w.deferReason === 'ratelimit' || sources.some(s => s.status === 'deferred')) {
+          return { label: 'Quota atteint', hint: 'vérification différée' }
+        }
+        return null
+      }
+      const incidents = new Map()
+      for (const w of watchers) {
+        if (w.kind !== 'repository') continue
+        const incident = sourceIncident(w)
+        if (incident) incidents.set(w, incident)
+      }
       const repositorySummary = w => {
         if (w.kind !== 'repository' || !w.repositoryRule) return null
         const rule = w.repositoryRule
         const status = w.repositoryStatus || {}
         const coverage = status.coverage || {}
         const gaps = status.coverageGaps || []
+        const incident = incidents.get(w)
         const period = gap => {
           const day = value => panelDateText(value, { dateStyle: 'short' })
           const local = (value, sameDay = false) => panelDateText(value,
@@ -5710,7 +5756,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           status.pending ? h('div', null, 'Changements en attente de livraison · ' + status.pending) : null,
           latest ? h('div', null, latest) : null,
           h('details', null,
-            h('summary', null, gaps.length ? 'Périodes à vérifier · voir le détail'
+            h('summary', null, incident ? incident.label + ' · ' + incident.hint + (gaps.length ? ' · périodes à vérifier' : '')
+              : gaps.length ? 'Périodes à vérifier · voir le détail'
               : !Object.keys(coverage).length ? 'Couverture à vérifier' : limited.length ? 'Couverture partielle · voir les limites' : 'Couverture et décisions'),
             gaps.length ? h('div', null,
               h('div', null, 'Comparez ces périodes avec l’historique de la forge. Heures locales.'),
@@ -5974,7 +6021,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         || (watcher.filteredLog || []).some((entry) => String(entry.number).includes(needle) || String(entry.title || '').toLowerCase().includes(needle))
       const matchesBadge = (watcher) => !badgeFilter
         || repoBadges(watcher.repoAccess).some((badge) => badge.text === badgeFilter)
-      const hasProblem = (watcher) => Boolean(watcher.lastError)
+      const hasProblem = (watcher) => incidents.has(watcher) || Boolean(watcher.lastError)
         || Boolean(watcher.poll && POLL_STALE_TEXT()[watcher.poll])
         || Boolean(watcher.lastReopened)
         || Number(watcher.silentWakes) >= 2
@@ -6195,10 +6242,18 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       }
       const inboxWatchers = visible.filter(w => w.kind === 'repository' && w.repositoryStatus?.notifications?.length)
       const inboxCount = inboxWatchers.reduce((count, w) => count + w.repositoryStatus.unread, 0)
-      const inboxView = inboxCount ? h(Section, {
-        key: 'notifications', title: 'Notifications à lire', count: inboxCount,
-        hint: 'Ouvrez un dépôt pour lire ses alertes. La lecture reste locale et ne modifie aucun ticket.',
-      }, inboxWatchers.map(w => {
+      const interrupted = [...new Set(visible
+        .filter(w => w.repositoryRule?.delivery === 'inbox' && incidents.has(w))
+        .map(watcherAddress))]
+      const inboxView = inboxCount || interrupted.length ? h(Section, {
+        key: 'notifications', title: inboxCount ? 'Notifications à lire' : 'Notifications', count: inboxCount || undefined,
+        hint: inboxCount ? 'Ouvrez un dépôt pour lire ses alertes. La lecture reste locale et ne modifie aucun ticket.' : null,
+      }, interrupted.length ? h('div', { className: 'dt-banner sa-inbox-warning', role: 'status' },
+        'Certaines alertes peuvent manquer. ',
+        interrupted.length === 1 ? 'Dépôt concerné · ' : 'Dépôts concernés · ',
+        interrupted.slice(0, 3).join(', '), interrupted.length > 3 ? ' et d’autres dépôts' : '',
+        '. Consultez le détail des sources dans les suivis concernés.') : null,
+      inboxWatchers.map(w => {
         const { unread, notifications } = w.repositoryStatus
         const destination = [watcherAddress(w), w.title || 'Session', w.sessionId].join(' · ')
         // Changer de révision remonte le volet, même sans passage par une
@@ -6308,7 +6363,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
               item.text,
               item.action ? h(Btn, { variant: 'link', size: 'sm', 'aria-label': item.action.label, onClick: item.action.onClick }, item.action.label) : null))))
           : null,
-        (!stale && visible.some(canWake) && watchers.every((w) => !w.lastWake))
+        (!stale && visible.some(w => canWake(w) && !incidents.has(w)) && watchers.every((w) => !w.lastWake))
           ? h('div', { className: 'sa-dock-foot', key: 'waiting' },
             'Aucun réveil pour l’instant. Une activité correspondant à vos règles peut réveiller la session. Pour essayer, cliquez sur « Vérifier maintenant » sur un suivi actif.')
           : null,
@@ -6371,12 +6426,12 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         return Object.entries(merged).sort((a, b) => b[1] - a[1]).slice(0, 8)
       })()
       const judge = h(Section, {
-        title: 'Journal des décisions (5 derniers réveils)',
+        title: 'Journal des décisions',
         titleRef: (node) => { journalTitleRef.current = node },
         count: byResult.reduce((n, w) => n + (w.history || []).length, 0),
         action: h(InfoTip, { text: 'Chaque vérification indique sa décision : réveil, observation seule ou passage ignoré avec son motif. Seules les décisions récentes sont conservées.' }),
       },
-        h(Hint, { key: 'rules' }, 'Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.'),
+        h(Hint, { key: 'rules' }, 'Le journal affiche les 5 dernières décisions de chaque suivi, y compris les observations sans réveil. Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.'),
         qualityTotals.woken > 0
           ? h('div', { key: 'quality', className: 'dt-banner', role: 'status' },
             // Issue #52 : pluriel français — singulier pour 0 et 1 (Intl.PluralRules).
@@ -6454,15 +6509,21 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             h('div', { className: 'dt-actions' },
               h(Btn, { size: 'sm', variant: 'primary', onClick: () => setTab('trigger') }, 'Ajouter le premier suivi')))
           : (() => {
+            const today = new Date()
+            const yesterday = new Date(today)
+            yesterday.setDate(today.getDate() - 1)
             const merged = byResult
-              .flatMap((watcher) => (watcher.history || []).slice(-6).map((entry) => ({ watcher, entry })))
-              .sort((a, b) => String(b.entry.at || '').localeCompare(String(a.entry.at || '')))
+              .flatMap(watcher => (watcher.history || []).slice(-6).map(entry => {
+                const date = new Date(entry.at || NaN)
+                return { watcher, entry, date, time: Number.isNaN(date.getTime()) ? -Infinity : date.getTime() }
+              }))
+              .sort((a, b) => b.time - a.time)
             const groups = []
-            merged.forEach(({ watcher, entry }, index) => {
-              const day = String(entry.at || '').slice(0, 10)
+            merged.forEach(({ watcher, entry, date }, index) => {
+              const day = localDay(date)
               let group = groups[groups.length - 1]
               if (!group || group.day !== day) {
-                group = { day, label: dayLabel(entry.at), items: [] }
+                group = { day, label: dayLabel(date, today, yesterday), items: [] }
                 groups.push(group)
               }
               group.items.push({ watcher, entry, index })
@@ -6475,14 +6536,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           })())
 
       /** Regrouper les événements par jour dans le fuseau local. */
-      function dayLabel(iso) {
-        const date = new Date(iso)
+      function localDay(date) {
+        return date.getFullYear() + '-' + date.getMonth() + '-' + date.getDate()
+      }
+      function dayLabel(date, today, yesterday) {
         if (Number.isNaN(date.getTime())) return 'Plus ancien'
-        const today = new Date()
-        const day = (d) => d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()
-        if (day(date) === day(today)) return 'Aujourd’hui'
-        const yesterday = new Date(today.getTime() - 86400000)
-        if (day(date) === day(yesterday)) return 'Hier'
+        if (localDay(date) === localDay(today)) return 'Aujourd’hui'
+        if (localDay(date) === localDay(yesterday)) return 'Hier'
         // Issue #52 : même tag résolu que les dates modulaires (fr, fr-FR, fr-CA…).
         if (panelLocale === 'fr') {
           const localized = panelDateText(date, { day: 'numeric', month: 'long' })
@@ -6553,8 +6613,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 
       const repoSummary = watchers.length === 0 ? null : h(Section, { key: 'repo-summary', title: 'Par dépôt', hint: 'Cliquez sur un dépôt pour le sélectionner, puis à nouveau pour désactiver le filtre.' },
         h('div', { className: 'dt-row-meta' },
-          h(Pill, { active: problemsOnly, onClick: () => setProblemsOnly(!problemsOnly) }, 'Avec incidents uniquement' + (problemCount > 0 ? ' (' + problemCount + ')' : '')),
-          problemsOnly ? h(Pill, { onClick: () => setProblemsOnly(false) }, 'Tous') : null),
+          h(Pill, { className: 'sa-incident-filter', active: problemsOnly, onClick: () => setProblemsOnly(!problemsOnly) }, 'Avec incidents uniquement' + (problemCount > 0 ? ' (' + problemCount + ')' : '')),
+          problemsOnly ? h(Pill, { className: 'sa-incident-filter', onClick: () => setProblemsOnly(false) }, 'Tous') : null),
         body.sessionUsage
           ? h('div', { className: 'dt-row-meta' },
             h(Stat, { value: body.sessionUsage.used + ' / ' + body.sessionUsage.cap, unit: 'réveils de cette session sur la dernière heure' }),
@@ -6585,7 +6645,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         h('div', { className: 'dt-rows' }, ...summarizeByRepo(visible).map((group) => h('div', { key: 'repo-' + group.repo, className: 'dt-row' },
           h('div', { className: 'dt-row-main' },
             h('div', { className: 'dt-row-title' },
-              h(StateDot, { state: group.errors > 0 ? 'error' : !group.enabled ? 'idle' : group.silentWakes >= 2 ? 'warning' : 'done' }),
+              h(StateDot, { state: group.errors > 0 ? 'error' : !group.enabled ? 'idle' : group.incidents.size || group.silentWakes >= 2 ? 'warning' : 'done' }),
               h('button', {
                 className: 'dt-textlink dt-row-name',
                 type: 'button',
@@ -6596,6 +6656,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             h('div', { className: 'dt-row-meta' },
               h('span', null, group.count + (group.count > 1 ? ' suivis (actifs : ' : ' suivi (actif : ') + group.enabled + ')'),
               h('span', null, group.lastWake ? 'Dernier réveil : ' + ageText(group.lastWake) : 'Aucun réveil'),
+              ...[...group.incidents].map(label => h('strong', { key: label }, label)),
               group.silentWakes > 0 ? h('span', { className: 'dt-error-text' }, 'Sans réponse : ' + group.silentWakes + ' fois') : null,
               group.errors > 0 ? h('span', { className: 'dt-error-text' }, group.errors + (group.errors > 1 ? ' suivis en erreur' : ' suivi en erreur')) : null))))))
 
@@ -6937,8 +6998,10 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         for (const watcher of Array.isArray(list) ? list : []) {
           if (!watcher || !watcher.repo) continue
           const repo = watcherAddress(watcher)
-          const group = groups.get(repo) || { repo, count: 0, lastWake: null, silentWakes: 0, errors: 0, enabled: 0, badges: [] }
+          const group = groups.get(repo) || { repo, count: 0, lastWake: null, silentWakes: 0, errors: 0, enabled: 0, badges: [], incidents: new Set() }
           group.count += 1
+          const incident = incidents.get(watcher)
+          if (incident) group.incidents.add(incident.label)
           if (watcher.enabled !== false) group.enabled += 1
           if (watcher.lastWake && (!group.lastWake || String(watcher.lastWake) > String(group.lastWake))) group.lastWake = watcher.lastWake
           group.silentWakes = Math.max(group.silentWakes, Number(watcher.silentWakes) || 0)
@@ -6948,7 +7011,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           }
           groups.set(repo, group)
         }
-        const weight = (g) => (g.errors > 0 ? 0 : g.silentWakes >= 2 ? 1 : 2)
+        const weight = (g) => (g.errors > 0 ? 0 : g.incidents.size || g.silentWakes >= 2 ? 1 : 2)
         return [...groups.values()].sort((a, b) => (weight(a) - weight(b)) || a.repo.localeCompare(b.repo))
       }
 
@@ -7045,7 +7108,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           h('div', { className: 'dt-card-head' }, h('span', { className: 'dt-card-title' }, 'Impossible de lire les données du panneau')),
           h('p', { className: 'dt-error', role: 'alert', 'aria-atomic': 'true' },
             humanizeError(snap.error),
-            snap.body ? ' Les données affichées datent de la dernière lecture réussie. « Réessayer » actualise la liste sans envoyer de commande.' : null),
+            snap.body ? ' Les données affichées datent de la dernière lecture réussie. « Réessayer » actualise la liste sans envoyer de commande.' : null),
           h('div', { className: 'dt-actions' }, h(Btn, { size: 'sm', variant: 'primary', onClick: event => restoreListFocus(event, () => load()) }, 'Réessayer')))
         : null
       if (snap.denied) {

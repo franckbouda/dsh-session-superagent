@@ -1,7 +1,7 @@
 // Les chiffres écrits en dur dans le panneau doivent correspondre aux seuils réels du code.
 //
 // Pourquoi c’est nécessaire : dès qu’une valeur par défaut ou un seuil est ajusté, les
-// textes du panneau (« 30 secondes minimum », « 5 derniers réveils ») se mettent à mentir, sans qu’aucune
+// textes du panneau (« 30 secondes minimum », « 5 dernières décisions ») se mettent à mentir, sans qu’aucune
 // porte ne rougisse (0.9.123 / 0.9.127 ont déjà chacun glissé une fois). Ici, chaque
 // occurrence est reliée à sa source réelle.
 import { test } from 'node:test'
@@ -27,10 +27,9 @@ test('Le « 30 secondes minimum » du panneau = la borne basse de l’intervalle
   assert.equal(shown, code, 'Le panneau affiche ' + shown + ', le code indique ' + code)
 })
 
-test('Le « 5 derniers réveils » du panneau = la tranche de filteredLog dans /state', () => {
-  const shown = num(/Journal des décisions \((\d+) derniers réveils\)/, client, 'nombre d’entrées du journal de décision')
-  // Regex assouplie : un garde Array.isArray s’est ajouté devant la tranche (T37 M2), ne plus matcher les détails d’implémentation à la virgule près
-  const code = num(/filteredLog:.*?slice\(-(\d+)\)/, index, 'tranche de filteredLog')
+test('La limite du journal des décisions correspond à la tranche de history de chaque suivi dans /state', () => {
+  const shown = num(/(\d+) dernières décisions de chaque suivi/, client, 'nombre de décisions par suivi')
+  const code = num(/history:.*?w\.history.*?slice\(-(\d+)\)/, index, 'tranche de history')
   assert.equal(shown, code, 'Le panneau affiche ' + shown + ', tranche côté serveur ' + code)
 })
 

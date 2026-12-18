@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.60] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- La ligne du suivi distingue un quota, un refus de connexion, un refus d’accès et une source indisponible, même lorsque le détail est fermé. Un avertissement signale que des alertes peuvent manquer, y compris si aucune notification ne peut être affichée.
+- Le filtre **Avec incidents uniquement** inclut les sources interrompues. Son contour reste visible dans les deux thèmes, y compris au clavier après un clic. Le bandeau indique les dépôts touchés et l’invitation à vérifier immédiatement disparaît lorsque toutes les lectures sont interrompues. Le résumé du dépôt précise le motif de l’avertissement, les textes d’erreur gagnent en contraste et le sous-titre global reste lisible sur une largeur réduite. Une couverture habituellement partielle ne suffit pas à signaler une panne.
+- L’onglet **Décisions** indique la limite des cinq dernières décisions par suivi, y compris les observations sans réveil. Le journal classe les événements selon le jour local. Deux décisions de part et d’autre de minuit restent séparées, y compris au changement d’heure.
+
 ## [1.0.59] - 2026-12-18
 
 Version en préparation, non publiée.
