@@ -391,6 +391,14 @@ Les [événements GitHub](https://docs.github.com/en/webhooks/webhook-events-and
 
 Pour une [tâche GitLab](https://docs.gitlab.com/user/project/integrations/webhook_events/#job-events), sélectionner les événements de tâche en plus de ceux des pipelines. Le format `object_kind: build` peut omettre l’objet `project`. Le relais vérifie alors l’identifiant `project_id`, l’hôte HTTPS et le chemin canonique fournis par `repository`. La clé commune au sondage et au webhook comprend la forge, l’instance, le projet, le pipeline, la tâche et son statut. Deux tentatives d’identifiants distincts restent séparées. La date de changement de statut est prioritaire lorsqu’elle existe. Les livraisons peuvent arriver dans le désordre, et certaines tâches de déclenchement ne donnent lieu à aucune notification de tâche.
 
+### Tickets GitLab et confidentialité du relais
+
+Le relais est partagé au niveau du projet. Après vérification de la signature ou du jeton et du projet, il accepte un ticket ou un élément de travail uniquement si `object_attributes.confidential` vaut explicitement `false` et qu’aucun autre indicateur ne signale une restriction. Un type ou un en-tête confidentiel est prioritaire. Une livraison restreinte ou ambiguë reçoit HTTP 200 sans écriture de titre, d’empreinte ou de position. Le sondage de l’API conserve les droits du compte de la veille. Il peut donc présenter des tickets autorisés pour ce compte qui ne sont jamais passés par le relais partagé.
+
+**Mise à niveau.** Mettez à jour le processus du relais et le plugin de chaque profil. Pour un ancien ticket normalisé sans preuve de visibilité, le relais garde la position et remplace les données par un repère neutre dans sa réponse. Le lecteur écarte aussi ces tickets s’il communique encore avec un ancien serveur. La couverture des tickets signale la lacune au passage concerné. Vérifiez la période sur GitLab, en particulier les transitions entre deux sondages. Les événements voisins restent lisibles.
+
+La correction ne supprime pas les fichiers d’historique, les copies antérieures dans les profils et les messages déjà remis. Si un ancien relais a reçu des tickets confidentiels, vérifiez qui a accès à son journal, aux sauvegardes et aux sessions destinataires avant de rétablir leur partage.
+
 ## Configurer le relais facultatif
 
 Prévoir un processus autonome par cible sur un hôte disponible pendant le sommeil du Mac. Le [programme](../scripts/webhooks.mjs) écoute exclusivement sur `127.0.0.1`. Une passerelle HTTPS administrée par l’opérateur peut relayer les deux chemins ci-dessous. Conserver l’interface et les routes de DSH à l’écart. Ne pas enregistrer les corps ou en-têtes d’authentification dans les journaux de la passerelle.

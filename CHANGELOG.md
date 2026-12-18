@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.27] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Le relais partagé GitLab ignore les tickets et éléments de travail confidentiels ou sans visibilité explicite avant toute écriture. Le compte du sondage conserve ses droits de lecture propres.
+- Les anciens tickets du relais sans preuve de visibilité restent masqués et la période concernée est signalée. Les positions des autres notifications sont conservées. Mettez à jour le relais et le plugin. Les copies déjà transmises ne sont pas effacées.
+
 ## [1.0.26] - 2026-12-18
 
 Version en préparation, non publiée.

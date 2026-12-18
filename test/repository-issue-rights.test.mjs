@@ -81,9 +81,10 @@ async function fixture(provider, delivery = 'inbox', reviews = false) {
   const alert = gl ? { id: 9, project_id: 12, state: 'detected' } : { number: 9, state: 'open' }
   const target = { provider, host, repo, projectId: '12' }
   const event = normalizeRepositoryHook({ target, key: reviews ? 'pull' : 'issue', delivery: 'arrivee', action: 'created',
-    actor: 'membre', receivedAt: timestamp, row: { ...ticket, id: 10, number: 10, iid: 10, title: 'Titre du relais' } })
+    actor: 'membre', receivedAt: timestamp, row: { ...ticket, id: 10, number: 10, iid: 10, confidential: false, title: 'Titre du relais' } })
   async function poll({ initial = false, lower = false, projectQuota = false, issueQuota = false,
     issueStatus = 200, alertStatus = 200, pullStatus = 200, pullQuota = false, relay = false } = {}) {
+    if (relay === 'historique') delete event.projectVisible
     const permissions = gl ? { project_access: { access_level: lower ? 10 : 40 } }
       : { pull: true, push: !lower, admin: !lower }
     const project = { id: 12, [gl ? 'path_with_namespace' : 'full_name']: repo, permissions,
@@ -301,3 +302,15 @@ for (const provider of ['github', 'gitlab']) {
     assert.equal(restored.inbox.filter(row => row.title === 'Titre du relais').length, 1)
   })
 }
+
+test('GitLab · une ancienne livraison sans visibilité signale une lacune sans retenir les autres sources', async () => {
+  const h = await fixture('gitlab')
+  const journal = await h.poll({ relay: 'historique' })
+  assert.equal(journal.hookAfter, 1)
+  assert.match(journal.hookStatus, /Visibilité.*GitLab/)
+  assert.equal(journal.coverage.issues.status, 'partial')
+  assert.match(journal.coverage.issues.reason, /Visibilité/)
+  assert.doesNotMatch(journal.coverage.activity.reason || '', /Visibilité/)
+  assert.doesNotMatch(JSON.stringify(journal), /Titre du relais/)
+  assert.equal(journal.inbox.filter(row => row.title === title).length, 1)
+})

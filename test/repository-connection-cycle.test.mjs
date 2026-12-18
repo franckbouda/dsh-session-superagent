@@ -241,7 +241,7 @@ for (const provider of ['github', 'gitlab']) {
       const agent = { id: 'suivi', status: 'running', followup: message => messages.push(message.content[0].text) }
       const ctx = { agents: { get: sid => sid === agent.id ? agent : undefined } }
       const timestamp = new Date().toISOString()
-      const ticket = { ...original, title: 'Ticket à accès restreint', created_at: timestamp, updated_at: timestamp }
+      const ticket = { ...original, confidential: false, title: 'Ticket à accès restreint', created_at: timestamp, updated_at: timestamp }
       const event = normalizeRepositoryHook({ target, key: 'issue', row: ticket, delivery: 'livraison-1',
         actor: 'auteur', action: 'created', receivedAt: timestamp })
       const relay = {
@@ -319,7 +319,7 @@ for (const provider of ['github', 'gitlab']) {
         ...(gl ? { host } : {}), enabled: true, batchLimit: 5, createdAt,
         repositoryRule: repositoryRule({ families: ['issues', 'reviews'], delivery, digestAt: '00:00' }) }
       const make = (key, number, title) => normalizeRepositoryHook({ target, key,
-        row: { id: number, iid: number, number, title, state: 'open' },
+        row: { id: number, iid: number, number, title, state: 'open', confidential: false },
         delivery: String(number), receivedAt: new Date().toISOString(), action: 'created', actor: 'membre' })
       const events = [make('issue', 7, 'Ticket masqué'), make('pull', 8, 'Contribution visible')]
       const pending = events.map(e => ({ id: e.id, type: e.type, family: e.family, title: e.title,

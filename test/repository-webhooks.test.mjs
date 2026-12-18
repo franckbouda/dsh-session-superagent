@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
-import { readFileSync, statSync, symlinkSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { tempDir } from './fixtures/tmpdir.mjs'
@@ -555,4 +555,85 @@ test('Les paquets et les fils de revue passent, les alertes privées restent hor
   const received = await collectRepositoryHooks(gl.client)
   assert.deepEqual(received.events.map(e => e.family), ['issues', 'activity', 'activity'])
   assert.ok(!JSON.stringify(received).includes('information privée'))
+})
+
+const issueHook = (attrs = {}, changes = {}) => ({
+  object_kind: 'issue', project: gitlabProject, user: { username: 'camille' },
+  object_attributes: { id: 8, iid: 42, title: 'TITRE_MASQUÉ', action: 'open', confidential: false, ...attrs },
+  ...changes,
+})
+
+for (const kind of ['issue', 'work_item']) {
+  for (const [label, row, change, header] of [
+    ['attribut', { confidential: true }],
+    ['attribut manquant', { confidential: undefined }],
+    ['attribut ambigu', { confidential: 'false' }],
+    ['événement', {}, { event_type: 'confidential_issue' }],
+    ['marqueur externe', {}, { confidential: true }],
+    ['parent', {}, { issue: { confidential: true } }],
+    ['changement', {}, { changes: { confidential: { current: true } } }],
+    ['en-tête', {}, {}, 'Confidential Issue Hook'],
+  ]) {
+    test('Relais GitLab · ' + kind + ' · écarter le ticket avant stockage · ' + label, async () => {
+      const { relay, client, config } = setup(gitlab)
+      const data = issueHook(row, { object_kind: kind, ...change })
+      const headers = { 'x-gitlab-token': secret, 'webhook-id': 'test-1', 'x-gitlab-event': header || 'Issue Hook' }
+      const raw = Buffer.from(JSON.stringify(data))
+      assert.equal(relay.post({ ...headers, 'x-gitlab-token': 'invalide' }, raw).status, 401)
+      assert.equal(sendGitlab(relay, { ...data, project_id: 98 }, 'autre').status, 403)
+      assert.equal(relay.post(headers, raw).status, 200)
+      assert.equal(existsSync(config.file), false)
+      assert.equal((await collectRepositoryHooks(client)).after, 0)
+      const open = issueHook({ id: 9, iid: 43, title: 'Ticket visible' }, { object_kind: kind })
+      assert.equal(sendGitlab(relay, open, 'test-1').status, 202)
+      assert.equal(sendGitlab(relay, open, 'test-1').status, 200)
+      const result = await collectRepositoryHooks(client)
+      assert.equal(result.after, 1)
+      assert.deepEqual(result.events.map(event => event.title), ['Ticket visible'])
+      assert.doesNotMatch(readFileSync(config.file, 'utf8'), /TITRE_MASQUÉ/)
+    })
+  }
+}
+
+test('GitLab · un type confidentiel authentifié ne laisse aucune position dans le relais', async () => {
+  const { relay, client, config } = setup(gitlab)
+  for (const object_kind of ['confidential_issue', 'confidential_work_item', 'confidential_note']) {
+    assert.equal(sendGitlab(relay, issueHook({}, { object_kind }), 'essai-' + object_kind).status, 200)
+  }
+  assert.equal(existsSync(config.file), false)
+  assert.equal((await collectRepositoryHooks(client)).after, 0)
+})
+
+test('Relais GitLab · les anciens tickets sans preuve de visibilité ne traversent ni le serveur ni le client', async () => {
+  const { relay, client, config } = setup(gitlab)
+  assert.equal(sendGitlab(relay, issueHook(), 'historique').status, 202)
+  const state = JSON.parse(readFileSync(config.file, 'utf8'))
+  const old = state.records[0].event
+  delete old.projectVisible
+  old.actor = 'ACTEUR_MASQUÉ'
+  old.labels = ['ÉTIQUETTE_MASQUÉE']
+  writeFileSync(config.file, JSON.stringify(state))
+  const next = issueHook({ id: 9, iid: 43, title: 'Ticket visible' })
+  assert.equal(sendGitlab(relay, next, 'suivant').status, 202)
+  const page = relay.get(new URLSearchParams({ ...gitlab, after: 0 }), 'Bearer ' + token).data
+  assert.equal(page.after, 2)
+  assert.equal(page.events.length, 2)
+  assert.doesNotMatch(JSON.stringify(page), /MASQUÉ/)
+  for (const first of [page.events[0], old, { ...old, projectVisible: true, confidential: true }]) {
+    const result = await collectRepositoryHooks({ ...client, fetchImpl: async () => Response.json({
+      ...page, events: [first, page.events[1]],
+    }) })
+    assert.equal(result.ok, true)
+    assert.equal(result.after, 2)
+    assert.deepEqual(result.events.map(event => event.title), ['Ticket visible'])
+    assert.doesNotMatch(JSON.stringify(result), /MASQUÉ/)
+    assert.equal(result.visibilityUnknown, true)
+  }
+  const last = await collectRepositoryHooks({ ...client, after: 1 })
+  assert.deepEqual(last.events.map(event => event.title), ['Ticket visible'])
+  assert.equal(last.visibilityUnknown, undefined)
+  const rule = repositoryRule({ families: ['issues'], delivery: 'inbox' })
+  const journal = repositoryBatch({}, { events: [old, page.events[1]], coverage: {} }, rule, new Date(now).toISOString())
+  assert.deepEqual(journal.pending.map(row => row.title), ['Ticket visible'])
+  assert.doesNotMatch(JSON.stringify(journal), /MASQUÉ/)
 })
