@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.42] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La migration reconnaît les deux formes de clé GitLab et distingue un groupe GitLab.com d’une instance du même nom. La simulation indique les doublons et les volumes avant et après conversion.
+- Si une veille risque de prévenir deux fois la même session, la reprise reste bloquée. Après résolution du conflit, une nouvelle migration vérifie la destination et laisse la veille en pause jusqu’à votre demande.
+- La restauration vérifie les empreintes enregistrées par la version ayant créé la sauvegarde. Les envois dont l’affectation ou la cible est devenue incertaine restent à examiner.
+
 ## [1.0.41] - 2026-12-18
 
 Version en préparation, non publiée.

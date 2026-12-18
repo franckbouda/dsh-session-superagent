@@ -12,7 +12,7 @@ node scripts/migrer-etat.mjs --home "$DSH_HOME" --gitlab-host gitlab.example.org
 
 Omettre `--gitlab-host` pour GitLab.com seul. Répéter cette option pour chaque instance auto-hébergée déclarée dans le profil Desktop. Utiliser uniquement le nom normalisé, en minuscules, avec le port si nécessaire. Le script n’importe aucun jeton.
 
-Sans `--apply`, la commande n’écrit aucun fichier. Son rapport JSON indique le nombre de veilles examinées (`watchers`), les nouvelles suspensions (`suspended`), les abonnements désactivés (`threads`), les envois retirés de la file active (`held`) et les envois déjà terminés (`preserved`). La valeur `backupId` est prévisionnelle en simulation. Relever celle de l’application effective.
+Sans `--apply`, la commande n’écrit aucun fichier. Son rapport JSON indique le nombre de veilles examinées (`watchers`), les nouvelles suspensions (`suspended`), les abonnements désactivés (`threads`), les envois retirés de la file active (`held`) et les envois déjà terminés (`preserved`). Les rubriques `before` et `after` indiquent le schéma, la révision, le total des veilles, les veilles actives et les volumes de tickets, affectations, abonnements, envois et brouillons de Desktop. Le compteur `duplicates` indique combien de veilles Desktop présentent un conflit. Si `webDuplicates` est positif, des veilles Web actives visent déjà la même destination et le script refuse d’appliquer la migration. Le total `backupConflicts` signale les veilles qui pourraient être réactivées par la copie de secours Web. Le total `reservedKeys` compte les empreintes des destinations encore réservées après retrait d’une veille en conflit. Un seul dépôt peut avoir deux empreintes, une par chemin et une par identifiant de projet. La valeur `backupId` est prévisionnelle en simulation. Relever celle de l’application effective.
 
 ## Appliquer et vérifier
 
@@ -30,6 +30,15 @@ Le script prend les deux verrous `watchers.json.lock` et conserve une archive pr
 
 Avant de reprendre les surveillances, vérifier dans chaque profil la session, le dépôt, l’instance et le compte utilisés. La cohérence locale des identifiants ne prouve ni l’existence des sessions ni les droits sur la forge.
 
+## Résoudre une suspension de migration
+
+Le script rapproche les clés courtes et les clés GitLab qui précisent explicitement l’hôte. Deux chemins équivalents, y compris après un changement de casse, ou un même numéro de projet après renommage peuvent désigner la même veille. La forge, l’instance, la session et le type de suivi doivent également correspondre. Deux instances distinctes peuvent héberger des projets homonymes.
+
+1. Relevez les identifiants complets avec `watch_status` dans les deux profils. Vérifiez le propriétaire, le type, l’instance, le projet et la session. Une veille bloquée conserve son motif même après une demande de reprise individuelle ou groupée. Le serveur refuse ces demandes avec le code HTTP 409.
+2. Conservez une copie privée des deux états. Si l’un des suivis est superflu, suspendez ce suivi, vérifiez sa clé exacte, puis retirez-le depuis sa session propriétaire. La pause préalable évite que la copie de secours de Web ne rétablisse une veille active. La suppression d’une veille Desktop bloquée conserve localement les empreintes de sa destination pour empêcher une recréation prématurée. Pour afficher les mêmes données dans les deux profils, utilisez le [partage en lecture seule](#consulter-une-veille-depuis-lautre-profil). En cas de doute sur le propriétaire, gardez la suspension.
+3. Fermez les deux profils. Refaites la simulation avec les hôtes autorisés, puis appliquez la migration si le résultat correspond à votre choix. Une seconde simulation doit indiquer `changed: false`. Si la copie de secours Web contient encore un jumeau actif, conservez la suspension et faites examiner les deux états. Si le conflit a disparu, la veille conservée reste en pause et le motif de migration disparaît. Ses réglages et ses reçus restent en place.
+4. Redémarrez les profils, vérifiez la destination et reprenez seulement la veille souhaitée. Un envoi classé `gone` reste à examiner séparément.
+
 ## Reprendre ou restaurer
 
 En cas d’interruption, conserver `.migration-en-cours` et l’archive. Après vérification des verrous, relancer d’abord la simulation. La commande reprend le sens de l’opération interrompue, y compris pendant une restauration. Un verrou existant bloque toute écriture. Si un processus est mort, faire vérifier à l’opérateur son identité et l’absence d’autre écrivain avant toute intervention sur le verrou.
@@ -41,7 +50,9 @@ node scripts/migrer-etat.mjs --home "$DSH_HOME" --restore "$BACKUP_ID"
 node scripts/migrer-etat.mjs --home "$DSH_HOME" --restore "$BACKUP_ID" --apply
 ```
 
-La restauration vérifie l’empreinte de l’archive et l’état des fichiers. Elle refuse d’effacer des modifications ultérieures. Un état Web initialement absent est retiré uniquement s’il est toujours vierge. Si un profil a déjà évolué ou si l’archive ne correspond plus, conserver toutes les versions et comparer des copies isolées. Les sauvegardes ne sont pas supprimées automatiquement.
+La restauration vérifie l’empreinte de l’archive et l’état des fichiers. Elle refuse d’effacer des modifications ultérieures. Un état Web initialement absent est retiré uniquement s’il est toujours vierge. Si un profil a déjà évolué ou si l’archive ne correspond plus, conserver toutes les versions et comparer des copies isolées. Les sauvegardes ne sont pas supprimées automatiquement. Un fichier UTF-8 incomplet interrompt la conversion pour préserver les octets d’origine. Conservez-le et examinez une copie saine. Les nouvelles archives contrôlent aussi l’empreinte du secours Web sans en copier le contenu.
+
+La restauration restitue les messages dans l’état qu’ils avaient avant la migration, y compris les envois en cours. Avant de relancer le traitement, rapprochez chaque envoi incertain avec son reçu sur la forge ou dans la session pour éviter un doublon.
 
 ## Vérifier une notification de dépôt interrompue
 
