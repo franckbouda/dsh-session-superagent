@@ -54,6 +54,10 @@ La 1.0.35 réutilise le champ de DSH 0.3.0-rc.4 et le contour d’erreur du form
 
 L’adaptation du lien d’action de DSH sert à revenir au premier champ en erreur depuis la barre d’enregistrement ou l’exemple. La commande ouvre le groupe si nécessaire et centre le contrôle à la demande. Vérifier les deux thèmes, la largeur de 320 px, deux erreurs simultanées et l’annonce par VoiceOver. Le contrôle automatique des attributs ne vérifie pas cette annonce.
 
+### Veilles suspendues pendant la migration
+
+Pour DSH 0.3.0-rc.4, la vue globale et le volet de session réutilisent la ligne de suivi, son état suspendu et la zone de texte `dt-ticket-note`. La barre d’état conserve la ligne de détail DSH et son explication. Les commandes réutilisent `Button`, `IconPlayOutlineMedium` et `IconPauseOutlineMedium` des primitives DSH. Les hôtes dépourvus de ces icônes gardent les pictogrammes locaux. Les boutons et les étiquettes peuvent passer à la ligne ensemble. À 768 px, le conteneur DSH est parfois plus large que 640 px alors que les boutons dépassent encore de la ligne. Le volet de détail reprend la structure `details` des sources de collecte. La mention « Migration à vérifier » est lisible en dehors de l’infobulle. Le bouton de reprise groupée compte uniquement les suivis que la personne peut reprendre. Vérifier les deux thèmes, le clavier et le focus quand cette commande disparaît.
+
 ### Focus après ajout et vérification des accès
 
 La version 1.0.30 conserve le composant de confirmation de DSH et le sélecteur de session existant. Dans DSH 0.3.0-rc.4, la confirmation en haut du panneau pouvait masquer le nom de la session. Après un ajout réussi, le formulaire centre uniquement le champ qui a effectivement repris le focus. Une modification, un abandon, une erreur ou un déplacement volontaire du focus ne déclenchent pas ce recentrage. La carte de résultat utilise son titre visible comme nom accessible grâce à `aria-labelledby`.

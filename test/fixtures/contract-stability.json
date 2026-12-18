@@ -120,6 +120,9 @@
       }
     },
     "state": {
+      "watchers[]": {
+        "migrationPending": "optional"
+      },
       "response": {
         "sharing": "optional",
         "shared": "optional"

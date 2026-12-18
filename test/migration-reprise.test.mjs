@@ -99,6 +99,8 @@ test('Le serveur maintient le motif même après une réactivation par une ancie
     const w = state.body.watchers.find(row => row.id === issue.id)
     assert.equal(w.enabled, false)
     assert.equal(w.lastError, reason)
+    assert.equal(w.migrationPending, true)
+    assert.ok(!Object.hasOwn(state.body.watchers.find(row => row.id === ordinary.id), 'migrationPending'))
     assert.equal(state.body.watchers.find(row => row.id === ordinary.id).lastError, null)
     const result = __test.writeState({ watchers: {} })
     assert.ok(!result.writeError)

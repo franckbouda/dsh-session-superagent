@@ -32,6 +32,8 @@ Avant de reprendre les surveillances, vérifier dans chaque profil la session, l
 
 ## Résoudre une suspension de migration
 
+La mention **Migration à vérifier** signale un suivi bloqué. Après réexamen, si les conflits ont disparu, « Reprendre » réapparaît. « Reprise discrète » revient aussi pour les veilles de dépôt compatibles. Si des pauses volontaires figurent aussi dans la liste, la commande groupée indique combien de suivis peuvent reprendre et laisse les autres en attente.
+
 Le script rapproche les clés courtes et les clés GitLab qui précisent explicitement l’hôte. Deux chemins équivalents, y compris après un changement de casse, ou un même numéro de projet après renommage peuvent désigner la même veille. La forge, l’instance, la session et le type de suivi doivent également correspondre. Deux instances distinctes peuvent héberger des projets homonymes.
 
 1. Relevez les identifiants complets avec `watch_status` dans les deux profils. Vérifiez le propriétaire, le type, l’instance, le projet et la session. Une veille bloquée conserve son motif même après une demande de reprise individuelle ou groupée. Le serveur refuse ces demandes avec le code HTTP 409.

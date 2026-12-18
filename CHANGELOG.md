@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.43] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La mention « Migration à vérifier » explique pourquoi un suivi reste en pause dans la vue globale, le volet de session et la barre d’état. Les commandes de reprise restent masquées tant qu’un conflit subsiste.
+- Quand la liste contient aussi des pauses volontaires, le bouton de reprise indique le nombre de suivis disponibles. La commande laisse les autres suivis en attente.
+
 ## [1.0.42] - 2026-12-18
 
 Version en préparation, non publiée.

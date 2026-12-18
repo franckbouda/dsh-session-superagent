@@ -440,6 +440,8 @@ window.__ModuleLoader__.load({
 
     let hostUi = null
     let hostButton = null
+    let hostPlay = null
+    let hostPause = null
     let hostInput = null
     let hostSwitch = null
     let hostSegmentedTabs = null
@@ -492,6 +494,8 @@ window.__ModuleLoader__.load({
     try {
       const primitives = require('@deepseek-ai/dsh-client-ui-primitives')
       hostButton = primitives.Button || null
+      hostPlay = primitives.IconPlayOutlineMedium || null
+      hostPause = primitives.IconPauseOutlineMedium || null
       hostInput = primitives.Input || null
       hostSwitch = primitives.Switch || null
       // SegmentedTabs est également sondé indépendamment : sans export, le SegTabs local ci-dessous est conservé intégralement, sans affecter les autres primitives.
@@ -542,7 +546,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.42'
+    const CLIENT_VERSION = '1.0.43'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -1018,6 +1022,11 @@ window.__ModuleLoader__.load({
 .sa-fit-segmented .dt-choice-segment > .dt-segment { flex: 1 1 auto; height: auto; min-height: 28px; padding: 4px 10px; white-space: normal; }
 .dt-page .dt-form .dt-section-name { white-space: normal; overflow-wrap: anywhere; }
 .dt-page .dt-form .dt-card[id$="-access"] { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; gap: 8px; }
+/* Garder toutes les commandes dans leur ligne, même avec une étiquette longue. */
+.dt-page .dt-ticket-meta, .dt-page .dt-ticket-meta .dt-ticket-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; white-space: normal; }
+.dt-page .dt-ticket-meta { overflow: visible; }
+.dt-page .dt-ticket-meta > .dt-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }
+.dt-page .dt-ticket-note details { overflow-wrap: anywhere; }
 /* Plages horaires alignées sur les lignes et boutons DSH. */
 .sa-hours-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 /* À 200 %, une fenêtre de 314 px ne laisse que 157 px CSS. Garder si possible
@@ -1145,6 +1154,8 @@ window.__ModuleLoader__.load({
     const OFFICIAL_16 = new Set(['chevron-left', 'chevron-right', 'chevron-down', 'chevron-up', 'search', 'plus', 'clock', 'close', 'settings'])
 
     function Icon({ name, size = 16 }) {
+      const control = name === 'pause' ? hostPause : name === 'play' ? hostPlay : null
+      if (control) return h(control, { 'aria-hidden': 'true', size })
       const value = ICON_PATHS[name] || ICON_PATHS.question
       const paths = Array.isArray(value) ? value : [value]
       return h('svg', {
@@ -3206,8 +3217,18 @@ window.__ModuleLoader__.load({
         : from < to ? current >= from && current < to : current >= from || current < to)
     }
 
+    const migrationPending = w => w?.enabled === false && w.migrationPending === true
+    const migrationTitle = 'Migration à vérifier'
+    const migrationHelp = 'Comparez le dépôt et la session dans Desktop et Web avant de reprendre ce suivi.'
+    const migrationSteps = () => h('details', null,
+      h('summary', null, 'Comment terminer la migration ?'),
+      h('div', null, 'Vérifiez aussi la forge. En cas de doublon, choisissez le profil qui doit prévenir la session. En cas de doute, gardez le suivi suspendu.'),
+      h('div', null, 'Consultez le guide docs/migration-etat.fr.md du plugin. Après correction, arrêtez les deux profils et utilisez le script local scripts/migrer-etat.mjs pour simuler puis appliquer la migration.'),
+      h('div', null, 'Au redémarrage, vérifiez la destination avant de reprendre le suivi.'))
+    const pauseHelp = w => migrationPending(w) ? migrationTitle + '. ' + migrationHelp : resumeBeforePoll
+
     function orbitStateOf(w) {
-      if (!w) return 'paused'
+      if (!w || migrationPending(w)) return 'paused'
       if (w.lastError && !/HTTP 304|304 Not Modified/i.test(String(w.lastError))) return 'error'
       if (w.poll && POLL_STALE_TEXT()[w.poll]) return 'error'
       if (w.enabled === false) return 'paused'
@@ -3607,7 +3628,7 @@ window.__ModuleLoader__.load({
         title: readError && watchers === null
           ? readError
           : list.length
-            ? list.map((w) => watcherTarget(w) + ' · ' + STATE_TEXT()[orbitStateOf(w)]).join('\n')
+            ? list.map((w) => watcherTarget(w) + ' · ' + (migrationPending(w) ? migrationTitle : STATE_TEXT()[orbitStateOf(w)])).join('\n')
             : 'Aucun suivi pour ' + brandName + '. Ajoutez-en un dans l’onglet « ' + brandName + ' ».',
         'aria-label': summary,
         'aria-expanded': canOpenRight ? undefined : open ? 'true' : 'false',
@@ -3691,7 +3712,7 @@ window.__ModuleLoader__.load({
         wakeLine(w),
         deferredText(w),
         w.goal && w.goal.objective ? 'goal · ' + String(w.goal.objective).slice(0, 80) : '',
-        w.lastError || '',
+        migrationPending(w) ? pauseHelp(w) : w.lastError || '',
       ].filter(Boolean).join('\n')
 
       const noRowToggle = () => {}
@@ -3708,20 +3729,20 @@ window.__ModuleLoader__.load({
         const detailContent = h(React.Fragment, null,
           h('div', { className: 'sa-dock-target' }, watcherHost(w) + ' · ' + watcherKind(w)),
           h('div', { className: 'sa-dock-sub' }, shortSub(w)),
-          w.enabled === false ? h('div', { className: 'dt-hint' }, resumeBeforePoll) : null,
+          w.enabled === false ? h('div', { className: 'dt-hint' }, pauseHelp(w)) : null,
           wakeLine(w) ? h('div', { className: 'sa-dock-wake' }, wakeLine(w)) : null,
-          w.lastError
+          w.lastError && !migrationPending(w)
             ? h('div', { className: 'sa-dock-err' }, splitErrorText(w.lastError).main)
             : null)
         const details = h('div', { className: 'sa-dock-body' }, detailContent)
         const actions = h('div', { className: 'sa-dock-actions' },
           h(Btn, {
-            ...watcherAction(w, 'Vérifier maintenant', w.enabled === false && resumeBeforePoll),
+            ...watcherAction(w, 'Vérifier maintenant', w.enabled === false && pauseHelp(w)),
             size: 'sm', variant: 'ghost', disabled: pollPending || w.enabled === false,
             className: cx(pollPending && 'dt-btn-busy'), 'aria-busy': pollPending ? 'true' : undefined,
             onClick: () => act(w, 'poll'),
           }, pollPending ? 'Vérification…' : 'Vérifier maintenant'),
-          h(Btn, {
+          migrationPending(w) ? null : h(Btn, {
             ...watcherAction(w, w.enabled ? 'Suspendre' : 'Reprendre'),
             size: 'sm', variant: 'ghost', disabled: togglePending,
             className: cx(togglePending && 'dt-btn-busy'), 'aria-busy': togglePending ? 'true' : undefined,
@@ -5232,10 +5253,12 @@ window.__ModuleLoader__.load({
       const actBulk = (action, list = watchers) => run(async () => {
         for (const watcher of list) {
           if (action === 'pause' && !watcher.enabled) continue
-          if (action === 'resume' && watcher.enabled) continue
+          if (action === 'resume' && (watcher.enabled || migrationPending(watcher))) continue
           await call('/watch', { method: 'POST', body: JSON.stringify(withWriteScope({ action, id: watcherId(watcher), createdAt: watcher.createdAt })) })
         }
-      }, action === 'pause' ? 'Les suivis affichés ont été suspendus' : 'Les suivis affichés ont repris')
+      }, action === 'pause' ? 'Les suivis affichés ont été suspendus'
+        : list.some(migrationPending) ? 'Les suivis disponibles ont repris. Les autres restent suspendus.'
+        : 'Les suivis affichés ont repris')
 
       // Issue 152 : les actions groupées sont ancrées dans la liste des suivis qu'elles
       // appliquent. Après la disparition de la dernière cible (par exemple « Tout suspendre »
@@ -5412,9 +5435,11 @@ window.__ModuleLoader__.load({
 
       const DEFER_CALM = new Set(['active-hours', 'ratelimit', 'quota', 'unchanged', 'observe',
         'cap-session', 'cap-watcher', 'busy', 'etag-stale'])
-      const canResumeQuietly = watcher => watcher.enabled === false && watcher.kind === 'repository'
+      const canResumeQuietly = watcher => watcher.enabled === false && !migrationPending(watcher) && watcher.kind === 'repository'
         && watcher.repositoryRule?.delivery !== 'observe' && !watcher.repositoryStatus?.uncertain
       const pauseNote = (watcher) => {
+        if (migrationPending(watcher)) return h('div', { className: 'dt-ticket-note' },
+          h('strong', null, migrationTitle), ' · ', migrationHelp, migrationSteps())
         if (watcher.enabled === false) {
           if (canResumeQuietly(watcher)) return h('div', { className: 'dt-ticket-note' },
             '« Reprendre » inclut le rattrapage. « Reprise discrète » garde les changements antérieurs dans le journal uniquement. Les notifications déjà en file restent prévues.')
@@ -5526,6 +5551,8 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dt-watch-target' }, watcherHost(watcher) + ' · ' + watcherKind(watcher)),
             h('span', { className: 'sa-watch-edit', 'aria-hidden': true }, editAction)),
           repositorySummary(watcher),
+          scope === 'global' && pendingMigration > 0 && !watcher.enabled && !migrationPending(watcher)
+            ? h('div', { className: 'dt-ticket-note' }, h('strong', null, 'Inclus dans la reprise groupée')) : null,
           pauseNote(watcher),
           h('div', { className: 'dt-row-meta dt-ticket-meta' },
             ...repoBadges(watcher.repoAccess).map((badge) => h(Pill, {
@@ -5572,7 +5599,7 @@ window.__ModuleLoader__.load({
             watcher.provider === 'gitlab' || watcher.provider === 'gitee'
               ? 'Identifiants expirés pour ' + watcherHost(watcher) + '. Vérifiez le jeton de cette connexion dans les réglages.'
               : 'Identifiants expirés : reconnectez-vous avec gh auth login. Le suivi restera en échec tant que la connexion ne sera pas rétablie.') : null,
-          watcher.lastError ? (() => {
+          watcher.lastError && !migrationPending(watcher) ? (() => {
             const parts = splitErrorText(watcher.lastError)
             const retry = {
               label: 'Réessayer maintenant', onClick: () => act(watcher, 'poll'),
@@ -5613,10 +5640,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dt-ticket-actions' },
             h(Btn, {
               size: 'sm', variant: 'outline', icon: h(Icon, { name: 'refresh' }),
-              ...watcherAction(watcher, 'Vérifier maintenant', watcher.enabled === false && resumeBeforePoll),
+              ...watcherAction(watcher, 'Vérifier maintenant', watcher.enabled === false && pauseHelp(watcher)),
               ...(watcher.enabled === false ? { disabled: true } : {}), onClick: () => act(watcher, 'poll'),
             }, 'Vérifier maintenant'),
-            h(Btn, {
+            migrationPending(watcher) ? null : h(Btn, {
               size: 'sm', variant: 'ghost',
               ...watcherAction(watcher, watcher.enabled ? 'Suspendre' : 'Reprendre'),
               icon: h(Icon, { name: watcher.enabled ? 'pause' : 'play' }),
@@ -5710,7 +5737,10 @@ window.__ModuleLoader__.load({
         if (watcher.lastReopened) {
           problems.push({ key: 'r-' + watcher.repo, text: watcher.repo + ' #' + watcher.lastReopened + ' a été rouvert. La décision précédente de ne pas intervenir est peut-être à revoir.', rank: 5, kind: 'reopened' })
         }
-        if (watcher.lastError) {
+        if (migrationPending(watcher)) {
+          problems.push({ key: 'migration-' + watcherId(watcher), rank: 1, kind: 'migration',
+            text: watcherTarget(watcher) + ' · ' + migrationTitle })
+        } else if (watcher.lastError) {
           const parts = splitErrorText(watcher.lastError)
           problems.push({
             key: 'e-' + watcher.repo,
@@ -5765,7 +5795,10 @@ window.__ModuleLoader__.load({
       }
 
       const pausable = countPausable(visible)
-      const resumable = visible.length - pausable
+      const pendingMigration = visible.filter(migrationPending).length
+      const resumable = visible.length - pausable - pendingMigration
+      const resumeLabel = pendingMigration
+        ? 'Reprendre ' + resumable + (resumable > 1 ? ' suivis' : ' suivi') : 'Tout reprendre'
 
       const filterSummary = (() => {
           const chips = []
@@ -5845,6 +5878,7 @@ window.__ModuleLoader__.load({
           readonly: 'Dépôt en lecture seule (écriture refusée avec un code 403)',
           silent: 'Réveil sans réponse',
           error: 'Échec de l’interrogation',
+          migration: kinds.get('migration') > 1 ? 'Migrations à vérifier' : migrationTitle,
           cred: 'Identifiants GitHub',
           gh: 'Accès à GitHub CLI',
           reopened: 'Éléments rouverts',
@@ -6062,10 +6096,10 @@ window.__ModuleLoader__.load({
               }, 'Tout suspendre') : null,
               resumable > 0 ? h(Btn, {
                 size: 'sm',
-                title: 'Reprendre les suivis suspendus affichés' + (visible.length !== watchers.length ? ' (filtre : ' + visible.length + '/' + watchers.length + ')' : '') + ' ; suivis à reprendre : ' + resumable + '. Les changements en attente peuvent réveiller les sessions concernées.',
-                'aria-label': 'Tout reprendre',
+                title: (pendingMigration ? 'Seuls les suivis sans conflit de migration reprendront' : 'Reprendre les suivis suspendus affichés') + (visible.length !== watchers.length ? ' (filtre : ' + visible.length + '/' + watchers.length + ')' : '') + ' ; suivis à reprendre : ' + resumable + '. Les changements en attente peuvent réveiller les sessions concernées.',
+                'aria-label': resumeLabel,
                 onClick: (event) => runBulk('resume', event),
-              }, 'Tout reprendre') : null)
+              }, resumeLabel) : null)
             : undefined,
         },
           watchers.length === 0
@@ -6658,7 +6692,7 @@ window.__ModuleLoader__.load({
           if (watcher.enabled !== false) group.enabled += 1
           if (watcher.lastWake && (!group.lastWake || String(watcher.lastWake) > String(group.lastWake))) group.lastWake = watcher.lastWake
           group.silentWakes = Math.max(group.silentWakes, Number(watcher.silentWakes) || 0)
-          if (watcher.lastError || (watcher.poll && POLL_STALE_TEXT()[watcher.poll])) group.errors += 1
+          if (!migrationPending(watcher) && (watcher.lastError || (watcher.poll && POLL_STALE_TEXT()[watcher.poll]))) group.errors += 1
           for (const badge of repoBadges(watcher.repoAccess) || []) {
             if (!group.badges.some((b) => b.text === badge.text)) group.badges.push(badge)
           }
@@ -6769,6 +6803,7 @@ window.__ModuleLoader__.load({
                 ? 'Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet'
                 : (body.sessionTitle ? 'Session : ' + body.sessionTitle + ' · ' : '')
                   + (!sessionId ? 'Ouvrez ce panneau depuis une session pour lui associer un dépôt.'
+                    : allPaused && watchers.some(migrationPending) ? 'Tous les suivis sont suspendus. Vérifiez les migrations indiquées ci-dessous.'
                     : allPaused ? 'Tous les suivis sont suspendus. Reprenez un suivi pour réactiver les vérifications.'
                     : watchers.length && !canNotify ? 'Les suivis actifs consignent les changements sans réveiller cette session.'
                     : 'Le suivi peut réveiller cette session en cas d’activité sur le dépôt.'))),
