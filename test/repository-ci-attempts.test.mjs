@@ -31,7 +31,7 @@ function harness(provider = 'github') {
     const now = instant(++tick)
     const previous = structuredClone(journal.state)
     const result = await collectRepositoryEvents({
-      provider, repo: 'demo/app', state: journal.state, families: ['ci'], now: Date.parse(now), maxRequests,
+      provider, repo: 'demo/app', state: journal.state, comparisonRule: rule, families: ['ci'], now: Date.parse(now), maxRequests,
       request: async path => {
         const key = path.slice(base.length).split('?')[0]
         calls.push(key)

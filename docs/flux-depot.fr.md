@@ -93,7 +93,7 @@ Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour
 
 | Sélection | GitHub | GitLab | Limite importante |
 |---|---|---|---|
-| `ci` | [Exécutions Actions](https://docs.github.com/en/rest/actions/workflow-runs) et [tâches par tentative](https://docs.github.com/en/rest/actions/workflow-jobs) | [Pipelines](https://docs.gitlab.com/api/pipelines/) dont les enfants exposés par l’instance, [tâches](https://docs.gitlab.com/api/jobs/) et notifications `build` | Une tâche défaillante peut être connue avant la fin du pipeline ou figurer dans la notification GitLab. Sans tâche identifiée, le lien ouvre le pipeline. Les vérifications GitHub externes peuvent arriver par notification signée. |
+| `ci` | [Exécutions Actions](https://docs.github.com/en/rest/actions/workflow-runs) et [tâches par tentative](https://docs.github.com/en/rest/actions/workflow-jobs) | [Pipelines](https://docs.gitlab.com/api/pipelines/) dont les enfants exposés par l’instance, [tâches](https://docs.gitlab.com/api/jobs/) et notifications `build` | Une tâche défaillante peut être connue avant la fin du pipeline ou figurer dans la notification GitLab. Sans tâche identifiée, le lien ouvre le pipeline. Le sondage des contrôles externes se limite aux têtes des branches sélectionnées. |
 | `issues` | Tickets du dépôt, hors PR | Tickets du projet | L’empreinte couvre le texte, les affectations, les étiquettes, le jalon et l’état. |
 | `comments` | [Commentaires](https://docs.github.com/en/rest/issues/comments) de ticket, PR, revue et commit | [Notes](https://docs.gitlab.com/api/notes/) de ticket et MR | Une modification à compteur constant est détectable. La lecture des fils dépend des droits. Les suppressions nécessitent un événement explicite. |
 | `reviews` | PR de tous les auteurs et revues | MR de tous les auteurs et [approbations](https://docs.gitlab.com/api/merge_request_approvals/) | Les ajouts et retraits sont suivis par personne. Le statut global de la MR reste distinct. |
@@ -141,6 +141,16 @@ Un filtre de chemin déclenche une comparaison des deux commits d’un déplacem
 Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
 
 Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
+
+### Vérifications externes des commits GitHub
+
+Pour recevoir les vérifications et les statuts sans suivre les tâches Actions, choisissez la famille de CI et le type de ressource `check`. Avec la famille entière ou le modèle « Tout surveiller », les deux sources sont incluses. Le modèle « Échecs et rétablissements » concerne les pipelines. Un succès isolé d’un contrôle externe ne signifie pas que le pipeline est rétabli.
+
+Le plugin lit les [branches](https://docs.github.com/en/rest/branches/branches#list-branches) puis les [vérifications](https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference) avec `filter=all` et les [statuts](https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference) de chaque commit en tête. Les permissions de lecture concernent respectivement le contenu, les vérifications et les statuts. Les pages de 100 éléments reprennent dans le budget habituel. Une même révision présente sur plusieurs branches sélectionnées est lue une seule fois par passage. Le filtre reste applicable et le nom de branche reste vide si plusieurs branches conviennent.
+
+La couverture indique **partiel**. Une branche peut avancer entre deux passages et GitHub limite les vérifications aux 1 000 suites les plus récentes d’une référence. Pour compléter la collecte, abonnez le relais aux événements `check_run`, `check_suite` et `status`. Les suites ne sont reçues que par le relais. Les tâches de GitHub Actions sont déjà suivies par la liste des tâches et `workflow_job`. Le relais et le sondage rapprochent l’instance, le projet, le type natif, le numéro du contrôle, le commit et l’état. Le numéro seul ne distingue pas un statut d’une vérification.
+
+À la première lecture d’un commit, les anciennes erreurs restent silencieuses. Une seconde page indisponible ne bloque pas la relecture des changements en première page. Dans le dépôt source, `test/repository-checks.test.mjs` couvre notamment les quotas, les refus, les changements de branche et les exclusions. Les tests de `test/repository-webhooks.test.mjs` vérifient le rapprochement dans les deux sens.
 
 ### Approbations et pipelines
 

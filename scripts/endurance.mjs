@@ -165,7 +165,7 @@ async function cycle(run, minute, startTime, directory) {
     metrics.relecturesEtat++
   }
   const result = await collectRepositoryEvents({
-    ...forge, families: RULE.families, state: run.journal.state, now,
+    ...forge, families: RULE.families, comparisonRule: RULE, state: run.journal.state, now,
     maxRequests: 12, request: fakeTransport(forge, source, slot),
   })
   metrics.cycles++

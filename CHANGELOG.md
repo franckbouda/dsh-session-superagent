@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.13] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La CI GitHub lit les vérifications externes et les statuts des derniers commits des branches sélectionnées, y compris sans pipeline Actions. Le suivi indique les limites de cette couverture.
+- Deux contrôles de nature différente restent distincts même si leurs numéros coïncident. Le relais et le sondage rapprochent leurs observations. Une tâche Actions conserve son propre suivi.
+- Le préréglage des échecs et rétablissements de pipeline garde son budget de lecture.
+
 ## [1.0.12] - 2026-12-18
 
 Version en préparation, non publiée.

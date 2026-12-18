@@ -39,6 +39,8 @@ function fixture(provider, families = REPOSITORY_EVENT_FAMILIES) {
       return { status: calls.length === quota ? status : 200, headers, data }
     }
     const result = await collectRepositoryEvents({ provider, repo: 'demo/app', families, request, state,
+      // Le scénario mono-famille mesure le coût des exécutions Actions avec leurs tâches.
+      comparisonRule: families.length === 1 && families[0] === 'ci' ? { types: ['pipeline', 'job'] } : undefined,
       now: Date.parse(instant(600 + turn++ * 70)), maxRequests })
     assert.equal(result.requests, calls.length)
     assert.ok(calls.length <= maxRequests)

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { collectRepositoryEvents } from '../lib/repository-events.js'
+import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
 import { collectRepositoryHooks, createRepositoryHookRelay } from '../lib/repository-webhooks.js'
 import { createHookServer } from '../scripts/webhooks.mjs'
 
@@ -45,6 +46,82 @@ function send(relay, data = githubPayload(), delivery = 'abcd-1234', headers = {
     ...headers,
   }, body)
 }
+
+const sha = 'a'.repeat(40)
+const run = { id: 64, name: 'Qualité', head_sha: sha, status: 'completed', conclusion: 'failure',
+  completed_at: '2026-03-01T09:30:00Z', app: { slug: 'qualite' } }
+const commitStatus = { id: run.id, context: run.name, state: 'failure', updated_at: run.completed_at }
+
+function sendCheck(relay, kind, row) {
+  const payload = kind === 'status' ? { ...row, sha, status: 'failure' } : { [kind]: row, action: 'completed' }
+  return send(relay, { repository: githubPayload().repository, ...payload }, kind, { 'x-github-event': kind })
+}
+
+test('GitHub authentifie les vérifications Actions avant de les ignorer au profit de la tâche', async () => {
+  const { relay, client, config } = setup()
+  const actions = { ...run, app: { slug: 'github-actions' } }
+  for (const kind of ['check_run', 'check_suite']) {
+    const payload = { [kind]: actions, repository: githubPayload().repository }
+    const headers = { 'x-github-event': kind }
+    assert.equal(send(relay, payload, kind, { ...headers, 'x-hub-signature-256': 'incorrecte' }).status, 401)
+    assert.equal(send(relay, { ...payload, repository: { ...payload.repository, id: 24 } }, kind, headers).status, 403)
+    assert.equal(sendCheck(relay, kind, actions).status, 200)
+  }
+  assert.throws(() => statSync(config.file), { code: 'ENOENT' })
+  const job = { ...run, run_id: 512, workflow_name: 'Tests' }
+  assert.equal(send(relay, { repository: githubPayload().repository, workflow_job: job }, 'job',
+    { 'x-github-event': 'workflow_job' }).status, 202)
+  const { events } = await collectRepositoryHooks(client)
+  assert.deepEqual(events.map(event => [event.type, event.title]), [['job', 'Qualité']])
+})
+
+test('GitHub distingue les trois canaux de contrôle à numéro, commit, titre et résultat identiques', async () => {
+  const { relay, client } = setup()
+  for (const kind of ['check_run', 'check_suite', 'status']) {
+    assert.equal(sendCheck(relay, kind, kind === 'status' ? commitStatus : run).status, 202)
+  }
+  const { events } = await collectRepositoryHooks(client)
+  assert.deepEqual(events.map(event => event.channel), ['check_run', 'check_suite', 'status'])
+  assert.equal(new Set(events.map(event => event.correlationKey)).size, 3)
+  for (const event of events) {
+    assert.deepEqual([event.type, event.resourceId, event.sha, event.title, event.status],
+      ['check', '64', sha, 'Qualité', 'failed'])
+  }
+})
+
+test('GitHub rapproche les vérifications et les statuts du relais et du sondage dans les deux sens', async () => {
+  const { relay, client } = setup()
+  assert.equal(sendCheck(relay, 'check_run', run).status, 202)
+  assert.equal(sendCheck(relay, 'status', commitStatus).status, 202)
+  const hooks = await collectRepositoryHooks(client)
+  const rule = repositoryRule({ families: ['ci'], types: ['check'], delivery: 'inbox' })
+  const base = 'repos/' + github.repo
+  const responses = new Map([
+    [base, githubPayload().repository],
+    [base + '/actions/runs', { workflow_runs: [] }],
+    [base + '/branches', [{ name: 'main', commit: { sha } }]],
+    [base + '/commits/' + sha + '/check-runs', { check_runs: [run] }],
+    // Le SHA du statut REST provient du chemin de la requête.
+    [base + '/commits/' + sha + '/statuses', [commitStatus]],
+  ])
+  const rest = await collectRepositoryEvents({
+    ...github, families: rule.families, comparisonRule: rule, includeInitial: true, now,
+    request: async path => ({ status: 200, data: responses.get(path.split('?')[0]) }),
+  })
+  const keys = batch => batch.events.map(event => [event.channel, event.correlationKey]).sort()
+  assert.equal(rest.events.length, 2)
+  assert.deepEqual(keys(rest), keys(hooks))
+  const add = (journal, batch) => repositoryBatch(journal, { ...rest, events: batch.events }, rule,
+    new Date(now).toISOString(), new Date(now - 1000).toISOString())
+  for (const [first, second] of [[hooks, rest], [rest, hooks]]) {
+    const initial = add({}, first)
+    assert.equal(initial.pending.length, 2)
+    const result = add(JSON.parse(JSON.stringify(initial)), second)
+    assert.deepEqual(result.pending, initial.pending)
+    assert.equal(result.duplicates, 2)
+    assert.equal(result.decisions.length, 2)
+  }
+})
 
 test('Les envois forcés gardent le détail disponible des commits sans publier leur contenu', async () => {
   const { relay, client } = setup()
