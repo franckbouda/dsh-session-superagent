@@ -141,7 +141,7 @@ function start(forge, startTime, limits) {
       limites: limits, appelsSimules: 0, appelsMaxParCycle: 0, cycles: 0, quotas: 0, cyclesSousQuota: 0,
       pannesReseau: 0, erreursServeur: 0, refusAcces: 0, ecrituresInterrompues: 0, relecturesEtat: 0,
       cyclesDeSommeilSimules: 0, recus: 0, remisAuSimulateur: 0, echecsCI: 0, retoursAuVert: 0,
-      doublonsInjectes: 0, fileMax: 0, octetsJournalMax: 0, attenteVolontaireMinutes: 38,
+      doublonsInjectes: 0, absencesEcartees: 0, fileMax: 0, octetsJournalMax: 0, attenteVolontaireMinutes: 38,
     },
   }
 }
@@ -220,6 +220,17 @@ async function cycle(run, minute, startTime, directory) {
       if (row.action === 'recovered') { metrics.retoursAuVert++; assert.equal(row.incidentKey, run.incident) }
     }
   }
+  // L’heure suivante remplace la note, à compteur constant. Deux lectures
+  // complètes plus tard, l’ancienne doit être inaccessible et rester exclue.
+  const missing = result.events.filter(event => event.action === 'unavailable')
+  assert.deepEqual(missing.map(event => [event.type, event.resourceId]),
+    hour > 0 && slot === 6 ? [['comment', String(hour)]] : [])
+  for (const event of missing) {
+    const decision = staged.decisions.find(row => row.id === event.id)
+    assert.equal(decision?.matched, false)
+    assert.equal(decision?.delivery, 'ignore')
+  }
+  metrics.absencesEcartees += missing.length
   metrics.doublonsInjectes += replay.length
   metrics.recus += additions.length
   metrics.fileMax = Math.max(metrics.fileMax, staged.pending.length)

@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.15] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- La surveillance des commentaires distingue une indisponibilité, un retour et une suppression explicitement signalée. Elle compare deux listes complètes avant de signaler une absence.
+- Le serveur interrompt cette comparaison si le projet devient invérifiable. Le rechargement du plugin active ces contrôles sans ajouter de minuterie.
+- Les notes GitLab doivent correspondre à leur projet et à leur ticket ou demande de fusion. Un champ de résolution manquant ne rouvre aucun fil.
+- Le relais sépare les discussions GitHub de leurs réponses et garde le lien vers le fil résolu ou rouvert.
+
 ## [1.0.14] - 2026-12-18
 
 Version en préparation, non publiée.

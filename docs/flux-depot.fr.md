@@ -125,7 +125,7 @@ Le filtre d’action `failed` inclut les déploiements en échec, y compris si l
 
 Sur les listes triées par date de modification, le collecteur garde séparément la date la plus récente de la première page et le numéro de la prochaine page à lire. À la reprise, il relit d’abord les premiers tickets, contributions ou commentaires GitHub de ticket et de revue. Les changements observés pendant la collecte initiale sont transmis sans attendre la fin de l’historique. Une interruption ou un quota ne valide pas la page manquante. Si le budget n’autorise qu’une lecture après la vérification d’identité, la consultation des nouveautés alterne avec la progression dans l’historique.
 
-Après la première passe, une lecture supplémentaire des éléments récents est effectuée dès que le budget le permet. Pour les tickets et les flux de commentaires GitHub triés par modification, le collecteur peut s’arrêter à une date **strictement antérieure** à celle du dernier relevé terminé. Il continue à parcourir les résultats de même date. Les demandes de fusion et les tickets auxquels sont rattachées les notes GitLab restent parcourus pour vérifier les détails, qui peuvent changer indépendamment de leur parent. Sans date ou tri fiable, la lecture reste paginée. Les suppressions, un ordre instable et plusieurs changements entre deux requêtes peuvent toujours masquer une version intermédiaire.
+Après la première passe, une lecture supplémentaire des éléments récents est effectuée dès que le budget le permet. Pour les tickets GitHub triés par modification, le collecteur peut s’arrêter à une date **strictement antérieure** à celle du dernier relevé terminé. Il continue à parcourir les résultats de même date. Les demandes de fusion et les tickets auxquels sont rattachées les notes GitLab restent parcourus pour vérifier les détails, qui peuvent changer indépendamment de leur parent. Sans date ou tri fiable, la lecture reste paginée. Les suppressions, un ordre instable et plusieurs changements entre deux requêtes peuvent toujours masquer une version intermédiaire.
 
 Pour les tâches et les revues, une longue file avance en alternant les changements récents et les lectures les plus anciennes. Une liste inchangée déjà examinée attend le tour suivant. Le collecteur garde une place parmi les 500 listes pour les nouveautés et conserve jusqu’à 2 000 repères en attente. Un historique qui dépasse les limites reste signalé. Le nombre de listes en attente indique le travail restant, sans permettre de déduire le nombre de notifications manquées.
 
@@ -177,6 +177,24 @@ Un échec de pipeline signalé par le relais et une réussite relevée par sonda
 Sur GitLab, un pipeline de demande de fusion peut utiliser une référence telle que `refs/merge-requests/12/head`. Le filtre accepte également le nom de la branche source lorsque la demande, le projet et le commit concordent. La référence native reste la clé de l’incident. En l’absence de preuve, par exemple pour une branche externe ou en cas de quota insuffisant, seule la référence native est utilisée. Une branche de même nom sur un autre projet ne suffit pas.
 
 Pendant l’initialisation, les lectures de tête alternent avec la suite de l’historique. Une panne persistante de la deuxième page ne bloque donc pas toutes les nouvelles entrées. Les détails d’une contribution ou d’un pipeline modifié sont prioritaires, en alternance avec les listes les plus anciennes. Un détail non daté peut laisser une lacune de couverture au premier passage. La collecte le signale.
+
+### Commentaires, discussions et suppressions
+
+Choisissez **Tickets et commentaires** puis sélectionnez la famille des commentaires pour suivre les conversations. Dans une sélection personnalisée, le type `comment` couvre les commentaires, `discussion` les sujets GitHub et `reviewThread` les fils de revue GitHub. Les deux derniers types nécessitent le [relais](#configurer-le-relais-facultatif). La première lecture sert de référence. Affinez le suivi avec le filtre des actions.
+
+| Action | Interprétation |
+|---|---|
+| `created`, `edited` | Ajout ou modification, même si le nombre de réponses reste constant. |
+| `resolved`, `reopened` | Résolution ou réouverture d’un fil lorsque la forge fournit cette information. La disparition du champ de résolution ne rouvre pas le fil. |
+| `unavailable` | Le commentaire a disparu de deux listes complètes successives. Les droits de lecture peuvent avoir changé. |
+| `available` | Le même commentaire est de nouveau accessible. En cas de changement, le suivi indique directement la modification ou la résolution observée. |
+| `deleted` | La forge a confirmé la suppression par une notification explicite. Choisissez cette action seule pour écarter les simples indisponibilités. |
+
+Le plugin parcourt les listes paginées des commentaires de ticket, de revue et de commit sur GitHub. Sur GitLab, il vérifie les [notes](https://docs.gitlab.com/api/notes/) par ticket et par demande de fusion. Une note interne, confidentielle ou automatique est ignorée. L’identifiant du projet, le type de ressource et les identifiants locaux et globaux du parent doivent concorder lorsqu’ils sont fournis. Le journal des commits GitLab ne permet pas de confirmer une disparition.
+
+Un échec de lecture annule la première absence constatée sur la liste concernée. Si le serveur ne peut plus vérifier le projet, il annule les confirmations en cours et conserve les positions de lecture. Une passe de plusieurs pages peut demander plusieurs sondages. Chaque flux conserve au plus 2 000 repères. En cas de dépassement, les modifications restent suivies dans cette fenêtre et le plugin suspend la déduction des absences. Il traite jusqu’à 300 indisponibilités par liste complète, puis reprend les suivantes. Une création suivie d’une suppression entre deux relevés peut échapper au sondage.
+
+Une indisponibilité ne permet pas d’identifier la personne à l’origine du changement. Les exclusions d’auteurs ou de robots empêchent alors une notification. Une suppression confirmée peut apporter la précision manquante. À règle inchangée, un commentaire déjà signalé comme inaccessible ne produit pas une deuxième notification pour la même disparition.
 
 ### Commentaires modifiés plusieurs fois
 

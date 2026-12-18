@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { tempDir } from './fixtures/tmpdir.mjs'
+import { collectRepositoryEvents } from '../lib/repository-events.js'
+import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
+import { createRepositoryHookRelay } from '../lib/repository-webhooks.js'
+
+const now = '2026-03-01T10:00:00.000Z'
+const github = { provider: 'github', host: 'github.com', repo: 'demo/app', projectId: '23' }
+const gitlab = { ...github, provider: 'gitlab', host: 'gitlab.example.org' }
+const repository = { id: 23, full_name: github.repo, html_url: 'https://github.com/demo/app' }
+const project = { id: 23, path_with_namespace: gitlab.repo, web_url: 'https://gitlab.example.org/demo/app' }
+const conversation = repositoryRule({ families: ['comments'], delivery: 'inbox' })
+const batch = (events, previous = {}) => repositoryBatch(previous, { events, coverage: {} }, conversation, now)
+
+function relay(target) {
+  const gh = target === github
+  const token = randomUUID()
+  const key = randomBytes(32)
+  const secret = (gh ? '' : 'whsec_') + key.toString('base64')
+  const file = join(tempDir('superagent-conversations-'), 'events.json')
+  const server = createRepositoryHookRelay({ ...target, token, secret, file, now: () => Date.parse(now) })
+  return {
+    file,
+    send(kind, fields, id = randomUUID(), headers = {}) {
+      const body = Buffer.from(JSON.stringify(gh ? { repository, ...fields } : { project, object_kind: kind, ...fields }))
+      const at = String(Date.parse(now) / 1000)
+      const signed = gh ? {
+        'x-github-event': kind, 'x-github-delivery': id,
+        'x-hub-signature-256': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex'),
+      } : {
+        'webhook-id': id, 'webhook-timestamp': at,
+        'webhook-signature': 'v1,' + createHmac('sha256', key).update(id + '.' + at + '.').update(body).digest('base64'),
+      }
+      return server.post({ ...signed, ...headers }, body).status
+    },
+    read() {
+      const result = server.get(new URLSearchParams({ ...target, after: 0 }), 'Bearer ' + token)
+      assert.equal(result.status, 200)
+      return result.data.events
+    },
+  }
+}
+
+const discussion = { id: 47, number: 12, title: 'Quel calendrier ?', body: 'contenu masqué', updated_at: now, state: 'open' }
+const comment = { id: 47, discussion_id: 47, body: discussion.body, updated_at: now }
+const link = repository.html_url + '/discussions/12'
+
+test('GitHub garde le sujet et sa réponse avec les mêmes identifiants, dates et contenus', () => {
+  const h = relay(github)
+  assert.equal(h.send('discussion', { action: 'created', discussion }), 202)
+  assert.equal(h.send('discussion_comment', { action: 'created', discussion, comment }), 202)
+  const events = h.read()
+  assert.deepEqual(events.map(e => [e.family, e.type, e.resourceId, e.number, e.url]), [
+    ['comments', 'discussion', '47', 12, link], ['comments', 'comment', '47', 12, link + '#discussioncomment-47'],
+  ])
+  assert.equal(events[0].title, discussion.title)
+  assert.equal(events[1].channel, 'discussionNote')
+  assert.match(events[1].title, /discussion/i)
+  assert.notEqual(events[0].correlationKey, events[1].correlationKey)
+  assert.deepEqual(batch(events).pending.map(row => row.type), ['discussion', 'comment'])
+  assert.doesNotMatch(readFileSync(h.file, 'utf8'), /contenu masqué/)
+})
+
+test('GitHub garde les suppressions explicites du sujet et de la réponse sans répéter une suppression sans corps', () => {
+  const h = relay(github)
+  assert.equal(h.send('discussion_comment', { action: 'created', discussion, comment }), 202)
+  assert.equal(h.send('discussion_comment', { action: 'deleted', discussion, comment }), 202)
+  assert.equal(h.send('discussion_comment', { action: 'deleted', discussion, comment: { ...comment, body: undefined } }), 202)
+  assert.equal(h.send('discussion', { action: 'deleted', discussion: { ...discussion, body: null } }), 202)
+  const journal = batch(h.read())
+  assert.deepEqual(journal.pending.map(e => [e.type, e.action]), [
+    ['comment', 'created'], ['comment', 'deleted'], ['discussion', 'deleted'],
+  ])
+  assert.equal(journal.duplicates, 1)
+})
+
+test('GitHub accepte un fil de revue identifié par node_id et sa nouvelle résolution après réouverture', () => {
+  const h = relay(github)
+  const thread = { node_id: 'PRRT_kwDO-8', comments: [{ id: 431, body: 'texte privé @test' }] }
+  const push = (action, id) => h.send('pull_request_review_thread', { action, thread, pull_request: { number: 8 }, updated_at: now }, id)
+  assert.equal(push('resolved', 'r1'), 202)
+  assert.equal(push('resolved', 'r1'), 200)
+  assert.equal(push('unresolved', 'r2'), 202)
+  assert.equal(push('resolved', 'r3'), 202)
+  const events = h.read()
+  assert.deepEqual(events.map(e => e.resolved), [true, false, true])
+  for (const event of events) {
+    assert.equal(event.resourceId, thread.node_id)
+    assert.equal(event.number, 8)
+    assert.equal(event.url, repository.html_url + '/pull/8#discussion_r431')
+  }
+  assert.deepEqual(batch(events).pending.map(e => e.action), ['resolved', 'reopened', 'resolved'])
+  assert.doesNotMatch(readFileSync(h.file, 'utf8'), /texte privé|@test/)
+})
+
+test('GitHub refuse un rattachement ambigu et ne reprend pas un lien étranger au dépôt', () => {
+  const h = relay(github)
+  for (const fields of [
+    { discussion, comment: { ...comment, discussion_id: 100 } },
+    { discussion: { ...discussion, number: '../14' }, comment },
+    { discussion },
+  ]) assert.equal(h.send('discussion_comment', { action: 'created', ...fields }), 422)
+  assert.equal(h.send('pull_request_review_thread', { thread: {}, action: 'resolved', pull_request: { number: 7 } }), 422)
+  assert.equal(existsSync(h.file), false)
+  const url = 'https://github.com/tiers/autre/discussions/12'
+  assert.equal(h.send('discussion_comment', { action: 'edited', discussion: { ...discussion, html_url: url },
+    comment: { ...comment, html_url: url + '#discussioncomment-47' } }), 202)
+  assert.equal(h.read()[0].url, link + '#discussioncomment-47')
+})
+
+const note = { id: 56, noteable_type: 'Issue', project_id: 23, noteable_id: 500, system: false, internal: false,
+  note: 'réponse modifiée', action: 'update', updated_at: now, url: project.web_url + '/-/issues/17#note_56' }
+const issue = { id: 500, iid: 17, state: 'opened', web_url: project.web_url + '/-/issues/17' }
+
+test('GitLab repère les éditions signées de notes de ticket, de MR, de commit et d’extrait', () => {
+  const h = relay(gitlab)
+  const sha = 'a'.repeat(40)
+  const cases = [
+    ['Issue', { issue }, 'issueNote', 'issues/17'], ['MergeRequest', { merge_request: { id: 500, iid: 18 } }, 'pullNote', 'merge_requests/18'],
+    ['Commit', { commit: { id: sha } }, 'commitNote', 'commit/' + sha], ['Snippet', { snippet: { id: 500 } }, 'snippetNote', 'snippets/500'],
+  ]
+  for (const [type, subject, , path] of cases) {
+    const row = { ...note, noteable_type: type, url: project.web_url + '/-/' + path + '#note_56' }
+    if (type === 'Commit') Object.assign(row, { noteable_id: null, commit_id: sha })
+    assert.equal(h.send('note', { ...subject, object_attributes: row, event_type: 'note' }), 202)
+  }
+  const events = h.read()
+  assert.deepEqual(events.map(e => [e.channel, e.action, e.url]), cases.map(([, , channel, path]) =>
+    [channel, 'edited', project.web_url + '/-/' + path + '#note_56']))
+  assert.deepEqual(events.slice(0, 2).map(e => e.number), [17, 18])
+  assert.equal(events[2].sha, sha)
+  assert.equal(batch(events).pending.length, 4)
+})
+
+test('GitLab ignore les notes confidentielles avant toute écriture, après avoir contrôlé la signature et la cible', () => {
+  const h = relay(gitlab)
+  const payload = { event_type: 'confidential_note', object_attributes: { ...note, note: 'secret @interne' }, issue }
+  assert.equal(h.send('note', payload, 'a', { 'webhook-signature': 'invalide' }), 401)
+  assert.equal(h.send('note', { ...payload, project: { ...project, id: 88 } }), 403)
+  assert.equal(h.send('note', payload), 200)
+  assert.equal(h.send('note', { issue, object_attributes: { ...note, internal: true } }), 200)
+  assert.equal(h.send('note', { issue: { ...issue, confidential: true }, object_attributes: note }), 200)
+  assert.equal(h.send('note', { issue, object_attributes: { ...note, project_id: 88 } }), 422)
+  assert.equal(h.send('note', { issue, object_attributes: { ...note, noteable_id: 600 } }), 422)
+  assert.equal(existsSync(h.file), false)
+  assert.deepEqual(h.read(), [])
+})
+
+test('GitLab rapproche la même édition de ticket par Note Hook et sondage dans les deux sens', async () => {
+  const h = relay(gitlab)
+  const poll = (state, body, updated_at) => collectRepositoryEvents({
+    ...gitlab, state, families: ['comments'], now: Date.parse(now),
+    request: async path => {
+      const route = path.split('?')[0]
+      const base = 'projects/demo%2Fapp'
+      const data = route === base ? project : route === base + '/issues' ? [{ ...issue, updated_at }]
+        : route === base + '/issues/17/notes' ? [{ id: note.id, updated_at, body, system: false }] : []
+      return { status: 200, data }
+    },
+  })
+  const before = await poll({}, 'première réponse', '2026-03-01T09:00:00.000Z')
+  assert.deepEqual(before.events, [])
+  const rest = await poll(before.state, note.note, note.updated_at)
+  assert.equal(h.send('note', { issue, object_attributes: note }), 202)
+  const [hook] = h.read()
+  assert.equal(rest.events.length, 1)
+  assert.equal(rest.events[0].correlationKey, hook.correlationKey)
+  for (const [first, second] of [[hook, rest.events[0]], [rest.events[0], hook]]) {
+    const initial = batch([first])
+    const journal = batch([second], JSON.parse(JSON.stringify(initial)))
+    assert.equal(journal.duplicates, 1)
+    assert.deepEqual(journal.pending.map(e => [e.action, e.url]), [['edited', note.url]])
+  }
+})

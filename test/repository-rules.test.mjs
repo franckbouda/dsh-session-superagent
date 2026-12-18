@@ -487,3 +487,22 @@ test('Un plafond de session inclut les autres dépôts et les horodatages de la 
   assert.equal(state()[c].repositoryJournal.pending.length, 1)
   assert.equal(messages.length, 1)
 })
+
+test('Un échec de vérification du projet interrompt la confirmation des absences de commentaires', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('cible-commentaire-')
+  const created = await invoke('watch_start', { repo: 'github:demo/app', repositoryRule: { families: ['comments'] } })
+  const live = () => readState().watchers[created.id]
+  const read = async (status, notes = []) => {
+    await pollRepository(ctx, live(), 60000, brand, {
+      request: async path => path === 'repos/demo/app'
+        ? { status, data: { id: 23, full_name: 'demo/app' } }
+        : { status: 200, data: path.includes('/issues/comments?') ? notes : [] },
+    })
+    return live().repositoryJournal.decisions.map(row => row.action)
+  }
+  assert.deepEqual(await read(200, [{ id: 22, body: 'Note' }]), [])
+  assert.deepEqual(await read(200), [])
+  assert.deepEqual(await read(403), [])
+  assert.deepEqual(await read(200), [])
+  assert.deepEqual(await read(200), ['unavailable'])
+})

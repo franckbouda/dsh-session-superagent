@@ -21,7 +21,9 @@ test('Endurance accélérée des deux forges pendant 24 heures simulées avec re
     assert.equal(metrics.remisAuSimulateur, 240)
     assert.equal(metrics.enAttente, 0)
     assert.equal(metrics.fileMax, 8)
-    assert.equal(metrics.doublonsInjectes, 336)
+    assert.equal(metrics.absencesEcartees, 23)
+    assert.equal(metrics.doublonsInjectes - metrics.absencesEcartees, 336)
+    assert.equal(metrics.doublonsInjectes, 359)
     assert.ok(metrics.appelsMaxParCycle <= 12)
     assert.ok(metrics.appelsSimules >= metrics.cycles)
     for (const key of ['echecsCI', 'retoursAuVert', 'quotas', 'cyclesSousQuota', 'pannesReseau',
