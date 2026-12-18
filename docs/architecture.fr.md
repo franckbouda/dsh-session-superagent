@@ -182,6 +182,14 @@ Le sondage de dépôt dans `lib/index.js` conserve sa date de départ pour le co
 
 Les intervalles et les routes ne changent pas. Le rechargement du serveur DSH active ces contrôles pour les veilles existantes. Les anciennes dates déjà enregistrées sont conservées.
 
+## Vérification de présence entre deux relevés
+
+Depuis la 1.0.31, `lib/index.js` utilise le minuteur de cinq secondes du serveur pour les suivis de dépôt dont le dernier relevé a validé un relais compatible. Le premier relevé et les relevés périodiques gardent leur calendrier. Le serveur doit être rechargé pour activer le changement. Aucune route supplémentaire n’est montée dans DSH. Le redémarrage du relais autonome avec la nouvelle version active la vérification facultative.
+
+Dans `lib/repository-probes.js`, les suivis éligibles d’une même cible, avec la même connexion et la même position, partagent une sonde. À chaque passage, le serveur traite au plus douze groupes. Il limite les collectes anticipées à huit simultanées par hôte. Les suivis différés ont la priorité au passage suivant. Les sondes s’espacent normalement de quinze secondes. Le minuteur évite les quatre secondes voisines d’un relevé et tient compte du délai de reprise. Une pause, un retrait ou un rechargement invalide la sonde. Le départ du dernier lecteur annule la requête.
+
+Une réponse positive n’acquitte rien. Le serveur vérifie de nouveau le plan, la connexion, la règle, le compte, les droits, la position et les paramètres de livraison, puis emprunte le même chemin que le minuteur ordinaire. Chaque lecture ainsi anticipée peut solliciter les API des forges, avec le même budget par collecte. Une échéance ordinaire qui survient durant cette lecture est rattrapée à sa fin, sauf si un délai de reprise s’applique. Un lot bloqué par les droits ou une page suivante sans progression du curseur désarme l’accélération. La réservation de session et la remise au panneau contrôlent les paramètres de livraison sous verrou.
+
 ## Reprise après une lacune de collecte
 
 Le sondage du dépôt dans `lib/index.js` réutilise la connexion vérifiée et la minuterie existante. Une réponse 410 avec des bornes cohérentes autorise une seule relecture dans ce cycle. Les restrictions de visibilité restent applicables à cette page. La position et le relevé des périodes à vérifier suivent la transaction du lot. Les dates observées par source et la génération du relais restent internes. Les décisions et les reçus conservent leurs protections contre les doublons.

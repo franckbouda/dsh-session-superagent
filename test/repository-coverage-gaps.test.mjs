@@ -35,12 +35,12 @@ function fixture(initial = {}) {
   writeState({ watchers: { [id]: watcher } })
   const live = () => readState().watchers[id]
   const positions = []
-  async function poll(respond, { issues = 200, project = 23, connectionCurrent } = {}) {
+  async function poll(respond, { issues = 200, project = 23, connectionCurrent, onRelayReady } = {}) {
     await pollRepository(ctx, live(), 60000, brand, {
       accountRequest: async () => ({ status: 200, data: { id: 8, login: 'test' } }),
       request: async path => path === 'repos/demo/app'
         ? { status: 200, data: { id: project, full_name: target.repo } } : { status: issues, data: [] },
-      relay: { endpoint: 'https://relais.example.test', token: 'test-local' }, connectionCurrent,
+      relay: { endpoint: 'https://relais.example.test', token: 'test-local' }, connectionCurrent, onRelayReady,
       fetchImpl: async url => {
         const pos = Number(new URL(url).searchParams.get('after'))
         positions.push(pos)
@@ -276,4 +276,35 @@ test('Une lacune après une lecture lente couvre aussi la durée du sondage pré
     ['history', instant(1), instant(90)], ['retention', instant(1), instant(90)],
   ])
   assert.equal(next.lastCompleteAt, instant(40))
+})
+
+test('Sondes · une page validée du relais compatible arme la surveillance rapide si son curseur progresse ou si la lecture est terminée', async () => {
+  for (const mode of ['complet', 'ancien', 'suite', 'refus', 'autre', 'lacune']) {
+    const h = fixture()
+    const keys = []
+    const journal = await h.poll(() => {
+      const result = mode === 'lacune' ? gone() : page(2, [ticket(2)], { hasMore: mode === 'suite' })
+      if (mode !== 'ancien') result.headers.set('X-Superagent-Probe', '1')
+      return result
+    }, { issues: mode === 'refus' ? 403 : 200, project: mode === 'autre' ? 777 : 23,
+      onRelayReady: key => keys.push(key) })
+    assert.equal(keys.length, ['complet', 'suite'].includes(mode) ? 1 : 0, mode)
+    if (keys.length) {
+      assert.match(keys[0], /^[a-f0-9]{64}$/)
+      assert.equal(journal.hookAfter, 2)
+      assert.ok(!JSON.stringify(h.live()).includes(keys[0]))
+    }
+    assert.ok(!JSON.stringify(h.live()).includes('test-local'))
+  }
+})
+
+test('Sondes · une page qui annonce une suite sans avancer ne provoque pas de nouvelle lecture anticipée', async () => {
+  const h = fixture()
+  const keys = []
+  await h.poll(() => {
+    const batch = page(1, [], { hasMore: true })
+    batch.headers.set('X-Superagent-Probe', '1')
+    return batch
+  }, { onRelayReady: key => keys.push(key) })
+  assert.equal(keys.length, 0)
 })

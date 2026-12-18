@@ -13,14 +13,21 @@ export function createHookServer(options) {
     return ++limits.get(route).count <= 300
   }
   return createServer({ headersTimeout: 10_000, requestTimeout: 20_000 }, (req, res) => {
-    const send = ({ status, data = {} }) => {
+    const send = ({ status, data = {}, signal }) => {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+        ...(status === 200 && req.method === 'GET' ? { 'X-Superagent-Probe': '1' } : {}),
+        ...(signal ? { 'X-Superagent-Events': signal } : {}),
         ...(status === 429 ? { 'Retry-After': '60' } : {}) })
-      res.end(JSON.stringify(data))
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify(data))
     }
     let url
     try { url = new URL(req.url, 'http://127.0.0.1') }
     catch { return send({ status: 400 }) }
+    if (url.pathname === '/events' && req.method === 'HEAD') {
+      return send(allowed('probe')
+        ? relay.head(url.searchParams, req.headers.authorization, req.headers['x-superagent-generation'])
+        : { status: 429 })
+    }
     if (url.pathname === '/events' && req.method === 'GET') {
       return send(allowed('read') ? relay.get(url.searchParams, req.headers.authorization) : { status: 429 })
     }

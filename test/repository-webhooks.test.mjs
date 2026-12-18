@@ -853,3 +853,134 @@ test('Relais GitLab · les anciens tickets sans preuve de visibilité ne travers
   assert.deepEqual(journal.pending.map(row => row.title), ['Ticket visible'])
   assert.doesNotMatch(JSON.stringify(journal), /MASQUÉ/)
 })
+
+async function localRelay(t, options) {
+  const { config, relay } = setup(github, options)
+  const server = createHookServer(config)
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const endpoint = 'http://127.0.0.1:' + server.address().port
+  const head = async (after, params = {}, headers = {}) => {
+    const query = new URLSearchParams({ ...github, after, ...params })
+    const res = await fetch(endpoint + '/events?' + query, {
+      method: 'HEAD', headers: { authorization: 'Bearer ' + token, ...headers },
+    })
+    assert.equal(await res.text(), '')
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.equal(res.headers.get('content-length'), null)
+    assert.equal(res.headers.has('x-superagent-generation'), false)
+    return [res.status, res.headers.get('x-superagent-events')]
+  }
+  return { config, relay, head, client: { ...github, endpoint, token } }
+}
+
+test('Présence du relais · authentification et cible avant consultation du journal', async t => {
+  const { config, head } = await localRelay(t)
+  writeFileSync(config.file, 'invalide')
+  assert.deepEqual(await head(0, {}, { authorization: '' }), [401, null])
+  for (const params of [{ host: 'autre.test' }, { repo: 'autre/app' }, { projectId: 99 }, { provider: 'gitlab' }]) {
+    assert.deepEqual(await head(0, params), [403, null])
+  }
+  for (const bad of ['-1', '1e2', '1.1', '9007199254740993']) assert.deepEqual(await head(bad), [400, null])
+  assert.deepEqual(await head(0, { since: 'incorrect' }), [400, null])
+  assert.deepEqual(await head(0), [503, null])
+})
+
+test('Présence du relais · un HEAD sans corps ne consomme ni ne confirme aucun événement', async t => {
+  const { relay, head, client, config } = await localRelay(t)
+  const empty = await collectRepositoryHooks(client)
+  assert.equal(empty.probe, true)
+  assert.deepEqual(await head(0), [200, 'idle'])
+  assert.equal(existsSync(config.file), false)
+  assert.equal(send(relay).status, 202)
+  const snapshot = readFileSync(config.file)
+  for (let i = 0; i < 2; i++) assert.deepEqual(await head(0), [200, 'pending'])
+  const batch = await collectRepositoryHooks(client)
+  assert.equal(batch.events.length, 1)
+  assert.equal(batch.after, 1)
+  assert.deepEqual(await head(1, {}, { 'x-superagent-generation': batch.generation }), [200, 'idle'])
+  assert.deepEqual(await head(2), [409, null])
+  assert.deepEqual(await head(1, {}, { 'x-superagent-generation': 'incorrect' }), [400, null])
+  assert.deepEqual(await head(1, {}, { 'x-superagent-generation': 'a'.repeat(32) }), [409, null])
+  assert.deepEqual(readFileSync(config.file), snapshot)
+  assert.equal(send(relay, githubPayload(2), 'autre').status, 202)
+  assert.deepEqual(await head(1), [200, 'pending'])
+  writeFileSync(config.file, '{')
+  assert.deepEqual(await head(1), [503, null])
+})
+
+test('Présence du relais · la rétention ne livre ni les bornes ni les données par HEAD', async t => {
+  const { relay, head, client } = await localRelay(t, { maxEvents: 1 })
+  assert.equal(send(relay).status, 202)
+  assert.equal(send(relay, githubPayload(3), 'suivante').status, 202)
+  assert.deepEqual(await head(0), [410, null])
+  assert.deepEqual(await head(1), [200, 'pending'])
+  assert.equal((await collectRepositoryHooks(client)).resumeAfter, 1)
+  assert.deepEqual(await head(0), [410, null])
+})
+
+test('Présence du relais · le quota des sondes laisse passer les lectures ordinaires', async t => {
+  const { head, client } = await localRelay(t)
+  const stamp = Date.now()
+  t.mock.method(Date, 'now', () => stamp)
+  for (let i = 0; i < 300; i++) assert.deepEqual(await head(0), [200, 'idle'])
+  assert.deepEqual(await head(0), [429, null])
+  assert.equal((await collectRepositoryHooks(client)).ok, true)
+})
+
+test('Présence du relais · aucune redirection, seul le signal explicite accélère une collecte', async () => {
+  const { probeRepositoryHooks } = await import('../lib/repository-webhooks.js')
+  const seen = []
+  const probe = (status, header, extra = {}) => probeRepositoryHooks({
+    ...github, token, endpoint: 'https://relais.exemple.test/api/', after: 12, generation: 'c'.repeat(32),
+    fetchImpl: async (url, opts) => {
+      seen.push({ url, opts })
+      return new Response(null, { status, headers: { 'x-superagent-events': header, 'retry-after': '71' } })
+    }, ...extra,
+  })
+  assert.equal((await probe(200, 'pending')).pending, true)
+  assert.equal((await probe(200, 'idle')).pending, false)
+  for (const code of [301, 401, 403, 404, 405, 409, 410, 429, 500]) assert.equal((await probe(code, 'pending')).pending, false)
+  assert.equal((await probe(429, 'pending')).waitMs, 71000)
+  assert.equal((await probe(200, 'pending, idle')).pending, false)
+  const { url, opts } = seen[0]
+  assert.equal(opts.redirect, 'error')
+  assert.equal(opts.method, 'HEAD')
+  assert.equal(opts.headers.authorization, 'Bearer ' + token)
+  assert.equal(opts.headers['x-superagent-generation'], 'c'.repeat(32))
+  assert.equal(new URL(url).pathname, '/api/events')
+  assert.equal(new URL(url).searchParams.get('after'), '12')
+  assert.equal(url.includes(token), false)
+  const count = seen.length
+  for (const bad of [{ endpoint: 'http://exemple.test' }, { endpoint: 'https://a@b.test' }, { token: '' },
+    { after: -1 }, { generation: 'non valide' }, { projectId: '' }]) {
+    assert.equal((await probe(200, 'pending', bad)).pending, false)
+  }
+  assert.equal(seen.length, count)
+})
+
+test('Présence du relais · paramètres répétés ou incompatibles refusés avant la lecture', () => {
+  const { relay } = setup()
+  for (const [key, value] of Object.entries({ ...github, after: 0, since: new Date(now).toISOString() })) {
+    const params = new URLSearchParams({ ...github, after: 0, since: new Date(now).toISOString() })
+    params.append(key, value)
+    assert.equal(relay.get(params, 'Bearer ' + token).status, 400, key)
+    params.delete('since')
+    if (key !== 'since') assert.equal(relay.head(params, 'Bearer ' + token).status, 400, key)
+  }
+})
+
+test('Présence du relais · délai fini et diagnostics locaux conservés avant toute requête', async () => {
+  const { probeRepositoryHooks } = await import('../lib/repository-webhooks.js')
+  const { client } = setup()
+  for (const value of ['9'.repeat(320), '4000000', 'invalide']) {
+    const result = await probeRepositoryHooks({ ...client, after: 0, fetchImpl: async () =>
+      new Response(null, { status: 429, headers: { 'Retry-After': value } }) })
+    assert.ok(result.waitMs >= 60000 && result.waitMs <= 86400000)
+  }
+  assert.equal((await collectRepositoryHooks({ ...client, after: -1 })).error, 'Configuration du relais invalide.')
+  assert.equal((await collectRepositoryHooks({ ...client, since: 'incorrect' })).error, 'Date de début du relais invalide.')
+})

@@ -1,6 +1,6 @@
 {
   "name": "dabou-dsh-superagent",
-  "version": "1.0.30",
+  "version": "1.0.31",
   "workspaces": [
     "packages/*"
   ],
@@ -58,6 +58,7 @@
     "lib/repository-comments.js",
     "lib/status-pages.js",
     "lib/repository-webhooks.js",
+    "lib/repository-probes.js",
     "lib/rooms/watermark-state.js",
     "lib/rooms/watermark-decision.js",
     "lib/rooms/data-provider.js",

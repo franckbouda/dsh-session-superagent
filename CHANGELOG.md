@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.31] - 2026-12-18
+
+Version en préparation, non publiée.
+
+- Avec un relais compatible, le plugin peut récupérer un événement entre deux relevés ordinaires. En l’absence de nouveauté, la vérification ne sollicite aucune forge.
+- Les sondes identiques sont regroupées. Le plugin limite les collectes anticipées et respecte les pauses, les quotas, les droits et les changements de connexion.
+- Les horaires et les limites modifiés par une autre instance sont revérifiés avant la remise au panneau ou à la session.
+
 ## [1.0.30] - 2026-12-18
 
 Version en préparation, non publiée.

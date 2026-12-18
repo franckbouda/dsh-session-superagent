@@ -469,3 +469,23 @@ test('Le reçu normal et la reprise utilisent le même instant malgré une remis
   assert.deepEqual(f.live().wakeTimes, [Date.parse(reservation.at)])
   assert.equal(f.journal().pending.length, 0)
 })
+
+for (const delivery of ['inbox', 'notify']) {
+  test('Sondes · respecter les horaires modifiés par une autre instance avant livraison · ' + delivery, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-15T10:00:00Z') })
+    const f = await fixture({ settings: { delivery, timeZone: 'UTC' }, activeHours: '09:00-18:00', status: 'idle' })
+    await f.poll(2, () => {
+      const row = f.live()
+      __test.writeState({ watchers: { [row.id]: { ...row, activeHours: '11:00-18:00' } } })
+    })
+    assert.equal(f.live().activeHours, '11:00-18:00')
+    assert.equal(f.journal().pending.length, 1)
+    assert.equal(f.journal().inbox?.length || 0, 0)
+    assert.ok(!f.calls.includes('réveil'))
+    t.mock.timers.tick(3600000)
+    await f.poll(2)
+    assert.equal(f.journal().pending.length, 0)
+    assert.equal(f.journal().inbox?.length || 0, delivery === 'inbox' ? 1 : 0)
+    assert.equal(f.calls.filter(v => v === 'réveil').length, delivery === 'notify' ? 1 : 0)
+  })
+}
