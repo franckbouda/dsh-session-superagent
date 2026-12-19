@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.68] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- La veille indique une période à vérifier si plusieurs approbations ou retraits de la même personne peuvent expliquer une livraison GitLab. Une copie possible ne déclenche pas d’alerte supplémentaire.
+- Une livraison unique qui correspond à une modification constatée au même passage ne crée pas cet avertissement. L’avertissement historique reste visible quand la dernière lecture réussit.
+- Rechargez le serveur de SuperAgent. Les réglages, la fréquence de lecture et le relais restent inchangés.
+
 ## [1.0.67] - 2026-12-19
 
 Version en préparation, non publiée.

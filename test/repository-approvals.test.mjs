@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { tempDir } from './fixtures/tmpdir.mjs'
 import { collectRepositoryEvents } from '../lib/repository-events.js'
-import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
+import { repositoryBatch, repositoryRule, repositoryStatus } from '../lib/repository-rules.js'
 import { createRepositoryHookRelay } from '../lib/repository-webhooks.js'
 
 const now = '2026-03-01T10:00:00.000Z'
@@ -358,4 +358,96 @@ test('GitLab · un retrait confirmé sur une autre MR ou une autre instance ne c
   }
   const end = voteBatch(second, voteBatch(first, waiting))
   assert.deepEqual(end.pending.map(row => row.action), ['unapproval', 'approval', 'withdrawn'])
+})
+
+const gapsOf = journal => repositoryStatus({ repositoryJournal: journal }).coverageGaps || []
+
+test('GitLab · des copies possibles de plusieurs votes nous laissent une période à vérifier', async () => {
+  for (const order of [[7, 8, 9], [7, 9, 8]]) {
+    const h = simulation()
+    await h.poll([])
+    const send = i => assert.equal(h.send(i % 2 ? 'approval' : 'unapproval', 'alice',
+      { updated_at: new Date(Date.parse(now) + 10 * i).toISOString() }), 202)
+    const at = step => new Date(Date.parse(now) + step * 1000).toISOString()
+    const rule = repositoryRule({ families: ['reviews'], delivery: 'inbox' })
+    let step = 0, journal = {}
+    async function read(names, hooks = []) {
+      const result = await h.collect(names)
+      result.events.unshift(...hooks)
+      journal = resume(repositoryBatch(journal, result, rule, at(++step), now))
+    }
+    for (const n of [1, 3, 2]) send(n)
+    await read(['alice'], h.read())
+    await read(['alice'])
+    await read(['alice'])
+    await read([])
+    await read(['alice'])
+    await read([])
+    assert.equal(journal.pending.length, 6)
+    assert.deepEqual(gapsOf(journal), [])
+    for (const n of order) send(n)
+    await read(['alice'], h.read().slice(3))
+    const [gap] = gapsOf(journal)
+    assert.equal(gap?.code, 'approvalOrder')
+    assert.equal(gap.source, 'approvals')
+    assert.equal(gap.from, at(3))
+    assert.equal(gap.to, at(7))
+    assert.match(gap.reason, /approbations.*retraits.*GitLab/)
+    assert.doesNotMatch(JSON.stringify(gap), /alice|demo|example|ghp_/)
+    assert.equal(journal.pending.length, 7)
+    assert.equal(journal.pending.at(-1).action, 'approved')
+    assert.equal(journal.coverage.reviews.status, 'active')
+    await read(['alice'], h.read())
+    await read(['alice'])
+    assert.deepEqual(gapsOf(journal), [gap])
+    assert.equal(journal.pending.length, 7)
+    await read([])
+    assert.equal(journal.pending.length, 8)
+  }
+})
+
+test('GitLab · un vote isolé, son retrait et leur rejeu ne créent pas de période ambiguë', async () => {
+  const h = simulation()
+  await h.poll([])
+  const api = [...await h.poll(['alice', 'bob']), ...await h.poll([])]
+  for (const name of ['alice', 'bob']) {
+    h.send('approval', name)
+    h.send('unapproval', name)
+  }
+  for (const events of [[...api, ...h.read()], [...h.read(), ...api], ...[api, h.read()].map(rows => [...rows, ...rows])]) {
+    const journal = events.reduce((j, e) => batch([e], j), {})
+    assert.deepEqual(gapsOf(journal), [])
+    assert.equal(journal.pending.length, 4)
+  }
+})
+
+test('GitLab · une seule livraison confirmée au même passage ne crée pas de doute sur le nombre de votes', async () => {
+  const h = simulation()
+  await h.poll([])
+  const api = [...await h.poll(['alice']), ...await h.poll([]), ...await h.poll(['alice']), ...await h.poll([])]
+  const start = batch(api)
+  const [fresh] = await h.poll(['alice'])
+  h.send('approval', 'alice')
+  const [hook] = h.read()
+  for (const events of [[hook, fresh], [fresh, hook], [hook, hook, fresh]]) {
+    const next = batch(events, start)
+    assert.equal(next.pending.length, 5)
+    assert.deepEqual(gapsOf(next), [])
+  }
+  const other = { ...fresh, id: 'autre', actor: 'bob', correlationKey: 'bob' }
+  assert.equal(gapsOf(batch([hook, other], start))[0]?.code, 'approvalOrder')
+})
+
+test('GitLab · après mise à jour, les anciens relevés sans date ne donnent pas une borne fictive', async () => {
+  const h = simulation()
+  await h.poll([])
+  const api = [...await h.poll(['alice']), ...await h.poll([]), ...await h.poll(['alice'])]
+  const start = batch(api)
+  for (const row of start.transitions) delete row.voteReadAt
+  h.send('unapproval', 'alice')
+  h.send('approval', 'alice')
+  const old = batch(h.read(), start)
+  assert.equal(gapsOf(old)[0]?.code, 'approvalOrder')
+  assert.equal(gapsOf(old)[0]?.from, null)
+  assert.deepEqual(gapsOf(batch(h.read(), old)), gapsOf(old))
 })

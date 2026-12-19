@@ -417,6 +417,10 @@ Si deux décisions opposées arrivent par le relais et que la liste des approbat
 
 La date de modification d’une demande de fusion ne donne pas l’heure du vote. Si deux messages identiques représentent des gestes distincts et que le sondage ne voit aucun état intermédiaire, leur ordre exact peut rester inconnu.
 
+**Période à vérifier sur GitLab.** Plusieurs retraits ou approbations de la même personne sur la même demande peuvent correspondre à un message tardif. Si les changements constatés au même passage ne suffisent pas à expliquer les messages, le panneau indique la période à vérifier dans la demande de fusion. Consultez son activité sur GitLab avant de déduire le nombre de votes des notifications. Le dernier relevé peut être actif alors que l’historique reste incertain.
+
+La période commence au premier relevé concerné et se termine au passage qui constate l’ambiguïté. Pour un ancien relevé sans date, le panneau indique le début du suivi par relais s’il est connu. L’avertissement ne crée pas de notification et n’identifie aucune personne.
+
 Une édition peut conserver la date de soumission de la revue. Le suivi en compare les empreintes sans conserver le corps. Quand aucune date d’édition n’est disponible, le sondage situe la modification entre la dernière observation et la lecture actuelle. Une reprise discrète qui coupe cette période garde le changement dans le journal.
 
 Si la page des revues est différée, la première édition ou révocation reçue sans date propre par le relais est rapprochée de la dernière lecture de cette revue. Si cette lecture précède la reprise discrète, le changement reste dans le journal. Une copie de la même révision peut ensuite apporter une date exacte. Si elle confirme une modification à partir de la reprise et que la règle reste identique, la veille peut notifier cette révision une seule fois.
