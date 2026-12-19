@@ -417,6 +417,8 @@ Si deux décisions opposées arrivent par le relais et que la liste des approbat
 
 La date de modification d’une demande de fusion ne donne pas l’heure du vote. Si deux messages identiques représentent des gestes distincts et que le sondage ne voit aucun état intermédiaire, leur ordre exact peut rester inconnu.
 
+**Lire une décision.** Dans la vue d’ensemble, l’action précède le titre de la dernière décision. Dépliez la veille pour voir les décisions récentes, de la plus récente à la plus ancienne. Chaque entrée précise le changement et son motif. « Approbation » et « Retrait d’approbation » désignent les votes individuels sur GitLab. « Approbation globale » et « Retrait de l’approbation globale » concernent l’état de la demande de fusion.
+
 **Période à vérifier sur GitLab.** Plusieurs retraits ou approbations de la même personne sur la même demande peuvent correspondre à un message tardif. Si les changements constatés au même passage ne suffisent pas à expliquer les messages, le panneau indique la période à vérifier dans la demande de fusion. Consultez son activité sur GitLab avant de déduire le nombre de votes des notifications. Le dernier relevé peut être actif alors que l’historique reste incertain.
 
 La période commence au premier relevé concerné et se termine au passage qui constate l’ambiguïté. Pour un ancien relevé sans date, le panneau indique le début du suivi par relais s’il est connu. L’avertissement ne crée pas de notification et n’identifie aucune personne.

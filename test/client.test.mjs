@@ -1005,6 +1005,73 @@ test('Couverture · le filtre à vérifier réunit les sources partielles et les
   assert.match(view([watchers[0]]), /suivis affichés.*0/)
 })
 
+test('Vue d’ensemble · décrire la décision récente et chaque vote GitLab dans le détail', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const rows = [
+    ['mr', 'unapproval', 'Retrait d’approbation'], ['mr', 'approval', 'Approbation'],
+    ['approvals', 'withdrawn', 'Retrait d’approbation'], ['approvals', 'approved', 'Approbation'],
+    ['mr', 'approved', 'Approbation globale'], ['mr', 'unapproved', 'Retrait de l’approbation globale'],
+  ]
+  const decisions = rows.map(([type, action], index) => ({
+    id: 'vote-' + index, type, action, family: 'reviews', at: '2026-12-19T10:00:00Z',
+    title: type === 'approvals' ? 'Approbations de la demande nº 8' : 'Documentation',
+    branch: 'aide', reason: 'Observation seule.',
+  }))
+  const entry = watcher('equipe/demo', {
+    kind: 'repository', provider: 'gitlab', repositoryRule: { preset: 'custom', families: ['reviews'], delivery: 'observe' },
+    repositoryStatus: { decisions, coverage: { reviews: { status: 'active' } },
+      coverageGaps: [{ reason: 'Vérifiez les approbations.', to: decisions[0].at }] },
+  })
+  const nodes = walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } })))
+  assert.ok(nodes.some(n => n.text === 'Retrait d’approbation · Documentation · aide · Observation seule.'))
+  assert.ok(nodes.some(n => n.text === 'Périodes à vérifier'))
+  assert.ok(!nodes.some(n => n.text === 'Périodes à vérifier · voir le détail'))
+  const list = nodes.find(n => n.type === 'ol' && n.props['aria-label'] === 'Décisions récentes')
+  assert.ok(list)
+  const items = walk(list).filter(n => n.type === 'li')
+  assert.equal(items.length, rows.length)
+  items.forEach((item, index) => {
+    const parts = walk(item)
+    const text = parts.map(n => n.text || '').join(' ')
+    assert.equal(parts.find(n => n.type === 'time').props.dateTime, decisions[index].at)
+    assert.equal(parts.find(n => n.type === 'strong').props.children.join(''), rows[index][2])
+    assert.match(text, /aide.*Observation seule/s)
+    if (decisions[index].type === 'approvals') assert.match(text, /Demande de fusion nº 8/)
+    assert.doesNotMatch(text, /Approbations de la demande|unapproval|withdrawn/)
+  })
+})
+
+test('Vue d’ensemble · les décisions distinguent CI et Git, même si les titres sont identiques', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const actions = [
+    ['ci', 'failed', 'Échec'], ['ci', 'recovered', 'Retour au vert'], ['git', 'pushed', 'Envoi forcé'],
+    ['ci', 'constructor', 'Changement'], ['ci', null, 'Changement'],
+  ]
+  const decisions = actions.map(([family, action], i) => ({
+    family, action, id: 'etat-' + i, title: 'main', branch: 'main', reason: 'Dans le journal.',
+    ...(family === 'git' ? { pushKind: 'forced', commits: ['abcdef01'] } : {}),
+  }))
+  const entry = watcher('equipe/demo', {
+    kind: 'repository', provider: 'github', repositoryRule: { preset: 'custom', families: ['ci', 'git'], delivery: 'observe' },
+    repositoryStatus: { decisions },
+  })
+  const nodes = walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } })))
+  const list = nodes.find(n => n.type === 'ol' && n.props['aria-label'] === 'Décisions récentes')
+  assert.ok(list)
+  const items = walk(list).filter(n => n.type === 'li')
+  assert.equal(items.length, actions.length)
+  items.forEach((item, i) => {
+    const parts = walk(item)
+    const text = parts.map(n => n.text || '').join(' ')
+    assert.equal(parts.find(n => n.type === 'strong').props.children.join(''), actions[i][2])
+    assert.equal(text.match(/main/g)?.length, 1)
+    if (i === 2) assert.match(text, /abcdef01/)
+    assert.doesNotMatch(text, /constructor|undefined|invalide|NaN/)
+  })
+})
+
 test('Couverture · montrer les sources refusées avant les réussites sans modifier la règle', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')

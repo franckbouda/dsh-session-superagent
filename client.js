@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.68'
+    const CLIENT_VERSION = '1.0.69'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -1977,14 +1977,34 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       }[family]
       return { family, type, action, status: status || '', branch: branch || '' }
     }
-    const repositoryActionLabel = actual => ({
-        unapproved: 'approbation retirée', unapproval: 'approbation retirée', conflict: 'conflit de fusion',
-        failed: 'échec', recovered: 'retour au vert', success: 'réussite', created: 'création',
-        updated: 'modification', edited: 'modification', submitted: 'envoi', published: 'publication',
-        canceled: 'annulation', running: 'en cours', manual: 'intervention manuelle', resolved: 'résolution',
-        approved: 'approbation', approval: 'approbation', withdrawn: 'retrait d’approbation', pending: 'en attente', skipped: 'ignoré',
-        reopened: 'réouverture', closed: 'fermeture', merged: 'fusion', deleted: 'suppression', pushed: 'envoi de commits',
-      })[actual] || 'changement'
+    const repositoryActions = {
+      unapproved: 'retrait d’approbation', unapproval: 'retrait d’approbation', conflict: 'conflit de fusion',
+      unavailable: 'indisponibilité', available: 'retour', answered: 'réponse retenue', unanswered: 'réponse retirée',
+      dismissed: 'révocation', confirmed: 'confirmation', added: 'ajout', removed: 'retrait', rejected: 'refus', inactive: 'désactivation',
+      failed: 'échec', recovered: 'retour au vert', success: 'réussite', created: 'création',
+      updated: 'modification', edited: 'modification', submitted: 'envoi', published: 'publication',
+      canceled: 'annulation', running: 'en cours', manual: 'intervention manuelle', resolved: 'résolution',
+      approved: 'approbation', approval: 'approbation', withdrawn: 'retrait d’approbation', pending: 'en attente', skipped: 'ignoré',
+      reopened: 'réouverture', closed: 'fermeture', merged: 'fusion', deleted: 'suppression', pushed: 'envoi de commits',
+    }
+    const repositoryActionLabel = actual => typeof actual === 'string' && Object.hasOwn(repositoryActions, actual)
+      ? repositoryActions[actual] : 'changement'
+    const decisionLabel = row => {
+      if (row.pushKind === 'forced') return 'Envoi forcé'
+      if (row.type === 'mr' && row.action === 'approved') return 'Approbation globale'
+      if (row.type === 'mr' && row.action === 'unapproved') return 'Retrait de l’approbation globale'
+      if (row.action === 'dismissed' && row.type === 'review') return 'Révocation de la revue'
+      if (row.action === 'dismissed') return 'Alerte écartée'
+      const label = repositoryActionLabel(row.action)
+      return label.charAt(0).toUpperCase() + label.slice(1)
+    }
+    const decisionSubject = row => {
+      // Seul le titre technique du relevé d’approbations est généré ici.
+      // Un titre fourni par la forge doit rester intact, même s’il ressemble à ce modèle.
+      const title = row.type === 'approvals' && typeof row.title === 'string'
+        ? row.title.replace(/^Approbations de la demande nº ([0-9]+)$/, 'Demande de fusion nº $1') : row.title
+      return [title, row.title === row.branch ? '' : row.branch, row.commits?.join(', ')].filter(Boolean).join(' · ')
+    }
     const describeSimulation = (event, decision) => {
       const actual = decision.action || event.action
       const action = actual && repositoryActionLabel(actual)
@@ -5875,9 +5895,17 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         const priority = { forbidden: 0, unavailable: 0, deferred: 1, partial: 1, pending: 2, relay: 2, idle: 3, active: 3 }
         const sources = [...(status.sources || [])].sort((a, b) => (priority[a.status] ?? 2) - (priority[b.status] ?? 2))
         const recent = status.decisions?.[0]
-        const detail = d => [d.pushKind === 'forced' ? 'Envoi forcé' : '', d.title,
-          d.title === d.branch ? '' : d.branch, d.commits?.join(', '), d.reason].filter(Boolean).join(' · ')
-        const latest = recent && detail(recent)
+        const latest = recent && [decisionLabel(recent), decisionSubject(recent), recent.reason].filter(Boolean).join(' · ')
+        const decisionRow = d => {
+          const subject = decisionSubject(d)
+          const family = rule.families.length > 1 && REPOSITORY_FAMILIES[d.family]
+          return h('li', { key: d.id, className: 'dt-event' },
+            h('div', null, h('strong', null, decisionLabel(d)), subject ? ' · ' + subject : null),
+            h('div', { className: 'dt-row-meta' },
+              typeof d.at === 'string' && Number.isFinite(Date.parse(d.at)) ? h('time', { className: 'dt-event-time', dateTime: d.at, title: d.at }, ageText(d.at)) : null,
+              family ? h('span', null, family) : null,
+              d.reason ? h('span', null, d.reason) : null))
+        }
         return h('div', { className: 'dt-ticket-note' },
           h('div', null, [scope, rule.branches?.join(', '), rule.delivery === 'digest' ? 'Résumé à ' + rule.digestAt : rule.delivery === 'notify' ? WAKE_REACTION : rule.delivery === 'inbox' ? PANEL_REACTION : 'Journal uniquement', rule.timeZone].filter(Boolean).join(' · ')),
           status.uncertain ? h('div', { role: 'alert' }, 'Envoi interrompu. Consultez le dernier message de la session.') : null,
@@ -5885,7 +5913,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           latest ? h('div', null, latest) : null,
           h('details', null,
             h('summary', null, incident ? incident.label + ' · ' + incident.hint + (gaps.length ? ' · périodes à vérifier' : '')
-              : gaps.length ? 'Périodes à vérifier · voir le détail'
+              : gaps.length ? 'Périodes à vérifier'
               : !Object.keys(coverage).length ? 'Couverture à vérifier' : limited.length ? 'Couverture partielle · voir les limites' : 'Couverture et décisions'),
             gaps.length ? h('div', null,
               h('div', null, 'Comparez ces périodes avec l’historique de la forge. Heures locales.'),
@@ -5909,7 +5937,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             sources.length && limited.length ? h('strong', null, 'Limites de la surveillance') : null,
             ...(sources.length ? limited : rule.families).map(f => h('div', { key: f },
               [REPOSITORY_FAMILIES[f], stateNames[coverage[f]?.status] || 'À vérifier', coverage[f]?.reason].filter(Boolean).join(' · '))),
-            ...(status.decisions || []).map(d => h('div', { key: d.id }, [ageText(d.at), REPOSITORY_FAMILIES[d.family], detail(d)].filter(Boolean).join(' · ')))))
+            status.decisions?.length ? h('ol', { className: 'dt-timeline', role: 'list', 'aria-label': 'Décisions récentes' },
+              status.decisions.map(decisionRow)) : null))
       }
       const row = (watcher) => {
         const planned = plannedPollText(watcher)
@@ -6402,8 +6431,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           h('summary', null, destination, ' · ', unread + panelPlural(unread, ' alerte', ' alertes')),
           unread > notifications.length ? h(Hint, null, 'Les ' + notifications.length + ' plus anciennes sont affichées. Marquez-les comme lues pour voir la suite.') : null,
           h('ul', { className: 'dt-plain-list' }, notifications.map(row => {
-            const label = repositoryActionLabel(row.action)
-            const description = [label.charAt(0).toUpperCase() + label.slice(1), row.title, row.branch !== row.title ? row.branch : ''].filter(Boolean).join(' · ')
+            const description = [decisionLabel(row), decisionSubject(row)].filter(Boolean).join(' · ')
             // Le lien de la forge peut provenir du relais. Refuser les liens
             // qui changent de dépôt, d’hôte ou de protocole.
             let link

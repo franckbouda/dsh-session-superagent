@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.69] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- La vue d’ensemble indique l’action avant le titre de la dernière décision. Sa chronologie sépare chaque changement et son motif. Une approbation, un retrait et l’état global de la demande de fusion ont chacun leur libellé.
+- Le détail et les notifications du panneau utilisent les mêmes termes. Le résumé « Périodes à vérifier » reste valable quand le détail est ouvert.
+- Rechargez le serveur de SuperAgent et le panneau. Le relais, les filtres et la fréquence de lecture restent inchangés.
+
 ## [1.0.68] - 2026-12-19
 
 Version en préparation, non publiée.

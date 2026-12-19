@@ -94,6 +94,12 @@ Vérifier sur Desktop et Web la visibilité du nom pendant la confirmation, le r
 
 La version 1.0.28 reprend le bouton de filtre `Stat`, le couple HTML `details` et `summary` et les lignes `KeyValues` déjà utilisés dans le panneau. Le compteur porte sur les suivis. Le détail sépare les plages historiques en heure locale du résultat courant. Le panneau ne crée aucun composant, style ou pictogramme supplémentaire. Contrôler le clic, Entrée, Espace, le focus et le retour à la ligne dans les deux thèmes, puis vérifier la restitution dans l’hôte et avec un lecteur d’écran.
 
+### Décisions récentes dans le détail d’une veille
+
+La version 1.0.69 réutilise la chronologie du panneau de session de DSH 0.3.0-rc.4. La liste ordonnée `dt-timeline` et les éléments `dt-event` séparent les décisions. Le libellé d’action précède le titre et la branche. La ligne `dt-row-meta` associe l’heure `dt-event-time`, la famille si plusieurs sont sélectionnées et le motif. La zone demeure dans le couple natif `details` et `summary`. Aucun nouveau composant, style ou gestionnaire de clavier.
+
+Vérifier les deux thèmes, le repli, les titres identiques sur des décisions opposées, les longues branches à 330 px, le clic, Entrée, Espace et la conservation du focus dans les deux hôtes. La lecture par synthèse vocale reste à confirmer.
+
 ### Couverture par source dans la vue d’ensemble
 
 La version 1.0.26 réutilise la zone dépliable de la veille et la liste de définitions `KeyValues` déjà employée dans les réglages. Chaque libellé est associé à son résultat dans `dt` et `dd`. Le panneau classe les sources inaccessibles en tête. Aucun nouveau composant, style ou raccourci. Contrôler le clic, Espace, Entrée, le focus et le retour à la ligne dans les deux thèmes, sur le banc puis dans les hôtes. La lecture par synthèse vocale reste à vérifier.
