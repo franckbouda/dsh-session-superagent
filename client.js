@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.77'
+    const CLIENT_VERSION = '1.0.78'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -5899,6 +5899,24 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         const limited = rule.families.filter(f => coverage[f]?.status !== 'active')
         const priority = { forbidden: 0, unavailable: 0, deferred: 1, partial: 1, pending: 2, relay: 2, idle: 3, active: 3 }
         const sources = [...(status.sources || [])].sort((a, b) => (priority[a.status] ?? 2) - (priority[b.status] ?? 2))
+        // Une lecture réussie confirme l’accès à une source, sans garantir
+        // que le filtre puisse retenir un seul de ses événements.
+        const types = repositoryList(rule.types)
+        const incompatible = !incident && types.length > 0 && rule.families.length > 0 &&
+          ['github', 'gitlab'].includes(w.provider) && rule.families.every(f => coverage[f]?.status === 'unsupported')
+        const tickets = rule.families.length === 1 && rule.families[0] === 'issues'
+        const labelsOnly = tickets && types.length === 1 && types[0] === 'label'
+        const pipelines = !incident && w.provider === 'gitlab' && rule.families.length === 1 &&
+          coverage.ci?.status === 'partial' && types.length === 2 && types.includes('pipeline') && types.includes('check')
+        const relayLabels = !incident && labelsOnly && w.provider === 'github' && coverage.issues?.status === 'partial' &&
+          sources.some(source => source.key === 'label' && source.status === 'relay')
+        const guidance = stale ? null : incompatible
+          ? labelsOnly && w.provider === 'gitlab'
+            ? 'Dans Modifier → Autres filtres → Ressources, remplacez « label » par « issue » pour suivre les tickets. Pour les limiter à une étiquette, utilisez le champ Étiquettes.'
+            : 'Dans Modifier → Autres filtres → Ressources, choisissez un type compatible ou videz le champ pour inclure tous les types des familles sélectionnées.'
+          : pipelines ? 'Les pipelines restent sélectionnés. Dans Modifier → Autres filtres → Ressources, retirez « check », indisponible sur GitLab.'
+          : relayLabels ? 'La liste des étiquettes du dépôt se surveille par relais. Pour suivre les tickets, choisissez « issue » dans Modifier → Autres filtres → Ressources.'
+          : null
         const recent = status.decisions?.[0]
         const latest = recent && [decisionLabel(recent), decisionSubject(recent), recent.reason].filter(Boolean).join(' · ')
         const decisionRow = d => {
@@ -5918,12 +5936,15 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           latest ? h('div', null, latest) : null,
           h('details', null,
             h('summary', null, incident ? incident.label + ' · ' + incident.hint + (gaps.length ? ' · périodes à vérifier' : '')
+              : incompatible ? 'Aucune ressource compatible · règle à modifier' + (gaps.length ? ' · périodes à vérifier' : '')
               : gaps.length ? 'Périodes à vérifier'
               : !Object.keys(coverage).length ? 'Couverture à vérifier' : limited.length ? 'Couverture partielle · voir les limites' : 'Couverture et décisions'),
             gaps.length ? h('div', null,
               h('div', null, 'Comparez ces périodes avec l’historique de la forge. Heures locales.'),
               h(KeyValues, { rows: gaps.map(gap => [period(gap), gap.reason]) }),
               h('strong', null, 'Dernière vérification')) : null,
+            incompatible ? h('strong', null, 'Aucun nouvel événement ne peut être retenu avec ce filtre.') : null,
+            guidance ? h('div', { className: 'dt-hint' }, guidance) : null,
             status.requests ? h('div', null, 'Requêtes de collecte · ' + status.requests) : null,
             status.lastReceivedAt ? h('div', null, 'Dernier changement · ' + ageText(status.lastReceivedAt)) : null,
             status.lastNotifiedAt ? h('div', null, 'Dernière alerte du panneau · ' + ageText(status.lastNotifiedAt)) : null,
@@ -5936,12 +5957,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
               h(Btn, { size: 'sm', variant: 'outline', ...watcherAction(w, 'Copier la règle en JSON'),
                 onClick: () => exportRepository(w) }, 'Copier la règle en JSON')),
             sources.length ? h('div', null,
-              h('strong', null, 'Sources du dernier sondage'),
+              h('strong', null, incompatible ? 'Accès aux données de la forge' : 'Sources du dernier sondage'),
               h(KeyValues, { rows: sources.map(source => [source.label,
                 source.reason + (source.httpStatus ? ' (HTTP ' + source.httpStatus + ')' : '')]) })) : null,
             sources.length && limited.length ? h('strong', null, 'Limites de la surveillance') : null,
             ...(sources.length ? limited : rule.families).map(f => h('div', { key: f },
-              [REPOSITORY_FAMILIES[f], stateNames[coverage[f]?.status] || 'À vérifier', coverage[f]?.reason].filter(Boolean).join(' · '))),
+              [REPOSITORY_FAMILIES[f], incompatible ? 'Filtre incompatible' : stateNames[coverage[f]?.status] || 'À vérifier',
+                coverage[f]?.reason].filter(Boolean).join(' · '))),
             status.decisions?.length ? h('ol', { className: 'dt-timeline', role: 'list', 'aria-label': 'Décisions récentes' },
               status.decisions.map(decisionRow)) : null))
       }
@@ -6154,6 +6176,19 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           problems.push({ key: 'migration-' + watcherId(watcher), rank: 1, kind: 'migration',
             text: watcherTarget(watcher) + ' · ' + migrationTitle })
         } else if (watcher.lastError) {
+          // Ne requalifier que le motif exact du collecteur. Une autre panne
+          // sur la même règle garde son diagnostic et sa procédure de reprise.
+          const filterError = watcher.kind === 'repository' && !incidents.has(watcher) &&
+            repositoryList(watcher.repositoryRule?.types).length > 0 &&
+            watcher.repositoryRule?.families?.some(family => {
+              const result = watcher.repositoryStatus?.coverage?.[family]
+              return result?.status === 'unsupported' && result.reason === watcher.lastError
+            })
+          if (filterError) {
+            problems.push({ key: 'filter-' + watcherKeyOf(watcher), rank: 1, kind: 'filter',
+              text: watcher.repo + ' · filtre à modifier · ' + watcher.lastError })
+            continue
+          }
           const parts = splitErrorText(watcher.lastError)
           problems.push({
             key: 'e-' + watcher.repo,
@@ -6320,6 +6355,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           readonly: 'Dépôt en lecture seule (écriture refusée avec un code 403)',
           silent: 'Réveil sans réponse',
           error: 'Échec de l’interrogation',
+          filter: 'Filtre de ressources incompatible',
           migration: kinds.get('migration') > 1 ? 'Migrations à vérifier' : migrationTitle,
           cred: 'Identifiants GitHub',
           gh: 'Accès à GitHub CLI',

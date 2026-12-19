@@ -154,6 +154,10 @@ Le code de sortie 0 indique un classement cohérent et, en ligne, des inventaire
 
 ### Reconnaître une réponse partielle
 
+**Aucune ressource compatible** indique que le filtre empêche toute nouvelle correspondance. Une lecture réussie confirme seulement l’accès aux données. Dans **Modifier → Autres filtres → Ressources**, corrigez le type ou videz le champ pour inclure tous les types des familles sélectionnées. Vérifiez le résultat dans la simulation avant d’enregistrer.
+
+Pour suivre les tickets GitLab, indiquez `issue`. Pour retenir uniquement les tickets qui portent une étiquette précise, renseignez aussi **Étiquettes**. Le type `label` concerne les changements de la liste des étiquettes du dépôt GitHub et exige le relais. Avec `pipeline,check` sur GitLab, les pipelines restent sélectionnés. Retirez `check` pour supprimer le critère incompatible.
+
 Lors d’un sondage, une forge peut omettre une partie des informations d’un ticket ou d’une demande de fusion. À date inchangée, l’absence temporaire de la description, du jalon, des responsables, des étiquettes, du statut de brouillon ou de la révision de tête ne suffit pas à conclure que la fiche a changé. Le retour des mêmes valeurs ne crée pas non plus de notification. Une liste d’étiquettes explicitement vide ou une sortie confirmée du mode brouillon restent des changements à examiner.
 
 À la première lecture après mise à niveau, le suivi dispose parfois d’une seule empreinte pour la fiche entière. Si la date et l’état sont inchangés et qu’aucune autre donnée comparable ne démontre une modification, le suivi garde ce repère le temps de recevoir la fiche complète. Si la forge ne la renvoie jamais, une modification simultanée à l’omission peut rester indéterminée.

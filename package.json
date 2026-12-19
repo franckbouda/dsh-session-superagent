@@ -1,6 +1,6 @@
 {
   "name": "dabou-dsh-superagent",
-  "version": "1.0.77",
+  "version": "1.0.78",
   "workspaces": [
     "packages/*"
   ],

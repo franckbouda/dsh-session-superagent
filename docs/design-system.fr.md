@@ -263,3 +263,7 @@ Les boutons et la confirmation passent par les adaptateurs existants de DSH 0.3.
 - `Modal.tsx` · SHA-256 `93f81657161f56f789771552462dee152004ec70444566101f3988327891220b`
 
 Vérifier l’annulation sans écriture, le retour du focus, une seconde modification pendant la confirmation, les deux thèmes, le volet étroit et la lecture d’écran. Le [parcours de conflit](verification-dsh.fr.md#deux-personnes-modifient-un-brouillon) détaille les essais.
+
+### Explication des filtres incompatibles, DSH 0.3.0-rc.4
+
+La 1.0.78 conserve le détail repliable, le bloc d’aide `dt-hint` et les paires clé-valeur du panneau de suivi. Elle modifie uniquement le texte de la ligne, le contenu de l’aide et le titre des sources. Les incidents de connexion, de droits et de quota restent prioritaires. Le manifeste local des primitives de DSH porte l’empreinte SHA-256 `086cab3bf326e395d423565174cfadbbe536b1123f9b9252f6d7fd21df242a42`. Contrôler dans chaque hôte la distinction entre la lecture réussie et le filtre incompatible, le passage par **Modifier**, le retour au suivi et la lecture à largeur réduite dans les deux thèmes.

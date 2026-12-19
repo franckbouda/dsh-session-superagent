@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.78] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- La vue d’ensemble prévient quand aucune ressource choisie ne peut produire d’événement. Elle distingue l’accès aux données de la portée de la règle et explique où corriger le filtre.
+- GitLab indique si les pipelines restent sélectionnés. GitHub précise quand le suivi de la liste des étiquettes nécessite un relais.
+- Rechargez le plugin pour voir les explications. Le moteur, les règles enregistrées et les intervalles sont inchangés.
+
 ## [1.0.77] - 2026-12-19
 
 Version en préparation, non publiée.

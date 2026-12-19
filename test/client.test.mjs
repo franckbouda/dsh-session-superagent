@@ -1072,6 +1072,81 @@ test('Vue d’ensemble · les décisions distinguent CI et Git, même si les tit
   })
 })
 
+function coverageView({ provider = 'gitlab', families = ['issues'], types = ['label'], coverage, sources, overrides }) {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const entry = watcher('equipe/demo', {
+    provider, kind: 'repository', repositoryRule: { preset: 'custom', families, types, delivery: 'inbox' },
+    repositoryStatus: { sources, coverage }, ...overrides,
+  })
+  const body = { watchers: [entry], credentials: {} }
+  const nodes = walk(render(desk, deskQueue({ body })))
+  const text = items => items.map(n => n.text || '').join(' ')
+  const summary = nodes.filter(n => n.type === 'summary').map(n => text(walk(n))).join(' ')
+  return { summary, content: text(nodes) }
+}
+
+test('Limites · distinguer un filtre impossible de la lecture réussie des données', () => {
+  const reason = 'Type de ressource non pris en charge sur GitLab · « label ».'
+  const { summary, content } = coverageView({
+    coverage: { issues: { status: 'unsupported', reason } },
+    sources: [{ label: 'Tickets', status: 'active', reason: 'Lecture réussie.' }],
+    overrides: { lastError: reason },
+  })
+  assert.match(summary, /Aucune ressource compatible · règle à modifier/)
+  assert.doesNotMatch(summary, /Couverture partielle/)
+  assert.match(content, /Aucun nouvel événement ne peut être retenu avec ce filtre/)
+  assert.match(content, /Modifier.*Autres filtres.*Ressources.*label.*issue/)
+  assert.match(content, /Accès aux données de la forge.*Tickets.*Lecture réussie/)
+  assert.doesNotMatch(content, /Tickets · Indisponible|Échec de l’interrogation|échec de la vérification/)
+  assert.match(content, /Filtre de ressources incompatible/)
+  assert.match(content, /equipe\/demo · filtre à modifier/)
+})
+
+test('Limites · un filtre mixte indique ce qui reste sélectionné et où le corriger', () => {
+  const { content, summary } = coverageView({ families: ['ci'], types: ['check', 'pipeline'],
+    coverage: { ci: { status: 'partial', reason: 'Type de ressource non pris en charge sur GitLab · « check ».' } },
+  })
+  assert.match(summary, /Couverture partielle/)
+  assert.match(content, /Les pipelines restent sélectionnés/)
+  assert.match(content, /Modifier.*Autres filtres.*Ressources.*check/)
+  assert.doesNotMatch(content, /Aucun nouvel événement/)
+})
+
+test('Limites · expliquer les deux usages des étiquettes sans exiger de relais sur une règle déjà couverte', () => {
+  const sources = [{ key: 'label', label: 'Étiquettes du dépôt', status: 'relay', reason: 'Réception par relais uniquement.' }]
+  const view = status => coverageView({ provider:'github', sources, coverage: { issues: { status } } })
+  assert.match(view('partial').content, /liste des étiquettes.*relais.*tickets.*« issue »/i)
+  assert.doesNotMatch(view('active').content, /liste des étiquettes|Aucun nouvel événement/)
+})
+
+test('Limites · ne pas masquer un incident de connexion ni présenter une règle multisélection comme entièrement bloquée', () => {
+  const blocked = { status: 'unsupported', reason: 'Ressource indisponible.' }
+  const mixed = coverageView({ families: ['issues', 'reviews'], types: ['label', 'mr'],
+    coverage: { issues: blocked, reviews: { status: 'active' } } })
+  assert.doesNotMatch(mixed.content, /Aucune ressource compatible|Aucun nouvel événement/)
+  for (const [status, label] of [['forbidden', 'Accès refusé'], ['deferred', 'Quota atteint'], ['unavailable', 'Source indisponible']]) {
+    const { content, summary } = coverageView({ coverage: { issues: blocked },
+      sources: [{ status, reason: 'Relevé incomplet.', label:'Tickets' }] })
+    assert.ok(summary.includes(label), summary)
+    assert.doesNotMatch(content, /Aucune ressource compatible|Aucun nouvel événement/)
+  }
+})
+
+test('Limites · une couverture absente, active ou non prise en charge sans filtre ne fabrique pas un diagnostic de règle', () => {
+  for (const args of [{}, { coverage: {issues: {status:'active'}} },
+    { types: [], coverage: {issues:{status:'unsupported', reason:'Forge non prise en charge.'}} },
+    { types: ['pipeline','check'], families: ['ci'], provider:'github', coverage:{ci:{status:'partial'}} },
+    { coverage:{issues:{status:'unsupported'}}, overrides:{lastError:'Erreur indépendante à conserver', needsReauth:true} }]) {
+    const { content } = coverageView(args)
+    assert.doesNotMatch(content, /Aucune ressource compatible|Aucun nouvel événement|Les pipelines restent sélectionnés/)
+    if (args.overrides) {
+      assert.match(content, /Erreur indépendante à conserver/)
+      assert.doesNotMatch(content, /Filtre de ressources incompatible/)
+    }
+  }
+})
+
 test('Couverture · montrer les sources refusées avant les réussites sans modifier la règle', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
