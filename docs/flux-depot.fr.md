@@ -95,7 +95,7 @@ Dépliez la couverture de la veille. **Dupliquer la règle** préremplit le form
 
 **Copier la règle en JSON** place uniquement la règle dans le presse-papiers. Les noms de branches et les autres filtres peuvent être privés. Vérifiez-les avant de partager le texte. Le serveur refuse les motifs reconnaissables de jetons. L’export exclut la connexion, la destination, le journal et les secrets du profil.
 
-**Reprendre** traite aussi les changements que la forge permet de retrouver. **Reprise discrète** journalise sans les notifier les changements datés d’avant la reprise, y compris ceux récupérés plusieurs pages plus tard. Les messages déjà en attente restent prévus. Les changements sans date fiable ou datés à partir de la reprise suivent la règle normale. Les événements absents de l’historique de la forge ne peuvent pas toujours être reconstitués.
+**Reprendre** traite aussi les changements que la forge permet de retrouver. **Reprise discrète** journalise sans les notifier les changements datés d’avant la reprise, y compris ceux récupérés plusieurs pages plus tard. Les messages déjà en attente restent prévus. Les changements datés à partir de la reprise suivent la règle normale. Sans date exacte, le suivi utilise les bornes connues pour les revues et les autres sources décrites ci-dessous. Si aucune borne fiable n’est disponible, la règle normale s’applique. Les événements absents de l’historique de la forge ne peuvent pas toujours être reconstitués.
 
 Sur `POST /session-superagent/watch`, le panneau utilise `createOnly: true` pour la création, `action: "export-rule"` pour la copie et `action: "resume"` avec `catchUp: "journal"` pour la reprise discrète. La copie et la reprise précisent l’identifiant de la veille, sa date de création et la session. Ces opérations n’écrivent rien sur la forge.
 
@@ -412,6 +412,12 @@ Les étiquettes, la branche source, les responsables et le statut de brouillon s
 Pour les approbations individuelles GitLab, l’exclusion des robots attend une indication explicite du type de compte ou un compte de confiance. La liste des approbations peut confirmer cette information lors du rapprochement avec le relais. Le retrait reprend le dernier type de compte connu pour cette approbation.
 
 Une édition peut conserver la date de soumission de la revue. Le suivi en compare les empreintes sans conserver le corps. Quand aucune date d’édition n’est disponible, le sondage situe la modification entre la dernière observation et la lecture actuelle. Une reprise discrète qui coupe cette période garde le changement dans le journal.
+
+Si la page des revues est différée, la première édition ou révocation reçue sans date propre par le relais est rapprochée de la dernière lecture de cette revue. Si cette lecture précède la reprise discrète, le changement reste dans le journal. Une copie de la même révision peut ensuite apporter une date exacte. Si elle confirme une modification à partir de la reprise et que la règle reste identique, la veille peut notifier cette révision une seule fois.
+
+Si les deux copies arrivent ensemble, la date d’édition exacte prime sur la date de réception. Ce rapprochement suppose une seule occurrence de la même révision par source. Un texte rétabli après plusieurs modifications peut rendre l’ordre ambigu.
+
+Une nouvelle lecture après la reprise ou une autre édition reçue depuis la reprise ferme cette période d’incertitude. Une autre demande ou un autre projet ne fournit jamais cette borne. Si le sondage et le relais n’ont pas encore vu la revue, sa date de soumission ne permet pas de dater une édition ultérieure.
 
 Un sondage isolé ne peut pas retrouver une édition remplacée entre deux lectures. Un ancien relais n’identifie pas les différentes versions du texte. Mettez-le à jour avec le plugin. Si un canal omet plusieurs versions et que l’autre les restitue sans date propre dans le désordre, leur chronologie exacte peut rester indéterminée.
 

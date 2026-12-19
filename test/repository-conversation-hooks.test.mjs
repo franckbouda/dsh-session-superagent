@@ -467,6 +467,144 @@ test('GitHub · une revue soumise avant la reprise peut être modifiée ou révo
   }
 })
 
+// La page de cette revue peut être reportée au tour suivant. La
+// notification signée est néanmoins disponible dès le premier passage.
+async function reviewResume() {
+  const submitted_at = '2026-02-01T10:00:00.000Z'
+  const quietBefore = '2026-02-20T10:00:00.000Z'
+  const original = { ...reviewByAlice, submitted_at, body: 'A' }
+  const rule = repositoryRule({ families: ['reviews'], delivery: 'inbox' })
+  async function poll(state, review, at = now) {
+    return collectRepositoryEvents({ ...github, families: ['reviews'], state, now: Date.parse(at),
+      request: async path => {
+        const route = path.split('?')[0]
+        if (route === 'repos/demo/app') return { status: 200, data: repository }
+        if (route === 'repos/demo/app/pulls') return { status: 200, data: [reviewPull] }
+        assert.equal(route, 'repos/demo/app/pulls/8/reviews')
+        return { status: 200, data: [review] }
+      } })
+  }
+  const start = await poll(undefined, original, '2026-02-10T10:00:00.000Z')
+  const previous = { quietBefore, state: start.state }
+  function hook(fields = {}, parent = reviewPull) {
+    const h = relay(github)
+    const review = { ...original, body: 'B', ...fields }
+    const action = review.state === 'DISMISSED' ? 'dismissed' : 'edited'
+    assert.equal(h.send('pull_request_review', { action, review, pull_request: parent, sender: review.user }), 202)
+    return h.read()[0]
+  }
+  function pass(prior, events, state = prior.state) {
+    return JSON.parse(JSON.stringify(repositoryBatch(prior, { state, events, coverage: {} }, rule, now)))
+  }
+  return { previous, original, hook, pass, poll }
+}
+
+test('GitHub · la reprise discrète respecte la dernière lecture même si la page de revue est différée', async () => {
+  const { previous, original, hook, pass, poll } = await reviewResume()
+  for (const state of ['COMMENTED', 'DISMISSED']) {
+    const first = pass(previous, [hook({ state })])
+    assert.equal(first.pending.length, 0)
+    assert.equal(first.decisions[0].delivery, 'observe')
+    assert.match(first.decisions[0].reason, /reprise/)
+    const next = await poll(first.state, { ...original, body: 'B', state })
+    assert.equal(next.events.filter(e => e.type === 'review').length, 1)
+    const last = pass(first, next.events, next.state)
+    assert.equal(last.pending.length, 0)
+    assert.equal(last.decisions.length, 1)
+  }
+})
+
+test('GitHub · une date native, une autre revue ou un nouveau relevé bornent la reprise discrète', async () => {
+  const { previous, original, hook, pass, poll } = await reviewResume()
+  const current = await poll(previous.state, original)
+  assert.equal(pass(previous, [hook()], current.state).pending.length, 1)
+  assert.equal(pass(previous, [hook({ id: 100 })]).pending.length, 1)
+  assert.equal(pass(previous, [hook({}, { ...reviewPull, number: 9 })]).pending.length, 1)
+  assert.equal(pass(previous, [hook({ updated_at: previous.quietBefore })]).pending.length, 1)
+  assert.equal(pass(previous, [hook({ updated_at: now })]).pending.length, 1)
+  assert.equal(pass({ ...previous, quietBefore: undefined }, [hook()]).pending.length, 1)
+})
+
+test('GitHub · la première édition encadrée par la pause ne masque pas les suivantes', async () => {
+  const { previous, hook, pass } = await reviewResume()
+  const first = hook()
+  const second = hook({ body: 'C' })
+  for (const result of [pass(pass(previous, [first]), [second]), pass(previous, [first, second])]) {
+    assert.deepEqual(result.pending.map(e => e.id), [second.id])
+    assert.equal(result.decisions.length, 2)
+  }
+})
+
+test('GitHub · la date de révision fournie par le relais précise le sondage du même lot', async () => {
+  const { previous, original, hook, pass, poll } = await reviewResume()
+  const current = await poll(previous.state, { ...original, body: 'B' })
+  const rest = current.events.find(e => e.type === 'review')
+  for (const [updated_at, expected] of [['2026-02-17T10:00:00Z', 0], [now, 1]]) {
+    const dated = hook({ updated_at })
+    for (const events of [[dated, rest], [rest, dated]]) {
+      const result = pass(previous, events, current.state)
+      assert.equal(result.pending.length, expected)
+      assert.equal(result.decisions.length, 1)
+    }
+  }
+})
+
+test('GitHub · une date reçue au passage suivant confirme ou écarte la seule édition concernée', async () => {
+  const { previous, original, hook, pass, poll } = await reviewResume()
+  for (const [updated_at, expected] of [['2026-02-17T10:00:00Z', 0], [now, 1]]) {
+    for (const relayFirst of [true, false]) {
+      const current = await poll(previous.state, { ...original, body: 'B', ...(relayFirst && { updated_at }) })
+      const rest = current.events.find(e => e.type === 'review')
+      const relay = hook(relayFirst ? {} : { updated_at })
+      const first = relayFirst ? pass(previous, [relay]) : pass(previous, [rest], current.state)
+      assert.equal(first.pending.length, 0)
+      const result = pass(first, [relayFirst ? rest : relay], current.state)
+      assert.equal(result.pending.length, expected)
+      assert.equal(result.decisions.length, 1)
+      assert.equal(pass(result, [rest, relay]).pending.length, expected)
+    }
+  }
+})
+
+test('GitHub · une confirmation tardive reste liée à la règle et au dépôt de la décision', async () => {
+  const { previous, original, hook, pass, poll } = await reviewResume()
+  const changed = { ...previous.state, projectId: '44' }
+  assert.equal(pass(previous, [hook()], changed).pending.length, 1)
+  const first = pass(previous, [hook()])
+  const next = await poll(first.state, { ...original, body: 'B', updated_at: now })
+  const otherRule = repositoryRule({ families: ['reviews'], delivery: 'inbox', types: ['review'] })
+  const result = repositoryBatch(first, next, otherRule, now)
+  assert.equal(result.pending.length, 0)
+  assert.equal(result.decisions.length, 1)
+})
+
+test('GitHub · la date REST distingue les éditions et les révocations reçues au même tour que le relais', async () => {
+  const { previous, original, hook, pass, poll } = await reviewResume()
+  for (const state of ['COMMENTED', 'DISMISSED']) {
+    const signed = hook({ state })
+    for (const time of [-1000, 0, 1000]) {
+      const updated_at = new Date(Date.parse(previous.quietBefore) + time).toISOString()
+      const current = await poll(previous.state, { ...original, body: 'B', state, updated_at })
+      const rest = current.events.find(e => e.type === 'review')
+      for (const events of [[signed, rest], [rest, signed]]) {
+        const result = pass(previous, events, current.state)
+        assert.equal(result.pending.length, Number(time >= 0))
+        assert.deepEqual(result.decisions.map(e => e.at), [updated_at])
+        assert.equal(pass(result, events).pending.length, result.pending.length)
+      }
+    }
+  }
+})
+
+test('GitHub · un même texte rencontré deux fois ne partage pas sa date avec la première occurrence', async () => {
+  const { previous, original, hook, pass, poll } = await reviewResume()
+  const current = await poll(previous.state, { ...original, body: 'B', updated_at: previous.quietBefore })
+  const rest = current.events.find(e => e.type === 'review')
+  const events = [hook(), hook({ body: 'C' }), hook(), rest]
+  const result = pass({ ...previous, quietBefore: undefined }, events, current.state)
+  assert.deepEqual(result.pending.map(e => e.at), [now, now, now])
+})
+
 test('GitHub · les 261 entrelacements de relevés complets ou partiels avec quatre livraisons signées', async () => {
   const versions = ['Premier avis', 'Second avis', 'Premier avis', 'Second avis']
   const h = relay(github)

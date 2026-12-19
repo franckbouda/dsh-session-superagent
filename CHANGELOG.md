@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.66] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Une reprise discrète tient compte de la dernière lecture de chaque revue GitHub quand le relais signale une modification sans date avant le retour de la page de revue. Les éditions suivantes restent distinctes.
+- Si l’autre source fournit ensuite une date d’édition postérieure à la reprise, la veille peut notifier une fois la révision concernée, à règle inchangée.
+- Rechargez le serveur de SuperAgent et mettez à jour le relais si vous l’utilisez. Les réglages, la fréquence des sondages et le nombre de lectures de la forge restent inchangés.
+
 ## [1.0.65] - 2026-12-19
 
 Version en préparation, non publiée.
