@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.71] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Une lecture au démarrage pouvait restaurer une sauvegarde après qu’un autre processus avait déjà enregistré une entrée de la boîte de réception. Le serveur relit désormais le fichier sous verrou et conserve la dernière écriture valide.
+- Pendant une écriture concurrente, la consultation de secours ne déplace ni le fichier principal ni sa sauvegarde. Rechargez SuperAgent pour appliquer cette protection. Les minuteries de collecte restent inchangées.
+
 ## [1.0.70] - 2026-12-19
 
 Version en préparation, non publiée.
