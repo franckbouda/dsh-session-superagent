@@ -15,7 +15,7 @@ const resume = value => JSON.parse(JSON.stringify(value))
 const batch = (events, previous = {}, filters = {}) => resume(repositoryBatch(previous, { events, coverage: {} },
   repositoryRule({ families: ['reviews'], delivery: 'notify', ...filters }), now))
 
-function simulation() {
+function simulation(parent = mr) {
   const token = randomUUID()
   const secret = randomUUID()
   const file = join(tempDir('superagent-approbations-'), 'events.json')
@@ -27,17 +27,17 @@ function simulation() {
         request: async path => {
           const route = path.split('?')[0]
           if (route === 'projects/demo%2Fapp') return { status: 200, data: project }
-          if (route === 'projects/demo%2Fapp/merge_requests') return { status: 200, data: [mr] }
+          if (route === 'projects/demo%2Fapp/merge_requests') return { status: 200, data: [parent] }
           assert.equal(route, 'projects/demo%2Fapp/merge_requests/8/approvals')
-          return { status: 200, data: { ...meta, approved_by: names.map(username => ({ user: { username } })) } }
+          return { status: 200, data: { ...meta, approved_by: names.map(username => ({ user: typeof username === 'string' ? { username } : username })) } }
         } })
       assert.equal(result.coverage.reviews.status, expected)
       state = resume(result.state)
       return result.events
     },
     send(action, username, fields = {}) {
-      const raw = Buffer.from(JSON.stringify({ project, object_kind: 'merge_request', user: { username },
-        object_attributes: { ...mr, action, ...fields } }))
+      const raw = Buffer.from(JSON.stringify({ project, object_kind: 'merge_request', user: typeof username === 'string' ? { username } : username,
+        object_attributes: { ...parent, action, ...fields } }))
       return relay.post({ 'x-gitlab-token': secret, 'x-gitlab-event-uuid': randomUUID() }, raw).status
     },
     read() {
@@ -164,5 +164,70 @@ test('GitLab · un retrait automatique ou sans utilisateur ne prend pas l’iden
     assert.equal(event.actor, '')
     assert.notEqual(event.correlationKey, api[0].correlationKey)
     assert.equal(batch([event, ...api], {}, { actors: ['auteur'] }).pending.length, 1)
+  }
+})
+
+test('GitLab · approbation et retrait suivent les critères de la MR et le type de chaque compte', async () => {
+  const parent = { ...mr, labels: ['interne'], draft: true, source_branch: 'feature/a', assignees: [{ username: 'max' }] }
+  const h = simulation(parent)
+  await h.poll([])
+  const accounts = [{ username: 'alice', bot: false }, { username: 'robot', bot: true }]
+  const api = [...await h.poll(accounts), ...await h.poll([])]
+  for (const action of ['approval', 'unapproval']) {
+    for (const user of accounts) assert.equal(h.send(action, user), 202)
+  }
+  const hooks = h.read()
+  for (const groups of [[api], [hooks], [api, hooks], [hooks, api]]) {
+    const alerts = filters => groups.reduce((j, events) => batch(events, j, filters), {}).pending
+    assert.deepEqual(alerts({ excludeLabels: ['interne'] }), [])
+    assert.deepEqual(alerts({ drafts: false }), [])
+    assert.equal(alerts({ labels: ['interne'], branches: ['feature/*'], assignees: ['max'] }).length, 4)
+    assert.deepEqual(alerts({ bots: false }).map(e => e.actor), ['alice', 'alice'])
+    assert.equal(alerts({ bots: false, trustedBots: ['robot'] }).length, 4)
+    assert.deepEqual(alerts({ excludeActors: ['alice'] }).map(e => e.actor), ['robot', 'robot'])
+  }
+})
+
+test('GitLab · la connaissance du statut de robot peut arriver après la première lecture', async () => {
+  const h = simulation()
+  await h.poll(['robot'])
+  assert.deepEqual(await h.poll([{ username: 'robot', bot: true }]), [])
+  assert.deepEqual(await h.poll(['robot']), [])
+  const api = await h.poll([])
+  assert.equal(api.length, 1)
+  assert.equal(api[0].bot, true)
+  assert.deepEqual(batch(api, {}, { bots: false }).pending, [])
+})
+
+test('GitLab · un relais sans indication du type de compte ne contourne pas l’exclusion des robots', async () => {
+  for (const bot of [true, false]) {
+    const h = simulation()
+    await h.poll([])
+    const api = [...await h.poll([{ username: 'iris', bot }]), ...await h.poll([])]
+    for (const action of ['approval', 'unapproval']) assert.equal(h.send(action, 'iris'), 202)
+    const hooks = h.read()
+    assert.equal(batch(hooks, {}, { bots: false }).pending.length, 0)
+    assert.equal(batch(hooks, {}, { bots: false, trustedBots: ['iris'] }).pending.length, 2)
+    for (const groups of [[api, hooks], [hooks, api]]) {
+      const journal = groups.reduce((j, events) => batch(events, j, { bots: false }), {})
+      assert.equal(journal.pending.length, bot ? 0 : 2)
+    }
+  }
+})
+
+test('GitLab · la copie tardive du retrait ne crée pas une quatrième alerte après réapprobation', async () => {
+  const h = simulation()
+  await h.poll([])
+  const api = [...await h.poll(['alice']), ...await h.poll([]), ...await h.poll(['alice'])]
+  for (const i of [1, 3, 2]) {
+    assert.equal(h.send(i === 2 ? 'unapproval' : 'approval', 'alice',
+      { updated_at: new Date(Date.parse(now) + 1000 * i).toISOString() }), 202)
+  }
+  const hooks = h.read()
+  assert.equal(hooks.length, 3)
+  for (const [first, second] of [[api, hooks], [hooks, api]]) {
+    const pending = batch(second, batch(first)).pending
+    assert.equal(pending.length, 3)
+    assert.equal(pending.filter(row => ['unapproval', 'withdrawn'].includes(row.action)).length, 1)
   }
 })

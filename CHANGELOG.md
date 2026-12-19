@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.65] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Les modifications successives d’une même revue GitHub restent visibles quand sa date de soumission ne change pas. Le suivi rapproche les versions communes au sondage et au relais. Une révocation ne prend plus le nom de la personne qui a rédigé la revue.
+- Les revues GitHub et les ajouts ou retraits d’approbation GitLab respectent les filtres de la demande de fusion. Si les robots sont exclus, une approbation sans type de compte vérifié attend une confirmation.
+- Rechargez le serveur de SuperAgent et, si vous l’utilisez, mettez aussi à jour le relais. Les veilles existantes gardent leur configuration. Le rythme des sondages et le nombre de lectures de la forge restent inchangés.
+
 ## [1.0.64] - 2026-12-19
 
 Version en préparation, non publiée.

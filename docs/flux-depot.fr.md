@@ -401,6 +401,20 @@ La couverture indique **partiel**. Une branche peut avancer entre deux passages 
 
 À la première lecture d’un commit, les anciennes erreurs restent silencieuses. Une seconde page indisponible ne bloque pas la relecture des changements en première page. Dans le dépôt source, `test/repository-checks.test.mjs` couvre notamment les quotas, les refus, les changements de branche et les exclusions. Les tests de `test/repository-webhooks.test.mjs` vérifient le rapprochement dans les deux sens.
 
+### Revues et demandes de fusion
+
+Sur GitHub, sélectionnez la famille des contributions et le type `review` pour surveiller les avis déposés sur une PR. Le type `comment` désigne les commentaires. Pour suivre les résolutions et réouvertures de fils GitHub, activez le relais et utilisez `reviewThread` dans les commentaires.
+
+Le filtre d’action `edited` retient les modifications de texte observées. Une sélection par état de revue, par exemple `commented` ou `approved`, conserve aussi les modifications de la revue dans cet état. La personne qui a déposé la revue ne l’a pas forcément modifiée ou révoquée. Quand un filtre exige l’identité de cette personne, le sondage attend que le relais la confirme.
+
+Les étiquettes, la branche source, les responsables et le statut de brouillon sont ceux de la demande de fusion, sur GitHub comme sur GitLab. Une modification de ces critères ne produit pas à elle seule une nouvelle revue. Si les étiquettes ou le statut de brouillon nécessaires pour vérifier une exclusion manquent, le plugin n’envoie pas la notification sur cette seule base.
+
+Pour les approbations individuelles GitLab, l’exclusion des robots attend une indication explicite du type de compte ou un compte de confiance. La liste des approbations peut confirmer cette information lors du rapprochement avec le relais. Le retrait reprend le dernier type de compte connu pour cette approbation.
+
+Une édition peut conserver la date de soumission de la revue. Le suivi en compare les empreintes sans conserver le corps. Quand aucune date d’édition n’est disponible, le sondage situe la modification entre la dernière observation et la lecture actuelle. Une reprise discrète qui coupe cette période garde le changement dans le journal.
+
+Un sondage isolé ne peut pas retrouver une édition remplacée entre deux lectures. Un ancien relais n’identifie pas les différentes versions du texte. Mettez-le à jour avec le plugin. Si un canal omet plusieurs versions et que l’autre les restitue sans date propre dans le désordre, leur chronologie exacte peut rester indéterminée.
+
 ### Approbations et pipelines
 
 **Exclusions en CI.** Si vous excluez un compte ou les robots, une tâche ou un pipeline sans auteur identifié reste dans le journal sans déclencher de notification. Une autre source peut apporter l’identité manquante pour la même tentative et le même état, tant que la règle reste identique. Par exemple, la liste des pipelines GitLab peut omettre le compte fourni par le relais. Sans cette information, la vérification reste en attente. Le plugin ne déduit pas le compte qui a lancé un pipeline du nom de la personne qui a créé le commit.

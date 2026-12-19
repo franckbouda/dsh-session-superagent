@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -284,5 +284,239 @@ test('GitLab rapproche une édition de note déjà résolue malgré un relais sa
   // L’autrice de l’édition ne devient pas la personne qui a résolu le fil.
   for (const journal of bothOrders(unknown, resolved, { actions: ['resolved'], actors: ['alice'] })) {
     assert.deepEqual(journal.pending, [])
+  }
+})
+
+// Une revue et son texte peuvent évoluer indépendamment des dates de la PR.
+const reviewPull = { id: 72, number: 8, state: 'open', title: 'Une proposition', head: { ref: 'feature/a' },
+  draft: true, labels: [{ name: 'interne' }], assignees: [{ login: 'max' }] }
+const reviewByAlice = { id: 99, state: 'COMMENTED', user: { login: 'alice' }, submitted_at: now }
+
+function reviewPoll() {
+  let state
+  return async (review, parent = reviewPull) => {
+    const result = await collectRepositoryEvents({ ...github, families: ['reviews'], state, now: Date.parse(now),
+      request: async path => {
+        const route = path.split('?')[0]
+        if (route === 'repos/demo/app') return { status: 200, data: repository }
+        if (route === 'repos/demo/app/pulls') return { status: 200, data: [parent] }
+        assert.equal(route, 'repos/demo/app/pulls/8/reviews')
+        return { status: 200, data: review ? [review] : [] }
+      } })
+    state = JSON.parse(JSON.stringify(result.state))
+    return result.events.filter(e => e.type === 'review')
+  }
+}
+
+function reviewAlerts(groups, filters = {}) {
+  const rule = repositoryRule({ families: ['reviews'], delivery: 'inbox', ...filters })
+  let result = {}
+  for (const events of groups) {
+    result = JSON.parse(JSON.stringify(repositoryBatch(result, { events, coverage: {} }, rule, now)))
+  }
+  return result.pending
+}
+
+test('GitHub · les retours au même texte de revue restent distincts sans rejouer la dernière édition', async () => {
+  const h = relay(github)
+  const poll = reviewPoll()
+  const api = [], codes = []
+  await poll()
+  const versions = ['Premier avis', 'Second avis', 'Premier avis', 'Second avis', 'Second avis']
+  for (const [i, body] of versions.entries()) {
+    const review = { ...reviewByAlice, body }
+    api.push(...await poll(review))
+    const payload = { action: i ? 'edited' : 'submitted', review: { ...review, state: 'commented' },
+      pull_request: reviewPull, sender: review.user }
+    codes.push(h.send('pull_request_review', payload, 'revue-' + i))
+    assert.equal(h.send('pull_request_review', payload, 'revue-' + i), 200)
+  }
+  const hooks = h.read()
+  assert.equal(api.length, 4)
+  assert.equal(reviewAlerts([api]).length, 4)
+  assert.deepEqual(codes, [202, 202, 202, 202, 200])
+  for (const [first, second] of [[api, hooks], [hooks, api]]) {
+    assert.equal(reviewAlerts([first]).length, 4)
+    assert.equal(reviewAlerts([first, second, first]).length, 4)
+    assert.equal(reviewAlerts(first.map((entry, i) => [entry, second[i]])).length, 4)
+    assert.equal(reviewAlerts([first, second], { actions: ['edited'] }).length, 3)
+    assert.equal(reviewAlerts([first, second], { actions: ['commented'] }).length, 4)
+  }
+  assert.doesNotMatch(JSON.stringify([api, hooks, readFileSync(h.file, 'utf8')]), /Premier avis|Second avis/)
+})
+
+test('GitHub · une revue suit les filtres de la PR sans répéter la revue quand seule la PR change', async () => {
+  const h = relay(github)
+  const poll = reviewPoll()
+  await poll()
+  const api = await poll(reviewByAlice)
+  assert.equal(h.send('pull_request_review', { action: 'submitted', review: reviewByAlice,
+    pull_request: reviewPull, sender: reviewByAlice.user }), 202)
+  const hooks = h.read()
+  for (const groups of [[api], [hooks], [hooks, api], [api, hooks]]) {
+    assert.equal(reviewAlerts(groups, { excludeLabels: ['interne'] }).length, 0)
+    assert.equal(reviewAlerts(groups, { drafts: false }).length, 0)
+    assert.equal(reviewAlerts(groups, { labels: ['interne'], branches: ['feature/*'], assignees: ['max'] }).length, 1)
+  }
+  assert.deepEqual(await poll(reviewByAlice, { ...reviewPull, draft: false, labels: [] }), [])
+})
+
+for (const [action, state] of [['dismissed', 'DISMISSED'], ['edited', 'COMMENTED']]) {
+  test('GitHub · la personne qui change une revue est celle du relais pour ' + action, async () => {
+    const poll = reviewPoll()
+    await poll(reviewByAlice)
+    const review = { ...reviewByAlice, state, body: 'Nouvelle décision' }
+    const api = await poll(review)
+    assert.equal(api[0].actor, '')
+    const h = relay(github)
+    assert.equal(h.send('pull_request_review', { review, action, pull_request: reviewPull,
+      sender: { login: 'robot', type: 'Bot' } }), 202)
+    const hook = h.read()
+    assert.equal(reviewAlerts([api], { actors: ['alice'] }).length, 0)
+    assert.equal(reviewAlerts([api], { excludeActors: ['robot'] }).length, 0)
+    assert.equal(reviewAlerts([api], { bots: false }).length, 0)
+    for (const groups of [[api, hook], [hook, api]]) {
+      assert.equal(reviewAlerts(groups).length, 1)
+      assert.equal(reviewAlerts(groups, { bots: false }).length, 0)
+      assert.equal(reviewAlerts(groups, { excludeActors: ['robot'] }).length, 0)
+      assert.equal(reviewAlerts(groups, { actors: ['robot'] }).length, 1)
+      assert.equal(reviewAlerts(groups, { actors: ['alice'] }).length, 0)
+    }
+  })
+}
+
+test('GitHub · des attributs de PR absents ne permettent pas de contourner les exclusions', async () => {
+  const poll = reviewPoll()
+  await poll()
+  const api = await poll(reviewByAlice, { ...reviewPull, draft: undefined, labels: undefined })
+  assert.equal(reviewAlerts([api], { excludeLabels: ['interne'] }).length, 0)
+  assert.equal(reviewAlerts([api], { drafts: false }).length, 0)
+  assert.equal(reviewAlerts([api]).length, 1)
+})
+
+test('GitHub · une édition intermédiaire visible sur un seul canal rend possible le retour au texte initial', async () => {
+  const h = relay(github)
+  const poll = reviewPoll()
+  await poll()
+  const api = []
+  for (const [i, body] of ['A', 'B', 'A', 'B'].entries()) {
+    const review = { ...reviewByAlice, body }
+    api.push(...await poll(review))
+    assert.equal(h.send('pull_request_review', { action: i ? 'edited' : 'submitted',
+      review, pull_request: reviewPull, sender: review.user }), 202)
+  }
+  const hooks = h.read()
+  for (const [a, b] of [[api, hooks], [hooks, api]]) {
+    for (const stream of [[a[0], b[1], b[2]], [a[0], b[1], a[2]], [a[0], b[1], b[2], a[3]]]) {
+      const blocks = stream.map(e => [e])
+      assert.equal(reviewAlerts(blocks).length, stream.length)
+      assert.equal(reviewAlerts(blocks, { actions: ['edited'] }).length, stream.length - 1)
+    }
+  }
+  // Une livraison en retard ne doit pas empêcher le relais de préciser
+  // l’auteur d’une édition, même si le texte correspond à la soumission.
+  const delayed = [hooks[0], hooks[2], hooks[1]]
+  const rows = api.slice(0, 3)
+  for (const groups of [[delayed, rows], [rows, delayed]]) {
+    assert.equal(reviewAlerts(groups).length, 3)
+    assert.equal(reviewAlerts(groups, { actors: ['alice'] }).length, 3)
+    assert.equal(reviewAlerts(groups, { actors: ['alice'], actions: ['edited'] }).length, 2)
+  }
+})
+
+test('GitHub · un ancien relais ne prouve ni le retrait d’une étiquette ni une nouvelle soumission', async () => {
+  const poll = reviewPoll()
+  await poll()
+  const [submitted] = await poll({ ...reviewByAlice, body: 'A' })
+  const changes = [...await poll({ ...reviewByAlice, body: 'B' }), ...await poll({ ...reviewByAlice, body: 'A' })]
+  const key = createHash('sha256').update(JSON.stringify(['github', 'github.com', '23', 'review', '99',
+    now, 'commented', '', 'Revue nº 8'])).digest('hex').slice(0, 32)
+  const legacy = { ...submitted, id: 'ancien', source: 'webhook', labels: [], branch: '', correlationKey: key }
+  delete legacy.draft
+  delete legacy.assignees
+  for (const groups of [[[submitted], [legacy]], [[legacy], [submitted]]]) {
+    assert.equal(reviewAlerts(groups).length, 1)
+    assert.equal(reviewAlerts(groups, { excludeLabels: ['interne'] }).length, 0)
+    assert.equal(reviewAlerts(groups, { labels: ['interne'] }).length, 1)
+    assert.equal(reviewAlerts([...groups, changes]).length, 3)
+  }
+})
+
+test('GitHub · une revue soumise avant la reprise peut être modifiée ou révoquée après le premier relevé', async () => {
+  const submitted_at = '2026-02-01T10:00:00.000Z'
+  const original = { ...reviewByAlice, submitted_at, body: 'Ancien avis' }
+  const poll = reviewPoll()
+  const h = relay(github)
+  await poll(original)
+  const api = []
+  for (const [action, state] of [['edited', 'COMMENTED'], ['dismissed', 'DISMISSED']]) {
+    const review = { ...original, body: 'Autre avis', state }
+    api.push(...await poll(review))
+    assert.equal(h.send('pull_request_review', { action, review, pull_request: reviewPull, sender: review.user }), 202)
+  }
+  const hooks = h.read()
+  const rule = repositoryRule({ families: ['reviews'], delivery: 'inbox' })
+  for (const events of [api, hooks, [...api, ...hooks], [...hooks, ...api]]) {
+    const result = repositoryBatch({ quietBefore: '2026-02-12T10:00:00.000Z' }, { events, coverage: {} }, rule, now)
+    assert.deepEqual(result.pending.map(e => [e.action, e.at]), [['edited', now], ['dismissed', now]])
+  }
+  const gap = { ...api[0], observedAfter: submitted_at }
+  for (const events of [[gap], [gap, hooks[0]], [hooks[0], gap]]) {
+    const silent = repositoryBatch({ quietBefore: '2026-02-12T10:00:00.000Z' }, { events, coverage: {} }, rule, now)
+    assert.equal(silent.pending.length, 0)
+  }
+})
+
+test('GitHub · les 261 entrelacements de relevés complets ou partiels avec quatre livraisons signées', async () => {
+  const versions = ['Premier avis', 'Second avis', 'Premier avis', 'Second avis']
+  const h = relay(github)
+  for (const [i, body] of versions.entries()) {
+    assert.equal(h.send('pull_request_review', { action: i ? 'edited' : 'submitted',
+      review: { ...reviewByAlice, body }, pull_request: reviewPull, sender: reviewByAlice.user }), 202)
+  }
+  function* orders(left, right) {
+    if (!left.length || !right.length) yield [...left, ...right]
+    else {
+      for (const tail of orders(left.slice(1), right)) yield [left[0], ...tail]
+      for (const tail of orders(left, right.slice(1))) yield [right[0], ...tail]
+    }
+  }
+  const hooks = h.read()
+  let total = 0, complete = 0
+  for (let mask = 0; mask < 16; mask++) {
+    const poll = reviewPoll()
+    await poll()
+    const rows = []
+    for (const [i, body] of versions.entries()) {
+      if (mask & (1 << i)) rows.push(...await poll({ ...reviewByAlice, body }))
+    }
+    for (const order of orders(rows, hooks)) {
+      const blocks = order.map(event => [event])
+      const sequence = order.map(e => e.source).join(' → ') + ' · ' + mask
+      assert.equal(reviewAlerts(blocks).length, 4, sequence)
+      assert.equal(reviewAlerts(blocks, { actors: ['alice'] }).length, 4, sequence)
+      assert.equal(reviewAlerts(blocks, { actions: ['edited'] }).length, 3, sequence)
+      total++
+      if (mask === 15) complete++
+    }
+  }
+  assert.deepEqual({ total, complete }, { total: 261, complete: 70 })
+})
+
+test('GitHub · le relais connaît la personne qui a modifié la revue et le sondage les critères de la PR', async () => {
+  const poll = reviewPoll()
+  await poll(reviewByAlice)
+  const review = { ...reviewByAlice, body: 'Modification' }
+  const api = await poll(review)
+  const h = relay(github)
+  assert.equal(h.send('pull_request_review', { review, action: 'edited', pull_request: { number: 8 },
+    sender: { login: 'max' } }), 202)
+  const hooks = h.read()
+  const rule = { actors: ['max'], branches: ['feature/*'], labels: ['interne'], assignees: ['max'] }
+  for (const groups of [[api, hooks], [hooks, api]]) {
+    assert.equal(reviewAlerts(groups, rule).length, 1)
+    assert.equal(reviewAlerts(groups, { ...rule, drafts: false }).length, 0)
+    assert.equal(reviewAlerts(groups, { ...rule, excludeLabels: ['interne'] }).length, 0)
+    assert.equal(reviewAlerts(groups, { ...rule, excludeActors: ['max'] }).length, 0)
   }
 })
