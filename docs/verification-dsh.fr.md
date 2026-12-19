@@ -155,3 +155,12 @@ Pour tester Gitee dans l’hôte, utilisez une veille et un dépôt de test `git
 4. Changez la révision de tête pendant que le champ indispensable à l’exclusion est absent. Vérifiez que la notification attend la confirmation, puis qu’elle part une seule fois si la nouvelle révision est admise. Une révision exclue doit rester silencieuse.
 5. Conservez le dossier du profil sur la version précédente. Mettez le plugin à niveau après avoir programmé une réponse incomplète dès le premier relevé automatique. Rétablissez les mêmes données puis changez réellement le commit. Seul ce changement doit être annoncé.
 6. Recommencez sur GitHub et GitLab, puis sur l’autre hôte. Conservez des mesures distinctes pour le filtrage, la mise en file et la remise effective.
+
+## Deux personnes modifient un brouillon
+
+1. Dans deux fenêtres de recette, ouvrez le même ticket de la même session et saisissez deux réponses différentes. Enregistrez la première. Dans la seconde fenêtre, attendez l’actualisation ou tentez d’enregistrer l’autre texte.
+2. Contrôlez les deux versions dans le volet Brouillon. L’ancienne réponse locale reste lisible. Tant que vous n’avez pas choisi, l’enregistrement et l’effacement sont bloqués. Testez aussi le cas où le premier rédacteur a vidé le brouillon.
+3. Choisissez « Garder le texte local ». Modifiez le texte, choisissez « Enregistrer ma version », puis annulez. Vérifiez que le serveur conserve le premier texte. Recommencez et confirmez « Remplacer ». Le serveur doit enregistrer le nouveau texte une seule fois.
+4. Si le premier rédacteur a encore modifié sa version entre-temps, la comparaison doit présenter la nouvelle révision. La confirmation précédente ne l’autorise pas à être écrasée.
+5. Dans un nouvel essai, choisissez « Adopter la version serveur ». Annulez puis confirmez. La saisie doit reprendre la version choisie sans nouvelle écriture. Vérifiez le focus au clavier et répétez le parcours sur les deux hôtes, dans les deux thèmes.
+6. Après « Remplacer », vérifiez que le focus revient au champ dès sa réactivation, même si le dialogue disparaît avant. Si vous avez choisi une autre commande entre-temps, elle doit garder le focus.

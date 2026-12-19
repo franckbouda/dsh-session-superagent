@@ -83,21 +83,20 @@ test('#51 : seule la méthode idempotente autorise la relance automatique', () =
 test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TEXT', () => {
   const catalog = new Function(extractBlock('const MODULAR_VIEW_TEXT = {').replace('const MODULAR_VIEW_TEXT =', 'return'))()
   assert.ok(catalog.fr, 'le catalogue fr doit exister')
-  // Inventaire de référence avant retrait du catalogue anglais, hormis
-  // l’ancien doublon du message d’exécution vide.
+  // Inventaire complet des textes du volet, y compris les choix en cas de conflit.
   const expected = [
-    'active adoptServer adoptServerMessage all assigned assignment attempts',
+    'active adoptAction adoptServer adoptServerMessage all assigned assignment attempts',
     'back cancel clear clearFailed clearSearch confirm conflictMessage',
     'createdAt currentTicket dirty discard draft draftUnknown draftValue',
-    'endReason ended endedAt execution executionIdle executionIntro executionUnknown',
+    'emptyDraft endReason ended endedAt execution executionIdle executionIntro executionUnknown',
     'executorRunning failed filterEmpty firstRunDraft firstRunRecords flush gone',
     'health healthEmpty healthUnknown history identifiers internalId invalidJson',
-    'keepLocal maxWorkers no none number open openSession',
+    'keepLocal localDraft localKept maxWorkers no none number open openSession',
     'openTriggers ordinal outbox outboxEmpty outboxUnknown pauseMessage pauseProcessing',
     'paused pending phase problem processingPaused queued records',
-    'recordsEmpty recordsUnknown repository resume resumeMessage resumeProcessing resumeTitle',
+    'recordsEmpty recordsUnknown replaceAction replaceBusy replaceDraft replaceMessage replaceTitle repository resume resumeMessage resumeProcessing resumeTitle',
     'resumes revision running save saveFailed saving searchPlaceholder',
-    'sending sent session stateDir states status stop',
+    'sending sent serverDraft session stateDir states status stop',
     'stopMessage stopTitle tab total unknown unsaved updatedAt',
     'waiting waitingForTickets workdir yes',
   ].join(' ').split(' ')
@@ -105,6 +104,14 @@ test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TE
   assert.deepEqual(Object.keys(catalog.fr).sort(), expected)
   assert.deepEqual(Object.keys(catalog.fr.states).sort(), 'assigned clean editing ended error failed gone open paused pending ready sending sent starting unknown waiting'.split(' '))
   assert.equal(catalog.fr.tab, 'Salles')
+  assert.equal(catalog.fr.serverDraft(7), 'Version du serveur · révision 7')
+  assert.match(catalog.fr.replaceMessage(7), /remplacera la révision 7/)
+  assert.match(catalog.fr.localKept, /« Enregistrer ma version » sous le champ/)
+  assert.equal(catalog.fr.replaceTitle, 'Remplacer le brouillon')
+  assert.equal(catalog.fr.adoptAction, 'Adopter')
+  assert.equal(catalog.fr.replaceAction, 'Remplacer')
+  assert.equal(catalog.fr.replaceBusy, 'Enregistrement du brouillon en cours…')
+  assert.match(catalog.fr.localDraft(6), /Votre texte local · révision de départ 6/)
   assert.deepEqual([catalog.fr.records, catalog.fr.outbox, catalog.fr.assignment, catalog.fr.revision],
     ['Liste des tickets', 'Boîte d’envoi', 'Attribution', 'Révision'])
   const modularCopy = new Function('MODULAR_VIEW_TEXT', extractFunction('modularCopy').replace(/\n    /g, '\n') + '; return modularCopy')(catalog)

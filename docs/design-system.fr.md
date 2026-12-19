@@ -246,3 +246,14 @@ Les adaptations utilisent les primitives de DSH 0.3.0-rc.4. Sur Desktop, lorsque
 | Menu Orbit avec deux forges et un suivi suspendu | [Suivis](assets/panel-chromium-orbit-open-light.png) | [Suivis](assets/panel-chromium-orbit-open.png) |
 
 Ces captures viennent du banc Chromium. La recette dans la WebView DSH vérifie le comportement dans l’hôte. [Fenêtre de confirmation](../docs/assets/ui-primitives-chromium-modal.png) · [Infobulle](../docs/assets/ui-primitives-chromium-tooltip.png) · [Anneau en largeur réduite](../docs/assets/ui-toast-responsive-narrow-orbit.png) · [Notification en thème clair](../docs/assets/ui-toast-responsive-light-toast.png) · [Notification en thème sombre](../docs/assets/ui-toast-responsive-dark-toast.png)
+
+### Comparer deux réponses dans la version 1.0.64
+
+Dans le volet de session, SuperAgent réutilise le bandeau d’alerte, la zone de texte et la barre d’enregistrement existants. La citation sur une seule ligne ne permettait pas de comparer deux réponses longues. La classe locale `sa-draft-comparison` préserve les paragraphes, coupe les mots trop longs et limite la hauteur à douze fois la taille de police. La zone est accessible au clavier. La saisie reste sélectionnable en lecture seule pendant le choix.
+
+Les boutons et la confirmation passent par les adaptateurs existants de DSH 0.3.0-rc.4. Références contrôlées dans le paquet installé, sous `dsh-client-ui-primitives/src/client/`.
+
+- `Button.tsx` · SHA-256 `b7fa58fb0b88be96d93144be9f2a25b3487d9ef49afe991d1f6073c8a814f46f`
+- `Modal.tsx` · SHA-256 `93f81657161f56f789771552462dee152004ec70444566101f3988327891220b`
+
+Vérifier l’annulation sans écriture, le retour du focus, une seconde modification pendant la confirmation, les deux thèmes, le volet étroit et la lecture d’écran. Le [parcours de conflit](verification-dsh.fr.md#deux-personnes-modifient-un-brouillon) détaille les essais.

@@ -242,10 +242,10 @@ function emptyModular(locale = 'zh') {
   }
 }
 
-function renderModular(modular, { actions, onAction, sessionStorage, watchers, fetch, document, navigator, error, body = undefined } = {}) {
+function renderModular(modular, { actions, onAction, sessionStorage, watchers, fetch, document, navigator, error, persistentRefs = false, body = undefined } = {}) {
   // Issue #149 : le banc doit pouvoir rejouer « rendu successif » (profil neuf puis
   // suivi créé puis premier ticket), intercepter les écritures et poser un activeElement.
-  const client = loadClient({ sessionStorage, fetch, document, navigator })
+  const client = loadClient({ sessionStorage, fetch, document, navigator, persistentRefs })
   const desk = client.registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
   const snap = body === null
     ? { loading: false, error: error || 'HTTP 500', body: null }
@@ -804,7 +804,7 @@ test('#88 : adoption du serveur — confirmation requise, annulation sans effet,
     queue[opened2.index] = true
     current = rerender()
     client.resetStateCalls()
-    await button(current, 'Confirmer').props.onClick()
+    await button(current, 'Adopter').props.onClick()
     for (const call of client.stateCalls()) queue[call.index] = call.next
     // Le conflit résolu : le bandeau (et ses 2 slots) disparaît de l'arbre — on raccourcit
     // la file au dernier slot encore monté, sinon la vérification de position du harnais
@@ -1805,3 +1805,146 @@ test('#97 revue : le point d\'entrée du volet de session n\'est pas couvert par
   assert.ok(overview.some(node => node.type === 'button' && node.props.id === label
     && node.props['aria-pressed'] && node.props['aria-label'] === 'Vue d’ensemble'))
 })
+
+// Rester dans la même instance React. Un remontage seul ne vérifie pas la
+// comparaison quand une actualisation survient pendant la saisie.
+function openDraftForChanges() {
+  const calls = []
+  const actions = {
+    save: (body, context) => calls.push({ body, context }),
+    clear: context => calls.push({ clear: context }),
+    replaceDraft: (body, context) => calls.push({ body, context, confirmed: true }),
+  }
+  const modular = fullModular('fr')
+  modular.draft = draftServerB(0)
+  const { client, desk, snap, queue, nodes } = renderModular(modular, { actions, persistentRefs: true })
+  const input = list => list.find(x => x.type === 'textarea' && x.props['aria-label'] === 'Contenu du brouillon')
+  client.resetStateCalls()
+  input(nodes).props.onChange({ target: { value: 'identification' } })
+  const slot = client.stateCalls().at(-1).index
+  prepareModularQueue(queue, slot)
+  queue.splice(slot, 0, 'serveur B', null, false, null, 0)
+  const render = () => walk(client.render(desk, queue, { sessionId: 'session-a', modularActions: actions }))
+  const apply = () => {
+    for (const { index, next } of client.stateCalls()) if (index >= slot) queue[index] = next
+    client.resetStateCalls()
+  }
+  const receive = (revision, text) => {
+    const draft = draftServerB(revision)
+    draft.value.body = text
+    queue[0] = { ...snap, body: { ...snap.body, modular: { ...modular, draft } } }
+    render()
+    client.resetStateCalls()
+    const cleanup = client.runEffects()
+    apply()
+    for (const release of cleanup) release()
+    return render()
+  }
+  const write = text => {
+    client.resetStateCalls()
+    input(render()).props.onChange({ target: { value: text } })
+    apply()
+  }
+  const click = async label => {
+    client.resetStateCalls()
+    await enabledButton(render(), label).props.onClick()
+    apply()
+  }
+  const effects = () => {
+    for (const release of client.runEffects()) release()
+  }
+  return { receive, write, input, render, click, calls, queue, slot, client, effects }
+}
+
+for (const incoming of ['Version suivante', 'serveur B', '']) {
+  test('Brouillon ouvert · une nouvelle révision protège la saisie devant « ' + incoming + ' »', async () => {
+    const d = openDraftForChanges()
+    d.write('Mon texte')
+    const tree = d.receive(1, incoming)
+    assert.equal(d.input(tree).props.value, 'Mon texte')
+    assert.match(flatText(tree), /Conflit de brouillon/)
+    assert.ok(flatText(tree).includes(incoming || 'Brouillon vide'))
+    assert.match(flatText(tree), /Votre texte local · révision de départ 0/)
+    assert.equal(d.input(tree).props.readOnly, true)
+    assert.equal(button(tree, 'Enregistrer le brouillon').props.disabled, true)
+    assert.equal(button(tree, 'Vider le brouillon').props.disabled, true)
+    await button(tree, 'Enregistrer le brouillon').props.onClick()
+    await button(tree, 'Vider le brouillon').props.onClick()
+    assert.deepEqual(d.calls, [])
+  })
+}
+
+test('Brouillon ouvert · garder, modifier et remplacer exige une confirmation de la révision comparée', async () => {
+  const d = openDraftForChanges()
+  d.write('Texte local')
+  d.receive(2, 'Autre onglet')
+  await d.click('Garder le texte local')
+  d.write('Version fusionnée')
+  await d.click('Enregistrer ma version')
+  await d.click('Annuler')
+  assert.deepEqual(d.calls, [])
+  assert.equal(d.input(d.render()).props.value, 'Version fusionnée')
+  await d.click('Enregistrer ma version')
+  await d.click('Remplacer')
+  assert.equal(d.calls.length, 1)
+  assert.equal(d.calls[0].body, 'Version fusionnée')
+  assert.equal(d.calls[0].context.revision, 2)
+  assert.equal(d.calls[0].confirmed, true)
+})
+
+test('Brouillon ouvert · une autre version invalide le choix local et conserve le texte', async () => {
+  const d = openDraftForChanges()
+  d.write('Version locale')
+  d.receive(1, 'Réponse intermédiaire')
+  await d.click('Garder le texte local')
+  const tree = d.receive(3, 'Dernière réponse')
+  assert.match(flatText(tree), /Dernière réponse/)
+  assert.equal(d.input(tree).props.value, 'Version locale')
+  assert.equal(button(tree, 'Vider le brouillon').props.disabled, true)
+  assert.deepEqual(d.calls, [])
+})
+
+test('Brouillon ouvert · un texte inchangé suit le serveur et une sauvegarde acceptée ne crée pas de conflit', async () => {
+  const d = openDraftForChanges()
+  const fresh = d.receive(2, 'Serveur modifié')
+  assert.equal(d.input(fresh).props.value, 'Serveur modifié')
+  d.write('Ma réponse')
+  await d.click('Enregistrer le brouillon')
+  assert.equal(d.calls[0].context.revision, 2)
+  const saved = d.receive(3, 'Ma réponse')
+  assert.doesNotMatch(flatText(saved), /Conflit de brouillon/)
+  d.write('Suite')
+  await d.click('Enregistrer le brouillon')
+  assert.equal(d.calls[1].context.revision, 3)
+})
+
+for (const moved of [false, true]) {
+  test('Brouillon ouvert · après remplacement, ' + (moved ? 'préserver un autre choix de focus' : 'attendre la réactivation du champ pour y revenir'), async () => {
+    const d = openDraftForChanges()
+    d.write('Version locale')
+    d.receive(1, 'Réponse intermédiaire')
+    await d.click('Garder le texte local')
+    const doc = d.client.document
+    doc.body = {}
+    doc.activeElement = doc.body
+    let calls = 0
+    d.input(d.render()).props.ref.current = { focus() { calls++ } }
+    await d.click('Enregistrer ma version')
+    await d.click('Remplacer')
+    // Le retour de la révision peut retirer le dialogue avant la fin de la requête.
+    d.queue.length = d.slot + 5 // Les boutons de confirmation vont disparaître.
+    d.queue[d.slot + 2] = true
+    d.receive(2, 'Version locale')
+    d.effects()
+    assert.equal(calls, 0)
+    if (moved) doc.activeElement = { isConnected: true }
+    d.queue[d.slot + 2] = false
+    d.render()
+    d.effects()
+    assert.equal(calls, moved ? 0 : 1)
+    doc.activeElement = doc.body
+    d.render()
+    d.effects()
+    assert.equal(calls, moved ? 0 : 1)
+  })
+}

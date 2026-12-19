@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.64] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Si une autre fenêtre modifie le brouillon ouvert, le volet de session montre les deux versions sans perdre la saisie locale. La comparaison reste lisible sur plusieurs lignes.
+- Garder le texte local permet de le modifier sans écrire sur le serveur. Son enregistrement demande une confirmation et vérifie que la version comparée est encore à jour. Le rechargement du plugin active l’interface sans changer les sondages de la forge.
+- Après confirmation du remplacement, le clavier revient au champ dès sa réactivation si aucune autre commande n’a reçu le focus.
+
 ## [1.0.63] - 2026-12-19
 
 Version en préparation, non publiée.
