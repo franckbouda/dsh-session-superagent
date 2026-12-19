@@ -156,3 +156,114 @@ test('#39 intégration : remotes en désaccord → erreur explicite, aucune devi
   assert.match(out, /\[error:/, 'un désaccord de remotes doit produire une erreur : ' + out.slice(0, 120))
   assert.equal(Object.keys(mod.__test.readState().watchers || {}).length, 0, 'aucun watcher créé')
 })
+
+function sessionLocale(t, wd, projections, cwd) {
+  const agent = {
+    id: 'session-infer',
+    session: { header: { cwd } },
+    ctx: { get: key => ({ workingDirectory: wd, sessionProjections: projections })[key] },
+  }
+  t.mock.method(ctx.agents, 'currentInitiator', () => agent)
+  const original = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async url => {
+    calls.push(url)
+    return Response.json({ id: 21, path_with_namespace: 'equipe/sous-groupe/projet' })
+  }
+  process.chdir(gitRepo([['origin', 'https://github.com/serveur/ailleurs.git']]))
+  process.env.DSH_SUPERAGENT_STATE = tempDir('infer-session-')
+  t.after(() => {
+    globalThis.fetch = original
+    process.env.DSH_SUPERAGENT_STATE = STATE_DIR
+  })
+  return { calls, agent, here: () => tools.find(tool => tool.name === 'repo_here').execute({}) }
+}
+
+test('repo_here et watch_start suivent le dossier actif de la session sur deux forges', async t => {
+  const original = gitRepo([['origin', 'git@github.com:ancien/depot.git']])
+  let dir = gitRepo([['origin', 'git@un.example.org:equipe/sous-groupe/projet.git']])
+  const wd = { get: session => session === agent.session ? dir : original, host: () => undefined }
+  const projections = { getProjections: () => ({ values: { workingDirectory: dir, workingDirectoryHost: null } }) }
+  const { agent, here, calls } = sessionLocale(t, wd, projections, original)
+  const info = JSON.parse((await here()).split('\n')[0])
+  assert.equal(info.nameWithOwner, 'equipe/sous-groupe/projet')
+  assert.equal(info.host, 'un.example.org')
+  assert.deepEqual(calls, ['https://un.example.org/api/v4/projects/equipe%2Fsous-groupe%2Fprojet'])
+  assert.equal(JSON.parse(await start.execute({ format: 'json' })).repo, 'equipe/sous-groupe/projet')
+  dir = gitRepo([['origin', 'https://github.com/autre/dossier.git']])
+  assert.equal(JSON.parse(await start.execute({ format: 'json' })).repo, 'autre/dossier')
+  assert.equal(Object.keys(mod.__test.readState().watchers).length, 2)
+})
+
+test('Sans service de dossier, une session conserve son dossier initial et refuse ses origines contradictoires', async t => {
+  const dir = gitRepo([['origin', 'https://un.example.org/equipe/sous-groupe/projet.git']])
+  const { here, calls } = sessionLocale(t, undefined, undefined, dir)
+  assert.match(await here(), /equipe\/sous-groupe\/projet/)
+  execFileSync('git', ['remote', 'add', 'miroir', 'https://github.com/autre/depot.git'], { cwd: dir })
+  assert.match(await here(), /\[exit code: 1\]/)
+  assert.equal(JSON.parse(await start.execute({ format: 'json' })).ok, false)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(mod.__test.readState().watchers, {})
+})
+
+test('Une session distante ou sans dossier fiable ne prend pas le dépôt du serveur', async t => {
+  const dir = gitRepo([['origin', 'https://github.com/local/projet.git']])
+  const wd = { get: () => dir, host: () => ({ id: 'distant', cwd: dir }) }
+  const { here, calls, agent } = sessionLocale(t, wd, undefined, dir)
+  for (const situation of ['distant', 'relatif', 'indisponible', 'défaut', 'erreur', 'autre']) {
+    if (situation === 'relatif') { wd.host = () => undefined; wd.get = () => 'relatif' }
+    if (situation === 'indisponible') wd.get = () => { throw Error('lecture impossible') }
+    if (['défaut', 'erreur', 'autre'].includes(situation)) {
+      wd.get = () => dir
+      const values = { workingDirectory: situation === 'défaut' ? null : situation === 'autre' ? process.cwd() : dir }
+      const meta = { workingDirectory: { error: situation === 'erreur' } }
+      agent.ctx.get = key => key === 'workingDirectory' ? wd : { getProjections: () => ({ values, meta }) }
+    }
+    assert.match(await here(), /\[exit code: 1\]/, situation)
+    assert.equal(JSON.parse(await start.execute({ format: 'json' })).ok, false, situation)
+  }
+  assert.equal(calls.length, 0)
+  assert.deepEqual(mod.__test.readState().watchers, {})
+  assert.equal(JSON.parse(await start.execute({ repo: 'choisi/explicitement', format: 'json' })).ok, true)
+})
+
+test('Le dépôt du processus indiqué par les variables Git ne prime pas sur la session', async t => {
+  const dir = gitRepo([['origin', 'https://github.com/espace/agent.git']])
+  sessionLocale(t, { get: () => dir })
+  const before = process.env.GIT_DIR
+  t.after(() => {
+    if (before === undefined) delete process.env.GIT_DIR
+    else process.env.GIT_DIR = before
+  })
+  process.env.GIT_DIR = join(process.cwd(), '.git')
+  assert.equal(JSON.parse(await start.execute({ format: 'json' })).repo, 'espace/agent')
+  assert.equal(process.env.GIT_DIR, join(process.cwd(), '.git'))
+})
+
+test('La veille isolée et la session dédiée mémorisent le dossier du projet à la création', async t => {
+  let dir = gitRepo([['origin', 'https://github.com/espace/un.git']])
+  const first = dir
+  sessionLocale(t, { get: () => dir })
+  const startWith = args => start.execute({ ...args, observe: true, format: 'json' }).then(JSON.parse)
+  const a = await startWith({ isolated: true })
+  assert.ok(a.ok)
+  assert.equal(mod.__test.readState().watchers[a.id].workdir, first)
+  dir = gitRepo([['origin', 'https://github.com/espace/deux.git']])
+  const b = await startWith({ executionMode: 'worker' })
+  assert.ok(b.ok)
+  assert.equal(mod.__test.readState().watchers[b.id].workdir, dir)
+  assert.ok((await startWith({ isolated: true, repo: 'espace/un' })).ok)
+  assert.equal(mod.__test.readState().watchers[a.id].workdir, first)
+  const c = await startWith({ isolated: true, repo: 'autre/projet', workdir: first })
+  assert.ok(c.ok)
+  assert.equal(mod.__test.readState().watchers[c.id].workdir, first)
+})
+
+test('Sans dossier local fiable, pas de répertoire d’exécution implicite', async t => {
+  sessionLocale(t, { host: () => ({ id: 'distant' }), get: () => process.cwd() })
+  for (const options of [{ isolated: true }, { executionMode: 'worker' }]) {
+    const reply = JSON.parse(await start.execute({ repo: 'groupe/projet', ...options, format: 'json' }))
+    assert.equal(reply.ok, false)
+  }
+  assert.deepEqual(mod.__test.readState().watchers, {})
+})

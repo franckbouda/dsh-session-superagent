@@ -3,6 +3,7 @@
 | Règle | Application |
 |---|---|
 | Idempotence | Un nouvel appel de `watch_start` pour le même dépôt et la même session met à jour la veille existante. |
+| Dépôt implicite | `repo_here` et `watch_start` sans `repo` consultent le dossier actif de la session qui appelle l’outil, même en cas de délégation. Des origines contradictoires, une exécution distante ou une session sans dossier local fiable exigent une cible explicite pour créer la veille. Le paramètre `workdir` concerne l’exécution. |
 | Lecture seule | Les consultations `watch_status`, `watch_trace`, `watch_doctor` et `repo_here` servent à observer l’état et le contexte. |
 | Une version acquittée ne réveille plus la session | `watch_ack` enregistre la version traitée. Un nouveau commentaire, une réouverture ou une nouvelle révision peut produire un réveil. |
 | Identifiants jamais affichés | Les secrets de connexion restent côté serveur. Seuls le nom public et le numéro du compte peuvent apparaître dans l’état d’une veille. |
@@ -28,3 +29,13 @@ Les veilles anciennes peuvent tenter une première lecture si l’identité rest
 3. Convenez des écritures à effectuer sur la forge. Confirmez le traitement avec `watch_ack`, en expliquant une décision de report ou de clôture si elle affecte la suite.
 
 Quand une règle change, contrôlez la description de l’outil, les textes du panneau, le message de réveil et les tests associés. Les structures destinées aux intégrations sont détaillées dans le [contrat JSON](contrat-json.fr.md).
+
+## Détection du dépôt dans DSH
+
+Le serveur lit le dossier courant de l’agent et les changements d’espace de travail fournis par DSH. Les commandes Git de découverte ignorent les variables susceptibles de désigner un autre dépôt dans le processus hôte. Sur les hôtes anciens dépourvus de service de dossier, le dossier initial de la session peut servir de référence. Sur les hôtes sans objet de session ni service, seule la découverte historique depuis le dossier du processus est disponible. Préférez un dépôt explicite dans ce cas.
+
+Pour une nouvelle veille isolée ou en session dédiée, le dossier d’exécution explicite est prioritaire. À défaut, l’outil utilise le dossier de la session qui l’appelle. Le panneau utilise celui de la session choisie. Un dossier déjà enregistré reste en place lors d’une modification. Si la session est distante, précisez le dossier local à utiliser sur la machine de DSH ou conservez une exécution directe sans isolation.
+
+La correction nécessite de recharger SuperAgent. Elle ne modifie ni les minuteries ni les veilles enregistrées. Pour vérifier une ancienne détection, comparez le dépôt et la forge renvoyés par `repo_here` à ceux de `watch_status`. En cas de doute, suspendez la veille avant de la remplacer.
+
+Sur GitLab, si la réponse du ticket indique la vue `work_items` sur la même instance avec le même projet et le même numéro, le détail et les reçus de l’outil `gitlab` conservent ce lien. La liste de commentaires sans fiche du ticket utilise le chemin classique `issues` suivi de l’ancre de la note.

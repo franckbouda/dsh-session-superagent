@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.70] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Dans DSH, `repo_here` et `watch_start` sans dépôt explicite lisent le projet de la session qui appelle l’outil. Un changement de dossier est pris en compte à l’appel suivant. Un espace distant ou un dossier de session indéterminé bloque la détection locale.
+- Pour une nouvelle veille isolée ou une session dédiée, le serveur choisit le dossier de la session lorsque vous n’en indiquez aucun. Si le dossier local ne peut pas être confirmé, indiquez-le explicitement.
+- Lorsqu’une instance GitLab utilise la vue des éléments de travail, l’outil reprend le lien exact du ticket après contrôle de la forge, du projet et du numéro.
+- Rechargez le serveur de SuperAgent et le panneau. Le rythme des relevés, les veilles existantes et leurs destinations sont conservés. Vérifiez le dépôt des veilles créées auparavant par détection automatique.
+
 ## [1.0.69] - 2026-12-19
 
 Version en préparation, non publiée.

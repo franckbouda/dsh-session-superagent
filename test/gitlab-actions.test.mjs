@@ -198,3 +198,15 @@ test('Réponse distante épurée et confirmation incertaine sans double envoi', 
     assert.ok(!JSON.stringify(result).includes(secret))
   }
 })
+
+test('GitLab ne reprend le lien work_items que pour le ticket exact du projet vérifié', async () => {
+  const base = 'https://' + host + '/' + repo + '/-/'
+  const canonical = base + 'work_items/42'
+  for (const web_url of [canonical, canonical + '?secret=non', canonical + '1', canonical.replace(host, 'exemple.org'), canonical.replace(repo, 'autre/app')]) {
+    const { json } = make([project, { ...item, web_url }])
+    const result = await json(detail)
+    assert.equal(result.data.url, web_url === canonical ? canonical : base + 'issues/42')
+  }
+  const { json } = make([project, { ...item, web_url: canonical }])
+  assert.equal((await json({ ...detail, kind: 'mr' })).data.url, base + 'merge_requests/42')
+})

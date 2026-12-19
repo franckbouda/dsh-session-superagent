@@ -2872,3 +2872,23 @@ test('Une lecture périodique préserve la révision des actions et les clients 
   assert.equal((await post({ action: 'delete', ...target })).statusCode, 200)
   assert.equal(await read(), undefined)
 })
+
+test('Le panneau choisit le dossier de la session ciblée pour une copie isolée ou un agent dédié', async t => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('suivi-session-route-')
+  const dir = tempDir('projet-session-')
+  const sessionId = 'cible-locale'
+  const session = { header: { cwd: dir } }
+  const agent = { id: sessionId, session }
+  t.mock.method(ctx.agents, 'get', id => id === sessionId ? agent : null)
+  const directory = { get: current => current === session ? dir : null }
+  t.mock.method(ctx, 'get', name => name === 'workingDirectory' ? directory : null)
+  for (const [repo, options] of [['groupe/isole', { isolated: true }], ['groupe/dedie', { executionMode: 'worker' }]]) {
+    const result = (await call('POST', '/session-superagent/watch', { repo, sessionId, ...options })).json()
+    assert.ok(result.id)
+    assert.equal(__test.readState().watchers[result.id].workdir, dir)
+  }
+  directory.host = () => ({ id: 'autre-machine' })
+  const blocked = await call('POST', '/session-superagent/watch', { repo: 'groupe/distant', sessionId, isolated: true })
+  assert.match(blocked.json().error, /dossier/i)
+  assert.equal(Object.keys(__test.readState().watchers).length, 2)
+})
