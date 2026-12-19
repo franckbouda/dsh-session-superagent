@@ -22,7 +22,8 @@ function simulation(parent = mr) {
   const relay = createRepositoryHookRelay({ ...target, token, secret, file, now: () => Date.parse(now) })
   let state, step = 0
   return {
-    async poll(names, meta = {}, expected = 'active') {
+    async poll(...args) { return (await this.collect(...args)).events },
+    async collect(names, meta = {}, expected = 'active') {
       const result = await collectRepositoryEvents({ ...target, families: ['reviews'], state, now: Date.parse(now) + 1000 * step++,
         request: async path => {
           const route = path.split('?')[0]
@@ -33,7 +34,7 @@ function simulation(parent = mr) {
         } })
       assert.equal(result.coverage.reviews.status, expected)
       state = resume(result.state)
-      return result.events
+      return result
     },
     send(action, username, fields = {}) {
       const raw = Buffer.from(JSON.stringify({ project, object_kind: 'merge_request', user: typeof username === 'string' ? { username } : username,
@@ -230,4 +231,131 @@ test('GitLab · la copie tardive du retrait ne crée pas une quatrième alerte a
     assert.equal(pending.length, 3)
     assert.equal(pending.filter(row => ['unapproval', 'withdrawn'].includes(row.action)).length, 1)
   }
+})
+
+test('GitLab · après rapprochement, un retrait décalé ne masque pas un nouveau retrait confirmé', async () => {
+  const h = simulation()
+  await h.poll([])
+  const [a, b, c, d] = [...await h.poll(['alice']), ...await h.poll([]), ...await h.poll(['alice']), ...await h.poll([])]
+  for (const n of [1, 3, 2, 4]) assert.equal(h.send(n % 2 ? 'approval' : 'unapproval', 'alice',
+    { updated_at: new Date(Date.parse(now) + n * 1000).toISOString() }), 202)
+  const [first, again, late, last] = h.read()
+  for (const head of [[a, first, b], [a, b, first], [first, a, b]]) {
+    for (const tail of [[again, c, late], [again, late, c]]) {
+      for (const filters of [{}, { actions: ['unapproval'] }, { excludeActors: ['alice'] }]) {
+        const run = (rows, initial = {}) => rows.reduce((j, e) => batch([e], j, filters), initial)
+        const n = filters.excludeActors ? 0 : filters.actions ? 1 : 3
+        const journal = run([...head, ...tail])
+        assert.equal(journal.pending.length, n)
+        for (const end of [[last, d], [d, last], [d]]) {
+          assert.equal(run(end, journal).pending.length, filters.excludeActors ? 0 : n + 1)
+        }
+      }
+    }
+  }
+})
+
+const voteBatch = (result, previous, filters = {}) => resume(repositoryBatch(previous, result,
+  repositoryRule({ families: ['reviews'], delivery: 'notify', ...filters }), now, now))
+
+test('GitLab · deux relevés ultérieurs confirment le dernier vote après un retrait tardif, y compris sans date', async () => {
+  for (const bot of [true, false]) {
+    const h = simulation()
+    const names = [{ username: 'alice', bot }]
+    await h.poll([])
+    assert.equal(h.send('approval', names[0]), 202)
+    assert.equal(h.send('approval', names[0]), 200)
+    assert.equal(h.send('unapproval', names[0]), 202)
+    const result = await h.collect(names)
+    result.events.unshift(...h.read())
+    const first = await h.collect(names)
+    const second = await h.collect(names)
+    for (const filters of [{}, { excludeActors: ['alice'] }, { bots: false }, { actions: ['approved'] }]) {
+      const expected = filters.excludeActors || bot && filters.bots === false ? [] : filters.actions
+        ? ['approval', 'approved'] : ['approval', 'unapproval', 'approved']
+      const start = voteBatch(result, {}, filters)
+      const pending = voteBatch(first, start, filters)
+      assert.deepEqual(pending.pending, start.pending)
+      assert.deepEqual(voteBatch(first, pending, filters).pending, start.pending)
+      const end = voteBatch(second, pending, filters)
+      assert.deepEqual(end.pending.map(row => row.action), expected)
+      assert.deepEqual(voteBatch(await h.collect(names), end, filters).pending, end.pending)
+    }
+  }
+})
+
+test('GitLab · un retrait réel reste seul si le premier relevé tarde ou si la règle change', async () => {
+  const h = simulation()
+  await h.poll([])
+  h.send('approval', 'alice')
+  h.send('unapproval', 'alice')
+  const result = await h.collect(['alice'])
+  result.events.unshift(...h.read())
+  const start = voteBatch(result, {})
+  const waiting = voteBatch(await h.collect(['alice']), start)
+  const rows = waiting.pending
+  assert.deepEqual(rows.map(row => row.action), ['approval', 'unapproval'])
+  assert.deepEqual(voteBatch(await h.collect(['alice']), waiting, { actors: ['alice'] }).pending, rows)
+  const withdrawn = voteBatch(await h.collect([]), waiting)
+  assert.deepEqual(withdrawn.pending, rows)
+  assert.deepEqual(voteBatch(await h.collect([]), withdrawn).pending, rows)
+  assert.equal(voteBatch(await h.collect(['alice']), withdrawn).pending.length, 3)
+})
+
+test('GitLab · une panne ou la suspension des droits interrompt la confirmation d’une approbation', async () => {
+  const h = simulation()
+  await h.poll([])
+  h.send('approval', 'alice')
+  h.send('unapproval', 'alice')
+  const result = await h.collect(['alice'])
+  result.events.unshift(...h.read())
+  const waiting = voteBatch(await h.collect(['alice']), voteBatch(result, {}))
+  const failure = { events: [], coverage: {}, state: waiting.state, sources: [{ key: 'approvals', status: 'unavailable' }] }
+  for (const journal of [voteBatch(failure, waiting), { ...waiting, accessSuspended: true }]) {
+    const recovered = voteBatch(await h.collect(['alice']), journal)
+    assert.deepEqual(recovered.pending, waiting.pending)
+    const first = voteBatch(await h.collect([]), recovered)
+    assert.deepEqual(first.pending, waiting.pending)
+    assert.equal(voteBatch(await h.collect(['alice']), first).pending.length, 3)
+    await h.collect(['alice'])
+  }
+})
+
+test('GitLab · le rapprochement respecte l’historique initial, la reprise discrète et les critères de la MR', async () => {
+  const h = simulation({ ...mr, labels: ['interne'], draft: false, source_branch: 'sujet' })
+  await h.poll([])
+  h.send('approval', 'alice')
+  h.send('unapproval', 'alice')
+  const result = await h.collect(['alice'])
+  result.events.unshift(...h.read())
+  const first = await h.collect(['alice'])
+  const second = await h.collect(['alice'])
+  const replay = (initial, filters) => voteBatch(second, voteBatch(first, initial, filters), filters)
+  const initial = resume(repositoryBatch({}, result, repositoryRule({ families: ['reviews'], delivery: 'notify' }), now))
+  assert.deepEqual(replay(initial, {}).pending, [])
+  const active = voteBatch(result, {})
+  assert.deepEqual(replay({ ...active, quietBefore: first.approvalReads[0].receivedAt }, {}).pending, active.pending)
+  for (const filters of [{ excludeLabels: ['interne'] }, { branches: ['main'] }]) {
+    assert.deepEqual(replay(voteBatch(result, {}, filters), filters).pending, [])
+  }
+  assert.equal(Reflect.has(active, 'approvalReads'), false)
+  assert.equal(Reflect.has(result.state, 'approvalReads'), false)
+})
+
+test('GitLab · un retrait confirmé sur une autre MR ou une autre instance ne corrige jamais le vote courant', async () => {
+  const h = simulation()
+  await h.poll(['alice'])
+  h.send('unapproval', 'alice')
+  h.send('approval', 'alice')
+  const result = await h.collect([])
+  result.events.unshift(...h.read())
+  const waiting = voteBatch(result, {})
+  const first = await h.collect([])
+  const second = await h.collect([])
+  for (const fields of [{ number: 9 }, { projectId: '23' }, { host: 'autre.example.org' }]) {
+    const other = { ...first, approvalReads: [{ ...first.approvalReads[0], ...fields }] }
+    assert.deepEqual(voteBatch(second, voteBatch(other, waiting)).pending, waiting.pending)
+  }
+  const end = voteBatch(second, voteBatch(first, waiting))
+  assert.deepEqual(end.pending.map(row => row.action), ['unapproval', 'approval', 'withdrawn'])
 })

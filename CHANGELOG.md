@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.67] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Une copie tardive d’un retrait d’approbation GitLab peut rejoindre le retrait déjà observé après une nouvelle approbation. Un nouveau retrait confirmé par la forge reste distinct.
+- Quand le relais livre des votes opposés et que la liste des approbations reste inchangée, deux lectures ultérieures peuvent confirmer le dernier état. Les règles de sélection et la reprise discrète restent applicables.
+- Rechargez le serveur de SuperAgent pour appliquer ces changements. Le relais, les droits requis et la fréquence de lecture restent identiques.
+
 ## [1.0.66] - 2026-12-19
 
 Version en préparation, non publiée.

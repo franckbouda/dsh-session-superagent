@@ -411,6 +411,12 @@ Les étiquettes, la branche source, les responsables et le statut de brouillon s
 
 Pour les approbations individuelles GitLab, l’exclusion des robots attend une indication explicite du type de compte ou un compte de confiance. La liste des approbations peut confirmer cette information lors du rapprochement avec le relais. Le retrait reprend le dernier type de compte connu pour cette approbation.
 
+Le relais GitLab peut livrer un retrait après une nouvelle approbation. Une fois les deux sources rapprochées pour la même personne et la même demande, la veille reconnaît la copie du retrait déjà relevé. Un nouveau retrait peut donc attendre la confirmation du sondage.
+
+Si deux décisions opposées arrivent par le relais et que la liste des approbations reste inchangée, la veille compare cette liste lors de deux lectures ultérieures distinctes. Si les deux confirment un état différent de la dernière décision, la veille applique les filtres à cet état. La date affichée pour cette confirmation est celle du second relevé. Une panne de la source interrompt la confirmation. Un changement de règle ou une reprise discrète empêche le rappel d’une ancienne décision.
+
+La date de modification d’une demande de fusion ne donne pas l’heure du vote. Si deux messages identiques représentent des gestes distincts et que le sondage ne voit aucun état intermédiaire, leur ordre exact peut rester inconnu.
+
 Une édition peut conserver la date de soumission de la revue. Le suivi en compare les empreintes sans conserver le corps. Quand aucune date d’édition n’est disponible, le sondage situe la modification entre la dernière observation et la lecture actuelle. Une reprise discrète qui coupe cette période garde le changement dans le journal.
 
 Si la page des revues est différée, la première édition ou révocation reçue sans date propre par le relais est rapprochée de la dernière lecture de cette revue. Si cette lecture précède la reprise discrète, le changement reste dans le journal. Une copie de la même révision peut ensuite apporter une date exacte. Si elle confirme une modification à partir de la reprise et que la règle reste identique, la veille peut notifier cette révision une seule fois.
