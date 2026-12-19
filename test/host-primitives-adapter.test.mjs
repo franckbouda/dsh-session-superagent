@@ -126,43 +126,43 @@ function withFakeDom(run) {
   }
 }
 
-test('Modal : open=false renvoie null ; à l’ouverture, il se contente de transmettre à la Modal DSH et ajoute le closeLabel en chinois', () => {
+test('Modal : open=false renvoie null ; à l’ouverture, il se contente de transmettre à la Modal DSH et ajoute le libellé de fermeture en français', () => {
   const { React, primitives, ui } = harness()
   const onClose = () => {}
-  const footer = React.createElement('button', null, '确定')
-  const child = React.createElement('p', null, '正文')
-  const props = { open: false, title: '标题', description: '说明', footer, onClose, className: 'dt-wide', children: child }
+  const footer = React.createElement('button', null, 'Confirmer')
+  const child = React.createElement('p', null, 'Contenu')
+  const props = { open: false, title: 'Titre', description: 'Description', footer, onClose, className: 'dt-wide', children: child }
   assert.equal(ui.Modal(props), null)
 
   const node = ui.Modal({ ...props, open: true })
   assert.equal(node.type, primitives.Modal)
   assert.equal(node.props.open, true)
-  assert.equal(node.props.title, '标题')
-  assert.equal(node.props.description, '说明')
+  assert.equal(node.props.title, 'Titre')
+  assert.equal(node.props.description, 'Description')
   assert.equal(node.props.footer, footer)
   assert.equal(node.props.onClose, onClose)
   assert.equal(node.props.className, 'dt-wide')
-  assert.equal(node.props.closeLabel, '关闭')
+  assert.equal(node.props.closeLabel, 'Fermer')
   assert.deepEqual(node.props.children, [child])
 })
 
 test('Toast : key=item.id, holdMs=3000, success n’écrase pas la coche intégrée de l’hôte, onDone ne renvoie que l’id', () => {
   const { ui } = harness()
   const done = []
-  const node = ui.Toast({ item: { id: 'notice-1', text: '已保存', tone: 'success' }, onDone: (...args) => done.push(args) })
+  const node = ui.Toast({ item: { id: 'notice-1', text: 'Enregistré', tone: 'success' }, onDone: (...args) => done.push(args) })
   assert.equal(node.key, 'notice-1')
   assert.equal(node.props.key, undefined, 'la key du vrai React ne doit pas rester dans les props')
-  assert.equal(node.props.text, '已保存')
+  assert.equal(node.props.text, 'Enregistré')
   assert.equal(node.props.tone, 'success')
   assert.equal(node.props.holdMs, 3000)
   assert.equal(node.props.icon, undefined)
-  node.props.onDone('不应透传的事件参数')
+  node.props.onDone('Argument à ne pas transmettre')
   assert.deepEqual(done, [['notice-1']])
 })
 
 test('Toast : error utilise explicitement l’icône warning de l’hôte ; un item vide ne rend rien', () => {
   const { primitives, ui } = harness()
-  const node = ui.Toast({ item: { id: 7, text: '失败', tone: 'error' }, onDone() {} })
+  const node = ui.Toast({ item: { id: 7, text: 'Échec', tone: 'error' }, onDone() {} })
   assert.equal(node.key, 7)
   assert.equal(node.props.icon.type, primitives.IconWarningOutlineMedium)
   assert.equal(ui.Toast({ item: null, onDone() {} }), null)
@@ -176,11 +176,11 @@ test('Tooltip : label et paramètres de positionnement transmis, un children per
   const onClick = () => {}
   const trigger = React.createElement('button', {
     ref: originalRef, type: 'button', className: 'custom', onMouseEnter, onFocus, onClick,
-  }, '帮助')
+  }, 'Aide')
   const originalTriggerProps = { ...trigger.props }
-  const node = ui.Tooltip({ text: '说明', icon: React.createElement(primitives.IconInfoOutlineMedium), warn: true, children: trigger })
+  const node = ui.Tooltip({ text: 'Description', icon: React.createElement(primitives.IconInfoOutlineMedium), warn: true, children: trigger })
   assert.equal(node.type, primitives.Tooltip)
-  assert.equal(node.props.label, '说明')
+  assert.equal(node.props.label, 'Description')
   assert.equal(node.props.side, 'top')
   assert.equal(node.props.portal, true)
   assert.equal(node.props.openOnClick, true)
@@ -195,7 +195,7 @@ test('Tooltip : label et paramètres de positionnement transmis, un children per
   assert.strictEqual(adapted.props.onMouseEnter, onMouseEnter)
   assert.strictEqual(adapted.props.onFocus, onFocus)
   assert.strictEqual(adapted.props.onClick, onClick)
-  assert.deepEqual(adapted.props.children, ['帮助'])
+  assert.deepEqual(adapted.props.children, ['Aide'])
   assert.equal(typeof adapted.ref, 'function')
   const domNode = {}
   adapted.ref(domNode)
@@ -206,12 +206,12 @@ test('Tooltip : label et paramètres de positionnement transmis, un children per
 
 test('Tooltip : le trigger par défaut conserve le button et le style warn de InfoTip, l’icône vient de l’hôte', () => {
   const { primitives, ui } = harness()
-  const node = ui.Tooltip({ text: '风险说明', warn: true })
+  const node = ui.Tooltip({ text: 'Description du risque', warn: true })
   const trigger = node.props.children[0]
   assert.equal(trigger.type, 'button')
   assert.equal(trigger.props.type, 'button')
   assert.equal(trigger.props.className, 'dt-info dt-info-warn')
-  assert.equal(trigger.props['aria-label'], '风险说明')
+  assert.equal(trigger.props['aria-label'], 'Description du risque')
   assert.equal(trigger.props.children[0].type, primitives.IconQuestionOutlineMedium)
 })
 
@@ -223,9 +223,9 @@ test('Tooltip scroll-close : quand le focus est sur le trigger, la key s’incr�
   const originalRef = { current: null }
   const trigger = React.createElement('button', {
     ref: originalRef, type: 'button', className: 'custom', onMouseEnter, onFocus, onClick,
-  }, '帮助')
+  }, 'Aide')
   const originalTriggerProps = { ...trigger.props }
-  const originalProps = { text: '说明', warn: true, children: trigger }
+  const originalProps = { text: 'Description', warn: true, children: trigger }
   const first = renderTooltip(originalProps)
   const firstTrigger = first.props.children[0]
   assert.equal(first.key, 0)
@@ -264,7 +264,7 @@ test('Tooltip scroll-close : quand le focus est sur le trigger, la key s’incr�
     assert.equal(remounted.key, 1)
     assert.equal(remounted.props.disabled, true, 'disabled doit couvrir la dispatchation synchrone du focus programmatique')
     assert.equal(remounted.type, primitives.Tooltip)
-    assert.equal(remounted.props.label, '说明')
+    assert.equal(remounted.props.label, 'Description')
     assert.equal(remounted.props.side, 'top')
     assert.equal(remounted.props.portal, true)
     assert.equal(remounted.props.openOnClick, true)
@@ -305,8 +305,8 @@ test('Tooltip scroll-close : quand le focus est sur le trigger, la key s’incr�
 
 test('Tooltip scroll-close : si le focus est ailleurs avant le défilement, ne pas voler le focus au nouveau trigger', () => {
   const { React, effects, renderTooltip } = persistentTooltipHarness()
-  const trigger = React.createElement('button', { type: 'button' }, '帮助')
-  const first = renderTooltip({ text: '说明', children: trigger })
+  const trigger = React.createElement('button', { type: 'button' }, 'Aide')
+  const first = renderTooltip({ text: 'Description', children: trigger })
   const firstTrigger = first.props.children[0]
 
   withFakeDom(({ fakeDocument, registrations }) => {
@@ -320,7 +320,7 @@ test('Tooltip scroll-close : si le focus est ailleurs avant le défilement, ne p
     fakeDocument.activeElement = outside
     listener({ type: 'scroll' })
 
-    const remounted = renderTooltip({ text: '说明', children: trigger })
+    const remounted = renderTooltip({ text: 'Description', children: trigger })
     const remountedTrigger = remounted.props.children[0]
     assert.equal(remounted.key, 1)
     firstTrigger.ref(null)
@@ -334,8 +334,8 @@ test('Tooltip scroll-close : si le focus est ailleurs avant le défilement, ne p
 
 test('Tooltip scroll-close : même quand le focus est à l’intérieur du trigger, il est rendu au nouveau trigger', () => {
   const { React, effects, renderTooltip } = persistentTooltipHarness()
-  const trigger = React.createElement('button', { type: 'button' }, React.createElement('span', null, '帮助'))
-  const first = renderTooltip({ text: '说明', children: trigger })
+  const trigger = React.createElement('button', { type: 'button' }, React.createElement('span', null, 'Aide'))
+  const first = renderTooltip({ text: 'Description', children: trigger })
   const firstTrigger = first.props.children[0]
 
   withFakeDom(({ fakeDocument, registrations }) => {
@@ -350,7 +350,7 @@ test('Tooltip scroll-close : même quand le focus est à l’intérieur du trigg
     fakeDocument.activeElement = descendant
     listener({ type: 'scroll' })
 
-    const remounted = renderTooltip({ text: '说明', children: trigger })
+    const remounted = renderTooltip({ text: 'Description', children: trigger })
     const remountedTrigger = remounted.props.children[0]
     firstTrigger.ref(null)
     remountedTrigger.ref(newTrigger)
@@ -363,27 +363,27 @@ test('Tooltip scroll-close : même quand le focus est à l’intérieur du trigg
 
 test('Tooltip : children refuse les chaînes, les tableaux et null ; sans primitive, erreur explicite au lieu de dessiner une Tooltip de remplacement', () => {
   const { React, ui } = harness()
-  const trigger = React.createElement('button', null, '帮助')
-  for (const children of ['文字', [trigger], null]) {
-    assert.throws(() => ui.Tooltip({ text: '说明', children }), /单个 React element/)
+  const trigger = React.createElement('button', null, 'Aide')
+  for (const children of ['Texte', [trigger], null]) {
+    assert.throws(() => ui.Tooltip({ text: 'Description', children }), /un seul élément React/)
   }
 
   const missing = harness({ Tooltip: undefined })
   assert.throws(
-    () => missing.ui.Tooltip({ text: '说明', children: trigger }),
-    /DSH primitives\.Tooltip 不可用/,
+    () => missing.ui.Tooltip({ text: 'Description', children: trigger }),
+    /Le composant DSH Tooltip requis par la fenêtre est indisponible/,
   )
 })
 
 test('Tooltip : sans React.cloneElement, erreur lisible au lieu d’un plantage en profondeur du rendu', () => {
   const { React, ui } = harness()
   delete React.cloneElement
-  const trigger = React.createElement('button', null, '帮助')
-  assert.throws(() => ui.Tooltip({ text: '说明', children: trigger }), /React\.cloneElement/)
+  const trigger = React.createElement('button', null, 'Aide')
+  assert.throws(() => ui.Tooltip({ text: 'Description', children: trigger }), /React\.cloneElement/)
 })
 
 test('dismissToast : fonction pure qui ne vide que lorsque l’id est exactement identique, un ancien callback conserve le nouvel item', () => {
-  const current = { id: 'new', text: '新通知', tone: 'success' }
+  const current = { id: 'new', text: 'Nouvelle notification', tone: 'success' }
   assert.strictEqual(dismissToast(current, 'old'), current)
   assert.strictEqual(dismissToast(current, 'old'), current)
   assert.equal(dismissToast(current, 'new'), null)
@@ -394,14 +394,14 @@ test('createToastState : notify ne remplace que l’item courant, dismiss exécu
   const { ui, stateUpdates } = harness()
   const state = ui.createToastState()
   assert.equal(state.item, null)
-  assert.equal(state.notify('第一条', 'info'), 1)
-  assert.equal(state.notify('第二条', 'error'), 2)
-  assert.deepEqual(stateUpdates[0], { id: 1, text: '第一条', tone: 'info' })
-  assert.deepEqual(stateUpdates[1], { id: 2, text: '第二条', tone: 'error' })
+  assert.equal(state.notify('Première', 'info'), 1)
+  assert.equal(state.notify('Seconde', 'error'), 2)
+  assert.deepEqual(stateUpdates[0], { id: 1, text: 'Première', tone: 'info' })
+  assert.deepEqual(stateUpdates[1], { id: 2, text: 'Seconde', tone: 'error' })
 
   state.dismiss(1)
   assert.equal(typeof stateUpdates[2], 'function')
-  const newest = { id: 2, text: '第二条', tone: 'error' }
+  const newest = { id: 2, text: 'Seconde', tone: 'error' }
   assert.strictEqual(stateUpdates[2](newest), newest)
-  assert.equal(stateUpdates[2]({ id: 1, text: '第一条', tone: 'info' }), null)
+  assert.equal(stateUpdates[2]({ id: 1, text: 'Première', tone: 'info' }), null)
 })

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 
 import {
   GITLAB_API, DEFAULT_GITLAB_HOST, normalizeGitlabHost, gitlabApiBase, isGitlabDefaultHost,
-  listGitlabItems, gitlabRepo,
+  listGitlabItems, gitlabRepo, request, classifyGitlabFailure,
 } from '../lib/gitlab.js'
 import { parseRepoSpec, parseGitRemoteUrl, gitlabWatcherLabel, statusView } from '../lib/watch.js'
 import { serverCopy } from '../lib/server-copy.js'
@@ -192,12 +192,13 @@ test('erreurs GitLab : statut 0 → injoignable avec l’hôte ; 401 → jeton ;
   assert.match(String(missing.error), /gitlab\.dabou\.best/, 'le message cite l’hôte')
 })
 
-test('erreurs GitLab : CONTRE-EXEMPLE — un 500 reste une erreur HTTP brute, pas reclassée', async () => {
+test('GitLab · un HTTP 500 reste une erreur de serveur sans reprendre le corps distant', async () => {
   const r = await listGitlabItems({ repo: 'acme/tools', host: 'gitlab.dabou.best', fetchImpl: async () => errRes(500, 'internal boom') })
   assert.equal(r.ok, false)
   assert.equal(r.status, 500)
   assert.equal(r.code, 'http')
-  assert.equal(String(r.error), 'internal boom', 'le détail brut est conservé pour les autres statuts')
+  assert.match(r.error, /serveur.*HTTP 500/i)
+  assert.doesNotMatch(JSON.stringify(r), /internal boom/)
 })
 
 test('erreurs GitLab : messages localisés en français via serverCopy', async () => {
@@ -322,4 +323,95 @@ test('watch_stop : arrêt par URL d’instance personnalisée et par préfixe h�
     delete process.env.DSH_SUPERAGENT_STATE
     delete process.env.DSH_SUPERAGENT_NO_POLL
   }
+})
+
+test('GitLab · les erreurs HTTP interrompent le flux sans lecture et conservent le diagnostic local', async () => {
+  const cases = [
+    [401, 'auth-missing', /aucun jeton/i],
+    [401, 'auth-rejected', /rejeté/i, { token: 'exemple' }],
+    [403, 'auth-forbidden', /droits/i],
+    [404, 'not-found', /ressource introuvable/i],
+    [404, 'not-found', /groupe\/sous-groupe\/demo/, { repo: 'groupe/sous-groupe/demo' }],
+    [422, 'http', /requête/i],
+    [429, 'ratelimit', /quota/i],
+    [503, 'http', /serveur/i],
+  ]
+  for (const [status, code, advice, options] of cases) {
+    let reads = 0
+    let cancelled = 0
+    const fetchImpl = async () => ({
+      ok: false, status, headers: { 'set-cookie': 'PriveTemoin' },
+      body: { async cancel() {
+        cancelled++
+        if (status === 503) throw new Error('PriveTemoinAnnulation')
+      } },
+      async text() { reads++; return 'PriveTemoinCorps' },
+    })
+    const failure = await request('/user', { host: 'gitlab.example', ...options, fetchImpl })
+    assert.equal(reads, 0)
+    assert.equal(cancelled, 1)
+    assert.equal(failure.ok, false)
+    assert.equal(failure.status, status)
+    assert.equal(failure.code, code)
+    assert.equal(failure.host, 'gitlab.example')
+    assert.match(failure.error, /gitlab\.example/)
+    assert.ok(failure.error.includes('HTTP ' + status))
+    assert.match(failure.error, advice)
+    assert.doesNotMatch(JSON.stringify(failure), /PriveTemoin|undefined|exemple/)
+    if (status === 404 && !options?.repo) assert.doesNotMatch(failure.error, /projet/i)
+  }
+})
+
+test('GitLab · un refus HTTP 403 avec délai ou solde épuisé est un quota, sans fuite d’en-têtes', async () => {
+  for (const [status, headers, code, seconds] of [
+    [403, { 'Retry-After': '37' }, 'ratelimit', 37],
+    [403, { 'RateLimit-Remaining': '0' }, 'ratelimit', 60],
+    [403, { 'x-ratelimit-remaining': '0' }, 'ratelimit', 60],
+    [403, { 'Retry-After': 'PriveTemoin' }, 'auth-forbidden', undefined],
+    [429, { 'Retry-After': '14' }, 'ratelimit', 14],
+    [503, { 'retry-after': '5' }, 'http', 5],
+    [401, { 'Retry-After': '3' }, 'auth-missing', 3],
+  ]) {
+    const fetchImpl = async () => ({ ok: false, status, headers: { ...headers, 'set-cookie': 'PriveTemoin' } })
+    const reply = await listGitlabItems({ repo: 'g/p', fetchImpl })
+    assert.equal(reply.status, status)
+    assert.equal(reply.code, code)
+    assert.equal(reply.retryAfter, seconds)
+    if (code === 'ratelimit') assert.match(reply.error, /quota/i)
+    assert.doesNotMatch(JSON.stringify(reply), /PriveTemoin|set-cookie/)
+  }
+})
+
+test('GitLab · les exceptions du transport et de la lecture ne sont jamais consultées', async () => {
+  let leaked = false
+  const cause = { get message() { leaked = true; return 'PriveTemoin' } }
+  for (const fetchImpl of [
+    async () => { throw cause },
+    async () => ({ ok: true, status: 200, text: async () => { throw cause } }),
+  ]) {
+    const reply = await request('/user', { host: 'https://gitlab.example/private', fetchImpl })
+    assert.equal(leaked, false)
+    assert.equal(reply.status, 0)
+    assert.equal(reply.code, 'unreachable')
+    assert.equal(reply.host, 'gitlab.example')
+    assert.match(reply.error, /injoignable/i)
+    assert.doesNotMatch(JSON.stringify(reply), /PriveTemoin|private/)
+  }
+  const rejected = classifyGitlabFailure({ status: 401, error: 'PriveTemoin', hasToken: true })
+  assert.equal(rejected.code, 'auth-rejected')
+  assert.doesNotMatch(rejected.message, /PriveTemoin/)
+})
+
+test('GitLab · un quota de page suivante conserve les tickets lus sans joindre le corps du refus', async () => {
+  const fetchImpl = async url => new URL(url).searchParams.get('page') === '1'
+    ? Response.json([{ iid: 42, title: 'Reçu' }], { headers: { 'x-next-page': '2' } })
+    : new Response('PriveTemoin', { status: 403, headers: { 'Retry-After': '9' } })
+  const batch = await listGitlabItems({ repo: 'g/p', fetchImpl })
+  assert.equal(batch.ok, true)
+  assert.equal(batch.truncated, true)
+  assert.deepEqual(batch.items.map(row => row.number), ['42'])
+  assert.equal(batch.failure.code, 'ratelimit')
+  assert.equal(batch.failure.status, 403)
+  assert.equal(batch.failure.retryAfter, 9)
+  assert.doesNotMatch(JSON.stringify(batch), /PriveTemoin/)
 })

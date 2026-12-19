@@ -2,9 +2,9 @@
 //
 // Pourquoi c’est nécessaire : le groupe B en double aveugle a signalé que deux
 // détections de ui-audit sont **auto-certificatrices** —
-// ① « 写死颜色 » (couleurs en dur) : PORTED_CSS est exclu en bloc ; y injecter un
+// ① « Couleurs en dur » : PORTED_CSS est exclu en bloc ; y injecter un
 //    hex donne donc un compte de détection toujours à 0 ;
-// ② « 自造 token » (tokens fabriqués) : l’ensemble officiel est extrait de notre
+// ② « Variables DSH inconnues » : l’ensemble officiel est extrait de notre
 //    propre PORTED_CSS ; l’y écrire d’abord fait passer l’auto-certification.
 // Une porte auto-certifiante est plus dangereuse que l’absence de porte : elle donne
 // le faux signal « 11/11 parfait ». Ici, on verrouille que la détection marche vraiment.
@@ -20,7 +20,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
  * Exécute ui-audit dans une copie temporaire et retourne le résultat de la ligne
- * « 写死颜色 » (couleurs en dur). Un répertoire temporaire plutôt que le vrai dépôt :
+ * « Couleurs en dur ». Un répertoire temporaire plutôt que le vrai dépôt :
  * un test de porte ne doit jamais polluer l’arbre de travail.
  */
 function runAuditWith(mutateClient) {
@@ -51,14 +51,14 @@ function runAuditWith(mutateClient) {
 function pick(output, label) {
   const line = output.split('\n').find((l) => l.includes(label))
   if (!line) return null
-  const m = line.match(/(PASS|FAIL|SKIP)\s+\S.*?\s+(\d+)\s+目标/)
+  const m = line.match(/(PASS|FAIL|SKIP)\s+\S.*?\s+(\d+)\s+cible/)
   return { raw: line.trim(), status: m ? m[1] : (line.includes('FAIL') ? 'FAIL' : 'PASS'), count: m ? Number(m[2]) : null }
 }
 
 test('ui-audit : sur du code propre, les couleurs en dur valent 0 (la baseline ne doit pas échouer d’elle-même)', () => {
   const out = runAuditWith((src) => src)
-  const row = pick(out, '写死颜色')
-  assert.ok(row, 'La ligne « 写死颜色 » doit exister : ' + out.slice(0, 400))
+  const row = pick(out, 'Couleurs en dur')
+  assert.ok(row, 'La ligne « Couleurs en dur » doit exister : ' + out.slice(0, 400))
   assert.equal(row.count, 0, 'Un client.js non modifié doit valoir 0 : ' + row.raw)
 })
 
@@ -71,14 +71,14 @@ test('ui-audit : un hex injecté dans PORTED_CSS doit être détecté (c’étai
     const inject = '.dt-hub3-probe { color: ' + String.fromCharCode(35) + 'ff00aa; } '
     return src.slice(0, anchor) + inject + src.slice(anchor)
   })
-  const row = pick(out, '写死颜色')
-  assert.ok(row, 'La ligne « 写死颜色 » doit exister')
+  const row = pick(out, 'Couleurs en dur')
+  assert.ok(row, 'La ligne « Couleurs en dur » doit exister')
   assert.ok(row.count >= 1, 'L’hex injecté dans PORTED_CSS doit être détecté, obtenu ' + row.count + ' : ' + row.raw)
 })
 
 test('ui-audit : la couleur du masque mask-image ne compte pas comme couleur en dur (la remplacer par un token casserait)', () => {
   const out = runAuditWith((src) => src)
-  const row = pick(out, '写死颜色')
+  const row = pick(out, 'Couleurs en dur')
   assert.equal(row.count, 0, 'Le #000 dans mask-image est une valeur requise par le masque, il ne doit pas être compté : ' + row.raw)
 })
 
@@ -92,7 +92,7 @@ test('ui-audit : la liste blanche des tokens fabriqués ne peut pas reposer sur 
     const inject = 'const PROBE_CSS = `.dt-probe { color: var(' + String.fromCharCode(45, 45) + 'dsw-alias-totally-made-up-999); }`\n'
     return src.slice(0, end) + '\n' + inject + src.slice(end)
   })
-  const row = pick(out, '自造 token')
-  assert.ok(row, 'La ligne « 自造 token » doit exister : ' + out.slice(0, 400))
+  const row = pick(out, 'Variables DSH inconnues')
+  assert.ok(row, 'La ligne « Variables DSH inconnues » doit exister : ' + out.slice(0, 400))
   assert.ok(row.count >= 1, 'Le token inventé doit être détecté, obtenu ' + row.count + ' : ' + row.raw)
 })

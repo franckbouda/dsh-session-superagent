@@ -14,7 +14,7 @@ test('decideWake : quand la vérification des sous-tâches expire, reporter ce t
   const r = decideWake('idle', { known: false, running: 0, timedOut: true })
   assert.equal(r.ok, false, 'une expiration ne doit pas laisser passer')
   assert.equal(r.busy, true)
-  assert.ok(/超时/.test(r.reason), 'la raison doit clarifier qu’il s’agit d’une expiration, obtenu : ' + r.reason)
+  assert.ok(/dépassé le délai/.test(r.reason), 'la raison doit clarifier qu’il s’agit d’une expiration, obtenu : ' + r.reason)
 
   // Contrôle : un known:false normal (l’hôte ne fournit pas la capacité de question, ce n’est pas une expiration) reste « seulement l’état de la session »
   assert.equal(decideWake('idle', { known: false, running: 0 }).ok, true)
@@ -85,7 +85,7 @@ test('sat_presets : quand le service de presets hôte ne répond pas, retourner 
     assert.ok(elapsed < 15000, 'doit retourner dans le budget, attente réelle de ' + elapsed + 'ms')
     assert.equal(j.ok, false, 'si la liste hôte est inaccessible, il faut reporter ok:false')
     // distinction clé : « interrogé sans réponse » ne doit pas s’écrire « ce service n’existe pas »
-    assert.ok(/没有回应/.test(j.reason || ''),
+    assert.ok(/n’a pas répondu dans le délai/.test(j.reason || ''),
       'il faut clarifier « interrogé sans réponse », obtenu : ' + String(j.reason).slice(0, 120))
     assert.ok(/agentPresets/.test(j.reason || ''), 'il faut nommer quel candidat a expiré')
   } finally {

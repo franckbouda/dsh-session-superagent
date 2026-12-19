@@ -8,8 +8,8 @@
 //   $ curl -sS -o /dev/null -w 'HTTP %{http_code} | %{size_download} bytes | %{content_type}\n' \
 //       https://gitee.com/MYCF711/workbuddy-pro/labels/__no_such__
 //   HTTP 404 | 7187 bytes | text/html; charset=utf-8
-//     <title>你所访问的页面不存在 (404)</title>
-//     <h3>你所访问的页面不存在！</h3>
+//     <title>Page introuvable (404)</title>
+//     <h3>Page introuvable !</h3>
 //   $ curl -sS https://gitee.com/api/v5/repos/MYCF711/workbuddy-pro/labels/__no_such__
 //   HTTP 404 | 27 bytes | {"message":"404 Not Found"}
 //   Le même jour, un autre endpoint répondait {"message":"Not Found Project"} (31 bytes)
@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { classifyGhError, parseGhInclude, paginateGhIssues } from '../lib/gh-format.js'
+import { classifyGhError, formatGhCall, parseGhInclude, paginateGhIssues } from '../lib/gh-format.js'
 import { serverCopy } from '../lib/server-copy.js'
 
 // Squelette de la vraie page 404 de Gitee (7187 octets à l’origine ; on ne garde ici que les lignes utiles à la classification, le reste étant CSS / JS / pied de page).
@@ -28,14 +28,14 @@ const GITEE_HTML_404 = [
   '',
   '<head>',
   '  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />',
-  '  <title>你所访问的页面不存在 (404)</title>',
+  '  <title>Page introuvable (404)</title>',
   '</head>',
   '',
   '<body>',
   '  <div class="container error midCenter">',
   '    <div class="image-box"><img src="/static/errors/images/404.png"></div>',
-  '    <h3>你所访问的页面不存在！</h3>',
-  '    <p>资源不存在或者没有访问权限，<a href="/">点击这里</a>返回首页</p>',
+  '    <h3>Page introuvable !</h3>',
+  '    <p>Ressource absente ou inaccessible, <a href="/">cliquer ici</a> pour revenir à l’accueil</p>',
   '  </div>',
   '</body>',
   '</html>',
@@ -45,10 +45,10 @@ const GITEE_HTML_404 = [
 function assertGiteeNotFound(why, label) {
   assert.equal(why.kind, 'notfound', label + ' doit retomber sur notfound, obtenu ' + why.kind + ' (' + why.hint + ')')
   assert.match(why.hint, /Gitee/, label + ' : le hint doit nommer Gitee : ' + why.hint)
-  for (const word of ['标签', '仓库', '编号']) {
+  for (const word of ['Étiquette', 'dépôt', 'numéro']) {
     assert.ok(why.hint.includes(word), label + ' : le hint doit mentionner « ' + word + ' » : ' + why.hint)
   }
-  assert.ok(why.hint.includes('不存在'), label + ' : le hint doit bien dire « inexistant » : ' + why.hint)
+  assert.ok(why.hint.includes('introuvable'), label + ' : le hint doit bien dire « inexistant » : ' + why.hint)
   assert.ok(why.short.length > 0, label + ' : description lisible manquante')
 }
 
@@ -82,7 +82,7 @@ test('Gitee 401 : Access token does not exist doit être classé auth et pointer
     const why = classifyGhError(text)
     assert.equal(why.kind, 'auth', text + ' doit être classé auth, obtenu ' + why.kind)
     assert.match(why.hint, /Gitee/, text + ' : le hint doit nommer Gitee : ' + why.hint)
-    assert.ok(why.hint.includes('私人令牌'), text + ' : le hint doit pointer vers le « jeton privé Gitee » : ' + why.hint)
+    assert.ok(why.hint.includes('Jeton personnel'), text + ' : le hint doit pointer vers le « jeton privé Gitee » : ' + why.hint)
   }
 })
 
@@ -91,7 +91,7 @@ test('Gitee 429 : la seule ligne de statut doit aussi retomber sur ratelimit (pa
     const why = classifyGhError(text)
     assert.equal(why.kind, 'ratelimit', text + ' doit retomber sur ratelimit, obtenu ' + why.kind)
     assert.ok(why.hint.length > 0, text + ' : étape suivante manquante')
-    assert.match(why.hint, /等/, text + ' : le hint doit dire au client d’« attendre » : ' + why.hint)
+    assert.match(why.hint, /Attendez/, text + ' : le hint doit dire au client d’« attendre » : ' + why.hint)
   }
 })
 
@@ -106,12 +106,12 @@ test('#148 : l’invitation standard de gh sans compte est classée auth', () =>
   const standard = 'To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.'
   const why = classifyGhError(standard)
   assert.equal(why.kind, 'auth', 'l’invitation gh sans compte doit être classée auth, réel ' + why.kind)
-  assert.ok(why.hint.includes('gh auth login'), 'l’indication doit pointer gh auth login：' + why.hint)
+  assert.ok(why.hint.includes('gh auth login'), 'l’indication doit pointer gh auth login · ' + why.hint)
   // L'explication française existe dans le catalogue serveur — sinon le panneau affiche du chinois.
   const fr = classifyGhError(standard, serverCopy('fr'))
   assert.equal(fr.kind, 'auth')
-  assert.notEqual(fr.hint, why.hint, 'l’explication française manque')
-  assert.ok(!/\p{Script=Han}/u.test(fr.hint), 'l’indication française ne doit pas contenir de chinois：' + fr.hint)
+  assert.equal(fr.hint, why.hint, 'le français doit être proposé dès le premier diagnostic')
+  assert.ok(!/\p{Script=Han}/u.test(fr.hint), 'l’indication française ne doit pas contenir de chinois · ' + fr.hint)
 })
 
 test('#148 : les erreurs réseau et quota gardent leurs catégories (la règle auth ne déborde pas)', () => {
@@ -132,7 +132,7 @@ test('Les erreurs GitHub ne doivent pas être détournées par les règles Gitee
   for (const text of ['HTTP 404: Not Found', '{"message":"Not Found"}']) {
     const why = classifyGhError(text)
     assert.equal(why.kind, 'notfound', text + ' → ' + why.kind)
-    assert.ok(why.hint.includes('owner/name'), 'Le 404 GitHub doit quand même pointer vers owner/name : ' + why.hint)
+    assert.match(why.hint, /Vérifiez le chemin du dépôt et les droits du compte/)
     assert.ok(!why.hint.includes('Gitee'), 'Le 404 GitHub ne doit pas mentionner Gitee : ' + why.hint)
   }
 
@@ -145,11 +145,16 @@ test('Les erreurs GitHub ne doivent pas être détournées par les règles Gitee
   assert.equal(classifyGhError('Get "https://api.github.com/repos/a/b/issues?per_page=20": EOF').kind, 'network')
 })
 
-test('Le 401 en chinois de Gitee doit aussi être classé auth (le vrai serveur répond en chinois)', async () => {
+test('Le code Gitee 40001 produit un diagnostic d’authentification quelle que soit la langue du serveur', async () => {
   const { classifyGhError } = await import('../lib/gh-format.js')
-  // Mesuré en réel : {"message":"登录失效，无权限访问该资源","code":40001}
-  assert.equal(classifyGhError('{"message":"登录失效，无权限访问该资源","code":40001}').kind, 'auth')
-  assert.equal(classifyGhError('登录失效').kind, 'auth')
+  const externe = String.fromCodePoint(0x4e00)
+  for (const code of [40001, '40001']) {
+    const diagnosis = classifyGhError(JSON.stringify({ message: externe, code }))
+    assert.equal(diagnosis.kind, 'auth')
+    assert.match(diagnosis.hint, /Gitee/)
+    assert.doesNotMatch(diagnosis.short, /\p{Script=Han}/u)
+  }
+  assert.notEqual(classifyGhError('{"code":400011}').kind, 'auth')
 })
 
 test('Le 403 de limitation de débit Gitee ne doit pas être jugé « identifiants invalides » (cela enverrait quelqu’un régénérer son token)', async () => {
@@ -220,7 +225,7 @@ test('Repli REST pour le dernier commentaire : forme des paramètres verrouillé
     'repos/owner/repo/issues/89/comments?per_page=100',
     '--paginate',
     '--jq',
-    '.[-1] | {login: .user.login, at: .created_at, body: .body}',
+    '.[-1] | {login: .user.login, type: .user.type, at: .created_at, body: .body}',
   ])
   // La chaîne de requête n’autorise que per_page, et la valeur doit être 100 (plafond de l’endpoint)
   const search = mod.lastCommentArgs('owner/repo', 89)[1].split('?')[1] || ''
@@ -266,8 +271,8 @@ test('Repli REST pour le dernier commentaire : le stdout multi-pages prend le de
 
 test('Repli REST pour le dernier commentaire : les URL d’images du corps du commentaire doivent être remontrées (seule source des images des commentaires d’issue)', async () => {
   const mod = await import('../lib/gh-format.js')
-  const body = '复现步骤：\n<img width="1114" src="https://github.com/user-attachments/assets/4c5a7c7f-fe2b-4879-bd77-4f01b55e3de6" />\n'
-    + '再补一张 ![shot](https://private-user-images.githubusercontent.com/123/a.png?jwt=x)'
+  const body = 'Reproduction :\n<img width="1114" src="https://github.com/user-attachments/assets/4c5a7c7f-fe2b-4879-bd77-4f01b55e3de6" />\n'
+    + 'Image complémentaire ![shot](https://private-user-images.githubusercontent.com/123/a.png?jwt=x)'
   const line = JSON.stringify({ login: 'reporter', at: '2026-11-26T10:00:00Z', body })
   const parsed = mod.parseLastComment(line + '\n')
   assert.equal(parsed.login, 'reporter')
@@ -303,7 +308,7 @@ test('Report de quota : deferReason doit être une raison stable, l’heure ne d
   assert.ok(DEFER_REASONS.includes(t.reason), 'reason doit être une valeur stable connue')
   assert.ok(!t.reason.includes(':'), 'reason ne doit pas mélanger de l’heure')
   assert.ok(t.text.includes('09:30'), 'L’heure doit être dans la phrase lisible par un humain')
-  assert.ok(t.text.includes('剩余 10'), 'Doit dire clairement ce qu’il reste')
+  assert.ok(t.text.includes('10 requêtes restantes'), 'Doit dire clairement ce qu’il reste')
   // Négatif / invalide ne doit pas faire planter
   assert.equal(quotaDeferText(1, -5000, Date.parse('2026-11-05T09:00:00Z')).reason, 'quota')
   assert.equal(quotaDeferText(1, 'x', 0).reason, 'quota')
@@ -400,7 +405,7 @@ test('parsePrSearch lit la vraie forme des commits : oid / auteur dans nodes[0].
   // le panneau affichait « échec du sondage ». Les fixtures locales avaient été écrites sur la forme supposée, si bien que des tests tous verts n’ont pas suffi à bloquer.
   const live = JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
     number: 85,
-    title: 'fix(watch): 已 ack 的同一 cursor 不再唤醒',
+    title: 'fix(watch): un curseur déjà acquis ne relance pas le réveil',
     isDraft: false,
     headRefName: 'fix/wake-self-echo',
     headRepository: { nameWithOwner: 'iJetLi/dsh-session-superagent' },
@@ -438,7 +443,8 @@ test('parsePrSearch renvoie ok:false sur JSON cassé', async () => {
   // En cas d’échec partiel GraphQL (dépôt invisible / limitation de débit), l’amont donne errors, pas data.search
   const failed = parsePrSearch(JSON.stringify({ errors: [{ message: 'Could not resolve to a Repository' }] }))
   assert.equal(failed.ok, false)
-  assert.match(failed.error, /Could not resolve/)
+  assert.match(failed.error, /^GitHub/)
+  assert.doesNotMatch(failed.error, /Could not resolve/)
 })
 
 test('parsePrSearch réponse GraphQL partielle (errors + nodes) : ne pas annoncer la liste complète (#58)', async () => {
@@ -491,7 +497,7 @@ test('parsePrSearch signaux de troncature de fenêtre des sous-listes : comments
   const payload = JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [
     { number: 7, title: 't', isDraft: false,
       comments: { pageInfo: { hasPreviousPage: true }, nodes: [
-        { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+        { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: 'ancien commentaire' },
       ] },
       reviews: { pageInfo: { hasPreviousPage: true }, nodes: [
         { databaseId: 21, state: 'APPROVED', submittedAt: '2026-11-13T00:00:00Z', author: { login: 'bob' }, comments: { totalCount: 0 } },
@@ -532,7 +538,7 @@ test('parsePrSearch normalisation défensive : dépôt null / comments manquant 
       number: 8, title: 'string id', isDraft: false,
       headRepository: { nameWithOwner: 'iJetLi/r' },
       baseRepository: { nameWithOwner: 'o/r' },
-      comments: { nodes: [{ databaseId: '6843186090', author: null, createdAt: '2026-11-13T03:46:07Z', body: '第一行\n第二行' }] },
+      comments: { nodes: [{ databaseId: '6843186090', author: null, createdAt: '2026-11-13T03:46:07Z', body: 'première ligne\ndeuxième ligne' }] },
     },
   ] } } }
   const out = parsePrSearch(JSON.stringify(payload))
@@ -552,8 +558,8 @@ test('formatPrCommentLine compresse en une ligne : @auteur horodatage: corps', a
   const line = formatPrCommentLine({ author: 'MYCF711', createdAt: '2026-11-13T03:46:07Z', body: 'ok' })
   assert.equal(line, '@MYCF711 2026-11-13T03:46:07Z: ok')
   // Les sauts de ligne / espaces successifs du corps doivent être aplatés : sinon la deuxième ligne serait prise pour une instruction indépendante
-  const multi = formatPrCommentLine({ author: 'a', createdAt: 't', body: '第一行\n\n  第二行  ' })
-  assert.equal(multi, '@a t: 第一行 第二行')
+  const multi = formatPrCommentLine({ author: 'a', createdAt: 't', body: 'première ligne\n\n  deuxième ligne  ' })
+  assert.equal(multi, '@a t: première ligne deuxième ligne')
   assert.ok(!multi.includes('\n'), 'Le résultat ne peut être qu’une seule ligne : ' + JSON.stringify(multi))
   // Auteur absent (compte supprimé) : ne garder que l’horodatage et le corps, sans coquille `@` vide
   assert.equal(formatPrCommentLine({ author: null, createdAt: 't', body: 'ok' }), 't: ok')
@@ -632,4 +638,53 @@ test('paginateGhIssues #27 : boucle de pages, troncature bornée, fusion des cor
   assert.equal(capped.truncated, true)
   assert.equal(capped.pages, 2)
   assert.deepEqual(JSON.parse(capped.body).map((i) => i.number), [1, 2])
+})
+
+test('GitHub · les erreurs deviennent des indications françaises reclassables sans détail externe', async () => {
+  const { githubFailureText } = await import('../lib/gh-format.js')
+  const scenarios = [
+    ['gh: Bad credentials (HTTP 401)', 'auth', 401],
+    ['gh: Resource not accessible (HTTP 403)', 'permission', 403],
+    ['HTTP 403: API rate limit exceeded', 'ratelimit', 403],
+    ['HTTP/2 429', 'ratelimit', 429],
+    ['HTTP/1.1 503 Service Unavailable', 'gateway', 503],
+    ['HTTP 301', 'moved', 301],
+    ['HTTP 304', 'notmodified', 304],
+    ['gh: Not Found (HTTP 404)', 'notfound', 404],
+    ['EACCES', 'permfile'], ['ENOENT', 'nogh'], ['ECONNRESET', 'network'],
+    ['dial tcp: lookup interne.invalid: no such host', 'network'],
+    ['Please run: gh auth login', 'auth'], ['Forbidden', 'permission'],
+    ['Not Found', 'notfound'], ['HTTP 422', 'other', 422],
+    ['HTTP 403 puis HTTP 502', 'permission'], ['ticket nº 404', 'other'],
+  ]
+  for (const [detail, expected, status] of scenarios) {
+    const raw = detail + '\nGet "https://interne.invalid/PriveTemoin" /Users/demo/PriveTemoin\n' + String.fromCodePoint(0x4e2d)
+    const text = githubFailureText(raw, serverCopy('fr'))
+    assert.match(text, /GitHub/)
+    assert.doesNotMatch(text, /interne|PriveTemoin|Users|Forbidden|credentials|Gitee|\p{Script=Han}/u)
+    assert.equal(classifyGhError(text).kind, expected, detail)
+    if (detail.startsWith('Please run')) assert.match(text, /aucun compte/)
+    assert.equal(githubFailureText(text), text)
+    assert.deepEqual(text.match(/HTTP \d{3}/g) || [], status ? ['HTTP ' + status] : [])
+  }
+})
+
+test('GitHub · le modèle reçoit le diagnostic et les marqueurs historiques uniquement en cas d’échec', () => {
+  const text = 'HTTP/2 403\r\nX-Test: PriveTemoin\r\n\r\n{"message":"PriveTemoin"}\ngh: PriveTemoin (HTTP 403)'
+  const failure = formatGhCall({ code: 1, text, classify: classifyGhError })
+  assert.doesNotMatch(failure, /PriveTemoin|X-Test|message/)
+  assert.match(failure, /HTTP 403/)
+  assert.match(failure, /Accès refusé/)
+  assert.match(failure, /\[exit code: 1\]\[kind: permission\]$/)
+  const success = formatGhCall({ code: 0, text, classify: classifyGhError })
+  assert.equal(success, text + '\n[exit code: 0]')
+})
+
+test('Sondes GitHub · version et portées ne reprennent aucun texte libre de la commande', async () => {
+  const { githubVersionText, githubScopeNames } = await import('../lib/gh-format.js')
+  assert.equal(githubVersionText('gh version 2.101.2 (2026-03-04)\nmessage'), 'gh version 2.101.2')
+  assert.equal(githubVersionText('autre version 2.101.2'), '')
+  assert.equal(githubVersionText('gh version 2.101.2suite'), '')
+  assert.deepEqual(githubScopeNames('HTTP/2 200\r\nX-OAuth-Scopes: repo, read:org, masquer, repo, workflow\r\n\r\nX-OAuth-Scopes: user'), ['repo', 'read:org', 'workflow'])
+  assert.deepEqual(githubScopeNames('HTTP/2 200\n\nx-oauth-scopes: admin:org'), [])
 })

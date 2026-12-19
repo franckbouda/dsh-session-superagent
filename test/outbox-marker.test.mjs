@@ -13,11 +13,11 @@ test('Outbox marker : dédoublonnage récupérable sans polluer le corps visible
   const mod = await import('../lib/index.js?outbox-marker=' + Date.now())
   const marker = mod.__test.outboxMarker('outbox:abc_1-2')
   assert.equal(marker, '<!-- dsh-outbox:outbox:abc_1-2 -->')
-  const body = mod.__test.withOutboxMarker('处理完成', 'outbox:abc_1-2')
-  assert.ok(body.startsWith('处理完成\n\n<!--'))
+  const body = mod.__test.withOutboxMarker('Traitement terminé', 'outbox:abc_1-2')
+  assert.ok(body.startsWith('Traitement terminé\n\n<!--'))
   assert.equal(mod.__test.hasOutboxMarker(body, 'outbox:abc_1-2'), true)
-  assert.equal(mod.__test.hasOutboxMarker('其它评论', 'outbox:abc_1-2'), false)
-  assert.throws(() => mod.__test.outboxMarker('///'), /required/)
+  assert.equal(mod.__test.hasOutboxMarker('Autre commentaire', 'outbox:abc_1-2'), false)
+  assert.throws(() => mod.__test.outboxMarker('///'), /Identifiant du marqueur d’envoi requis/)
 })
 
 test('Outbox marker distant : le dédoublonnage renvoie found ; l’échec de lecture échoue explicitement', async () => {
@@ -31,7 +31,8 @@ test('Outbox marker distant : le dédoublonnage renvoie found ; l’échec de le
     run: async () => ({ code: 1, stdout: '', stderr: 'offline' }),
   })
   assert.equal(failed.ok, false)
-  assert.match(failed.error, /offline/)
+  assert.match(failed.error, /GitHub · Connexion interrompue/)
+  assert.doesNotMatch(failed.error, /offline/)
 })
 
 test('GitHub/Gitee : le marker de la deuxième page est aussi dédoublonné, sans faux « non envoyé »', async () => {

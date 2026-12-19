@@ -6,8 +6,7 @@
 # - npm ci --ignore-scripts : dépendances verrouillées, pas de scripts de lifecycle ;
 # - préflight --no-maintenance sur MR et push branche : le tag n'existe qu'après fusion
 #   (timing documenté CHANGELOG 2.0.115) ; la cohérence maintenance complet tourne en local ;
-# - validation YAML faite localement (python yaml) ; CI Lint GitLab et exécution sur runner
-#   exigent un projet GitLab — hors périmètre de cette machine (voir commentaire issue #66).
+# - les mises à jour d’une MR déclenchent les deux contrôles sur le même commit.
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -20,8 +19,11 @@ default:
 
 .test:
   stage: test
+  variables:
+    GIT_DEPTH: "0"
   script:
     - npm ci --ignore-scripts --no-audit --no-fund
+    - node scripts/controle-francais.mjs --pack --strict
     - node scripts/preflight.mjs --fast --no-maintenance
     # Issue #63 : suite du workspace dsh-gate en étape isolée (décompte séparé).
     - cd packages/dsh-gate && npm test

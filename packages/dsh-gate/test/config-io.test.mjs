@@ -18,11 +18,11 @@ import { tempDir, writeJsonFile, writeTextFile } from '../test-support/helpers.m
 
 const validRule = (id = 'custom') => ({
   id,
-  label: '自定义',
+  label: 'Personnalisé',
   type: 'contains',
-  value: '禁止词',
+  value: 'mot interdit',
   triggers: ['issue.reply'],
-  message: '命中',
+  message: 'détecté',
 })
 
 test('validateConfig accepte une configuration valide et la renvoie sous sa forme normalisée', () => {
@@ -130,8 +130,8 @@ test('writeGateConfig n’ajoute pas les champs sémantiques par défaut à l’
 test('writeGateConfig refuse la couche default et les configurations invalides', () => {
   const repo = tempDir('gate-write-')
   const home = tempDir('gate-home-')
-  assert.throws(() => writeGateConfig('default', { rules: [] }, { repo, home, env: {} }), /scope 只能是/)
-  assert.throws(() => writeGateConfig('user', { rules: [{ id: 'Bad' }] }, { repo, home, env: {} }), /规则 id 非法/)
+  assert.throws(() => writeGateConfig('default', { rules: [] }, { repo, home, env: {} }), /scope accepte/)
+  assert.throws(() => writeGateConfig('user', { rules: [{ id: 'Bad' }] }, { repo, home, env: {} }), /Identifiant de règle invalide/)
 })
 
 test('readGateScope lit la couche par défaut et gère une couche absente', () => {
@@ -160,11 +160,11 @@ test('readGateScope renvoie config:null et une erreur si le JSON est invalide', 
   writeTextFile(projectGatePath(repo), '{ broken')
   const scope = readGateScope('project', { repo, home, env: {} })
   assert.equal(scope.config, null)
-  assert.ok(/合法 JSON/.test(scope.error))
+  assert.ok(/JSON invalide/.test(scope.error))
 })
 
 test('readGateScope refuse une portée inconnue', () => {
-  assert.throws(() => readGateScope('nope'), /scope 只能是/)
+  assert.throws(() => readGateScope('nope'), /scope accepte/)
 })
 
 test('Les anciens noms d’export USER_GATE_PATH / PROJECT_GATE_PATH / LOCAL_GATE_PATH restent compatibles', () => {

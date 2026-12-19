@@ -1,19 +1,13 @@
 {
-  "generatedAt": "2026-12-16T16:08:07.535Z",
-  "sources": 2,
-  "targets": 2,
+  "generatedAt": "2026-12-18T08:33:57.609Z",
+  "sources": 1,
+  "targets": 1,
   "coverage": 100,
   "entries": {
-    "packages/dsh-gate/README.md": {
-      "fp": "a0724d043490ec69",
-      "target": "packages/dsh-gate/README.fr.md",
-      "targetFp": "00c158aa3e9b4e63",
-      "parity": "ok"
-    },
     "skills/dsh-session-superagent-github/SKILL.en.md": {
-      "fp": "f21cc8335ceb0ae6",
+      "fp": "f2b395ffe2be0916",
       "target": "skills/dsh-session-superagent-github/SKILL.md",
-      "targetFp": "c49248842897fe7f",
+      "targetFp": "1f58509bc458b4fd",
       "parity": "ok"
     }
   }

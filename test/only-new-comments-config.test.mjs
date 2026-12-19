@@ -52,7 +52,7 @@ async function call(method, path, body) {
 test('watch_start : déclaration, sauvegarde, mise à jour partielle et auto-vérification de onlyNewComments dans watch_status', async () => {
   const start = tools.find((tool) => tool.name === 'watch_start')
   assert.equal(start.parameters.properties.onlyNewComments.type, 'boolean')
-  assert.match(start.parameters.properties.priority.description, /只调整.*排序|只.*排序/)
+  assert.match(start.parameters.properties.priority.description, /comments trie le lot.*onlyNewComments filtre/)
   const created = JSON.parse(await start.execute({ repo: 'acme/tool-comments', onlyNewComments: true, format: 'json' }))
   assert.equal(created.filters.onlyNewComments, true)
   assert.equal(mod.__test.readState().watchers['acme/tool-comments#session-config'].filters.onlyNewComments, true)
@@ -62,7 +62,7 @@ test('watch_start : déclaration, sauvegarde, mise à jour partielle et auto-vé
   const status = tools.find((tool) => tool.name === 'watch_status')
   const json = JSON.parse(await status.execute({ format: 'json' }))
   assert.equal(json.watchers.find((watcher) => watcher.repo === 'acme/tool-comments').onlyNewComments, true)
-  assert.match(String(await status.execute({})), /只看新评论/)
+  assert.match(String(await status.execute({})), /nouveaux commentaires uniquement/i)
 })
 
 test('Les filtres HTTP et la projection /state conservent intégralement onlyNewComments', async () => {

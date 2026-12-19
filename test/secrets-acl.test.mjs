@@ -34,13 +34,29 @@ function aclEvidence(file) {
   const icacls = execFileSync('icacls', [file], { encoding: 'buffer', timeout: 15000 }).toString('latin1')
   // La relecture icacls sert de preuve par commande réelle ; les ACE structurées ne dépendent ni
   // des noms de groupes anglais, ni des alias SDDL, ni de la langue d’affichage.
-  const aces = JSON.parse(execFileSync('powershell.exe', [
+  // Le lanceur de CI utilise parfois PowerShell 7 dont le répertoire de
+  // modules est incompatible avec Windows PowerShell. Lire les ACE par .NET
+  // sans charger Get-Acl et faire échouer le test si la lecture échoue.
+  const shell = join(process.env.SystemRoot || process.env.windir, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const data = execFileSync(shell, [
     '-NoProfile', '-NonInteractive', '-Command',
-    'ConvertTo-Json -Compress -InputObject @((Get-Acl -LiteralPath $env:DSH_SUPERAGENT_ACL_TEST_FILE).Access | ForEach-Object { [pscustomobject]@{ Sid = ($_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])).Value; AccessControlType = $_.AccessControlType.ToString(); FileSystemRights = $_.FileSystemRights.ToString() } })',
+    `$ErrorActionPreference = 'Stop'
+     $acl = [System.IO.File]::GetAccessControl($env:DSH_SUPERAGENT_ACL_TEST_FILE)
+     foreach ($ace in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+       [Console]::WriteLine(('{0}|{1}|{2}' -f $ace.IdentityReference.Value, $ace.AccessControlType, $ace.FileSystemRights))
+     }`,
   ], {
     encoding: 'latin1', timeout: 15000,
     env: { ...process.env, DSH_SUPERAGENT_ACL_TEST_FILE: file },
-  }).trim())
+  }).trim()
+  assert.ok(data, 'La liste de contrôle d’accès ne peut pas être vide')
+  const aces = data.split(/\r?\n/).map(line => {
+    const [Sid, AccessControlType, FileSystemRights] = line.split('|')
+    assert.match(Sid, /^S-\d+(?:-\d+)+$/i)
+    assert.match(AccessControlType, /^(Allow|Deny)$/)
+    assert.ok(FileSystemRights)
+    return { Sid, AccessControlType, FileSystemRights }
+  })
   return { icacls, aces }
 }
 
@@ -107,6 +123,9 @@ test('Après avoir préposé des grant/deny de groupes ordinaires, tout est auss
     assert.equal(__test.hardenSecretsFile(file), 'win32-acl')
     assertOnlyCurrentUser(file)
   } finally {
+    // Un refus d’écriture volontaire peut subsister si une assertion échoue.
+    // Rétablir l’héritage du fichier temporaire avant son nettoyage.
+    execFileSync('icacls', [file, '/reset'], { stdio: 'ignore', timeout: 15000 })
     rmSync(dir, { recursive: true, force: true })
   }
 })

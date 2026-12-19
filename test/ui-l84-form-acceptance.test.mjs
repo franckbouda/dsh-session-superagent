@@ -64,13 +64,13 @@ function makeWatcher({ isolated = false } = {}) {
     id: EDIT_ID,
     sessionId: SESSION_ID,
     intervalSec: 30,
-    note: '原始目标',
-    goal: { objective: '原始目标' },
+    note: 'Objectif initial',
+    goal: { objective: 'Objectif initial' },
     filters: {
       labels: ['bug'], ignoreLabels: ['old'], onlyAssigned: false,
       assignee: null, allowAuthors: ['alice'],
     },
-    activeHours: '', ackLabel: '主理鱼:已处理', observe: false,
+    activeHours: '', ackLabel: 'SuperAgent:traité', observe: false,
     isolated, workdir: '', batchLimit: null, maxWakesPerHour: null,
     sessionMaxWakes: null, isolateKeepDays: null, maxIsolated: null,
     priority: { reopened: true, comments: true, labels: true, unassigned: false, stale: false },
@@ -82,6 +82,10 @@ function makeForm({ isolated = false } = {}) {
     ...deskForm,
     // Les quatre éléments de surveillance de la réponse PR : watcherValuesFrom les retourne ; s’ils manquent au fixture, deepEqual rougit à tort.
     watchKind: 'issue', audit: false, adversarialAudit: false, auditMode: 'subagent',
+    repositoryRule: {
+      preset: 'all', delivery: 'observe', bots: true, drafts: true,
+      families: ['issues', 'comments', 'reviews', 'git', 'ci', 'releases', 'activity'],
+    },
     repo: '', intervalSec: '60', goal: '', labels: '', ignoreLabels: '',
     assignee: '', allowAuthors: '', onlyAssigned: false, onlyNewComments: false, activeHours: '',
     isolated, workdir: '', observe: false, batchLimit: '', maxWakesPerHour: '',
@@ -149,7 +153,7 @@ function fieldInput(tree, label) {
 
 function formRoot(tree) {
   return one(tree, (node) => hasClass(node, 'dt-form')
-    && all(node, (child) => child.type === 'label' && text(child) === '间隔（秒）').length === 1,
+    && all(node, (child) => child.type === 'label' && text(child) === 'Intervalle (secondes)').length === 1,
   'dt-form unique contenant les champs watcher introuvable')
 }
 
@@ -196,7 +200,7 @@ function expandAdvanced(current) {
 // Création/édition vivent chacune dans un realm VM ; les prototypes des objets imbriqués (style etc.) diffèrent ; on normalise d’abord
 // vers des objets ordinaires de l’hôte, pour ne pas confondre la différence de realm avec une dérive DOM.
 function plain(value) {
-  if (Array.isArray(value)) return value.map(plain)
+  if (Array.isArray(value)) return Array.from(value, plain)
   if (value && typeof value === 'object') {
     const out = {}
     for (const [key, item] of Object.entries(value)) out[key] = plain(item)
@@ -235,7 +239,7 @@ for (const kind of ['add', 'edit']) {
   test('L84c ' + title + ' : éléments avancés repliés par défaut, dt-disclosure-body monté après un vrai clic', () => {
     const current = scenario(kind)
     const opened = expandAdvanced({ ...current, tree: current.render() })
-    assert.ok(all(opened.body, (node) => node.type === 'label' && text(node) === '单次最多唤醒条数').length === 1,
+    assert.ok(all(opened.body, (node) => node.type === 'label' && text(node) === 'Nombre maximal d’éléments par réveil').length === 1,
       'les éléments avancés ouverts doivent contenir les champs de limite')
   })
 }
@@ -246,18 +250,18 @@ test('L84c création et édition en ligne : DOM identique pour tous les champs h
   const add = expandAdvanced({ ...addCurrent, tree: addCurrent.render() }).tree
   const edit = expandAdvanced({ ...editCurrent, tree: editCurrent.render() }).tree
   const common = [
-    '间隔（秒）', '只处理这些标签', '排除这些标签', '只理这些人提的', '活跃时段', '目标/规则', '已处理标签',
-    '单次最多唤醒条数', '每小时最多唤醒次数', '这条会话每小时最多被唤醒',
-    '隔离工作目录', '隔离区保留天数', '最多保留几个隔离区',
+    'Intervalle (secondes)', 'Étiquettes à inclure', 'Étiquettes à exclure', 'Limiter le suivi à ces auteurs', 'Plages horaires', 'Objectif ou règles', 'Étiquette des éléments traités',
+    'Nombre maximal d’éléments par réveil', 'Réveils par heure pour ce suivi (maximum)', 'Réveils par heure pour cette session (maximum)',
+    'Répertoire de travail isolé', 'Conservation des espaces isolés (jours)', 'Nombre maximal d’espaces isolés à conserver',
   ]
-  assertAssociatedField(add, '仓库')
+  assertAssociatedField(add, 'Dépôt')
   for (const label of common) {
     assertAssociatedField(add, label)
     assertAssociatedField(edit, label)
     assert.deepEqual(domShape(fieldNode(add, label)), domShape(fieldNode(edit, label)),
       'dérive de structure des champs homonymes création/édition : ' + label)
   }
-  for (const label of ['只看已指派', '只看新评论', '仅观察', '隔离执行']) {
+  for (const label of ['Éléments attribués uniquement', 'Nouveaux commentaires uniquement', 'Observation seule', 'Exécution isolée']) {
     const switchOf = (tree) => one(formRoot(tree), (node) => hasClass(node, 'dt-switch-row')
       && all(node, (child) => child.type === 'button' && child.props.role === 'switch'
         && child.props['aria-label'] === label).length === 1, 'champ switch unique « ' + label + ' » introuvable')
@@ -267,7 +271,7 @@ test('L84c création et édition en ligne : DOM identique pour tous les champs h
     && (node.children || []).some((child) => hasClass(child, 'dt-field-head'))
     && (node.children || []).some((child) => hasClass(child, 'dt-actions'))
     && all(node, (child) => child.type === 'button' && child.props.role === 'switch'
-      && child.props['aria-label'] === '重开优先').length === 1, 'champ de priorité manquant')
+      && child.props['aria-label'] === 'Priorité aux éléments rouverts').length === 1, 'champ de priorité manquant')
   assert.deepEqual(domShape(priorityOf(add)), domShape(priorityOf(edit)), 'la structure des champs de priorité création/édition doit être identique')
   for (const tree of [add, edit]) {
     const ids = all(formRoot(tree), (node) => node.type === 'input' && node.props.id).map((node) => node.props.id)
@@ -282,12 +286,12 @@ for (const kind of ['add', 'edit']) {
     const opened = expandAdvanced({ ...current, tree: current.render() })
     const form = formRoot(opened.tree)
     const expected = {
-      '间隔（秒）': [30, 3600, false],
-      '单次最多唤醒条数': [1, 20, true],
-      '每小时最多唤醒次数': [1, 60, true],
-      '这条会话每小时最多被唤醒': [1, 60, true],
-      '隔离区保留天数': [1, 30, true],
-      '最多保留几个隔离区': [1, 50, true],
+      'Intervalle (secondes)': [30, 3600, false],
+      'Nombre maximal d’éléments par réveil': [1, 20, true],
+      'Réveils par heure pour ce suivi (maximum)': [1, 60, true],
+      'Réveils par heure pour cette session (maximum)': [1, 60, true],
+      'Conservation des espaces isolés (jours)': [1, 30, true],
+      'Nombre maximal d’espaces isolés à conserver': [1, 50, true],
     }
     for (const [label, [min, max, optional]] of Object.entries(expected)) {
       const input = fieldInput(form, label)
@@ -309,30 +313,30 @@ async function checkDirtyDiscard(kind) {
   if (kind === 'add') delete opening.createSessionId // la création du volet droit est liée à la session courante, sans le champ de session cible de la page globale
   const clean = current.render()
   assert.equal(saveBars(clean).length, 0, 'un formulaire watcher propre ne doit pas afficher la SaveBar')
-  const beforeGoal = fieldInput(clean, '目标/规则').props.value
-  const beforeLabels = fieldInput(clean, '只处理这些标签').props.value
-  const changedGoal = kind === 'add' ? '新增草稿目标' : '编辑后的目标'
+  const beforeGoal = fieldInput(clean, 'Objectif ou règles').props.value
+  const beforeLabels = fieldInput(clean, 'Étiquettes à inclure').props.value
+  const changedGoal = kind === 'add' ? 'Objectif du brouillon' : 'Objectif modifié'
 
   current.client.resetStateCalls()
-  fieldInput(clean, '目标/规则').props.onChange({ target: { value: changedGoal } })
+  fieldInput(clean, 'Objectif ou règles').props.onChange({ target: { value: changedGoal } })
   const goalChanges = current.client.stateCalls()
   const goalCall = goalChanges.find((call) => call.index === stateIndex)
   assert.ok(goalCall && goalCall.next && goalCall.next.goal === changedGoal, 'la saisie de l’objectif doit mettre à jour le bon slot form/draft')
   const goalQueue = applyCalls(current.queue, goalChanges)
   const goalTree = current.render(goalQueue)
-  assert.equal(fieldInput(goalTree, '目标/规则').props.value, changedGoal)
+  assert.equal(fieldInput(goalTree, 'Objectif ou règles').props.value, changedGoal)
 
   current.client.resetStateCalls()
-  fieldInput(goalTree, '只处理这些标签').props.onChange({ target: { value: 'bug,urgent' } })
+  fieldInput(goalTree, 'Étiquettes à inclure').props.onChange({ target: { value: 'bug,urgent' } })
   const labelChanges = current.client.stateCalls()
   const labelCall = labelChanges.find((call) => call.index === stateIndex)
   assert.ok(labelCall && labelCall.next && labelCall.next.labels === 'bug,urgent', 'la saisie des labels doit mettre à jour le bon slot form/draft')
   const dirtyQueue = applyCalls(goalQueue, labelChanges)
   const dirty = current.render(dirtyQueue)
-  assert.equal(fieldInput(dirty, '目标/规则').props.value, changedGoal, 'la deuxième saisie ne doit pas perdre la première modification d’objectif')
-  assert.equal(fieldInput(dirty, '只处理这些标签').props.value, 'bug,urgent')
+  assert.equal(fieldInput(dirty, 'Objectif ou règles').props.value, changedGoal, 'la deuxième saisie ne doit pas perdre la première modification d’objectif')
+  assert.equal(fieldInput(dirty, 'Étiquettes à inclure').props.value, 'bug,urgent')
   const bar = one(dirty, (node) => hasClass(node, 'dt-savebar'), 'après modification, la SaveBar doit apparaître')
-  const discard = one(bar, (node) => node.type === 'button' && text(node).includes('放弃'), 'la SaveBar n’a pas de bouton abandonner')
+  const discard = one(bar, (node) => node.type === 'button' && text(node).includes('Abandonner'), 'la SaveBar n’a pas de bouton abandonner')
 
   current.client.resetStateCalls()
   discard.props.onClick()
@@ -342,8 +346,8 @@ async function checkDirtyDiscard(kind) {
   const restoredQueue = applyCalls(dirtyQueue, discarded)
   assert.deepEqual(plain(restoredQueue[stateIndex]), plain(opening), 'abandonner doit restaurer tout le snapshot d’ouverture, pas seulement vider un champ')
   const restored = current.render(restoredQueue)
-  assert.equal(fieldInput(restored, '目标/规则').props.value, beforeGoal)
-  assert.equal(fieldInput(restored, '只处理这些标签').props.value, beforeLabels)
+  assert.equal(fieldInput(restored, 'Objectif ou règles').props.value, beforeGoal)
+  assert.equal(fieldInput(restored, 'Étiquettes à inclure').props.value, beforeLabels)
   assert.equal(saveBars(restored).length, 0, 'après restauration du snapshot, la SaveBar doit disparaître')
 }
 
@@ -366,19 +370,19 @@ test('L84c édition en ligne : vraie saisie et clic sur sauvegarder (même rende
   // d’abord une vraie saisie depuis le snapshot propre, puis un re-rendu de la dirty SaveBar via les stateCalls à la T38.
   const clean = current.render()
   assert.equal(saveBars(clean).length, 0)
-  fieldInput(clean, '间隔（秒）').props.onChange({ target: { value: '90' } })
+  fieldInput(clean, 'Intervalle (secondes)').props.onChange({ target: { value: '90' } })
   const firstChanges = current.client.stateCalls()
   assert.ok(firstChanges.some((call) => call.next && call.next.intervalSec === '90'))
   current.queue = applyCalls(current.queue, firstChanges)
   const tree = current.render(current.queue)
   assert.equal(saveBars(tree).length, 1, 'après la première vraie saisie, la SaveBar doit d’abord apparaître')
-  assert.equal(fieldInput(tree, '间隔（秒）').props.value, '90')
+  assert.equal(fieldInput(tree, 'Intervalle (secondes)').props.value, '90')
 
   // le useRef du harness se réinitialise entre les renders (confirmé par T38) ; on ne peut pas prétendre que le premier touched est persisté.
   // On saisit de nouveau réellement sur le même formulaire dirty et on rejoue l’état sur place ; ce qui s’exécute est alors le vrai
   // touchedRef → saveEdit → fetch, ce qui couvre la logique de filtrage elle-même, tout en laissant explicitement
   // « la persistance de la ref à travers les renders » comme point non couvert.
-  const input = fieldInput(tree, '间隔（秒）')
+  const input = fieldInput(tree, 'Intervalle (secondes)')
   current.client.resetStateCalls()
   input.props.onChange({ target: { value: '120' } })
   const changes = current.client.stateCalls()
@@ -392,15 +396,15 @@ test('L84c édition en ligne : vraie saisie et clic sur sauvegarder (même rende
     }
   }
   assert.equal(draft.intervalSec, '120', 'dans le même render, le vrai draft après saisie doit être rejoué')
-  assert.equal(draft.goal, '原始目标', 'les champs non touchés doivent conserver le snapshot d’origine')
+  assert.equal(draft.goal, 'Objectif initial', 'les champs non touchés doivent conserver le snapshot d’origine')
 
   const bar = one(tree, (node) => hasClass(node, 'dt-savebar'), 'avant la sauvegarde, la SaveBar est requise')
-  const save = one(bar, (node) => node.type === 'button' && text(node) === '保存', 'la SaveBar n’a pas de bouton sauvegarder')
+  const save = one(bar, (node) => node.type === 'button' && text(node) === 'Enregistrer', 'la SaveBar n’a pas de bouton sauvegarder')
   await save.props.onClick()
   const writes = requests.filter((request) => request.url.endsWith('/watch') && request.init.method === 'POST')
   assert.equal(writes.length, 1, 'cliquer sur sauvegarder ne doit émettre qu’un seul /watch')
   assert.deepEqual(JSON.parse(writes[0].init.body), {
     // watchKind compte aussi parmi les clés de localisation : il décide du préfixe de l’id côté serveur (`pr:`) ; le contrôle en édition n’est pas rendu, donc il doit être transmis inconditionnellement.
-    repo: 'a/b', sessionId: SESSION_ID, watchKind: 'issue', intervalSec: 120,
+    repo: 'a/b', id: 'a/b#' + SESSION_ID, sessionId: SESSION_ID, watchKind: 'issue', intervalSec: 120,
   }, 'à l’exception de repo/sessionId/watchKind nécessaires pour localiser le watcher, seul l’intervalle touched réellement doit être soumis')
 })

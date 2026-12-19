@@ -152,7 +152,7 @@ function writeGitlabSecret() {
 test('parseRepoSpec : préfixe gitlab:, URL, group imbriqué (cas inverses et gardes de régression GitHub/Gitee inclus)', () => {
   assert.deepEqual(parseRepoSpec('gitlab:acme/demo'),
     { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
-  assert.deepEqual(parseRepoSpec('gitlab：acme/demo'),
+  assert.deepEqual(parseRepoSpec('gitlab\uff1aacme/demo'),
     { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
   assert.deepEqual(parseRepoSpec('https://gitlab.com/acme/demo'),
     { ok: true, provider: 'gitlab', repo: 'acme/demo', spec: 'gitlab:acme/demo' })
@@ -173,25 +173,25 @@ test('parseRepoSpec : préfixe gitlab:, URL, group imbriqué (cas inverses et ga
   assert.match(badHost.error, /gitlab\.com/)
 })
 
-test('Valeur par défaut du label d’acquittement : GitLab utilise « 主理鱼:已处理 », la configuration peut la remplacer, Gitee/GitHub inchangés', () => {
-  assert.equal(defaultAckLabelFor('gitlab', {}), '主理鱼:已处理')
+test('Valeur par défaut du label d’acquittement : GitLab utilise « SuperAgent:traité », la configuration peut la remplacer, Gitee/GitHub inchangés', () => {
+  assert.equal(defaultAckLabelFor('gitlab', {}), 'SuperAgent:traité')
   assert.equal(defaultAckLabelFor('gitlab', { gitlab: 'custom:label' }), 'custom:label')
-  assert.equal(defaultAckLabelFor('gitee', {}), '主理鱼-已处理')
-  assert.equal(defaultAckLabelFor('github', {}), '主理鱼:已处理')
+  assert.equal(defaultAckLabelFor('gitee', {}), 'SuperAgent-traite')
+  assert.equal(defaultAckLabelFor('github', {}), 'SuperAgent:traité')
   // GitLab autorise le simple colon (exemple réel automation:ml) ; valeurs vides/caractères de contrôle → repli sur le défaut
-  assert.equal(mod.normalizeDefaultAckLabel('automation:ml', 'gitlab', '主理鱼:已处理'), 'automation:ml')
-  assert.equal(mod.normalizeDefaultAckLabel('   ', 'gitlab', '主理鱼:已处理'), '主理鱼:已处理')
-  assert.equal(mod.normalizeDefaultAckLabel('bad\u0001name', 'gitlab', '主理鱼:已处理'), '主理鱼:已处理')
+  assert.equal(mod.normalizeDefaultAckLabel('automation:ml', 'gitlab', 'SuperAgent:traité'), 'automation:ml')
+  assert.equal(mod.normalizeDefaultAckLabel('   ', 'gitlab', 'SuperAgent:traité'), 'SuperAgent:traité')
+  assert.equal(mod.normalizeDefaultAckLabel('bad\u0001name', 'gitlab', 'SuperAgent:traité'), 'SuperAgent:traité')
   const brand = mod.resolveBrandConfig({})
-  assert.equal(brand.defaultAckLabels.gitlab, '主理鱼:已处理')
-  assert.equal(brand.defaultAckLabels.github, '主理鱼:已处理')
-  assert.equal(brand.defaultAckLabels.gitee, '主理鱼-已处理')
+  assert.equal(brand.defaultAckLabels.gitlab, 'SuperAgent:traité')
+  assert.equal(brand.defaultAckLabels.github, 'SuperAgent:traité')
+  assert.equal(brand.defaultAckLabels.gitee, 'SuperAgent-traite')
 })
 
 test('wakeSourceFacts : le repo d’un group GitLab imbriqué est aussi déductible du texte de réveil', () => {
-  const nested = mod.__test.wakeSourceFacts('【主理鱼】group/sub/proj 有 2 条新动态\n正文', {})
+  const nested = mod.__test.wakeSourceFacts('[SuperAgent] group/sub/proj — 2 nouvelles activités.\nCorps', {})
   assert.equal(nested.repo, 'group/sub/proj')
-  const flat = mod.__test.wakeSourceFacts('【主理鱼】acme/demo 有 1 条新动态\n正文', {})
+  const flat = mod.__test.wakeSourceFacts('[SuperAgent] acme/demo — 1 nouvelle activité.\nCorps', {})
   assert.equal(flat.repo, 'acme/demo')
 })
 
@@ -220,7 +220,7 @@ test('watch_start : création d’une veille gitlab:owner/name + pré-vérificat
     assert.ok(entry, 'Le watcher devrait être créé : ' + id)
     assert.equal(entry.provider, 'gitlab')
     assert.equal(entry.repo, 'acme/demo')
-    assert.equal(entry.ackLabel, '主理鱼:已处理')
+    assert.equal(entry.ackLabel, 'SuperAgent:traité')
     // La pré-vérification passe par la REST GitLab (pas gh), avec l’en-tête de token
     const precheck = requested.find((r) => r.url.includes('/api/v4/projects/acme%2Fdemo'))
     assert.ok(precheck, 'La pré-vérification devrait requêter GET /api/v4/projects/acme%2Fdemo')
@@ -236,12 +236,47 @@ test('watch_start : création d’une veille gitlab:owner/name + pré-vérificat
   }
 })
 
+test('Le panneau et les outils conservent le projet GitLab avant le premier sondage, même en édition', async t => {
+  const restore = useTempState('identite-gitlab-', '0')
+  let project = 42
+  t.mock.method(globalThis, 'fetch', async input => {
+    assert.equal(new URL(input).pathname, '/api/v4/projects/acme%2Fdemo')
+    return Response.json(gitlabProject({ id: project }))
+  })
+  const route = '/session-superagent/watch'
+  const repo = 'gitlab:acme/demo'
+  const repositoryRule = { preset: 'ci-incidents', delivery: 'observe' }
+  const entries = () => Object.values(mod.__test.readState().watchers)
+  const clean = async () => {
+    for (const { id } of entries()) await call('POST', route, { action: 'delete', id, sessionId })
+  }
+  try {
+    writeGitlabSecret()
+    for (const watchKind of ['issue', 'pr', 'repository']) {
+      const res = await call('POST', route, { repo, sessionId, watchKind, enabled: false,
+        ...(watchKind === 'repository' && { repositoryRule }) })
+      assert.equal(res.statusCode, 200, res.body)
+    }
+    assert.deepEqual(entries().map(w => w.projectId), [42, 42, 42])
+    await clean()
+    assert.equal(entries().length, 0)
+    for (project of [42, 43]) {
+      await start.execute({ repo })
+      await start.execute({ repo, repositoryRule })
+      await prStart.execute({ repo })
+      assert.deepEqual(entries().map(w => w.projectId), [42, 42, 42])
+    }
+  } finally {
+    try { await clean() } finally { restore() }
+  }
+})
+
 test('watch_pr_start : le dépôt GitLab est accepté (le suivi des MR est implémenté, issue #9), veille créée', async () => {
   const restore = useTempState('zhuli-gitlab-pr-', '1')
   try {
     const out = await prStart.execute({ repo: 'gitlab:acme/demo' })
     const text = typeof out === 'string' ? out : JSON.stringify(out)
-    assert.match(text, /watching PR acme\/demo/)
+    assert.match(text, /Veille des PR de acme\/demo/)
     const state = mod.__test.readState()
     const prWatcher = Object.values(state.watchers || {})
       .find((w) => w && w.provider === 'gitlab' && w.kind === 'pr')
@@ -304,10 +339,10 @@ test('pollPrOnce : branche MR GitLab — réveil commentaires + approbations, av
     // ① Premier tour : commentaires existants (alice) + approbation (bob) → un réveil, le curseur est enregistré à 101/1
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
     assert.equal(wakeCalls.length, 1, 'Le premier tour devrait livrer les commentaires + approbations existants')
-    assert.match(wakeCalls[0], /【PR 响应】acme\/demo#7/)
+    assert.match(wakeCalls[0], /\[Suivi MR\] acme\/demo#7/)
     assert.match(wakeCalls[0], /alice/, 'Le commentateur doit apparaître')
     assert.match(wakeCalls[0], /bob/, 'L’approbateur doit apparaître')
-    assert.match(wakeCalls[0], /MR 状态：流水线：失败 · 合并：可合并/, 'Ligne de statut GitLab (zh)')
+    assert.match(wakeCalls[0], /État de la MR : Pipeline : en échec · Fusion : fusionnable/, 'Ligne de statut GitLab en français')
     assert.ok(!wakeCalls[0].includes('assigned to @me'), 'Les notes système ne doivent pas être dépliées comme des commentaires')
     const delivered = entry.obs['pr:7/comment'] && entry.obs['pr:7/comment'].delivered
     assert.ok(delivered, 'La ligne de curseur devrait être écrite')
@@ -331,7 +366,7 @@ test('pollPrOnce : branche MR GitLab — réveil commentaires + approbations, av
     await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-CA' }, { selfLogin: 'me', fetchImpl, wake })
     assert.equal(wakeCalls.length, 2)
     assert.match(wakeCalls[1], /Any update\?/)
-    assert.match(wakeCalls[1], /^【Suivi MR】acme\/demo#7 — 1 nouveau commentaire, 1 approbation/)
+    assert.match(wakeCalls[1], /^\[Suivi MR\] acme\/demo#7 — 1 nouveau commentaire, 1 approbation/)
     assert.match(wakeCalls[1], /^Revue de carol — approbation$/m)
     assert.doesNotMatch(wakeCalls[1], /Revue de bob/, '#33 : bob (déjà vu) ne doit pas être ré-annoncé')
     assert.match(wakeCalls[1], /^État de la MR : Pipeline : en échec · Fusion : fusionnable$/m)
@@ -618,7 +653,7 @@ test('pollPrOnce : branche MR GitLab — échec des approvals (401) : erreur con
     }
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { selfLogin: 'me', fetchImpl, wake })
     assert.equal(wakeCalls.length, 0, 'Sans approbations récupérables, pas de réveil')
-    assert.match(String(entry.lastError), /401|Unauthorized|令牌|凭证/i)
+    assert.match(String(entry.lastError), /401|Unauthorized|jeton|identifiants/i)
   } finally {
     restore()
   }
@@ -628,7 +663,7 @@ test('pollPrOnce : branche MR GitLab — échec des approvals (401) : erreur con
 // Corps du polling : la branche GitLab de pollOnce (liste vide / 401 / enregistrement observe)
 // ---------------------------------------------------------------------------
 
-test('pollOnce : branche GitLab — liste vide « 未变化 », 401 marque needsReauth, since effectif, observe enregistre « aurait réveillé »', async () => {
+test('pollOnce : branche GitLab — liste vide « Aucun changement », 401 marque needsReauth, since effectif, observe enregistre « aurait réveillé »', async () => {
   const restore = useTempState('zhuli-gitlab-poll-', '1')
   const originalFetch = globalThis.fetch
   const requested = []
@@ -657,13 +692,13 @@ test('pollOnce : branche GitLab — liste vide « 未变化 », 401 marque needs
     const demoId = 'gitlab:acme/demo#' + sessionId
     const obsId = 'gitlab:acme/obs#' + sessionId
 
-    // ① Liste vide → « 未变化（GitLab 无 ETag…） », aucune erreur poussée
+    // ① Liste vide → « Aucun changement(GitLab sans ETag…) », aucune erreur poussée
     // Nota : pollOnce modifie l’objet entry passé en paramètre ; la persistance relève de la boucle de polling (appel direct = pas d’écriture disque),
     // donc les assertions portent sur la même référence d’objet, sans relire readState.
     const entry = mod.__test.readState().watchers[demoId]
     await mod.__test.pollOnce(ctx, entry, 60000, null)
     assert.ok(!entry.lastError, 'Une liste vide ne devrait pas produire d’erreur, en réalité : ' + String(entry.lastError))
-    assert.match(entry.lastDeferred, /未变化（GitLab 无 ETag/)
+    assert.match(entry.lastDeferred, /Aucun changement sur GitLab après lecture de la liste sans ETag/)
     assert.equal(entry.deferReason, 'unchanged')
     assert.ok(requested.some((u) => u.includes('/api/v4/projects/acme%2Fdemo/issues')),
       'La liste des issues GitLab devrait être requêtée')
@@ -674,7 +709,7 @@ test('pollOnce : branche GitLab — liste vide « 未变化 », 401 marque needs
     await mod.__test.pollOnce(ctx, entry, 60000, null)
     assert.equal(entry.needsReauth, true)
     assert.match(String(entry.lastError), /GitLab/)
-    assert.match(String(entry.lastError), /令牌|凭证|PAT/i)
+    assert.match(String(entry.lastError), /jeton|identifiants|PAT/i)
     const lastDemoUrl = requested.filter((u) => u.includes('/api/v4/projects/acme%2Fdemo/issues')).pop()
     assert.match(lastDemoUrl, /updated_after=/, 'Une fois le curseur connu, updated_after doit être porté pour économiser le trafic')
 
@@ -683,7 +718,7 @@ test('pollOnce : branche GitLab — liste vide « 未变化 », 401 marque needs
     const obsEntry = mod.__test.readState().watchers[obsId]
     await mod.__test.pollOnce(ctx, obsEntry, 60000, null)
     assert.equal(obsEntry.deferReason, 'observe')
-    assert.match(obsEntry.lastDeferred, /仅观察：本轮本会唤醒 1 条（#7）/)
+    assert.match(obsEntry.lastDeferred, /Observation seule.*1 élément.*#7/)
     assert.ok(!obsEntry.lastWake, 'La garde observe ne devrait pas produire de vrai réveil')
     // Nota : le mode observe retourne en court-circuit avant splitBatch/fetchLastComments (enregistrement léger),
     // donc la sonde notes n’est pas assertionnée ici — ce chemin est couvert par le test direct fetchLastComments ci-dessous.
@@ -819,7 +854,7 @@ test('Route credentials : le token GitLab valide la forme glpat-, configurable e
   }
 })
 
-test('watch_pr_ack distingue le diagnostic français d’une erreur brute renvoyée par GitLab', async () => {
+test('watch_pr_ack conserve le diagnostic français et exclut le corps des erreurs GitLab', async () => {
   const restore = useTempState('gitlab-pr-ack-fr-', '1')
   const originalFetch = globalThis.fetch
   try {
@@ -833,19 +868,26 @@ test('watch_pr_ack distingue le diagnostic français d’une erreur brute renvoy
     const invalidShape = await prAckFr.execute(args)
     assert.match(invalidShape, /La liste des commentaires doit être un tableau\./)
     assert.doesNotMatch(invalidShape, /\p{Script=Han}/u)
-    globalThis.fetch = async () => new Response('远程 number is required', { status: 403 })
-    assert.match(await prAckFr.execute(args), /远程 number is required/)
+    globalThis.fetch = async () => new Response('Distant number is required', { status: 403 })
+    const denied = await prAckFr.execute(args)
+    assert.match(denied, /HTTP 403/)
+    assert.doesNotMatch(denied, /Distant number is required/)
+    const jsonDenied = JSON.parse(await prAckFr.execute({ ...args, format: 'json' }))
+    assert.equal(jsonDenied.ok, false)
+    assert.equal(jsonDenied.schemaVersion, 1)
+    assert.match(jsonDenied.error, /HTTP 403/)
+    assert.doesNotMatch(jsonDenied.error, /Distant number is required/)
     globalThis.fetch = async () => new Response('{}', { status: 200 })
     const jsonError = JSON.parse(await prAckFr.execute({ ...args, format: 'json' }))
     assert.equal(jsonError.schemaVersion, 1)
-    assert.equal(jsonError.error, '拿最新评论失败：评论列表不是数组')
+    assert.equal(jsonError.error, 'Échec de la lecture du dernier commentaire : La liste des commentaires doit être un tableau.')
   } finally {
     globalThis.fetch = originalFetch
     restore()
   }
 })
 
-// Real tool and adapters, with an isolated state directory and an in-memory HTTP transport.
+// Utiliser l’outil et les adaptateurs réels avec un répertoire d’état isolé et un transport HTTP en mémoire.
 const sentinelGitlab = 'fixture-gitlab-only'
 const sentinelGitee = 'fixture-gitee-only'
 const bothForgeTokens = { gitlabToken: sentinelGitlab, giteeToken: sentinelGitee }
@@ -862,6 +904,7 @@ for (const [provider, scenario, credentials, expectedAuth] of [
       const authorized = Object.keys(expectedAuth).length > 0
       t.mock.method(globalThis, 'fetch', async (url, options) => {
         requests.push({ url: new URL(url), method: options.method, headers: Object.fromEntries(new Headers(options.headers)), body: options.body })
+        if (new URL(url).pathname === '/api/v4/user') return Response.json({ id: 21, username: 'testbot' })
         return authorized
           ? new Response(JSON.stringify([{ id: 47, body: 'note' }]), { status: 200 })
           : new Response('fixture 401', { status: 401 })
@@ -875,8 +918,14 @@ for (const [provider, scenario, credentials, expectedAuth] of [
       writeFileSync(join(process.env.DSH_SUPERAGENT_STATE, 'secrets.json'), JSON.stringify(credentials), { mode: 0o600 })
       const result = await prAckFr.execute({ repo, pr: 7, format: 'json' })
 
-      assert.equal(requests.length, 1)
-      const [request] = requests
+      const withIdentity = provider === 'gitlab' && authorized
+      assert.equal(requests.length, withIdentity ? 2 : 1)
+      if (withIdentity) {
+        assert.equal(requests[0].url.href, 'https://gitlab.com/api/v4/user')
+        assert.equal(requests[0].method, 'GET')
+        assert.deepEqual(requests[0].headers, { accept: 'application/json', ...expectedAuth })
+      }
+      const request = requests.at(-1)
       assert.equal(request.method, 'GET')
       assert.equal(request.url.origin, 'https://' + provider + '.com')
       assert.equal(request.url.pathname, provider === 'gitlab'
@@ -891,7 +940,12 @@ for (const [provider, scenario, credentials, expectedAuth] of [
         assert.equal(receipt.seenCommentId, 47)
         assert.equal(watcher.seenComments['7'], 47)
       } else {
-        assert.match(receipt.error, /fixture 401/)
+        if (provider === 'gitlab') {
+          assert.match(receipt.error, /HTTP 401/)
+          assert.doesNotMatch(receipt.error, /fixture 401/)
+        } else {
+          assert.match(receipt.error, /fixture 401/)
+        }
         assert.equal(watcher.seenComments['7'], undefined)
       }
     } finally {
@@ -910,7 +964,7 @@ test('watch_ack livre les consignes françaises à la boîte d’envoi sans modi
     const ackFr = registered.find((tool) => tool.name === 'watch_ack')
     await startFr.execute({ repo: 'gitlab:acme/demo' })
     globalThis.fetch = () => { throw new Error('appel réseau inattendu') }
-    const note = 'Compte rendu déjà relu 原文'
+    const note = 'Compte rendu déjà relu (original)'
     const response = await ackFr.execute({ repo: 'acme/demo', number: 7, label: 'a\u0001b', note })
     assert.match(response, /Intervention nécessaire/)
     const message = mod.__test.readState().outbox.find((row) => row.ticketId === 'ticket:gitlab:acme/demo#7')
@@ -937,19 +991,19 @@ test('#26 : createGitlabProvider.acknowledge labelise via PUT /issues/:iid + add
     const { pathname } = new URL(String(url))
     const method = (init && init.method) || 'GET'
     requests.push({ url: String(url), method, body: init && init.body ? JSON.parse(init.body) : undefined })
-    if (pathname.endsWith('/labels')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([{ name: '主理鱼:已处理', color: '#ededed' }]) }
+    if (pathname.endsWith('/labels')) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify([{ name: 'SuperAgent:traité', color: '#ededed' }]) }
     if (method === 'PUT' && /\/issues\/7$/.test(pathname)) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify(gitlabIssue(7)) }
     if (method === 'POST' && pathname.endsWith('/notes')) return { ok: true, status: 201, headers: {}, text: async () => JSON.stringify({ id: 1, body: 'done' }) }
     if (/\/issues\/7$/.test(pathname)) return { ok: true, status: 200, headers: {}, text: async () => JSON.stringify(gitlabIssue(7)) }
     return { ok: false, status: 404, headers: {}, text: async () => '{}' }
   }
   const provider = createGitlabProvider({ token: GITLAB_TOKEN, fetchImpl })
-  const res = await provider.acknowledge({ repo: 'acme/demo', number: 7, label: '主理鱼:已处理', note: 'done', kind: 'issue' })
+  const res = await provider.acknowledge({ repo: 'acme/demo', number: 7, label: 'SuperAgent:traité', note: 'done', kind: 'issue' })
   assert.equal(res.ok, true, JSON.stringify(res))
   const put = requests.find((r) => r.method === 'PUT')
   assert.ok(put, 'l’étiquette doit passer par PUT')
   assert.ok(put.url.endsWith('/projects/acme%2Fdemo/issues/7'), 'chemin PUT sans /labels : ' + put.url)
-  assert.deepEqual(put.body, { add_labels: '主理鱼:已处理' }, 'add_labels chaîne, pas de clé labels (remplacement total interdit)')
+  assert.deepEqual(put.body, { add_labels: 'SuperAgent:traité' }, 'add_labels chaîne, pas de clé labels (remplacement total interdit)')
   assert.equal('labels' in put.body, false)
   assert.equal(requests.some((r) => r.method === 'POST' && r.url.includes('/labels')), false, 'POST .../labels n’existe pas côté GitLab (#26 : 404)')
 })

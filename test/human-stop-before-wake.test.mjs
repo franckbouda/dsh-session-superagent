@@ -167,8 +167,8 @@ test('#94 : dans un lot mixte, seul le ticket éligible est notifié', async () 
   await wait(60)
 
   assert.equal(sent.length, 1, 'un seul réveil : celui du ticket ordinaire')
-  assert.match(sent[0], /#2 \[open\]/, 'le ticket éligible doit être dans le corps du réveil')
-  assert.doesNotMatch(sent[0], /#1 \[/, 'le ticket arrêté ne doit être ni corps ni «另有»')
+  assert.match(sent[0], /#2 \[ouvert\]/, 'le ticket éligible doit être dans le corps du réveil')
+  assert.doesNotMatch(sent[0], /#1 \[/, 'le ticket arrêté ne doit être ni corps ni reporté')
   const deliveredAfter = entry.obs['issue:1'] && entry.obs['issue:1'].delivered
   assert.equal(
     deliveredAfter && deliveredAfter.cursor,
@@ -208,5 +208,5 @@ test('#94 : une reprise explicite rend de nouveau possible la notification du ti
   })
   await wait(60)
   assert.equal(sent.length, 1, 'après reprise explicite, la notification est de nouveau autorisée')
-  assert.match(sent[0], /#1 \[open\]/)
+  assert.match(sent[0], /#1 \[ouvert\]/)
 })

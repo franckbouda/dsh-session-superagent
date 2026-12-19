@@ -84,13 +84,13 @@ test('Registre des sources : un nom non enregistré et une capacité manquante s
 
 test('Registre des sources : la spec brute réutilise les connecteurs obligatoires de defineProvider et la vérification de cohérence des capacités', () => {
   const registry = createSourceRegistry()
-  assert.throws(() => registry.register({ name: 'broken' }), /missing required pin: list/)
+  assert.throws(() => registry.register({ name: 'broken' }), /Il manque la méthode obligatoire list au fournisseur broken/)
   assert.throws(() => registry.register({
     name: 'broken', capabilities: ['comments'],
     list: async () => ({ ok: true, items: [] }), keyOf: () => 'k', cursorOf: () => 'c', compareCursor: () => true,
-  }), /declares comments but missing pin: listComments/)
+  }), /Le fournisseur broken déclare comments sans fournir la méthode listComments/)
   assert.equal(registry.list().length, 0)
-  assert.throws(() => registry.register({ list: async () => {} }), /name is required/)
+  assert.throws(() => registry.register({ list: async () => {} }), /Le nom du fournisseur est obligatoire/)
 })
 
 test('Registre des sources : les capacités facultatives sont routées vers le vrai connecteur, jamais dégradées en silence', () => {

@@ -191,3 +191,111 @@ test('issue 159 : sans veille GitHub, /state ne réutilise pas le résultat toke
     'GitLab seul : la raison doit être exposée')
   assert.equal(gitlabOnly.gitlab && gitlabOnly.gitlab.ok, true, 'GitLab seul : sa propre sonde tourne')
 })
+
+async function gitlabProbe(fetch) {
+  cleanState()
+  const id = 'gitlab:acme/gl#session-probe'
+  globalThis.fetch = fetch
+  assert.equal((await setGitlabToken(TOKEN)).statusCode, 200)
+  mod.__test.writeState({ watchers: { [id]: watcher(id, 'acme/gl', 'gitlab') } })
+}
+
+test('GitLab · une panne ne renvoie ni le texte de la forge ni le jeton dans le panneau', async () => {
+  let calls = 0
+  await gitlabProbe(async () => {
+    calls++
+    return new Response('DETAIL_DISTANT ' + TOKEN + String.fromCodePoint(Number.parseInt('4e00', 16)), { status: 503 })
+  })
+  for (let i = 0; i < 2; i++) {
+    const body = await getState()
+    assert.equal(body.gitlab.ok, false)
+    assert.equal(body.gitlab.status, 503)
+    assert.doesNotMatch(JSON.stringify(body), /DETAIL_DISTANT|glpat-test/)
+    assert.equal(body.gitlab.error, 'Erreur du serveur GitLab gitlab.com (HTTP 503). Réessayez plus tard.')
+  }
+  assert.equal(calls, 1)
+})
+
+test('GitLab · refuser un nom de compte vide, confidentiel ou étranger au format attendu', async () => {
+  for (const username of ['', TOKEN, 'bonjour ' + TOKEN, { id: 2 }]) {
+    await gitlabProbe(async () => Response.json({ username }))
+    const { gitlab } = await getState()
+    assert.equal(gitlab.ok, false)
+    assert.equal(gitlab.login, undefined)
+    assert.doesNotMatch(gitlab.error, /bonjour|glpat-test/)
+  }
+})
+
+test('GitLab · une réponse tardive ne rétablit pas le compte déconnecté', async () => {
+  const started = Promise.withResolvers()
+  const reply = Promise.withResolvers()
+  await gitlabProbe(() => { started.resolve(); return reply.promise })
+  const pending = getState()
+  await started.promise
+  assert.equal((await setGitlabToken(null)).statusCode, 200)
+  reply.resolve(Response.json({ username: 'ancien.compte' }))
+  for (const state of [await pending, await getState()]) {
+    assert.equal(state.gitlab.ok, null)
+    assert.ok(state.gitlab.skipped)
+    assert.equal(state.gitlab.login, undefined)
+  }
+})
+
+test('GitHub · les erreurs des commentaires, des tickets et de GraphQL restent locales', async () => {
+  cleanState()
+  const marker = 'DETAIL_DISTANT'
+  const ghRun = async () => ({ code: 1, stderr: marker + ' (HTTP 403)', stdout: '' })
+  const entry = watcher('acme/gh#session-probe', 'acme/gh', 'github')
+  mod.__test.writeState({ watchers: { [entry.id]: entry } })
+  const receipt = await mod.__test.findOutboxComment(entry, 1, 'issue', 'test', { run: ghRun })
+  assert.doesNotMatch(receipt.error, /DETAIL_DISTANT/)
+  assert.match(receipt.error, /HTTP 403/)
+  await mod.__test.pollOnce({}, entry, 300000, null, { ghRun, selfLogin: 'moi' })
+  assert.match(entry.lastError, /HTTP 403/)
+  assert.doesNotMatch(JSON.stringify(entry), /DETAIL_DISTANT/)
+  const pr = { ...watcher('acme/gh#session-probe', 'acme/gh', 'github'), kind: 'pr' }
+  const graph = async () => ({ code: 0, stdout: JSON.stringify({ errors: [{ message: marker }] }) })
+  await mod.__test.pollPrOnce({}, pr, 300000, null, { ghRun: graph, selfLogin: 'moi' })
+  assert.ok(pr.lastError)
+  assert.doesNotMatch(JSON.stringify(pr), /DETAIL_DISTANT/)
+})
+
+test('Une sonde de compte lente ne doit pas montrer un titre devenu inaccessible dans /state', async () => {
+  const started = Promise.withResolvers()
+  const reply = Promise.withResolvers()
+  await gitlabProbe(() => { started.resolve(); return reply.promise })
+  const id = 'gitlab:acme/gl#session-probe'
+  const entry = watcher(id, 'acme/gl', 'gitlab', {
+    kind: 'repository', repositoryRule: { families: ['issues'] },
+    repositoryJournal: { state: { provider: 'gitlab' }, decisions: [
+      { id: 'secret-1', family: 'issues', type: 'issue', title: 'TITRE_AVANT_RETRAIT' },
+    ] },
+  })
+  mod.__test.writeState({ watchers: { [id]: entry } })
+  const pending = getState()
+  await started.promise
+  const next = mod.__test.readState()
+  next.watchers[id].repositoryJournal.state.refusals = { issue: { list: 403 } }
+  mod.__test.writeState({}, { ackWatcher: { id, settle: () => next.watchers[id] } })
+  assert.equal(mod.__test.readState().watchers[id].repositoryJournal.state.refusals.issue.list, 403)
+  reply.resolve(Response.json({ username: 'testuser' }))
+  const delayed = await pending
+  assert.doesNotMatch(JSON.stringify(delayed), /TITRE_AVANT_RETRAIT/)
+  assert.deepEqual(delayed.watchers[0].repositoryStatus.decisions, [])
+  assert.equal(delayed.gitlab.login, 'testuser')
+})
+
+test('Aucune sonde de compte ne subsiste si la dernière veille de l’instance a disparu', async () => {
+  const started = Promise.withResolvers()
+  const reply = Promise.withResolvers()
+  await gitlabProbe(() => { started.resolve(); return reply.promise })
+  const pending = getState()
+  await started.promise
+  mod.__test.writeState({ deleted: { 'gitlab:acme/gl#session-probe': new Date().toISOString() } })
+  assert.deepEqual(mod.__test.readState().watchers, {})
+  reply.resolve(Response.json({ username: 'ancien-compte' }))
+  const delayed = await pending
+  assert.equal(delayed.gitlab.ok, null)
+  assert.deepEqual(delayed.watchers, [])
+  assert.doesNotMatch(JSON.stringify(delayed), /ancien-compte/)
+})

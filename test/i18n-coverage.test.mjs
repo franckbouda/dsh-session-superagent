@@ -148,10 +148,31 @@ test('le SKILL français livré à DSH est compté comme traduction de la source
   assert.match(missing.stdout, /texte manquant/)
 })
 
+test('Le guide français du module et son ancien lien forment un seul document', () => {
+  const guide = 'packages/dsh-gate/README.md'
+  const alias = 'packages/dsh-gate/README.fr.md'
+  const root = makeRoot({
+    'doc.md': OK_ZH, 'doc.fr.md': OK_FR,
+    [guide]: '# Module\n\n## Utilisation\n',
+    [alias]: 'Voir le [guide](README.md).\n',
+  })
+  assert.equal(run(root, ['--write']).status, 0)
+  const check = run(root, ['--check'])
+  assert.equal(check.status, 0, check.stdout)
+  assert.match(check.stdout, /1\/1 sources/)
+  writeFileSync(join(root, alias), '# Ancienne copie du contenu\n')
+  const duplicate = run(root, ['--check'])
+  assert.equal(duplicate.status, 1)
+  assert.match(duplicate.stdout, /renvoi du guide français absent/)
+  writeFileSync(join(root, alias), 'Voir le [guide](README.md).\n')
+  rmSync(join(root, guide))
+  assert.equal(run(root, ['--check']).status, 1)
+})
+
 test('le README affiché par défaut est la traduction de README.zh.md et son alias est exclu du calcul', () => {
   const root = makeRoot({
-    'README.zh.md': '# 中文说明\n\n## 一览\n',
-    'README.md': '# Guide de SuperAgent\n\n<a name="一览"></a>\n\n## Présentation\n',
+    'README.zh.md': '# Guide source\n\n## Vue-générale\n',
+    'README.md': '# Guide de SuperAgent\n\n<a name="Vue-générale"></a>\n\n## Présentation\n',
     'README.fr.md': 'Le [guide français](README.md) a déménagé.\n',
   })
   const baseline = run(root, ['--write'])

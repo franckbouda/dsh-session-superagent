@@ -83,21 +83,38 @@ test('#51 : seule la méthode idempotente autorise la relance automatique', () =
 test('#52 : le français est une locale de première classe dans MODULAR_VIEW_TEXT', () => {
   const catalog = new Function(extractBlock('const MODULAR_VIEW_TEXT = {').replace('const MODULAR_VIEW_TEXT =', 'return'))()
   assert.ok(catalog.fr, 'le catalogue fr doit exister')
-  const zhKeys = Object.keys(catalog.zh).sort()
-  const frKeys = Object.keys(catalog.fr).sort()
-  assert.deepEqual(frKeys, zhKeys, 'parité de clés zh/fr (y compris states)')
-  assert.deepEqual(Object.keys(catalog.fr.states).sort(), Object.keys(catalog.zh.states).sort(), 'parité des sous-états')
-  assert.notEqual(catalog.fr.tab, catalog.zh.tab, 'le fr doit être traduit, pas recopié')
+  // Inventaire de référence avant retrait du catalogue anglais, hormis
+  // l’ancien doublon du message d’exécution vide.
+  const expected = [
+    'active adoptServer adoptServerMessage all assigned assignment attempts',
+    'back cancel clear clearFailed clearSearch confirm conflictMessage',
+    'createdAt currentTicket dirty discard draft draftUnknown draftValue',
+    'endReason ended endedAt execution executionIdle executionIntro executionUnknown',
+    'executorRunning failed filterEmpty firstRunDraft firstRunRecords flush gone',
+    'health healthEmpty healthUnknown history identifiers internalId invalidJson',
+    'keepLocal maxWorkers no none number open openSession',
+    'openTriggers ordinal outbox outboxEmpty outboxUnknown pauseMessage pauseProcessing',
+    'paused pending phase problem processingPaused queued records',
+    'recordsEmpty recordsUnknown repository resume resumeMessage resumeProcessing resumeTitle',
+    'resumes revision running save saveFailed saving searchPlaceholder',
+    'sending sent session stateDir states status stop',
+    'stopMessage stopTitle tab total unknown unsaved updatedAt',
+    'waiting waitingForTickets workdir yes',
+  ].join(' ').split(' ')
+  assert.deepEqual(Object.keys(catalog), ['fr'])
+  assert.deepEqual(Object.keys(catalog.fr).sort(), expected)
+  assert.deepEqual(Object.keys(catalog.fr.states).sort(), 'assigned clean editing ended error failed gone open paused pending ready sending sent starting unknown waiting'.split(' '))
+  assert.equal(catalog.fr.tab, 'Salles')
   assert.deepEqual([catalog.fr.records, catalog.fr.outbox, catalog.fr.assignment, catalog.fr.revision],
     ['Liste des tickets', 'Boîte d’envoi', 'Attribution', 'Révision'])
   const modularCopy = new Function('MODULAR_VIEW_TEXT', extractFunction('modularCopy').replace(/\n    /g, '\n') + '; return modularCopy')(catalog)
   for (const locale of ['fr', 'fr-FR', 'fr_CA', 'FR', 'fr-CA']) {
     assert.equal(modularCopy(locale), catalog.fr, 'locale fr attendue : ' + locale)
   }
-  assert.equal(modularCopy('en'), catalog.en)
-  assert.equal(modularCopy('en-US'), catalog.en)
-  assert.equal(modularCopy('zh'), catalog.zh)
-  assert.equal(modularCopy('de'), catalog.zh, 'repli zh conservé pour les autres')
+  assert.equal(modularCopy('en'), catalog.fr)
+  assert.equal(modularCopy('en-US'), catalog.fr)
+  assert.equal(modularCopy('zh'), catalog.fr)
+  assert.equal(modularCopy('de'), catalog.fr, 'repli sur le français pour les autres langues')
 })
 
 test('#51 e2e : le serveur a appliqué la mutation avant la perte de la réponse — aucun rejeu', async () => {
@@ -140,4 +157,52 @@ test('#51 e2e : le serveur a appliqué la mutation avant la perte de la réponse
   const body = await callGet('/state', {})
   assert.equal(body.ok, true, 'la lecture idempotente finit par revenir')
   assert.equal(getSeen, 2, 'lecture relancée une fois')
+})
+
+function clientRequest(fetch, discoverBase) {
+  return new Function(
+    'BASE', 'fetch', 'discoverBase', 'writeStateEtag', 'displayedError', 'syncTabNameBrand',
+    extractFunction('isIdempotentMethod') + '; async ' + extractFunction('call') + '; return call',
+  )('http://host', fetch, discoverBase, () => {}, body => body?.error, () => {})
+}
+
+test('Une erreur 404 ne doit rejouer aucune écriture du panneau', async () => {
+  for (const method of ['POST', 'put', 'PATCH', 'DELETE']) {
+    let calls = 0, probes = 0
+    const call = clientRequest(async () => {
+      calls++
+      return { status: 404, ok: false, text: async () => JSON.stringify({ error: 'Suivi introuvable.' }) }
+    }, async () => { probes++ })
+    await assert.rejects(call('/watch', { method }), /Suivi introuvable/)
+    assert.deepEqual([calls, probes], [1, 0])
+  }
+})
+
+test('Réponse interrompue ou JSON tronqué après une écriture · signaler le doute sans réémettre', async () => {
+  for (const path of ['/watch', '/update']) {
+    for (const text of [async () => { throw new TypeError('Failed to fetch') }, async () => '{"ok":']) {
+      let calls = 0
+      const call = clientRequest(async () => {
+        calls++
+        return { status: 200, ok: true, text }
+      }, () => assert.fail('Redécouverte inattendue'))
+      await assert.rejects(call(path, { method: 'POST' }), error => {
+        assert.equal(error[path === '/update' ? 'updateResultUnknown' : 'resultUnknown'], true)
+        assert.match(error.message, /réponse|connexion/i)
+        assert.doesNotMatch(error.message, /Failed to fetch/)
+        return true
+      })
+      assert.equal(calls, 1)
+    }
+  }
+})
+
+test('Une lecture peut réessayer une fois et explique les pannes du navigateur en français', async () => {
+  for (const [failure, expected] of [['Failed to fetch', /connexion/i], ['Load failed', /connexion/i],
+    ['NetworkError when attempting to fetch resource.', /connexion/i], ['The operation timed out', /délai/i]]) {
+    let calls = 0, probes = 0
+    const call = clientRequest(async () => { calls++; throw new TypeError(failure) }, async () => { probes++ })
+    await assert.rejects(call('/state'), error => !error.message.includes(failure) && expected.test(error.message))
+    assert.deepEqual([calls, probes], [2, 1])
+  }
 })

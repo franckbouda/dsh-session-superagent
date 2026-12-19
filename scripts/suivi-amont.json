@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/MYCF711/dsh-session-superagent",
+  "branch": "main",
+  "baseSha": "4dbfba7b9532412a0a6e64333ffce8618963666b",
+  "reviewedSha": "e6e2b1b0fb84463c21cc93ced3804ed4ccd0d352",
+  "entries": [
+    {
+      "sha": "ff733b4f3471f6c1cf85d29236f2bbe297c9260a",
+      "pr": 207,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "données",
+      "impact": "Distinguer une session déchargée d’une session supprimée avant de désactiver une veille.",
+      "dependencies": [],
+      "decision": "adapter",
+      "reason": "Un arrêt injustifié interrompt les notifications. Combiner ce diagnostic avec la reprise du nº 215 et la vérification du stockage des nº 225 et 227.",
+      "tests": "Rejouer test/session-on-disk.test.mjs avec une session chargée, déchargée, supprimée et un dossier résiduel vide."
+    },
+    {
+      "sha": "1be0d3fdbe915a950ab6c85891a1418944cb2a8b",
+      "pr": 207,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "documentation",
+      "impact": "Rattacher la description de la vérification sur disque à la fonction concernée.",
+      "dependencies": [
+        "ff733b4f3471f6c1cf85d29236f2bbe297c9260a"
+      ],
+      "decision": "différer",
+      "reason": "Documenter en français le critère réellement retenu lors de son adaptation au fork.",
+      "tests": "Vérifier que le commentaire décrit le traitement des dossiers vides et le stockage utilisé."
+    },
+    {
+      "sha": "6411a7f5f39c312b068f0d9d54825bf080c02a52",
+      "pr": 207,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "compatibilité DSH",
+      "impact": "Fusion du diagnostic des sessions sur disque.",
+      "dependencies": [
+        "ff733b4f3471f6c1cf85d29236f2bbe297c9260a",
+        "1be0d3fdbe915a950ab6c85891a1418944cb2a8b"
+      ],
+      "decision": "déjà couvert",
+      "reason": "La fusion reprend exactement l’arbre de son second parent. Les deux changements sont examinés séparément. La reprise fonctionnelle reste à réaliser.",
+      "tests": "Comparer les arbres du commit de fusion et de son second parent avec git diff --exit-code."
+    },
+    {
+      "sha": "81da3015106cf0181382d6b28c248a6dff3bd11b",
+      "pr": 208,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "documentation",
+      "impact": "Aligner le guide de maintenance sur la publication amont 2.0.119.",
+      "dependencies": [],
+      "decision": "écarter",
+      "reason": "Le fork publie ses propres versions et ses propres résultats de qualification.",
+      "tests": "Contrôler la version du fork avec scripts/check-maintenance.mjs."
+    },
+    {
+      "sha": "d7dbc5afe72061d566620b65e591a1fc9675f9fe",
+      "pr": 208,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "documentation",
+      "impact": "Fusion des métadonnées de la publication 2.0.119.",
+      "dependencies": [
+        "81da3015106cf0181382d6b28c248a6dff3bd11b"
+      ],
+      "decision": "déjà couvert",
+      "reason": "Le second parent a déjà une décision et la fusion conserve exactement son arbre.",
+      "tests": "Comparer les arbres du commit de fusion et de son second parent avec git diff --exit-code."
+    },
+    {
+      "sha": "31718e82df7ebaea12d0b69622eb6b22bd3e1805",
+      "pr": 211,
+      "author": "MYCF711",
+      "coauthors": [
+        "yakumioto"
+      ],
+      "category": "ergonomie",
+      "impact": "Rechercher une session par nom ou identifiant et empêcher la troncature des chemins de dépôt ambigus.",
+      "dependencies": [],
+      "decision": "adapter",
+      "reason": "La recherche doit préserver la sélection. Reprendre séparément la validation de parseRepoSpec pour GitHub et Gitee en conservant les sous-groupes GitLab du fork.",
+      "tests": "Rejouer test/modular-ui.test.mjs et test/watch.test.mjs. Vérifier deux homonymes, le clavier, un résultat vide et des chemins GitLab imbriqués."
+    },
+    {
+      "sha": "748bb1f7a0793d75eab987480b06fe343d561338",
+      "pr": 212,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "documentation",
+      "impact": "Publier la 2.0.120 et ajouter quatre fiches sur la CI et la qualité des vérifications.",
+      "dependencies": [
+        "31718e82df7ebaea12d0b69622eb6b22bd3e1805"
+      ],
+      "decision": "différer",
+      "reason": "Évaluer les fiches en français. Le correctif parseRepoSpec mentionné dans le titre est déjà examiné avec le nº 211. Laisser de côté les versions amont.",
+      "tests": "Relire les quatre fiches en regard de docs/kb et lancer scripts/check-docs.mjs après tout ajout."
+    },
+    {
+      "sha": "351fdce98277841e267be91e318a6506bb94c2a8",
+      "pr": 213,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "documentation",
+      "impact": "Réaligner la version 2.0.120 dans la maintenance amont.",
+      "dependencies": [
+        "748bb1f7a0793d75eab987480b06fe343d561338"
+      ],
+      "decision": "écarter",
+      "reason": "Cette version concerne le paquet amont et ne décrit aucune modification du moteur.",
+      "tests": "Contrôler la version locale avec scripts/check-maintenance.mjs."
+    },
+    {
+      "sha": "070dc41aed19bd1a12b555c8b00333610a039635",
+      "pr": 214,
+      "author": "MYCF711",
+      "coauthors": [
+        "iJetLi"
+      ],
+      "category": "compatibilité DSH",
+      "impact": "Lire les services facultatifs via ctx.get et distinguer un réveil de PR d’un ticket.",
+      "dependencies": [],
+      "decision": "adapter",
+      "reason": "Le fork dispose de lib/host-service.js. Comparer les appels restants et conserver un libellé français distinguant ticket, PR et MR. Créditer également la contribution nº 206.",
+      "tests": "Rejouer test/cordis-optional-service.test.mjs et les tests de réveil sans serveur Web, sans service facultatif et avec une PR et un ticket de même numéro."
+    },
+    {
+      "sha": "e1da12683a89645cfcaddbe0e0eb1bf79202afe2",
+      "pr": 215,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "compatibilité DSH",
+      "impact": "Rétablir les sessions déchargées et corriger le traitement des reprises.",
+      "dependencies": [
+        "ff733b4f3471f6c1cf85d29236f2bbe297c9260a"
+      ],
+      "decision": "différer",
+      "reason": "Reproduire le défaut sur DSH 0.3 avant d’introduire une réactivation automatique. Une session occupée ou supprimée doit rester protégée.",
+      "tests": "Rejouer test/session-on-disk-recovery.test.mjs et le réveil réel avec session déchargée, occupée, libérée et supprimée."
+    },
+    {
+      "sha": "ba823a2997f6a44bbf647ede5615802add196ce7",
+      "pr": 218,
+      "author": "MYCF711",
+      "coauthors": [
+        "yingyiyang",
+        "Thy3634"
+      ],
+      "category": "forges",
+      "impact": "Surveiller GitLab public et auto-hébergé et distinguer tickets et demandes de fusion.",
+      "dependencies": [
+        "31718e82df7ebaea12d0b69622eb6b22bd3e1805"
+      ],
+      "decision": "adapter",
+      "reason": "Le fork intègre déjà la PR nº 205 (5a9bcb0) pour les hôtes configurables. Comparer la gestion du type de ressource et les tests. Préserver les approbations, les pipelines, les notes et la pagination du fork.",
+      "tests": "Croiser test/gitlab-instance.test.mjs avec les tests amont gitlab-spec, gitlab-panel et gitlab-wake-chain. Vérifier deux hôtes, un même chemin, des jetons isolés et des numéros identiques entre ticket et MR."
+    },
+    {
+      "sha": "6df8046d59eee092aad4d12996027555f3d6072d",
+      "pr": 221,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "forges",
+      "impact": "Retirer l’alerte de jeton GitHub absent lorsque le compte gh suffit.",
+      "dependencies": [],
+      "decision": "reprendre",
+      "reason": "Le panneau du fork signale encore l’absence de jeton dès qu’une veille existe. Conserver la vraie alerte si gh est indisponible et si une veille GitHub est concernée.",
+      "tests": "Reproduire l’alerte et reprendre test/client.test.mjs avec gh connecté, gh indisponible, jeton configuré puis des veilles GitLab seules."
+    },
+    {
+      "sha": "aca6c921beca7dc49331343b60155c5b77dec8c2",
+      "pr": 224,
+      "author": "MYCF711",
+      "coauthors": [
+        "yakumioto"
+      ],
+      "category": "sécurité",
+      "impact": "Autoriser les écritures Web derrière un proxy seulement si DSH reconnaît l’origine.",
+      "dependencies": [],
+      "decision": "différer",
+      "reason": "Vérifier d’abord le défaut sur une URL publique contrôlée et la politique de l’hôte installé. Créditer aussi la contribution nº 217.",
+      "tests": "Rejouer test/routes.test.mjs avec les deux méthodes de confiance de DSH, une origine valide, une étrangère, une autorité substituée et un service absent."
+    },
+    {
+      "sha": "39995020afe0f91e6279c984f7aed8b0f18b26d4",
+      "pr": 225,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "compatibilité DSH",
+      "impact": "Détecter une session persistée dans plusieurs générations de DSH.",
+      "dependencies": [
+        "ff733b4f3471f6c1cf85d29236f2bbe297c9260a",
+        "e1da12683a89645cfcaddbe0e0eb1bf79202afe2"
+      ],
+      "decision": "adapter",
+      "reason": "Le fork déclare déjà DSH 0.3. Vérifier le stockage actif sur le Mac avec la rectification nº 227 avant d’adapter le critère de présence.",
+      "tests": "Rejouer test/dsh-engines.test.mjs et test/session-on-disk.test.mjs avec journaux de session, base facultative et répertoire vide."
+    },
+    {
+      "sha": "97625c440d881137cce1381869a6a3a1cd659ff7",
+      "pr": 226,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "documentation",
+      "impact": "Reformuler la ligne de version du guide de maintenance de la 2.0.126.",
+      "dependencies": [
+        "39995020afe0f91e6279c984f7aed8b0f18b26d4"
+      ],
+      "decision": "écarter",
+      "reason": "Le guide du fork suit le schéma de ses propres publications.",
+      "tests": "Contrôler les versions et la plage de compatibilité publiées pour le fork."
+    },
+    {
+      "sha": "e6e2b1b0fb84463c21cc93ced3804ed4ccd0d352",
+      "pr": 227,
+      "author": "MYCF711",
+      "coauthors": [],
+      "category": "compatibilité DSH",
+      "impact": "Corriger l’hypothèse sur le stockage par défaut de DSH 0.3.",
+      "dependencies": [
+        "39995020afe0f91e6279c984f7aed8b0f18b26d4"
+      ],
+      "decision": "reprendre",
+      "reason": "Retenir la distinction entre dépendance installée et stockage effectivement chargé, y compris dans les scénarios de reprise. La présence de SQLite seule ne suffit pas.",
+      "tests": "Vérifier le stockage actif sur Desktop et Web puis rejouer les cas de test/session-on-disk.test.mjs sur chaque stockage disponible."
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// 用【真实的 client.js】渲染出 SVG，再拼成 standalone 预览页 —— 预览与线上同一份代码
+// Extraire le SVG de client.js pour obtenir un aperçu autonome du composant.
 import { readFileSync, writeFileSync } from 'node:fs'
 import vm from 'node:vm'
 
@@ -73,7 +73,7 @@ function renderNode(node) {
 const svgOf = (watchers) => {
   const tree = render(watchers)
   if (!tree) return ''
-  // 找到 svg 节点（button 的唯一子元素）
+  // Le bouton ne contient que son SVG.
   const find = (n) => {
     if (!n || typeof n !== 'object') return null
     if (typeof n.type === 'function') return find(n.type(n.props || {}))
@@ -86,12 +86,12 @@ const svgOf = (watchers) => {
 
 const w = (repo, extra = {}) => ({ repo, sessionId: 'session-' + repo, intervalSec: 30, enabled: true, lastPoll: null, lastWake: null, lastError: null, title: repo, ...extra })
 const cases = [
-  ['0 个 · 空态（灰环占位，无卫星）', []],
-  ['1 个 · 值守中', [w('MYCF711/dsh-GOkifu-compact')]],
-  ['3 个 · 全部值守中', [w('a/b'), w('c/d'), w('e/f')]],
-  ['3 个 · 混合（绿=值守中 / 琥珀=已暂停 / 红=轮询失败）', [w('a/b'), w('c/d', { enabled: false }), w('e/f', { lastError: 'boom' })]],
-  ['2 个 · 全部已暂停', [w('a/b', { enabled: false }), w('c/d', { enabled: false })]],
-  ['6 个 · 上限', [w('a/b'), w('c/d'), w('e/f'), w('g/h'), w('i/j'), w('k/l')]],
+  ['Aucune veille · Anneau gris, sans point', []],
+  ['Une veille active', [w('MYCF711/dsh-GOkifu-compact')]],
+  ['Trois veilles actives', [w('a/b'), w('c/d'), w('e/f')]],
+  ['Trois veilles · Active en vert, suspendue en orange, en erreur en rouge', [w('a/b'), w('c/d', { enabled: false }), w('e/f', { lastError: 'boom' })]],
+  ['Deux veilles suspendues', [w('a/b', { enabled: false }), w('c/d', { enabled: false })]],
+  ['Six veilles · Maximum visible', [w('a/b'), w('c/d'), w('e/f'), w('g/h'), w('i/j'), w('k/l')]],
 ]
 
 const rows = cases.map(([label, list]) => {
@@ -101,9 +101,9 @@ const rows = cases.map(([label, list]) => {
       <td class="real">${svg}</td></tr>`
 }).join('\n')
 
-const OUT = process.argv[2] || 'E:/workspace/orbit-preview.html'
+const OUT = process.argv[2] || 'orbit-preview.html'
 writeFileSync(OUT, `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>轨道环预览 · dsh-session-superagent</title>
+<html lang="fr"><head><meta charset="utf-8"><title>Aperçu de l’anneau Orbit · dsh-session-superagent</title>
 <style>
   :root { color-scheme: dark }
   body { margin:0; padding:28px 34px; background:#1b1b1f; color:#e6e6e6;
@@ -113,24 +113,24 @@ writeFileSync(OUT, `<!doctype html>
   table { border-collapse:collapse }
   td { padding:10px 22px 10px 0; vertical-align:middle; border-bottom:1px solid #ffffff14 }
   td.lb { opacity:.8; white-space:nowrap; padding-right:34px }
-  td.big svg { width:44px; height:44px }   /* 放大看形状 */
-  td.real svg { width:16px; height:16px }  /* 线上就是这个大小 */
+  td.big svg { width:44px; height:44px }   /* Agrandissement */
+  td.real svg { width:16px; height:16px }  /* Taille réelle */
   th { text-align:left; font-weight:500; opacity:.45; font-size:12px; padding-bottom:6px }
   .note { margin-top:22px; opacity:.5; font-size:12px }
   code { background:#ffffff12; padding:1px 5px; border-radius:4px }
 </style></head>
 <body>
-  <h1>轨道环 · 真实组件渲染预览</h1>
-  <p class="sub">这份 HTML 由 <code>client.js</code> 本身渲染生成（不是另画一份），所以线上长什么样这里就是什么样。</p>
+  <h1>Anneau Orbit · Aperçu du composant</h1>
+  <p class="sub">Les exemples utilisent le même composant <code>client.js</code> que la barre d’état.</p>
   <table>
-    <tr><th>状态</th><th>放大 44px</th><th>实际 16px</th></tr>
+    <tr><th>État</th><th>Agrandissement à 44 px</th><th>Taille réelle de 16 px</th></tr>
     ${rows}
   </table>
   <div class="note">
-    值守中 = 卫星沿环公转（6s/圈）＋ 环本身呼吸（2.6s）；已暂停 = 虚线环、不转；轮询失败 = 红点呼吸（1.6s）。<br>
-    已验证动画走 SVG 自带的 SMIL，不依赖外部样式表 —— 上一版引用了不存在的 <code>.sa-sat-spin</code> 规则，所以是死的。
+    Une veille active effectue un tour en 6 s. L’anneau pulse toutes les 2,6 s. En pause, le trait devient pointillé et la rotation cesse. En cas d’erreur, le point rouge pulse toutes les 1,6 s.<br>
+    Les animations SMIL sont intégrées au SVG et fonctionnent sans feuille de style externe.
   </div>
 </body></html>
 `, 'utf8')
-console.log('wrote', OUT)
-console.log('SMIL in preview:', (readFileSync(OUT, 'utf8').match(/animateTransform/g) || []).length, 'animateTransform tags')
+console.log('Fichier généré ·', OUT)
+console.log('Animations SMIL dans l’aperçu ·', (readFileSync(OUT, 'utf8').match(/<animateTransform\b/g) || []).length, 'balises animateTransform')

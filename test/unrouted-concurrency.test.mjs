@@ -11,7 +11,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +30,39 @@ function runWorker(env, args) {
     child.on('close', (code) => { clearTimeout(timer); resolve({ code, stderr: err }) })
   })
 }
+
+test('la boîte de réception attend sans bloquer le processus et conserve la dernière écriture concurrente', async (t) => {
+  const dir = tempDir('inbox-attente-')
+  const path = join(dir, 'watchers.json')
+  const old = process.env.DSH_SUPERAGENT_STATE
+  process.env.DSH_SUPERAGENT_STATE = dir
+  t.after(() => {
+    if (old === undefined) delete process.env.DSH_SUPERAGENT_STATE
+    else process.env.DSH_SUPERAGENT_STATE = old
+  })
+  const mod = await import('../lib/index.js?attente=' + Date.now())
+  const tools = []
+  mod.apply({
+    tools: { register: tool => tools.push(tool) }, webServer: { register: () => () => {} },
+    get: name => name === 'agents' ? { currentInitiator: () => ({ id: 'ici' }) } : null,
+    effect: fn => fn(), inject() {}, on() {},
+  })
+  const route = tools.find(tool => tool.name === 'hub_route')
+  writeFileSync(path + '.lock', process.pid + ':autre')
+  const release = setTimeout(() => {
+    const state = JSON.parse(readFileSync(path, 'utf8'))
+    state.unrouted = [{ subject: 'autre', at: new Date().toISOString() }]
+    state.watchers = { exemple: { id: 'exemple', sessionId: 'ailleurs', enabled: false } }
+    writeFileSync(path, JSON.stringify(state))
+    unlinkSync(path + '.lock')
+  }, 80)
+  t.after(() => clearTimeout(release))
+  const result = JSON.parse(await route.execute({ subject: 'ici', rules: [], candidates: [], format: 'json' }))
+  assert.equal(result.recorded, true)
+  const state = JSON.parse(readFileSync(path, 'utf8'))
+  assert.deepEqual(state.unrouted.map(row => row.subject).sort(), ['autre', 'ici'])
+  assert.equal(state.watchers.exemple.enabled, false)
+})
 
 test('concurrence inbox : 4 processus écrivant chacun 10 entrées en même temps, aucune des 40 ne doit disparaître', async () => {
   const dir = tempDir('zhuli-inbox-conc-')
@@ -73,8 +106,8 @@ test('concurrence inbox : 4 processus écrivant chacun 10 entrées en même temp
     'ces événements ont été recouverts par des écritures concurrentes (abandon silencieux) : ' + missing.slice(0, 8).join(',')
       + ', soit ' + missing.length + ' au total. Scène : total=' + subjects.length
       + ', workers en échec=' + results.filter((r) => r.code !== 0).length
-      + '，dupSubjects=' + (subjects.length - new Set(subjects).size)
-      + '，seenCount>1=' + (state.unrouted || []).filter((x) => (Number(x.seenCount) || 0) > 1).length)
+      + ', dupSubjects=' + (subjects.length - new Set(subjects).size)
+      + ', seenCount>1=' + (state.unrouted || []).filter((x) => (Number(x.seenCount) || 0) > 1).length)
   assert.equal(subjects.length, procs * per, 'le nombre total est incorrect : ' + subjects.length)
 })
 

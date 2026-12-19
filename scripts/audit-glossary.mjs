@@ -1,18 +1,14 @@
-// Audit both glossaries against the visible copy from the same panel and locale.
-// A missing definition fails the gate. An entry unused in the sampled views is advisory.
+// Comparer le glossaire aux libellés visibles du panneau pour la même langue.
+// Une définition manquante bloque le contrôle. Une entrée inutilisée entraîne un avertissement.
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { deskQueue, loadClient, walk } from '../test/fixtures/panel-harness.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 
-// Each row names the glossary entry and the forms used elsewhere in the panel.
-// Keep low-level terms in the list even when the panel does not currently mention them.
+// Chaque ligne associe un terme du glossaire à ses variantes dans le panneau.
+// Garder les termes techniques même s’ils ne figurent pas dans les vues actuelles.
 const technical = {
-  zh: [
-    ['上限'], ['限流'], ['轮询'], ['唤醒'], ['隔离'], ['临时副本', '副本'], ['过滤'],
-    ['时段'], ['凭证'], ['ack'], ['goal'], ['盯办'], ['冷却'], ['水位'], ['去重'], ['幂等'], ['游标'],
-  ],
   fr: [
     ['Limites', 'limite', 'plafond', 'plafonds'], ['Limitation', 'limitations'],
     ['Vérification périodique', 'vérifications périodiques', 'interrogation', 'interrogations', 'polling'],
@@ -53,7 +49,7 @@ function panelLabels(locale) {
 
 function normalize(text, locale) {
   const lower = text.normalize('NFC').toLocaleLowerCase(locale)
-  // Space delimiters match whole French words, including watch_ack and l’objectif.
+  // Les espaces délimitent les mots pour reconnaître aussi « ack » dans watch_ack et « objectif » dans l’objectif.
   return locale === 'fr' ? ' ' + lower.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ' : lower
 }
 
@@ -73,8 +69,8 @@ function audit(locale) {
     return !forms.some(appears)
   })
 
-  // The Chinese count and indented advisory rows are consumed by preflight.
-  console.log(locale === 'zh' ? '术语表 ' + entries.length + ' 条' : 'Glossaire français : ' + entries.length + ' entrées')
+  // Le contrôle préalable lit le nombre d’entrées du glossaire français et les avertissements en retrait.
+  console.log('Glossaire français : ' + entries.length + ' entrées')
   console.log('[' + locale + '] ' + labels.length + ' libellés, ' + unused.length + ' entrées absentes des vues échantillonnées.')
   for (const { term } of unused) console.log('  [' + locale + '] ' + term)
   for (const [term] of missing) console.error('FAIL [' + locale + '] Terme employé sans entrée de glossaire : ' + term)
@@ -83,7 +79,7 @@ function audit(locale) {
   else console.log('PASS [' + locale + '] Tous les termes techniques employés ont une définition.')
 }
 
-for (const locale of ['zh', 'fr']) {
+for (const locale of ['fr']) {
   try {
     audit(locale)
   } catch (error) {

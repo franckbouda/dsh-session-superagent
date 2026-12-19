@@ -100,7 +100,7 @@ function loadClient(options = {}) {
     layout: { selectPanel() {} },
     sidebarRight: { openTab() {} },
     sidebarRightTabs: { register() { return () => {} } },
-    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: '当前项目会话' } } }) }, refresh: async () => {} },
+    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: 'Session du projet' } } }) }, refresh: async () => {} },
   }
   const ctx = {
     effect: (fn) => fn(),
@@ -230,7 +230,7 @@ test('ConfirmButton du panneau principal : props DSH Modal complètes, ouvrir/an
   const base = mainQueue(stateWith())
   const openHook = base.length
   const closed = walk(client.render(deskOf(client), [...base, false, false]))
-  const trigger = one(closed.filter((node) => node.type === 'button' && node.props['aria-label'] === '删除'), 'déclencheur de suppression manquant')
+  const trigger = one(closed.filter((node) => node.type === 'button' && node.props['aria-label'] === 'Supprimer'), 'déclencheur de suppression manquant')
   trigger.props.onClick()
   assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === true))
   assert.equal(writesOf(calls).length, 0)
@@ -239,15 +239,15 @@ test('ConfirmButton du panneau principal : props DSH Modal complètes, ouvrir/an
   const modal = hostModal(nodes)
   assert.equal(localModals(nodes).length, 0)
   assert.equal(modal.props.open, true)
-  assert.equal(modal.props.title, '确认删除')
-  assert.ok(modal.props.description.includes('删除'))
-  assert.equal(modal.props.closeLabel, '关闭')
+  assert.equal(modal.props.title, 'Confirmer la suppression')
+  assert.ok(modal.props.description.includes('Supprimer'))
+  assert.equal(modal.props.closeLabel, 'Fermer')
   assert.equal(typeof modal.props.onClose, 'function')
   assert.ok(modal.props.footer)
 
   const footer = walk(modal.props.footer)
   client.resetStateCalls()
-  button(footer, '取消').props.onClick()
+  button(footer, 'Annuler').props.onClick()
   modal.props.onClose()
   assert.equal(client.stateCalls().filter((call) => call.index === openHook && call.next === false).length, 2)
   assert.equal(writesOf(calls).length, 0)
@@ -259,8 +259,8 @@ test('le glossaire du panneau principal passe aussi par la DSH Modal, sans méla
   base[11] = true
   const nodes = walk(client.render(deskOf(client), base))
   const modal = hostModal(nodes)
-  assert.equal(modal.props.title, '主理鱼术语表')
-  assert.equal(modal.props.closeLabel, '关闭')
+  assert.equal(modal.props.title, 'SuperAgent · Glossaire')
+  assert.equal(modal.props.closeLabel, 'Fermer')
   assert.equal(localModals(nodes).length, 0)
 })
 
@@ -281,7 +281,7 @@ test('confirmation du panneau principal : busyRef empêche la réentrance, ferme
   const openHook = base.length
   const busyHook = openHook + 1
   const opened = walk(client.render(deskOf(client), [...base, true, false]))
-  const confirm = button(walk(hostModal(opened).props.footer), '确认删除')
+  const confirm = button(walk(hostModal(opened).props.footer), 'Confirmer la suppression')
 
   client.resetStateCalls()
   const first = confirm.props.onClick()
@@ -294,7 +294,7 @@ test('confirmation du panneau principal : busyRef empêche la réentrance, ferme
   assert.ok(client.stateCalls().some((call) => call.index === openHook && call.next === false))
 
   const busyNodes = walk(client.render(deskOf(client), [...base, true, true]))
-  const busy = button(walk(hostModal(busyNodes).props.footer), '确认删除')
+  const busy = button(walk(hostModal(busyNodes).props.footer), 'Confirmer la suppression')
   assert.equal(busy.props.disabled, true)
   assert.equal(busy.props['aria-busy'], 'true')
   assert.ok(hasClass(busy, 'dt-btn-busy'))
@@ -304,24 +304,24 @@ test('un échec de confirmation du panneau principal laisse la fenêtre ouverte,
   const client = loadClient({
     primitives: HOST,
     fetch: async (url, init) => init?.method === 'POST'
-      ? response({ error: '冲突' }, false, 409)
+      ? response({ error: 'Conflit' }, false, 409)
       : response(stateWith().body),
   })
   const base = mainQueue(stateWith())
   const openHook = base.length
   const opened = walk(client.render(deskOf(client), [...base, true, false]))
-  const confirm = button(walk(hostModal(opened).props.footer), '确认删除')
+  const confirm = button(walk(hostModal(opened).props.footer), 'Confirmer la suppression')
   client.resetStateCalls()
   assert.equal(await confirm.props.onClick(), false)
   assert.ok(!client.stateCalls().some((call) => call.index === openHook && call.next === false))
-  assert.ok(client.stateCalls().some((call) => call.index === 2 && call.next?.text === '冲突'))
+  assert.ok(client.stateCalls().some((call) => call.index === 2 && call.next?.text === 'Conflit'))
   assert.ok(client.stateCalls().some((call) => call.index === 7 && call.next?.tone === 'error'))
 
-  const visibleBase = mainQueue(stateWith(), { item: { id: 2, text: '冲突', tone: 'error' } })
-  visibleBase[2] = { ok: false, text: '冲突' }
+  const visibleBase = mainQueue(stateWith(), { item: { id: 2, text: 'Conflit', tone: 'error' } })
+  visibleBase[2] = { ok: false, text: 'Conflit' }
   const visible = walk(client.render(deskOf(client), visibleBase))
   const sectionError = one(visible.filter((node) => node.type === 'div'
-    && hasClass(node, 'dt-banner') && hasClass(node, 'dt-danger') && nodeText(node).includes('冲突')), 'erreur de Section manquante')
+    && hasClass(node, 'dt-banner') && hasClass(node, 'dt-danger') && nodeText(node).includes('Conflit')), 'erreur de Section manquante')
   assert.ok(sectionError)
 })
 
@@ -332,30 +332,30 @@ test('la confirmation de suppression de l’anneau satellite conserve la Modal l
     fetch: async (...args) => { calls.push(args); return response({ watchers: [] }) },
   })
   const list = stateWith().body.watchers
-  const nodes = walk(client.render(orbitOf(client), [list, null, true, anchor, '主理鱼', true, false]))
+  const nodes = walk(client.render(orbitOf(client), [list, null, true, anchor, 'SuperAgent', true, false]))
   assert.equal(nodes.filter((node) => node.type === HOST.Modal).length, 0)
   const modal = one(localModals(nodes), 'orbit doit conserver la Modal locale')
   assert.equal(modal.props.role, 'dialog')
   assert.ok(nodes.some((node) => node.props?.className === 'dt-modal-mask'))
-  assert.equal(await button(nodes, '确认删除').props.onClick(), true)
+  assert.equal(await button(nodes, 'Confirmer la suppression').props.onClick(), true)
   assert.equal(writesOf(calls).length, 1)
   assert.deepEqual(JSON.parse(writesOf(calls)[0][1].body), { action: 'delete', id: 'a/b#s1' })
 })
 
 test('DSH Toast : key/holdMs/tone corrects, error avec explicitement l’icône warning officielle, success avec la coche intégrée conservée', () => {
   const client = loadClient({ primitives: HOST })
-  const successItem = { id: 'ok-1', text: '已保存', tone: 'success' }
+  const successItem = { id: 'ok-1', text: 'Enregistré', tone: 'success' }
   const successNodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: successItem })))
   const success = one(successNodes.filter((node) => node.type === HOST.Toast), 'Toast success manquante')
   assert.equal(success.key, 'ok-1')
   assert.equal(success.props.key, undefined, 'la key du vrai React ne doit pas rester dans les props')
-  assert.equal(success.props.text, '已保存')
+  assert.equal(success.props.text, 'Enregistré')
   assert.equal(success.props.tone, 'success')
   assert.equal(success.props.holdMs, 3000)
   assert.equal(success.props.icon, undefined)
   assert.equal(successNodes.filter((node) => hasClass(node, 'dt-toast')).length, 0)
 
-  const errorItem = { id: 'err-2', text: '保存失败', tone: 'error' }
+  const errorItem = { id: 'err-2', text: 'Enregistrement impossible', tone: 'error' }
   const errorNodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: errorItem })))
   const error = one(errorNodes.filter((node) => node.type === HOST.Toast), 'Toast error manquante')
   assert.equal(error.key, 'err-2')
@@ -373,14 +373,14 @@ test('la surface d’appel notify(text,tone) est inchangée : des notifications 
   const base = mainQueue(stateWith(), { tab: 'settings', update })
   base[14] = 'update'
   const nodes = walk(client.render(deskOf(client), base))
-  const copy = button(nodes, '复制命令')
+  const copy = button(nodes, 'Copier la commande')
   await copy.props.onClick()
   await copy.props.onClick()
   assert.deepEqual(clipboard, [update.command, update.command])
   const notices = client.stateCalls().filter((call) => call.index === 7)
   assert.deepEqual(notices.map((call) => ({ ...call.next })), [
-    { id: 1, text: '升级命令已复制', tone: 'info' },
-    { id: 2, text: '升级命令已复制', tone: 'info' },
+    { id: 1, text: 'Commande de mise à jour copiée', tone: 'info' },
+    { id: 2, text: 'Commande de mise à jour copiée', tone: 'info' },
   ])
   assert.equal(client.timers.length, 0, 'le chemin onDone DSH ne doit pas créer de second jeu de timer Toast')
 
@@ -390,15 +390,15 @@ test('la surface d’appel notify(text,tone) est inchangée : des notifications 
 
 test('id guard du Toast onDone(id) : un ancien callback de fin conserve la nouvelle notification, seul le callback courant vide', () => {
   const client = loadClient({ primitives: HOST })
-  const oldItem = { id: 'old', text: '旧通知', tone: 'info' }
+  const oldItem = { id: 'old', text: 'Notification précédente', tone: 'info' }
   const oldNodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: oldItem })))
   const oldDone = one(oldNodes.filter((node) => node.type === HOST.Toast), 'ancienne Toast manquante').props.onDone
 
-  const newItem = { id: 'new', text: '新通知', tone: 'info' }
+  const newItem = { id: 'new', text: 'Nouvelle notification', tone: 'info' }
   const newNodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item: newItem })))
   const newDone = one(newNodes.filter((node) => node.type === HOST.Toast), 'nouvelle Toast manquante').props.onDone
   client.resetStateCalls()
-  oldDone('宿主不会传参数，也不应影响 id guard')
+  oldDone('Argument ignoré par le contrôle d’identifiant')
   assert.strictEqual(client.stateCalls()[0].next, newItem, 'l’ancien onDone ne doit pas effacer le nouvel item')
   newDone()
   assert.equal(client.stateCalls()[1].next, null)
@@ -410,7 +410,7 @@ test('Toast fallback : conserve role=status/polite et son timer propre de 4000 m
   const base = mainQueue(stateWith(), { tab: 'settings', update })
   base[14] = 'update'
   const nodes = walk(client.render(deskOf(client), base))
-  const copy = button(nodes, '复制命令')
+  const copy = button(nodes, 'Copier la commande')
   await copy.props.onClick()
   assert.equal(client.timers.length, 1)
   assert.equal(client.timers[0].ms, 4000)
@@ -419,7 +419,7 @@ test('Toast fallback : conserve role=status/polite et son timer propre de 4000 m
   client.timers[0].fn()
   assert.equal(client.stateCalls().filter((call) => call.index === 7).at(-1).next, null)
 
-  const item = { id: 'local', text: '失败', tone: 'error' }
+  const item = { id: 'local', text: 'Échec', tone: 'error' }
   const fallback = walk(client.render(deskOf(client), mainQueue(stateWith(), { item })))
   const toast = one(fallback.filter((node) => hasClass(node, 'dt-toast')), 'Toast locale manquante en fallback')
   assert.equal(toast.props.role, 'status')

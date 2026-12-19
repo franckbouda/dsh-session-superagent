@@ -1,11 +1,11 @@
 // Cas « continuer le suivi après l’ack » de l’issue (2026-12-01).
 //
-// 3e trou signalé par l’utilisateur : après la pose de l’étiquette « 主理鱼:已处理 », l’autre partie
+// 3e trou signalé par l’utilisateur : après la pose de l’étiquette « SuperAgent:traité », l’autre partie
 // **commente à nouveau / rouvre / pousse une nouvelle branche** ; l’ancienne implementation faisait
 // `continue` dès la première ligne (`hasAckLabel` sautait systématiquement) et l’issue n’était plus jamais réveillée.
 //
-// Nouvelle sémantique (cohérente avec l’axiome 1 de docs/设计-水位v2与房间划分.md) :
-// - l’étiquette reste journalisée (on voit « 已 ack » dans filteredLog / filterCounts, l’explicabilité n’est pas perdue) ;
+// Nouvelle sémantique (cohérente avec l’axiome 1 de docs/architecture.fr.md) :
+// - l’étiquette reste journalisée (on voit « déjà traité » dans filteredLog / filterCounts, l’explicabilité n’est pas perdue) ;
 // - **sans watermark local**, seule une base est établie, pas de re-signalement de l’historique (le « pas de re-signalement au changement de machine » que visait l’ancien `continue`) ;
 // - **avec watermark local**, la décision watermark continue : l’empreinte au traitement (handled.cursor) est ce qui compte comme « traité » ;
 //   si le contenu change ensuite (nouveau commentaire, réouverture, titre modifié), l’empreinte diffère et il faut réveiller.
@@ -111,7 +111,7 @@ test('Déjà ack et pas de watermark local : seule une base est établie, pas de
 
   assert.equal(sent.length, 0, 'Un nouveau watcher voyant un élément déjà ack dans l’historique ne doit pas réveiller')
   assert.ok(entry.obs['issue:9'], 'Mais il doit établir la base, sinon le prochain tour le retraiterait comme une première occurrence')
-  assert.equal(entry.filterCounts['已 ack'], 1, 'La raison « 已 ack » doit quand même apparaître dans le filtrage (explicabilité)')
+  assert.equal(entry.filterCounts['déjà traité'], 1, 'La raison « déjà traité » doit quand même apparaître dans le filtrage (explicabilité)')
 })
 
 test('Déjà ack et watermark inchangé : pas de réveil (pas deux fois le même appel pour la même version)', async () => {
@@ -126,7 +126,7 @@ test('Déjà ack et watermark inchangé : pas de réveil (pas deux fois le même
   await wait(30)
 
   assert.equal(sent.length, 0, 'Rien n’a changé après l’ack : ne plus rappeler')
-  assert.equal(entry.filterCounts['已 ack'], 1)
+  assert.equal(entry.filterCounts['déjà traité'], 1)
 })
 
 test('Déjà ack mais nouveau commentaire de l’autre partie : réveil (c’est le scénario qui était perdu)', async () => {
@@ -143,7 +143,7 @@ test('Déjà ack mais nouveau commentaire de l’autre partie : réveil (c’est
   await __test.pollWithItems(ctx, entry, 60000, parsed([after]), null, { wake: captureWake(sent) })
   await wait(30)
 
-  assert.equal(sent.length, 1, 'Un nouveau commentaire après la pose de l’étiquette « 已处理 » doit pouvoir réveiller')
+  assert.equal(sent.length, 1, 'Un nouveau commentaire après la pose de l’étiquette « traité » doit pouvoir réveiller')
   assert.match(sent[0], /#12/, sent[0])
 })
 
@@ -177,11 +177,11 @@ test('L’étiquette ack elle-même n’entre pas dans l’empreinte : la poser 
   await __test.pollWithItems(ctx, entry, 60000, parsed([after]), null, { wake: captureWake(sent) })
   await wait(30)
 
-  // C’est une contrainte dure du design watermark v2 (docs/设计-水位v2 § un) : « les écritures
+  // C’est une contrainte dure du design watermark v2 (docs/architecture.fr.md § un) : « les écritures
   // de l’ack ne redeviennent pas une nouvelle activité ». labelNames exclut ackLabel de l’empreinte
   // précisément pour le tenir — sinon chaque watch_ack suivrait d’un auto-réveil au tour suivant.
   assert.equal(sent.length, 0, 'L’ajout ou le retrait de l’étiquette ack ne doit pas être traité comme une nouvelle activité')
-  assert.equal(entry.filterCounts['已 ack'], 1, 'Quand l’étiquette est là, il faut le journaliser')
+  assert.equal(entry.filterCounts['déjà traité'], 1, 'Quand l’étiquette est là, il faut le journaliser')
 })
 
 test('Cas inverse : le comportement des éléments non ack reste inchangé (watermark inchangé → pas d’appel ; commentaire modifié → appel)', async () => {

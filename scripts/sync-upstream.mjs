@@ -1,36 +1,15 @@
 #!/usr/bin/env node
-// scripts/sync-upstream.mjs — rapport de sync fork ↔ amont (issue #6).
-//
-// Pourquoi : le fork (franckbouda/dsh-session-superagent) doit pouvoir absorber
-// les mises à jour du dépôt amont (MYCF711/dsh-session-superagent) sans perdre
-// le travail fork-only (i18n fr, GitLab…). Cette Action détecte et rapporte ;
-// le portage reste humain (v1 — questions tranchées dans l’issue #6) :
-//   1. détecter les changements amont (fork « behind » l’amont) ;
-//   2. lister les chaînes codées en dur (zh) des fichiers changés côté amont,
-//      en marquant celles qui existent à l’identique dans le fork
-//      (portage sans conflit attendu) ;
-//   3. le portage lui-même (traduction) reste une PR humaine — ce script ne
-//      propose aucune modification automatique (contraintes AGENTS.md :
-//      chemin zh identique à l’octet près, gates vertes).
-//
-// Modes :
-//   node scripts/sync-upstream.mjs           → rapport lisible (stdout)
-//   node scripts/sync-upstream.mjs --json    → JSON structuré
-//   flags : --upstream <url> --branch <nom> ; env : UPSTREAM_URL / UPSTREAM_BRANCH
-//   GITHUB_STEP_SUMMARY : le rapport y est aussi appendé (job summary Actions)
-//
-// Les fonctions pures (parseCompare / extractHardcodedStrings / markInFork /
-// buildReport / renderReport) sont exportées pour les tests hors-ligne
-// (test/sync-upstream.test.mjs) — conformément à AGENTS.md (code pur = tests).
-
-import { execFileSync } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
+// Suivi en lecture seule du dépôt d’origine. Le registre est revu par PR.
+// Le rapport ne charge ni n’exécute le code reçu. Voir docs/suivi-amont.fr.md.
+import { spawnSync } from 'node:child_process'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export const DEFAULT_UPSTREAM_URL = 'https://github.com/MYCF711/dsh-session-superagent.git'
 export const DEFAULT_UPSTREAM_BRANCH = 'main'
 
-const CJK = /[一-龥]/
+const CJK = /\p{Script=Han}/u
 
 /**
  * Payload GitHub « compare » → forme normalisée.
@@ -80,7 +59,6 @@ export function extractHardcodedStrings(source) {
     while ((m = pattern.exec(line)) !== null) {
       const value = m[1] ?? m[2] ?? m[3] ?? ''
       if (!CJK.test(value)) continue
-      if (value.trim().length < 2) continue
       out.push({ line: i + 1, text: value })
     }
   }
@@ -89,8 +67,7 @@ export function extractHardcodedStrings(source) {
 
 /**
  * Marque les chaînes extraites qui existent à l’identique dans la version
- * fork du fichier (le fork ne les a pas modifiées → portage sans conflit
- * attendu). inFork=false → portage à la main.
+ * fork du fichier. Cet indice lexical ne prouve aucune équivalence fonctionnelle.
  */
 export function markInFork(strings, forkSource) {
   const forkText = String(forkSource ?? '')
@@ -121,160 +98,283 @@ export function buildReport({ behindBy = 0, aheadBy = 0, commits = [], fileRepor
   }
 }
 
-/** Rendu lisible (stdout + job summary). */
-export function renderReport(report) {
-  const r = report && typeof report === 'object' ? report : {}
-  const lines = ['## Rapport de sync amont (issue #6)', '']
-  // #125 : une erreur amont (branche/repo absente) est signalée AVANT tout « rien à syncer »
-  // (sinon un --upstream illisible produisait un faux « zéro retard » sur le mauvais dépôt).
-  if (r.error) {
-    lines.push('**Erreur amont** : ' + String(r.error))
-    lines.push('')
-    return lines.join('\n')
-  }
-  const behind = Number(r.behindBy) || 0
-  const ahead = Number(r.aheadBy) || 0
-  lines.push('- Fork en retard sur l’amont : **' + behind + ' commit(s)**')
-  lines.push('- Fork en avance (travail fork-only) : ' + ahead + ' commit(s)')
-  lines.push('')
-  if (behind === 0) {
-    lines.push('Rien à syncer : le fork contient déjà tout l’amont.')
-    return lines.join('\n')
-  }
-  const commits = Array.isArray(r.commits) ? r.commits : []
-  if (commits.length) {
-    lines.push('### Commits amont à porter')
-    for (const c of commits.slice(0, 30)) {
-      lines.push('- `' + String(c.sha).slice(0, 7) + '` ' + String((c && c.message) || ''))
-    }
-    if (commits.length > 30) lines.push('- … (+ ' + (commits.length - 30) + ' autres)')
-    lines.push('')
-  }
-  const files = Array.isArray(r.files) ? r.files : []
-  const withStrings = files.filter((f) => Array.isArray(f.strings) && f.strings.length)
-  if (withStrings.length) {
-    lines.push('### Chaînes zh codées en dur dans les fichiers changés')
-    lines.push('`[fork]` = la chaîne existe à l’identique côté fork (portage sans conflit attendu) ; sinon : portage à la main.')
-    lines.push('')
-    for (const f of withStrings) {
-      lines.push('**' + String(f.filename) + '** (' + String(f.status) + ')')
-      for (const s of f.strings) {
-        lines.push('- L' + s.line + (s.inFork ? ' `[fork]`' : '') + ' : ' + String(s.text).slice(0, 80))
-      }
-      lines.push('')
-    }
-    const summary = r.summary || {}
-    lines.push('Total : ' + (summary.hardcodedStrings || 0) + ' chaîne(s), dont ' + (summary.translatableWithoutConflict || 0) + ' sans conflit attendu.')
-    lines.push('')
-  }
-  lines.push('Le portage (traduction) reste une PR humaine — voir l’issue #6 pour les questions tranchées.')
-  return lines.join('\n')
+const REPOSITORY = DEFAULT_UPSTREAM_URL.slice(0, -4)
+const SHA = /^[a-f0-9]{40}$/
+const decisions = new Set(['reprendre', 'adapter', 'déjà couvert', 'différer', 'écarter'])
+const categories = ['sécurité', 'données', 'compatibilité DSH', 'forges', 'ergonomie', 'documentation']
+const nonEmpty = (value) => typeof value === 'string' && value.trim().length > 0
+const validNames = (names) => Array.isArray(names) && names.every(nonEmpty)
+const validPr = (value) => value === null || (Number.isSafeInteger(value) && value > 0)
+
+function readJson(path, name) {
+  let text
+  try { text = readFileSync(path, 'utf8') } catch { throw new Error(name + ' illisible.') }
+  try { return JSON.parse(text) } catch { throw new Error(name + ' au format JSON invalide.') }
 }
 
-// ---------------------------------------------------------------------------
-// Mode réel : git fetch amont + comparaison + rapport.
-// ---------------------------------------------------------------------------
-
-function git(args, cwd) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim()
+export function validateRegistry(registry, branch = DEFAULT_UPSTREAM_BRANCH) {
+  if (registry?.schemaVersion !== 1 || registry.repository !== REPOSITORY || registry.branch !== branch ||
+      !SHA.test(registry.baseSha) || !SHA.test(registry.reviewedSha) || !Array.isArray(registry.entries)) {
+    throw new Error('Registre invalide. Vérifiez le dépôt, la branche et les bornes de la revue.')
+  }
+  const seen = new Set()
+  for (const [index, e] of registry.entries.entries()) {
+    if (!SHA.test(e?.sha) || seen.has(e.sha) || !categories.includes(e.category) ||
+        !decisions.has(e.decision) || ![e.author, e.impact, e.reason, e.tests].every(nonEmpty) ||
+        !validNames(e.coauthors) || !validPr(e.pr) || !Array.isArray(e.dependencies) ||
+        !e.dependencies.every((sha) => seen.has(sha))) {
+      throw new Error('Décision amont ' + (index + 1) + ' invalide, en double ou sans dépendance antérieure.')
+    }
+    seen.add(e.sha)
+  }
+  if (registry.reviewedSha !== (registry.entries.at(-1)?.sha ?? registry.baseSha)) {
+    throw new Error('Le dernier SHA examiné ne correspond pas à la dernière décision.')
+  }
+  return registry
 }
 
-function flagValue(argv, flag, envValue, fallback) {
+// Les données de la forge servent au tri. Seule une revue peut retenir un changement.
+export function classifyChanges(files) {
+  const subject = files.join('\n')
+  const rules = [
+    /secur|redact|token|auth|trust|credential|permission|\.github\/workflows/i,
+    /state|migrat|storage|outbox|watermark|cursor|watch\.js/i,
+    /dsh|session|host|cordis|lib\/index\.js|package\.json/i,
+    /gitlab|github|gitee|gh-format|repo-scan|pr-watch|pipeline/i,
+    /client\.js|ui-|panel|\.css$/im,
+    /docs\/|\.md$/im,
+  ]
+  const found = categories.filter((_, i) => rules[i].test(subject))
+  return found.length ? found : ['à classer']
+}
+
+function flagValue(argv, flag, fallback) {
   const i = argv.indexOf(flag)
-  if (i >= 0 && argv[i + 1]) return String(argv[i + 1])
-  if (envValue) return String(envValue)
-  return fallback
+  if (i < 0) return fallback
+  if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error('Valeur manquante pour ' + flag + '.')
+  return argv[i + 1]
+}
+
+// Les erreurs brutes de Git peuvent contenir une URL privée. Ne pas les recopier.
+function gitClient(cwd) {
+  function git(args, message = 'Lecture de l’historique Git impossible.', accepted = [0]) {
+    const result = spawnSync('git', ['--literal-pathspecs', ...args], {
+      cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    })
+    if (result.error || !accepted.includes(result.status)) throw new Error(message)
+    return result.stdout
+  }
+  git.sha = (ref) => {
+    const sha = git(['rev-parse', '--verify', ref + '^{commit}']).trim()
+    if (!SHA.test(sha)) throw new Error('Identifiant de commit Git invalide.')
+    return sha
+  }
+  git.isAncestor = (base, tip) => git(['merge-base', base, tip], 'Historique incomplet.', [0, 1, 128]).trim() === base
+  return git
+}
+
+function history(git, range) {
+  // Les noms des coauteurs sont utiles à l’attribution. Ne pas publier leurs adresses.
+  const format = '%H%x00%P%x00%an%x00%(trailers:key=Co-authored-by,valueonly,separator=%x1f)%x00%s'
+  const fields = git(['log', '--reverse', '--topo-order', '-z', '--format=' + format, range]).split('\0')
+  const entries = []
+  for (let i = 0; i < fields.length - 1; i += 5) {
+    const [sha, parents, author, trailers, subject] = fields.slice(i, i + 5)
+    const coauthors = trailers.split('\x1f').map((s) => s.replace(/<[^>]*>/g, '').trim())
+    const pr = subject.match(/^Merge pull request #(\d+)\b/) || subject.match(/\(#(\d+)\)\s*$/)
+    entries.push({
+      sha, parents: parents.split(' '), author, coauthors: [...new Set(coauthors.filter((n) => n && n !== author))],
+      pr: pr ? Number(pr[1]) : null,
+    })
+  }
+  return entries
+}
+
+function withLinks(entry) {
+  return { ...entry, url: REPOSITORY + '/commit/' + entry.sha, pullRequest: entry.pr ? REPOSITORY + '/pull/' + entry.pr : null }
+}
+
+function verifiedDecisions(git, registry) {
+  const { baseSha, reviewedSha, entries } = registry
+  if (!git.isAncestor(baseSha, reviewedSha)) throw new Error('La base du registre ne précède pas le dernier examen.')
+  const actual = history(git, baseSha + '..' + reviewedSha)
+  const recorded = new Map(entries.map((e) => [e.sha, e]))
+  if (actual.length !== recorded.size) throw new Error('Le registre ne couvre pas tous les commits examinés.')
+  for (const { sha, author, coauthors, pr } of actual) {
+    const note = recorded.get(sha)
+    if (!note || author !== note.author || coauthors.length !== note.coauthors.length ||
+        !coauthors.every((name) => note.coauthors.includes(name)) || (pr && note.pr !== pr)) {
+      throw new Error('Décision absente ou attribution incorrecte pour ' + sha.slice(0, 12) + '.')
+    }
+  }
+  return entries.map(withLinks)
+}
+
+function changes(git, fork, reviewedSha, observedSha) {
+  const commits = history(git, reviewedSha + '..' + observedSha)
+  if (!commits.length) return []
+  // cherry ignore les fusions et les commits déjà accessibles dans le fork.
+  // Une reprise ensuite annulée doit rester visible, même avec un patch identique.
+  const equivalents = new Set(git(['cherry', fork, observedSha, reviewedSha])
+    .split('\n').filter((s) => s.startsWith('- ')).map((s) => s.slice(2)))
+  const pending = new Set(commits.map((c) => c.sha))
+  return commits.map((c) => {
+    const files = git(['diff', '--name-only', '--no-renames', '-z', c.parents[0], c.sha]).split('\0').filter(Boolean)
+    const tests = files.filter((f) => /(^|\/)tests?\/|\.test\.|^scripts\/(verify|audit|check)/.test(f))
+    const changed = files.length
+      ? new Set(git(['diff', '--name-only', '--no-renames', '-z', fork, c.sha, '--', ...files]).split('\0').filter(Boolean))
+      : new Set()
+    return withLinks({
+      ...c, files, tests, categories: classifyChanges(files),
+      dependencies: c.parents.filter((sha) => pending.has(sha)), decision: null,
+      evidence: {
+        inHistory: git.isAncestor(c.sha, fork),
+        samePatch: c.parents.length > 1 ? null : equivalents.has(c.sha),
+        sameContent: files.length ? changed.size === 0 : null,
+        sameTests: tests.length ? tests.every((file) => !changed.has(file)) : null,
+      },
+    })
+  })
+}
+
+// Conserver les anciens chemins pour les renommages. Un fichier absent du fork
+// est normal, un objet référencé mais illisible interrompt le rapport.
+function changedFiles(git, fork, range) {
+  const fields = git(['diff', '--find-renames', '--name-status', '-z', range]).split('\0')
+  const forkPaths = new Set(git(['ls-tree', '-r', '-z', '--name-only', fork]).split('\0'))
+  const read = (ref, path) => git(['show', ref + ':' + path], 'Lecture impossible du contenu d’un fichier comparé.')
+  const reports = []
+  for (let i = 0; i < fields.length - 1;) {
+    const status = fields[i++]
+    const oldName = /^[RC]/.test(status) ? fields[i++] : null
+    const filename = fields[i++]
+    if (!filename) throw new Error('Liste des fichiers Git incomplète.')
+    const path = forkPaths.has(filename) ? filename : oldName
+    const source = status === 'D' ? '' : read(range.split('..')[1], filename)
+    const local = path && forkPaths.has(path) ? read(fork, path) : ''
+    const strings = source.includes('\0') ? [] : markInFork(extractHardcodedStrings(source), local)
+    reports.push({ filename, oldName, status, strings })
+  }
+  return reports
 }
 
 export async function runReport({ cwd = process.cwd(), argv = [] } = {}) {
-  const asJson = argv.includes('--json')
-  const upstreamUrl = flagValue(argv, '--upstream', process.env.UPSTREAM_URL, DEFAULT_UPSTREAM_URL)
-  const branch = flagValue(argv, '--branch', process.env.UPSTREAM_BRANCH, DEFAULT_UPSTREAM_BRANCH)
-
-  // #125 : --upstream explicité (argv OU env) → comparer CETTE url, pas le remote
-  // « upstream » préexistant (qui peut pointer un autre dépôt → « zéro retard » trompeur
-  // sur le mauvais dépôt). Une branche/repo absente est signalée clairement.
-  const explicitUpstream = argv.includes('--upstream') || Boolean(process.env.UPSTREAM_URL)
-  let ref
-  if (explicitUpstream) {
-    try {
-      git(['fetch', upstreamUrl, branch, '--quiet'], cwd)
-    } catch (error) {
-      const msg = String((error && error.message) || error).split('\n')[0].slice(0, 200)
-      return buildReport({ error: 'amont illisible (' + upstreamUrl + ' @ ' + branch + ') : ' + msg })
-    }
-    ref = 'FETCH_HEAD'
-  } else {
-    const remotes = git(['remote'], cwd).split('\n').map((s) => s.trim()).filter(Boolean)
-    if (!remotes.includes('upstream')) git(['remote', 'add', 'upstream', upstreamUrl], cwd)
-    git(['fetch', 'upstream', branch, '--quiet'], cwd)
-    ref = 'upstream/' + branch
+  const report = {
+    schemaVersion: 1, status: 'collection-error', observedSha: null, reviewedSha: null,
+    previousSha: null, forkSha: null, decisions: [], ...buildReport(),
   }
-  const behind = Number(git(['rev-list', '--count', 'HEAD..' + ref], cwd)) || 0
-  const ahead = Number(git(['rev-list', '--count', ref + '..HEAD'], cwd)) || 0
-  const commits = behind > 0
-    ? git(['log', '--oneline', 'HEAD..' + ref], cwd).split('\n').filter(Boolean).map((l) => {
-        const parts = l.split(' ')
-        return { sha: parts[0] || '', message: parts.slice(1).join(' ') }
-      })
-    : []
-
-  // #56 : `-z` désactive le quoting core.quotepath — les chemins non-ASCII
-  // sortent bruts, NUL-terminés, au lieu d'être échappés en octal (ce qui
-  // cassait `git show HEAD:<chemin échappé>` → « path does not exist » avalé
-  // en silence, strings: [] trompeusement « propre »).
-  // #56/incident-CI : la détection de renommage est FORCÉE — l'environnement git
-  // du runner peut porter diff.renames=false (observé en CI : le renommage sortait
-  // en D+A, la comparaison sur l'ancien chemin — ci-dessous — n'était jamais atteinte
-  // et le rapport cachait le contenu que le fork possède déjà). `-c` prime sur la
-  // config d'environnement : rapport identique sur toutes les plateformes.
-  const nameStatus = behind > 0 ? git(['-c', 'diff.renames=true', 'diff', '--name-status', '-z', 'HEAD...' + ref], cwd) : ''
-  const fileReports = []
-  // Format -z : champs NUL-terminés ; une entrée R/C occupe deux chemins
-  // (ancien, nouveau), les autres un seul.
-  const fields = nameStatus.split('\0').filter((f) => f !== '')
-  for (let i = 0; i < fields.length; ) {
-    const status = fields[i]
-    i += 1
-    const isRename = status.startsWith('R') || status.startsWith('C')
-    const firstPath = isRename ? fields[i] : fields[i]
-    const filename = isRename ? fields[i + 1] : fields[i]
-    const oldName = isRename ? firstPath : null
-    i += isRename ? 2 : 1
-    if (!filename) continue
-    if (status.startsWith('D')) {
-      // Suppression amont : le blob n'existe plus côté amont — rien à lire.
-      fileReports.push({ filename, status, strings: [] })
-      continue
+  try {
+    const url = flagValue(argv, '--upstream', process.env.UPSTREAM_URL || DEFAULT_UPSTREAM_URL)
+    const branch = flagValue(argv, '--branch', process.env.UPSTREAM_BRANCH || DEFAULT_UPSTREAM_BRANCH)
+    const registryFile = flagValue(argv, '--registry', url === DEFAULT_UPSTREAM_URL ? 'scripts/suivi-amont.json' : null)
+    const registry = registryFile && validateRegistry(readJson(resolve(cwd, registryFile), 'Registre'), branch)
+    report.reviewedSha = registry?.reviewedSha ?? null
+    const previous = flagValue(argv, '--previous', null)
+    if (previous) {
+      const last = readJson(resolve(cwd, previous), 'Rapport précédent')
+      if (last?.schemaVersion !== 1 || !['changes', 'unchanged'].includes(last.status) || !SHA.test(last.observedSha)) {
+        throw new Error('Dernière observation invalide ou incomplète.')
+      }
+      report.previousSha = last.observedSha
     }
-    let forkSource = ''
-    let upstreamSource = ''
-    try { forkSource = git(['show', 'HEAD:' + filename], cwd) } catch { forkSource = '' }
-    // #56 : renommage — le fork peut n'avoir que l'ANCIEN chemin ; la
-    // comparaison inFork doit l'essayer aussi (sinon tout passe en false).
-    if (oldName && forkSource === '') {
-      try { forkSource = git(['show', 'HEAD:' + oldName], cwd) } catch { forkSource = '' }
+    const git = gitClient(cwd)
+    const ref = 'refs/heads/' + branch
+    git(['check-ref-format', ref], 'Nom de branche invalide.')
+    report.forkSha = git.sha('HEAD')
+    git(['fetch', '--no-tags', '--no-recurse-submodules', '--quiet', '--', url, ref],
+      'Collecte impossible. Vérifiez la disponibilité du dépôt amont et de la branche.')
+    report.observedSha = git.sha('FETCH_HEAD')
+    const { forkSha, reviewedSha, previousSha, observedSha } = report
+    report.status = 'partial'
+    if ([reviewedSha, previousSha].some((sha) => sha && !git.isAncestor(sha, observedSha))) {
+      report.status = 'rewritten'
+      throw new Error('Historique amont réécrit ou incomplet. Vérifiez les références avant de poursuivre la revue.')
     }
-    try { upstreamSource = git(['show', ref + ':' + filename], cwd) } catch (error) {
-      // #56 : un échec de lecture amont n'est plus masqué — A/M/R existent amont.
-      console.error('sync-upstream: lecture amont impossible pour ' + filename + ' : ' + String((error && error.message) || error).split('\n')[0])
-    }
-    fileReports.push({ filename, status, strings: markInFork(extractHardcodedStrings(upstreamSource), forkSource) })
-  }
-
-  const report = buildReport({ behindBy: behind, aheadBy: ahead, commits, fileReports })
-  const text = asJson ? JSON.stringify(report, null, 2) : renderReport(report)
-  console.log(text)
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n') } catch { /* summary optionnel */ }
+    if (registry) report.decisions = verifiedDecisions(git, registry)
+    const base = reviewedSha || git(['merge-base', forkSha, observedSha], 'Aucune base commune avec le fork.').trim()
+    const [aheadBy, behindBy] = git(['rev-list', '--left-right', '--count', forkSha + '...' + observedSha]).trim().split(/\s+/).map(Number)
+    const commits = changes(git, forkSha, base, observedSha)
+    const fileReports = commits.length ? changedFiles(git, forkSha, base + '..' + observedSha) : []
+    Object.assign(report, buildReport({ behindBy, aheadBy, commits, fileReports }), {
+      status: commits.length ? 'changes' : 'unchanged', comparisonBase: base,
+    })
+  } catch (error) {
+    report.error = error.message
   }
   return report
 }
 
-const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
-if (invokedDirectly) {
-  runReport({ argv: process.argv.slice(2) }).catch((error) => {
-    console.error('sync-upstream: ' + String((error && error.message) || error))
-    process.exitCode = 1
-  })
+const statusLabels = {
+  'collection-error': 'Collecte impossible',
+  partial: 'Analyse partielle',
+  rewritten: 'Historique à vérifier',
+  changes: 'Changements à examiner',
+  unchanged: 'Aucun nouveau changement à examiner',
+}
+
+export function renderReport(report, limit = Infinity) {
+  const r = report || {}
+  const lines = [
+    '## Suivi du dépôt d’origine', '',
+    '**' + (statusLabels[r.status] || (r.behindBy ? statusLabels.changes : statusLabels.unchanged)) + '**',
+    '', '- Dernière observation réussie avant ce rapport — ' + (r.previousSha || 'non fournie'),
+    '- Tête observée — ' + (r.observedSha || 'inconnue'),
+    '- Dernier examen — ' + (r.reviewedSha || 'sans registre'),
+    '- Révision du fork — ' + (r.forkSha || 'inconnue'), '',
+  ]
+  if (r.error) return [...lines, r.error, '', 'Le dernier examen reste inchangé.', ''].join('\n')
+  const commits = r.commits || []
+  lines.push(
+    (r.decisions || []).length + ' décisions consignées. ' + commits.length + ' changement(s) à examiner.',
+    'Écart des historiques avant prise en compte des décisions — ' + r.behindBy + ' commit(s) propres à l’amont, ' +
+      r.aheadBy + ' au fork.', '',
+  )
+  if (!commits.length) return lines.join('\n')
+  lines.push('### Revue manuelle', '')
+  for (const c of commits.slice(0, limit)) {
+    const evidence = c.evidence || {}
+    const markers = [
+      evidence.inHistory && 'déjà dans l’historique',
+      evidence.samePatch && 'patch équivalent',
+      evidence.sameContent && 'contenu identique',
+      evidence.sameTests && 'fichiers de test identiques',
+    ].filter(Boolean)
+    const pr = c.pullRequest ? ' · [PR nº ' + c.pr + '](' + c.pullRequest + ')' : ''
+    lines.push('- [' + c.sha.slice(0, 12) + '](' + (c.url || REPOSITORY + '/commit/' + c.sha) + ')' + pr +
+      ' — ' + (c.categories || []).join(', ') + ' · ' + (c.files || []).length + ' fichier(s)' +
+      (markers.length ? ' · ' + markers.join(', ') : ''))
+  }
+  if (commits.length > limit) lines.push('- Voir les autres changements dans le rapport complet.')
+  lines.push('', 'Chaque indice d’équivalence reste à vérifier par un test. Toute reprise passe par une PR humaine.', '')
+  return lines.join('\n')
+}
+
+function publish(report, argv) {
+  const dir = flagValue(argv, '--output-dir', null)
+  // Les littéraux externes peuvent contenir du texte sensible. Conserver les
+  // comptages pour les artefacts et réserver le détail à la comparaison locale.
+  const snapshot = { ...report, files: report.files.map(({ strings, ...file }) => ({
+    ...file, literals: strings.length, presentInFork: strings.filter((s) => s.inFork).length,
+  })) }
+  const json = JSON.stringify(snapshot, null, 2)
+  const markdown = renderReport(report)
+  if (dir) {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'rapport.json'), json + '\n')
+    writeFileSync(join(dir, 'rapport.md'), markdown)
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, renderReport(report, 100))
+  console.log(argv.includes('--json') ? json : markdown)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const argv = process.argv.slice(2)
+  const report = await runReport({ argv })
+  try { publish(report, argv) } catch {
+    report.status = 'partial'
+    report.error = 'Impossible d’écrire le rapport ou le résumé du contrôle.'
+    console.log(argv.includes('--json') ? JSON.stringify({ ...report, files: [] }) : renderReport(report))
+  }
+  if (report.error) process.exitCode = 1
 }

@@ -1,4 +1,5 @@
-// 旧 seen/pending 合并算法，仅供历史用例；生产使用 obs 行合并。
+// Ancienne fusion des champs seen et pending, conservée pour les tests historiques. Le suivi actuel fusionne les
+// lignes obs.
 import { mergePollResult as mergeV2 } from '../../lib/watch.js'
 
 export function mergeLegacyPollResult(stored, polled) {

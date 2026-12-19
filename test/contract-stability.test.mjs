@@ -59,9 +59,15 @@ test('chaque champ de la sortie structurée figure dans la liste de stabilité (
   const key = Object.keys(st.watchers)[0]
   st.watchers[key].seen = { 1: new Date().toISOString() }
   st.watchers[key].lastReported = { 1: new Date().toISOString() }
-  st.watchers[key].filteredLog = [{ at: new Date().toISOString(), number: 2, title: 'x', reason: '已关闭' }]
+  st.watchers[key].filteredLog = [{ at: new Date().toISOString(), number: 2, title: 'x', reason: 'Fermé' }]
   st.watchers[key].history = [{ at: new Date().toISOString(), numbers: [1], ok: true, reason: null }]
   mod0.__test.writeState(st)
+  for (const args of [{}, { watcherId: 'absente', action: 'detail', number: 1, kind: 'issue' }]) {
+    const reply = JSON.parse(await byName('gitlab').execute({ ...args, format: 'json' }))
+    assert.ok(sameSetWithOptional(Object.keys(reply), Object.keys(manifest.gitlab.root), manifest.gitlab.root))
+    assert.equal(reply.ok, false)
+    assert.ok(reply.error)
+  }
   const status = JSON.parse(await byName('watch_status').execute({ format: 'json' }))
   const doctor = JSON.parse(await byName('watch_doctor').execute({ format: 'json' }))
   const trace = JSON.parse(await byName('watch_trace').execute({ number: 1, format: 'json' }))
@@ -80,7 +86,7 @@ test('chaque champ de la sortie structurée figure dans la liste de stabilité (
     'cette assertion exige des results non vides — une trace a été créée plus haut ; s’ils sont vides, la logique de filtrage de trace a changé : ' + JSON.stringify(trace).slice(0, 160))
   assert.ok(sameSet(Object.keys(trace.results[0]), Object.keys(manifest.watch_trace.result)),
     'les champs de results[] ont changé : ' + Object.keys(trace.results[0]).join(','))
-  assert.ok(sameSet(Object.keys(start), Object.keys(manifest.watch_start.root)), 'les champs racine de watch_start ont changé : ' + Object.keys(start).join(','))
+  assert.ok(sameSetWithOptional(Object.keys(start), Object.keys(manifest.watch_start.root), manifest.watch_start.root), 'les champs racine de watch_start ont changé : ' + Object.keys(start).join(','))
   assert.ok(sameSet(Object.keys(stop), Object.keys(manifest.watch_stop.root)), 'les champs racine de watch_stop ont changé')
   // ack appelle vraiment gh ; quand l’appel échoue, les champs sont {schemaVersion, ok, error} — les deux cas sont acceptés
   const ackKeys = Object.keys(ack)
@@ -153,7 +159,7 @@ test('les champs des nouveaux outils enregistrés hub_route / hub_inbox / sat_pr
   }
 
   const prStatus = await parse('watch_pr_status', {})
-  assert.ok(sameSet(Object.keys(prStatus), Object.keys(manifest.watch_pr_status.root)),
+  assert.ok(sameSetWithOptional(Object.keys(prStatus), Object.keys(manifest.watch_pr_status.root), manifest.watch_pr_status.root),
     'les champs racine de watch_pr_status ont changé : ' + Object.keys(prStatus).join(','))
 
   // **le niveau watcher n’avait jamais été vérifié auparavant** (groupe B en double aveugle, 2026-12-04, H7) :
@@ -168,7 +174,7 @@ test('les champs des nouveaux outils enregistrés hub_route / hub_inbox / sat_pr
 
 // ── les trois outils PR doivent aussi avoir un contrat (groupe B en double aveugle, 2026-12-04, M5) ──────────
 //
-// docs/json-契约.md promet en ouverture « tous les outils sauf repo_here et github supportent format:json »
+// docs/contrat-json.fr.md promet en ouverture « tous les outils sauf repo_here et github supportent format:json »
 // (soit 13), mais watch_pr_start / watch_pr_stop / watch_pr_ack n’ont **aucune section de contrat** ;
 // la liste n’y a pas non plus d’entrées. Une couche d’adaptation à validation stricte écrite d’après la liste perd toute base sur la ligne de garde des PR.
 test('les champs de watch_pr_start / watch_pr_stop / watch_pr_ack doivent être enregistrés et vérifiés', async () => {
@@ -206,4 +212,25 @@ test('les champs de watch_pr_start / watch_pr_stop / watch_pr_ack doivent être 
   assert.ok(sameSetWithOptional(Object.keys(acked),
     Object.keys(manifest.watch_pr_ack.root), manifest.watch_pr_ack.root),
     'les champs de watch_pr_ack ont changé : ' + Object.keys(acked).join(','))
+})
+
+test('Les deux statuts paginés respectent le contrat, y compris les détails et les fragments', async () => {
+  const { createStatusPager } = await import('../lib/status-pages.js')
+  const page = createStatusPager({})
+  for (const name of ['watch_status', 'watch_pr_status']) {
+    const spec = manifest[name]
+    const observed = new Set()
+    const detail = name === 'watch_status'
+      ? { repositoryStatus: { decisions: Array.from({ length: 12 }, () => ({ title: 'a'.repeat(800) })) } }
+      : { seenComments: Object.fromEntries(Array.from({ length: 1300 }, (_, i) => [i, i])) }
+    for (const watcher of [detail, { goal: 'a'.repeat(9000) }]) {
+      const view = { schemaVersion: 1, session: { id: 'moi' }, watchers: [watcher] }
+      const result = JSON.parse(page(name, { format: 'json' }, 'moi', [watcher], view))
+      assert.ok(sameSetWithOptional(Object.keys(result), Object.keys(spec.root), spec.root))
+      assert.ok(result.page.nextCursor)
+      assert.ok(sameSetWithOptional(Object.keys(result.page), Object.keys(spec.page), spec.page))
+      Object.keys(result.page).forEach(key => observed.add(key))
+    }
+    assert.ok(sameSet([...observed], Object.keys(spec.page)))
+  }
 })

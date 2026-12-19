@@ -23,7 +23,7 @@ state.watchers['a/b#session-trace'] = {
   id: 'a/b#session-trace', repo: 'a/b', provider: 'github', sessionId: 'session-trace', enabled: false,
   seen: { 42: '2026-11-05T10:00:00Z' },
   lastReported: { 42: '2026-11-05T10:00:30Z' },
-  filteredLog: [{ number: 42, at: '2026-11-05T10:01:00Z', reason: '机器人' }],
+  filteredLog: [{ number: 42, at: '2026-11-05T10:01:00Z', reason: 'robot' }],
   absorbedLog: [{ number: 42, at: '2026-11-05T10:02:00Z' }],
   history: [{ at: '2026-11-05T10:03:00Z', numbers: [42], ok: true }],
 }
@@ -46,7 +46,7 @@ test('/trace renvoie à la fois les traces structurées et l’ancien texte, le 
   assert.equal(body.ok, true)
   assert.equal(body.traces.length, 1)
   assert.equal(body.traces[0].number, '42')
-  assert.equal(body.traces[0].filtered[0].reason, '机器人')
+  assert.equal(body.traces[0].filtered[0].reason, 'robot')
   assert.equal(body.traces[0].absorbed.length, 1)
   const toolText = String(await tools.find((tool) => tool.name === 'watch_trace').execute({ repo: 'a/b', number: 42 }))
   assert.equal(body.text, toolText)

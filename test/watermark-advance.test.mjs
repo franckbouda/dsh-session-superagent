@@ -11,7 +11,7 @@
 //
 // ## Vraie cause racine (**ce n’est pas** `cursor: null`)
 //
-// L’axiome 1 de `docs/设计-水位v2与房间划分.md` est clair : si une entrée est fraîche, **cela ne dépend
+// L’axiome 1 de `docs/architecture.fr.md` est clair : si une entrée est fraîche, **cela ne dépend
 // que du cursor de cette entrée elle-même et de ses enregistrements de livraison/traitissement** ; le watermark global ne sert qu’à la première synchronisation. Donc `entry.cursor === null`
 // est la forme normale de la v2 ; le zéro résultat de `grep 'entry.cursor = ' lib/index.js` **n’est pas** un défaut.
 //
@@ -36,7 +36,7 @@
 // ## Trois invariants (verrouillés un par un dans ce fichier)
 //
 // 1. **lot entier listé + tout ack ⇒ le cycle suivant juge `unchanged`**, plus de réveil (`retries` ne grandit pas).
-// 2. **le scénario #131 ne se reproduit pas** : un ack unitaire ne doit pas rendre silencieuses pour toujours les entrées qui ce cycle « n’apparaissent que dans 另有 N 条 »
+// 2. **le scénario #131 ne se reproduit pas** : un ack unitaire ne doit pas rendre silencieuses pour toujours les entrées qui ce cycle « n’apparaissent que dans N autres »
 //    (2026-11-20 en vrai : l’ack #133 a poussé le cursor à 17:30, alors que le updated_at de #131 est 13:09).
 // 3. **quand cap / busy bloque, le watermark ne doit pas avancer** : ce cycle-là, aucun fresh n’a été consommé,
 //    avancer revient à « accumuler = jeter ».
@@ -217,13 +217,13 @@ test('avancée du watermark : lot entier listé + tout ack ⇒ le cycle suivant 
 
 test('avancée du watermark : le scénario #131 ne se reproduit pas — un ack unitaire ne doit pas rendre silencieuses pour toujours les entrées non listées', async () => {
   // 2026-11-20 en vrai (iJetLi/dsh-providers-hub) : une veille batchLimit=2, un cycle avec 5 activités
-  // ne met que les deux premières dans le corps ; la PR #131 n’apparaît que dans la ligne « （另有 3 条：…） ». Une fois le traitement du corps terminé,
+  // ne met que les deux premières dans le corps ; la PR #131 n’apparaît que dans la ligne « (3 autres · …) ». Une fois le traitement du corps terminé,
   // la session acke le #133, le watermark est poussé à l’instant (17:30), alors que le updated_at de #131 est 13:09
   // ⇒ silencieuse pour toujours dès lors, sans qu’aucune étiquette ne soit posée.
   //
   // Ce cas garde deux choses :
   //   (a) un ack unitaire **ne pousse aucun** watermark de page entière (`entry.cursor` reste null, les autres lignes ne bougent pas) ;
-  //   (b) les entrées qui n’apparaissent que dans « 另有 » **doivent** revenir dans le corps au cycle suivant.
+  //   (b) les entrées qui n’apparaissent que dans « autres » **doivent** revenir dans le corps au cycle suivant.
   const sent = []
   const ctx = makeCtx()
   apply(ctx)
@@ -240,7 +240,7 @@ test('avancée du watermark : le scénario #131 ne se reproduit pas — un ack u
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
   assert.equal(sent.length, 1, 'le tour 1 doit réveiller une fois')
-  assert.match(sent[0], /另有 3 条/, 'forme de la scene réelle : #131 n’apparaît que dans la ligne « 另有 N 条 »')
+  assert.match(sent[0], /3 autres/, 'forme de la scene réelle : #131 n’apparaît que dans la ligne « N autres »')
   assert.equal(entry.obs['issue:131'], undefined, '#131 non listé ne doit pas écrire delivered en avance')
 
   // la session ne traite que les deux entrées du corps (#134 / #133) — dans la vraie vie, personne n’acke une entrée qu’il n’a pas vue.
@@ -256,12 +256,12 @@ test('avancée du watermark : le scénario #131 ne se reproduit pas — un ack u
   assert.equal(afterAck.obs['issue:131'], undefined, 'l’ack ne doit pas écrire une baseline sortie de nulle part pour une entrée non listée')
   assert.ok(afterAck.obs['issue:134'].handled, 'l’ack de #134 s’écrit normalement dans sa propre ligne')
 
-  // tour 2 : aucune nouvelle activité sur GitHub. **#131 / #132 / #130 qui n’apparaissent que dans « 另有 » doivent revenir dans le corps.**
+  // tour 2 : aucune nouvelle activité sur GitHub. **#131 / #132 / #130 qui n’apparaissent que dans « autres » doivent revenir dans le corps.**
   sent.length = 0
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
   assert.equal(sent.length, 1, 'le tour 2 doit réveiller une fois de plus pour les entrées non listées (sinon c’est le silence permanent)')
-  assert.match(sent[0], /#131 \[open\]/, '#131 doit revenir dans une ligne du corps — un ack unitaire ne doit pas le juger comme ancienne')
+  assert.match(sent[0], /#131 \[ouvert\]/, '#131 doit revenir dans une ligne du corps — un ack unitaire ne doit pas le juger comme ancienne')
   assert.ok(entry.obs['issue:131'] && entry.obs['issue:131'].delivered,
     'ce n’est qu’après le tour 2 que #131 soumet delivered')
 })
@@ -308,8 +308,8 @@ test('avancée du watermark : quand cap bloque, le watermark ne doit pas avancer
   await __test.pollWithItems(ctx, entry, 60000, parsed(items), null, { wake: captureWake(sent) })
   await wait(40)
   assert.equal(sent.length, 1, 'après la fenêtre de cap, le réveil doit se produire normalement : ' + (sent[0] || '').split('\n')[0])
-  assert.match(sent[0], /#22 \[open\]/, '#22 n’a jamais été livré : il doit apparaître dans le corps (sans être avalé par l’effet de l’ack)')
+  assert.match(sent[0], /#22 \[ouvert\]/, '#22 n’a jamais été livré : il doit apparaître dans le corps (sans être avalé par l’effet de l’ack)')
   // #21 est déjà acké jusqu’à « l’empreinte courante » ⇒ il doit être jugé handled, plus de notification en double.
-  assert.doesNotMatch(sent[0], /#21 \[open\]/, '#21 est déjà acké jusqu’à l’empreinte courante : il ne devrait plus être listé une fois de plus')
+  assert.doesNotMatch(sent[0], /#21 \[ouvert\]/, '#21 est déjà acké jusqu’à l’empreinte courante : il ne devrait plus être listé une fois de plus')
   assert.ok(entry.obs['issue:22'] && entry.obs['issue:22'].delivered, 'ce n’est qu’à ce cycle que #22 soumet delivered')
 })

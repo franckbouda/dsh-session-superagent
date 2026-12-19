@@ -1,44 +1,18 @@
 #!/usr/bin/env node
-/**
- * dsh-gate 命令行：把一份回复正文跑一遍门禁，用退出码表达结果。
- *
- * 退出码：0 = 通过（warn 不阻断），1 = 有 error 命中，2 = 用法 / 配置 / IO 错误。
- *
- * 例：
- *   node bin/gate.mjs --trigger issue.reply --body-file draft.md --current 15
- *   printf '正文' | node bin/gate.mjs --trigger pr.reply --body-file - --current 15 --json
- */
+// Contrôler le contenu depuis un fichier ou l’entrée standard.
+// Les codes 0, 1 et 2 indiquent une réussite, un blocage et une erreur d’utilisation.
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  DEFAULT_GATE_PATH,
   SEMANTIC_TRIGGERS,
   TRIGGERS,
   lintText,
   loadGateConfig,
-  readGateScope,
   validateConfig,
 } from '../lib/index.js'
-import { gateDisplayRules, gateValidationError } from '../lib/display-fr.js'
 import { semanticReview } from '../lib/semantic.js'
 
 const USAGE = [
-  '用法: dsh-gate --trigger <trigger> --body-file <path|-> [--current <编号>] [--repo <目录>] [--json] [--semantic] [--config <文件>]',
-  '',
-  '  --trigger    ' + TRIGGERS.join(' | '),
-  '  --body-file  回复正文；传 - 从 stdin 读',
-  '  --current    当前 issue/PR 编号；缺省时 foreign-ref 规则跳过（无法判断“其它”）',
-  '  --repo       仓库目录（用于 .superagent/gates.json 与 gates.local.json）',
-  '  --config     直接使用一份配置，不读四层（调试 / CI 用）',
-  '  --semantic   在 merge / release 上强制跑语义复审（仍受配置里的模型开关约束）',
-  '  --locale     显示语言（zh 或 fr）',
-  '  --json       输出 JSON',
-  '  --help       显示本帮助',
-  '',
-  '退出码: 0 通过 | 1 未通过 | 2 用法或配置错误',
-].join('\n')
-
-const FRENCH_USAGE = [
   'Utilisation : dsh-gate --trigger <déclencheur> --body-file <fichier|-> [options]',
   '',
   '  --trigger    ' + TRIGGERS.join(' | '),
@@ -47,18 +21,12 @@ const FRENCH_USAGE = [
   '  --repo       Répertoire du dépôt où chercher .superagent/gates.json et gates.local.json.',
   '  --config     Utiliser un fichier de configuration unique.',
   '  --semantic   Demander la revue sémantique sur merge et release si le modèle est activé.',
-  '  --locale     Langue d’affichage, fr ou zh.',
+  '  --locale     Option de compatibilité. L’affichage est toujours en français.',
   '  --json       Afficher le résultat au format JSON.',
   '  --help       Afficher cette aide.',
   '',
   'Codes de sortie : 0 accepté, 1 bloqué, 2 erreur d’utilisation, de configuration ou de lecture.',
 ].join('\n')
-
-function frenchLocale(locale) {
-  const language = locale || process.env.DSH_GATE_LOCALE || process.env.DSH_SUPERAGENT_LOCALE
-    || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || ''
-  return /^fr(?:[-_.@]|$)/i.test(language.trim())
-}
 
 class UsageError extends Error {}
 
@@ -133,90 +101,65 @@ function readStdin() {
   })
 }
 
-async function readBody(bodyFile, fr) {
-  if (!bodyFile) throw new UsageError(fr ? 'Indiquez --body-file ou utilisez - pour lire l’entrée standard.' : '缺少 --body-file（传 - 从 stdin 读）')
+async function readBody(bodyFile) {
+  if (!bodyFile) throw new UsageError('Indiquez --body-file ou utilisez - pour lire l’entrée standard.')
   if (bodyFile === '-') return readStdin()
-  return readFile(bodyFile, fr)
+  return readFile(bodyFile)
 }
 
-function readFile(path, fr) {
+function readFile(path) {
   try {
     return readFileSync(resolve(path), 'utf8')
   } catch (error) {
-    if (fr) throw new UsageError('Lecture impossible pour « ' + path + ' » (' + (error.code || error.message) + ').')
-    throw error
+    throw new UsageError('Lecture impossible pour « ' + path + ' » (' + (error.code || error.message) + ').')
   }
 }
 
-function printHuman({ ok, trigger, hits, semantic }, fr, displayRules, deterministicCount) {
-  if (fr) {
-    const errors = hits.filter((hit) => hit.severity === 'error').length
-    const count = errors || hits.length
-    const detail = count === 0 ? 'aucune règle déclenchée'
-      : errors ? count + (count === 1 ? ' erreur bloquante' : ' erreurs bloquantes')
-        : count + (count === 1 ? ' avertissement' : ' avertissements')
-    console.log((ok ? 'PASS ' : 'FAIL ') + trigger + '  ' + detail)
-    for (const [index, hit] of hits.entries()) {
-      // Model-authored issues can use any rule name, even one that matches a bundled ID.
-      const display = index < deterministicCount ? displayRules[hit.id] : null
-      const severity = hit.severity === 'warn' ? 'avertissement' : 'erreur'
-      console.log('  [' + severity + '] ' + hit.id + ' ' + (display?.label ?? hit.displayLabel ?? hit.label) + ' : ' + (display?.message ?? hit.displayMessage ?? hit.message))
-    }
-    if (semantic.warning) console.log('  [revue sémantique] ' + (semantic.displayWarning ?? semantic.warning))
-    return
-  }
-  if (ok) {
-    const tail = hits.length === 0 ? '无命中' : hits.length + ' 项警告（不阻断）'
-    console.log('PASS ' + trigger + '  ' + tail)
-  } else {
-    const errors = hits.filter((hit) => hit.severity === 'error').length
-    console.log('FAIL ' + trigger + '  ' + errors + ' 项未通过')
-  }
+function printHuman({ ok, trigger, hits, semantic }) {
+  const errors = hits.filter(hit => hit.severity === 'error').length
+  const count = errors || hits.length
+  const detail = count === 0 ? 'aucune règle déclenchée'
+    : errors ? count + (count === 1 ? ' erreur bloquante' : ' erreurs bloquantes')
+      : count + (count === 1 ? ' avertissement' : ' avertissements')
+  console.log((ok ? 'PASS ' : 'FAIL ') + trigger + '  ' + detail)
   for (const hit of hits) {
-    console.log('  [' + hit.severity + '] ' + hit.id + ' ' + hit.label + '：' + hit.message)
+    const severity = hit.severity === 'warn' ? 'avertissement' : 'erreur'
+    console.log('  [' + severity + '] ' + hit.id + ' ' + hit.label + ' : ' + hit.message)
   }
-  if (semantic && semantic.warning) console.log('  [semantic] ' + semantic.warning)
+  if (semantic.warning) console.log('  [revue sémantique] ' + semantic.warning)
 }
 
 async function main(argv) {
   const options = parseArgs(argv)
-  const languageIsFrench = frenchLocale(options.locale)
-  const fr = languageIsFrench && !options.json
   if (options.invalidArg) {
     const { flag, missing } = options.invalidArg
-    if (missing) throw new UsageError(fr ? 'Valeur manquante pour ' + flag + '.' : flag + ' 需要一个值')
-    throw new UsageError(fr ? 'Option inconnue : ' + flag : '未知参数：' + flag)
+    if (missing) throw new UsageError('Valeur manquante pour ' + flag + '.')
+    throw new UsageError('Option inconnue : ' + flag)
   }
   if (options.help) {
-    console.log(languageIsFrench ? FRENCH_USAGE : USAGE)
+    console.log(USAGE)
     return 0
   }
-  if (!options.trigger) throw new UsageError(fr ? 'L’option --trigger est obligatoire.' : '缺少 --trigger')
+  if (!options.trigger) throw new UsageError('L’option --trigger est obligatoire.')
   if (!TRIGGERS.includes(options.trigger)) {
-    if (fr) throw new UsageError('Déclencheur inconnu « ' + options.trigger + ' ». Valeurs possibles : ' + TRIGGERS.join(' / ') + '.')
-    throw new UsageError('未知 trigger：' + options.trigger + '（可选：' + TRIGGERS.join(' / ') + '）')
+    throw new UsageError('Déclencheur inconnu « ' + options.trigger + ' ». Valeurs possibles : ' + TRIGGERS.join(' / ') + '.')
   }
   if (options.current !== undefined && !/^\d+$/.test(String(options.current))) {
-    throw new UsageError(fr ? '--current doit être un numéro entier positif ou nul.' : '--current 必须是数字编号')
+    throw new UsageError('--current doit être un numéro entier positif ou nul.')
   }
-  const text = await readBody(options.bodyFile, fr)
+  const text = await readBody(options.bodyFile)
   let config
-  let displayRules = {}
   if (options.config) {
-    const raw = readFile(options.config, fr)
+    const raw = readFile(options.config)
     let input
     try {
       input = JSON.parse(raw)
-    } catch (error) {
-      if (fr) throw new UsageError('Le fichier « ' + options.config + ' » contient du JSON invalide.')
-      throw error
+    } catch {
+      throw new UsageError('Le fichier « ' + options.config + ' » contient du JSON invalide.')
     }
     const checked = validateConfig(input)
-    if (!checked.ok) throw new UsageError(fr ? 'Configuration invalide. ' + gateValidationError(checked.error) : '配置非法：' + checked.error)
+    if (!checked.ok) throw new UsageError('Configuration invalide. ' + checked.error)
     config = checked.config
-    if (fr && resolve(options.config) === DEFAULT_GATE_PATH) {
-      displayRules = gateDisplayRules(config, { default: { config: input } }).effective
-    }
   } else {
     const repo = resolve(options.repo)
     const loaded = loadGateConfig({ repo })
@@ -226,17 +169,11 @@ async function main(argv) {
     const bad = loaded.errors.filter((e) => e && existsSync(e.path))
     if (bad.length > 0) {
       const first = bad[0]
-      const message = fr
-        ? 'Couche de configuration « ' + first.layer + ' » (' + first.path + ') : ' + first.error
-        : '配置层「' + first.layer + '」（' + first.path + '）：' + first.error
+      const message = 'Couche de configuration « ' + first.layer + ' » (' + first.path + ') : ' + first.error
       if (options.json) console.log(JSON.stringify({ ok: false, code: 2, error: message }, null, 2))
       throw new UsageError(message)
     }
     config = loaded.config
-    if (fr) {
-      const scopes = Object.fromEntries(loaded.sources.map(({ name }) => [name, readGateScope(name, { repo })]))
-      displayRules = gateDisplayRules(config, scopes).effective
-    }
   }
   const deterministic = lintText(text, config, { trigger: options.trigger, current: options.current })
   const hits = [...deterministic.hits]
@@ -244,17 +181,16 @@ async function main(argv) {
   const semanticEnabled = Boolean(config.semantic && config.semantic.enabled === true)
   if (SEMANTIC_TRIGGERS.includes(options.trigger) && (options.semantic || semanticEnabled)) {
     if (!deterministic.ok) {
-      // 先确定性、后语义：硬门禁已经不过，就不再请求模型（也不把正文发出去）。
-      semantic = { skipped: true, reason: '硬门禁未通过，未请求模型' }
+      semantic = { skipped: true, reason: 'Un contrôle déterministe a bloqué le texte. Le modèle n’a pas été sollicité.' }
     } else {
-      semantic = await semanticReview(text, config, { trigger: options.trigger, current: options.current, locale: fr ? 'fr' : 'zh' })
+      semantic = await semanticReview(text, config, { trigger: options.trigger, current: options.current, locale: 'fr' })
       hits.push(...(semantic.hits || []))
     }
   }
   const ok = hits.every((hit) => hit.severity !== 'error')
   const result = { ok, trigger: options.trigger, current: options.current === undefined ? null : options.current, hits, semantic }
   if (options.json) console.log(JSON.stringify(result, null, 2))
-  else printHuman(result, fr, displayRules, deterministic.hits.length)
+  else printHuman(result)
   return ok ? 0 : 1
 }
 

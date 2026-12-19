@@ -1,9 +1,6 @@
-// 全库扫一遍：打印了 FAIL，却没设置失败退出码？
-//
-// 这是第三类"装死"（见 KB found-problem-but-exit-zero.md）：
-// 检查逻辑对、输出也对，只有退出码是 0 —— 任何只看退出码的调用方都会被骗。
-//
-// 用法：node scripts/audit-exit-codes.mjs
+// Repérer les scripts qui indiquent un échec sans le transmettre au processus appelant. La fiche
+// found-problem-but-exit-zero.md de la base de connaissances explique pourquoi le texte du diagnostic seul ne
+// suffit pas.
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,16 +19,16 @@ for (const dir of DIRS) {
     const printsFail = /console\.(log|error)\(\s*['"`]FAIL/.test(text) || /['"`]FAIL /.test(text)
     if (!printsFail) continue
     const setsExit = /process\.exitCode\s*=\s*1/.test(text) || /process\.exit\(1\)/.test(text) || /process\.exitCode\s*=\s*truthy/.test(text)
-    // 测试文件靠断言失败，不靠退出码
+    // Les assertions déterminent l’échec d’un test.
     if (dir === 'test') continue
     if (!setsExit) bad.push(dir + '/' + name)
   }
 }
 
 if (bad.length === 0) {
-  console.log('PASS 退出码一致  打印 FAIL 的脚本都会返回非 0')
+  console.log('PASS Chaque diagnostic FAIL renvoie un code non nul.')
 } else {
-  console.log('FAIL 这些脚本打印了 FAIL 却不返回失败：')
+  console.log('FAIL Ces scripts signalent un échec avec un code de succès.')
   for (const item of bad) console.log('  ' + item)
   process.exitCode = 1
 }

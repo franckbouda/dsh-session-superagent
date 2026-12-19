@@ -30,7 +30,7 @@ test('Le stop par défaut met seulement en pause et conserve l’entrée ; la fo
 
   await start.execute({ repo: 'acme/pause' })
   const text = String(await stop.execute({ repo: 'acme/pause' }))
-  assert.equal(text, 'stopped acme/pause#session-delete')
+  assert.equal(text, 'Veille en pause : acme/pause#session-delete')
   assert.equal(entry('acme/pause#session-delete').enabled, false)
   assert.equal(mod.__test.readState().deleted?.['acme/pause#session-delete'], undefined)
 

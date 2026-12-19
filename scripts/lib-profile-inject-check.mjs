@@ -7,7 +7,7 @@
 //   - `makeDisposableProfile` : construit UN profil jetable minimal (DSH_HOME temporaire)
 //     à partir du dépôt courant via `sync-profile --repair` ;
 //   - `runProfileCheck` : lance `sync-profile --check` contre CE profil ;
-//   - `classifyProfileCheck` : distingue « import cassé » (断链, code 2) de
+//   - `classifyProfileCheck` : distingue « import cassé » (liens rompus, code 2) de
 //     « erreur de configuration » (profil absent/incomplet, code 1) et de « tout va bien ».
 // Le contrôle de cohérence du profil INSTALLÉ de l'utilisateur reste, lui, facultatif.
 import { execFileSync } from 'node:child_process'
@@ -22,9 +22,9 @@ const SYNC_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'sync-profile.
 
 export function classifyProfileCheck(code, out) {
   const text = String(out || '')
-  // « 断链 0 » ne doit PAS passer pour un import cassé : compteur non nul OU code 2
-  // (code réservé à l'import rompu par sync-profile : 1 = profil/config, 2 = 断链).
-  if (/断链\s*[1-9]\d*/.test(text) || Number(code) === 2) return 'broken-import'
+  // « liens rompus 0 » ne doit PAS passer pour un import cassé : compteur non nul OU code 2
+  // (code réservé à l'import rompu par sync-profile : 1 = profil/config, 2 = liens rompus).
+  if (/liens rompus\s*[1-9]\d*/i.test(text) || Number(code) === 2) return 'broken-import'
   if (Number(code) === 0) return 'ok'
   return 'config-error'
 }
@@ -64,6 +64,6 @@ export function withDisposableProfile(root, fn) {
   try {
     return fn(home)
   } finally {
-    try { rmSync(home, { recursive: true, force: true }) } catch { /* 尽力而为 */ }
+    try { rmSync(home, { recursive: true, force: true }) } catch { /* nettoyage facultatif */ }
   }
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/** 房间依赖边界：只允许公开端口方向的 import，禁止跨房顺手拿内部实现。 */
+// Vérifier que chaque module accède aux autres par leurs interfaces publiques et respecte le sens des
+// dépendances.
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -51,6 +52,6 @@ if (invoked) {
     console.log(`${report.ok ? 'PASS' : 'FAIL'} ${report.file}${report.ok ? '' : ' -> ' + report.violations.join(', ')}`)
   }
   const failed = reports.filter((report) => !report.ok)
-  console.log(`${failed.length === 0 ? 'PASS' : 'FAIL'} 房间依赖边界（${reports.length} 房）`)
+  console.log(`${failed.length === 0 ? 'PASS' : 'FAIL'} Dépendances entre modules (${reports.length} modules)`)
   if (failed.length > 0) process.exitCode = 1
 }

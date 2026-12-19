@@ -1,8 +1,5 @@
-// 量一下 /state 在守很多时有多大 —— 先量再决定要不要裁剪。
-//
-// 判据（写死）：单次 /state 超过 100 KB 才值得动；否则裁剪只会增加复杂度。
-//
-// 用法：node scripts/measure-state.mjs [数量...]
+// Mesurer la taille des réponses /state pour plusieurs volumes de veilles. Le budget réel du contrôle figure dans
+// LIMIT_KB et s’applique aux scénarios représentatifs du panneau de session.
 import { statusView } from '../lib/watch.js'
 
 const counts = process.argv.slice(2).map(Number).filter((n) => n > 0)
@@ -21,40 +18,38 @@ function makeWatcher(index, titleUnit) {
     activeHours: index % 4 === 0 ? '09:00-23:00' : null,
     filters: { labels: index % 3 === 0 ? ['ai-fix', 'bug'] : [], onlyAssigned: index % 2 === 0 },
     deferReason: index % 9 === 0 ? 'cap-session' : null,
-    lastDeferred: index % 9 === 0 ? '这条会话一小时内已被唤醒 12 次' : null,
+    lastDeferred: index % 9 === 0 ? 'Douze réveils dans l’heure pour cette session.' : null,
     silentWakes: index % 11 === 0 ? 2 : 0,
     cursor: new Date(now - index * 60000).toISOString(),
     lastPoll: new Date(now - index * 30000).toISOString(),
     lastWake: index % 2 === 0 ? new Date(now - index * 120000).toISOString() : null,
-    lastError: index % 13 === 0 ? 'GitHub API 请求: EOF（网络抖动：已按退避自动重试，不需要手动处理）' : null,
+    lastError: index % 13 === 0 ? 'GitHub a interrompu la réponse. Une nouvelle tentative est programmée.' : null,
     lastReopened: index % 17 === 0 ? 42 : null,
     repoAccess: { push: index % 6 !== 0, archived: false, hasIssues: true },
-    filteredLog: Array.from({ length: 5 }, (_, k) => ({ at: new Date(now - k * 1000).toISOString(), number: 100 + k, title: '示例条目 ' + k, reason: '已关闭' })),
-    absorbedLog: Array.from({ length: 5 }, (_, k) => ({ at: new Date(now - k * 1000).toISOString(), number: 200 + k, title: '被吸收的条目 ' + k })),
+    filteredLog: Array.from({ length: 5 }, (_, k) => ({ at: new Date(now - k * 1000).toISOString(), number: 100 + k, title: 'Exemple ' + k, reason: 'fermé' })),
+    absorbedLog: Array.from({ length: 5 }, (_, k) => ({ at: new Date(now - k * 1000).toISOString(), number: 200 + k, title: 'Élément regroupé ' + k })),
     history: Array.from({ length: 10 }, (_, k) => ({ at: new Date(now - k * 60000).toISOString(), numbers: [100 + k], ok: true, reason: null })),
   }
 }
 
-console.log('守数量 | 标题 | statusView JSON | 每守平均')
+console.log('Surveillances / Titre / JSON statusView / Moyenne')
 console.log('---|---|---|---')
 const rows = []
-const GROUPS = [['中文', '汉'], ['emoji', '😀']]
+const GROUPS = [['UTF-8', '€'], ['emoji', '😀']]
 for (const count of sizes) {
   for (const [group, titleUnit] of GROUPS) {
   const list = Array.from({ length: count }, (_, i) => makeWatcher(i, titleUnit))
-  // 模拟 /state 的真实形状：比 statusView 还多 filteredLog(5) / history(5) / events(20)
+  // Reproduire les journaux de filtrage, l’historique et les événements joints à la projection de /state.
   const view = statusView(list)
   view.watchers = view.watchers.map((w, index) => ({
     ...w,
-    // /state 的 filters 对默认 false 省略 onlyNewComments；watch_status 的 statusView 仍显式给布尔。
-    // undefined 在 JSON.stringify 时省略，模拟的是实际 /state 体积，不是裁掉工具字段。
+    // La route /state omet onlyNewComments quand il vaut false, tandis que statusView expose la valeur booléenne.
+    // JSON.stringify ignore les valeurs undefined.
     ...(w.onlyNewComments === true ? {} : { onlyNewComments: undefined }),
-    // /state 只在显式 worker 时携带 executionMode；默认 inline 不占每守轮询流量。
+    // La projection ne précise executionMode qu’en mode worker. Le mode inline reste implicite.
     ...(w.executionMode === 'worker' ? {} : { executionMode: undefined }),
-    // 弹层「最近唤醒的是哪一条」：只有 /state 投影有（statusView 不带给工具），
-    // 单条对象；不放进 fixture 就量不出它对请求体积的真实贡献
-    // 维护者要求：夹具必须用代码允许的最坏输入 —— 全部守都带条目、标题取上限 60 码点，
-    // 中文与 emoji 各跑一组；「一半守带 26 字标题」的绿灯不覆盖真实上限。
+    // Inclure l’élément du dernier réveil affiché dans la fenêtre du panneau. Ce champ particulier à /state doit
+    // couvrir une entrée de taille maximale autorisée.
     lastWakeItem: {
       number: String(100 + index),
       title: titleUnit.repeat(60),
@@ -62,11 +57,12 @@ for (const count of sizes) {
     },
     filteredLog: list[index].filteredLog.slice(-5),
     history: list[index].history.slice(-5),
-    // 按新的预算算：每守 min(6, 240/N) 条
+    // Limiter les événements par veille en fonction du nombre de veilles, avec un plafond de six et un budget
+    // global de 240.
     events: Array.from({ length: Math.max(1, Math.min(6, Math.floor(240 / count))) }, (_, k) => ({
       at: new Date(Date.now() - k * 60000).toISOString(),
       kind: k % 3 === 0 ? 'wake' : (k % 3 === 1 ? 'filter' : 'poll'),
-      text: '第 ' + k + ' 条事件的说明文字，长度接近真实情况',
+      text: 'Événement ' + k + ' avec une description de longueur habituelle',
     })),
   }))
   const t0 = performance.now()
@@ -78,20 +74,20 @@ for (const count of sizes) {
   }
 }
 
-// 判据按"现实上限"定：面板是会话级的，一个会话挂 20 条守已经很极端（100 条不是目标）。
-// 100 条守时靠"每守事件数随总数收缩"控制增长率，不是零成本。
+// Mesurer vingt veilles pour le scénario de session soumis au budget. La série à cent veilles sert à observer
+// l’évolution de la charge lorsque le nombre d’événements par veille diminue.
 const LIMIT_KB = 50
 const REALISTIC = 20
-// 取「20 条守」里最坏的那组（emoji 标题字节更大）；两组都必须落在预算内。
+// Comparer au plafond le scénario le plus volumineux, y compris celui avec des émojis dans les titres.
 const realisticRows = rows.filter((row) => row.count === REALISTIC)
 const worst = realisticRows.reduce((a, b) => (b.bytes > a.bytes ? b : a), realisticRows[0] || rows[rows.length - 1])
-const label = worst.count + ' 条守（' + worst.group + '标题）'
+const label = worst.count + ' surveillances (' + worst.group + ' dans le titre)'
 if (worst.bytes / 1024 > LIMIT_KB) {
   console.log('---')
-  console.log('FAIL ' + label + ' ' + (worst.bytes / 1024).toFixed(1) + ' KB，超过 ' + LIMIT_KB + ' KB 上限（现实上限）—— 需要裁剪字段')
+  console.log('FAIL ' + label + ' ' + (worst.bytes / 1024).toFixed(1) + ' ko, plus de ' + LIMIT_KB + ' ko. Réduire les champs exposés.')
   process.exitCode = 1
 } else {
   console.log('---')
-  console.log('PASS ' + label + ' ' + (worst.bytes / 1024).toFixed(1) + ' KB ≤ ' + LIMIT_KB + ' KB；' +
-    '生成耗时 ' + worst.ms.toFixed(1) + ' ms')
+  console.log('PASS ' + label + ' ' + (worst.bytes / 1024).toFixed(1) + ' KB ≤ ' + LIMIT_KB + ' KB · ' +
+    'Durée de génération ' + worst.ms.toFixed(1) + ' ms')
 }

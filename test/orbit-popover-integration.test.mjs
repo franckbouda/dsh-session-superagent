@@ -16,7 +16,7 @@ function response(body, ok = true, status = 200) {
 
 function watcher(repo = 'a/b', extra = {}) {
   return {
-    id: repo + '#s1', repo, sessionId: 'session-s1', title: '集成会话', intervalSec: 30,
+    id: repo + '#s1', repo, sessionId: 'session-s1', title: 'Session test', intervalSec: 30,
     enabled: true, lastError: null, goal: null, ...extra,
   }
 }
@@ -228,6 +228,7 @@ function loadClient(options = {}) {
     }, [active, close, panelRef, anchorRef])
   }
 
+  React.useLayoutEffect = React.useEffect
   const defaultPrimitives = {
     MenuSurface: MENU_SURFACE,
     DisclosureRow: DISCLOSURE_ROW,
@@ -355,6 +356,45 @@ function ringOf(nodes) {
   return one(nodes.filter((node) => node.type === 'button' && node.props['aria-expanded'] !== undefined), 'bouton d’anneau manquant')
 }
 
+test('Orbit sur DSH 0.3 · placement au-dessus du bouton dans un portail avec useAnchoredMaxHeight', () => {
+  const client = loadClient({ primitives: {
+    MenuSurface: MENU_SURFACE, DisclosureRow: DISCLOSURE_ROW, useDismissOnOutsidePointer() {},
+    useAnchoredMaxHeight(_ref, cap, _signal, margin) {
+      assert.equal(margin, 8)
+      return Math.min(300, cap)
+    },
+  } })
+  const first = client.renderOrbit({ watchers: [watcher()], open: true })
+  const portal = one(first.nodes.filter(n => n.type === PORTAL), 'portail DSH absent')
+  assert.equal(portal.containerInfo, client.document.body)
+  const ring = attach(ringOf(first.nodes), 'anneau')
+  ring.getBoundingClientRect = () => ({ top: 820, right: 960 })
+  const panel = attach(portal.children, 'panneau')
+  panel.getBoundingClientRect = () => ({ width: 368, height: 142 })
+  client.commitEffects()
+  const visible = client.renderOrbit()
+  const surface = one(visible.nodes.filter(n => n.type === MENU_SURFACE), 'panneau DSH absent')
+  assert.deepEqual({ ...surface.props.style }, {
+    position: 'fixed', left: 592, top: undefined, bottom: 88, maxHeight: 300, width: 368, zIndex: 1100, visibility: 'visible',
+  })
+  client.commitEffects()
+  assert.equal(panel.calls.length, 1)
+  client.window.innerWidth = 390
+  client.window.dispatch('resize')
+  const resized = client.renderOrbit()
+  assert.equal(resized.nodes.find(n => n.type === MENU_SURFACE).props.style.left, 14)
+  client.commitEffects()
+  assert.equal(panel.calls.length, 1)
+  ring.getBoundingClientRect = () => ({ top: 0, right: 390 })
+  client.window.dispatch('scroll')
+  const top = client.renderOrbit().nodes.find(n => n.type === MENU_SURFACE)
+  assert.equal(top.props.style.bottom, client.window.innerHeight - 142 - 8)
+  client.commitEffects()
+  client.renderOrbit({ open: false })
+  client.commitEffects()
+  assert.equal(client.window.listeners.filter(item => ['scroll', 'resize'].includes(item.type)).length, 0)
+})
+
 test('le sondage optionnel : l’absence de l’une ou l’autre capacité conserve entièrement l’ancien positionnement StatusOrbit, le z-index arbitrairement élevé et la confirmation locale', () => {
   const full = {
     MenuSurface: MENU_SURFACE,
@@ -382,14 +422,61 @@ test('le sondage optionnel : l’absence de l’une ou l’autre capacité conse
     assert.equal(panel.props.style.zIndex, 2147483000)
     assert.equal(nodes.some((node) => node.type === PORTAL), false)
     assert.equal(client.anchorCalls.length, 0)
-    assert.equal(button(nodes, '删除').type, 'button')
+    assert.equal(button(nodes, 'Supprimer').type, 'button')
   }
+})
+
+test('Orbit natif et local · identifier les homonymes et interdire la vérification d’un suivi suspendu', async () => {
+  for (const options of [{}, { primitives: undefined }]) {
+    const client = loadClient(options)
+    const watchers = [
+      watcher('a/b', { provider: 'github' }),
+      watcher('a/b', { provider: 'gitlab', host: 'git.exemple.fr', kind: 'repository', id: 'repo:gitlab:git.exemple.fr/a/b#s1', enabled: false }),
+    ]
+    const { nodes } = client.renderOrbit({ watchers, open: true })
+    const rows = nodes.filter(n => hasClass(n, 'sa-dock-row'))
+    assert.equal(rows.length, 2)
+    const trigger = nodes.find(n => hasClass(n, 'sa-orbit-trigger'))
+    const targets = nodes.filter(n => hasClass(n, 'sa-dock-target')).map(textOf)
+    for (const [index, name] of ['github.com/a/b · Tickets', 'git.exemple.fr/a/b · Dépôt entier'].entries()) {
+      assert.ok(trigger.props.title.includes(name))
+      assert.ok(rows[index].props.title.includes(name))
+      assert.equal(targets[index], name.replace('/a/b', ''))
+      const actions = nodes.filter(n => n.type === 'button' && n.props['aria-description']?.includes(name))
+      assert.equal(actions.length, 3)
+      const poll = button(actions, 'Vérifier maintenant')
+      assert.equal(poll.props.disabled, index === 1)
+      if (index) {
+        assert.match(poll.props.title, /Reprenez ce suivi/)
+        assert.equal(await poll.props.onClick(), false)
+      }
+    }
+    assert.deepEqual(client.fetchCalls.filter(([, opts]) => opts?.method === 'POST'), [])
+  }
+})
+
+test('Orbit · les composants de DSH masquent le texte externe sans changer l’identifiant envoyé', async () => {
+  const external = String.fromCodePoint(0x4e01, 0xff01)
+  const entry = watcher('equipe/' + external, { title: 'Session ' + external })
+  const client = loadClient()
+  const { nodes } = client.renderOrbit({ watchers: [entry], open: true })
+  const row = nodes.find(n => n.type === DISCLOSURE_ROW)
+  assert.match(row.props.title, /Texte externe masqué/)
+  const poll = button(nodes, 'Vérifier maintenant')
+  for (const text of [row.props.title, poll.props.title, poll.props['aria-description']]) {
+    assert.ok(!text.includes(external))
+    assert.ok(!text.includes(String.fromCodePoint(0xff01)))
+    assert.match(text, /Texte externe masqué/)
+  }
+  await poll.props.onClick()
+  const post = client.fetchCalls.find(([, opt]) => opt?.method === 'POST')
+  assert.equal(JSON.parse(post[1].body).id, entry.id)
 })
 
 test('la surface principale DSH part en portal vers body, top/end/8/8, conserve rows/erreurs/actions sans passer center/flip/backdrop/ancien z-index', () => {
   const client = loadClient()
   const row = watcher('a/b', { lastError: 'poll failed' })
-  const { nodes } = client.renderOrbit({ watchers: [row], orbitError: '写操作失败', open: true })
+  const { nodes } = client.renderOrbit({ watchers: [row], orbitError: 'Écriture refusée', open: true })
   const portal = one(nodes.filter((node) => node.type === PORTAL), 'portal DSH unique manquant')
   const surface = one(nodes.filter((node) => node.type === MENU_SURFACE), 'MenuSurface DSH manquante')
   assert.strictEqual(portal.containerInfo, client.document.body)
@@ -428,10 +515,10 @@ test('la surface principale DSH part en portal vers body, top/end/8/8, conserve 
   assert.equal('center' in anchored, false)
   assert.equal('flip' in anchored, false)
   const text = nodes.filter((node) => node.type === '#text').map((node) => node.text).join(' ')
-  for (const expected of ['a/b', '集成会话', '每 30s', 'poll failed', '操作失败：写操作失败', '详细状态与凭证']) {
+  for (const expected of ['a/b', 'Session test', 'Intervalle : 30s', 'poll failed', 'Échec de l’action : Écriture refusée', 'état détaillé et les identifiants']) {
     assert.ok(text.includes(expected), 'il manque à la couche surgissante DSH : ' + expected)
   }
-  for (const label of ['立刻', '暂停', '删除']) assert.ok(button(nodes, label))
+  for (const label of ['Vérifier maintenant', 'Suspendre', 'Supprimer']) assert.ok(button(nodes, label))
   assert.ok(nodes.some((node) => node.type === 'svg' && node.props.viewBox === '0 0 16 16'), 'OrbitMark manquant')
   assert.equal(nodes.some((node) => hasClass(node, 'dt-modal-mask')), false, 'orbit ne doit pas ajouter de backdrop')
 })
@@ -539,7 +626,7 @@ test('DSH : la suppression ferme d’abord orbit puis ouvre la Modal ; le cleanu
   client.document.activeElement = deletedButton
   client.resetStateCalls()
 
-  button(opened.nodes, '删除').props.onClick()
+  button(opened.nodes, 'Supprimer').props.onClick()
   assert.deepEqual(client.stateCalls.slice(0, 2).map((call) => call.index), [2, 3])
   assert.equal(client.stateCalls[0].next, false, 'orbit doit d’abord se fermer')
   assert.strictEqual(client.stateCalls[1].next, row, 'puis sélectionner le watcher à supprimer pour ouvrir la confirmation')
@@ -556,7 +643,7 @@ test('DSH : la suppression ferme d’abord orbit puis ouvre la Modal ; le cleanu
   const modal = one(localModals(confirming.nodes), 'Modal de confirmation locale avec modalContext=orbit manquante')
   assert.equal(modal.props['aria-modal'], 'true')
   assert.ok(confirming.nodes.some((node) => hasClass(node, 'dt-modal-mask')))
-  button(confirming.nodes, '取消').props.onClick()
+  button(confirming.nodes, 'Annuler').props.onClick()
   assert.equal(ring.calls.at(-1).length, 0)
   assert.equal(deletedButton.calls.length, 0, 'ne doit pas rendre le focus au bouton de suppression démonté')
 
@@ -581,7 +668,7 @@ test('DSH : la suppression terminée n’émet qu’un seul delete, après la fe
   client.commitEffects()
   const deletedButton = focusable('unmounted-delete-button')
   client.document.activeElement = deletedButton
-  button(opened.nodes, '删除').props.onClick()
+  button(opened.nodes, 'Supprimer').props.onClick()
   const confirming = client.renderOrbit()
   const modalCancel = focusable('modal-cancel')
   modalCancel.focus()
@@ -590,7 +677,7 @@ test('DSH : la suppression terminée n’émet qu’un seul delete, après la fe
   assert.equal(localModals(confirming.nodes).length, 1)
   assert.equal(ring.calls.length, 0, 'le cleanup de confirm ne doit pas voler le focus initial de la Modal')
 
-  assert.equal(await button(confirming.nodes, '确认删除').props.onClick(), true)
+  assert.equal(await button(confirming.nodes, 'Confirmer la suppression').props.onClick(), true)
   const writes = calls.filter(([, init]) => init?.method === 'POST')
   assert.equal(writes.length, 1)
   assert.deepEqual(JSON.parse(writes[0][1].body), { action: 'delete', id: 'a/b#s1' })
@@ -612,9 +699,9 @@ test('DSH : sur un viewport étroit, width=368 est réduit à la viewport moins 
 
 test('Orbit immédiat/pause/reprise : le verrou busy synchrone bloque le double-clic, le texte pending est visible et le déverrouillage suit le succès', async () => {
   for (const scenario of [
-    { label: '立刻', pendingLabel: '轮询中…', action: 'poll', enabled: true },
-    { label: '暂停', pendingLabel: '暂停中…', action: 'pause', enabled: true },
-    { label: '恢复', pendingLabel: '恢复中…', action: 'resume', enabled: false },
+    { label: 'Vérifier maintenant', pendingLabel: 'Vérification…', action: 'poll', enabled: true },
+    { label: 'Suspendre', pendingLabel: 'Suspension…', action: 'pause', enabled: true },
+    { label: 'Reprendre', pendingLabel: 'Reprise…', action: 'resume', enabled: false },
   ]) {
     const post = deferred()
     const calls = []
@@ -664,12 +751,80 @@ test('Orbit : après un échec d’écriture, busy est libéré, l’erreur rest
     },
   })
   const opened = client.renderOrbit({ watchers: [watcher()], open: true })
-  assert.equal(await button(opened.nodes, '立刻').props.onClick(), false)
+  assert.equal(await button(opened.nodes, 'Vérifier maintenant').props.onClick(), false)
   const failed = client.renderOrbit()
-  assert.equal(button(failed.nodes, '立刻').props.disabled, false, 'après un échec, l’action ne doit pas rester définitivement désactivée')
+  assert.equal(button(failed.nodes, 'Vérifier maintenant').props.disabled, false, 'après un échec, l’action ne doit pas rester définitivement désactivée')
   assert.ok(failed.nodes.some((node) => node.props?.role === 'alert' && textOf(node).includes('poll denied')))
-  assert.equal(await button(failed.nodes, '立刻').props.onClick(), true, 'la reprise explicite après échec doit pouvoir s’exécuter')
+  assert.equal(await button(failed.nodes, 'Vérifier maintenant').props.onClick(), true, 'la reprise explicite après échec doit pouvoir s’exécuter')
   assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 2)
+})
+
+test('Anneau · une commande ancienne et sa confirmation attendent une lecture réussie', async () => {
+  const row = watcher('a/b', { actionRevision: 'b'.repeat(64) })
+  const posts = []
+  const client = loadClient({
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') posts.push(JSON.parse(init.body))
+      return String(url).endsWith('/state') && offline ? response({}, false, 500) : response({ watchers: [row] })
+    },
+  })
+  let offline = true
+  const opened = client.renderOrbit({ watchers: [row], open: true, anchor: row })
+  client.commitEffects()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(await button(opened.nodes, 'Confirmer la suppression').props.onClick(), false)
+  const stale = client.renderOrbit()
+  assert.equal(button(stale.nodes, 'Confirmer la suppression').props.disabled, true)
+  assert.ok(!button(stale.nodes, 'Annuler').props.disabled)
+  assert.deepEqual(posts, [])
+  offline = false
+  await client.intervals[0].callback()
+  const fresh = client.renderOrbit()
+  assert.equal(await button(fresh.nodes, 'Confirmer la suppression').props.onClick(), true)
+  assert.deepEqual(posts.map(p => [p.action, p.expectedActionRevision]), [['delete', row.actionRevision]])
+})
+
+test('Anneau · la confirmation ouverte avant un changement de règle reste liée à la révision initiale', async () => {
+  const before = watcher('a/b', { createdAt: '2026-12-01T10:00:00Z', actionRevision: 'b'.repeat(64) })
+  const after = { ...before, actionRevision: 'c'.repeat(64) }
+  const posts = []
+  const client = loadClient({
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') posts.push(JSON.parse(init.body))
+      return response({ watchers: [after] })
+    },
+  })
+  client.renderOrbit({ watchers: [before], open: true, anchor: before })
+  client.commitEffects()
+  await new Promise(resolve => setImmediate(resolve))
+  const { nodes } = client.renderOrbit()
+  const confirm = button(nodes, 'Confirmer la suppression')
+  assert.equal(confirm.props.disabled, true)
+  assert.match(textOf(nodes), /Ce suivi a changé/)
+  assert.equal(await confirm.props.onClick(), false)
+  assert.deepEqual(posts, [])
+  assert.ok(!button(nodes, 'Annuler').props.disabled)
+})
+
+test('Anneau · une panne conserve la dernière liste, un refus retire aussi la confirmation ouverte', async () => {
+  const values = [response({}, false, 500), response({}, false, 403), response({ watchers: [watcher('nouveau/depot')] })]
+  const client = loadClient({
+    fetch: async url => String(url).endsWith('/state') ? values.shift() : response({ ok: true }),
+  })
+  const before = watcher('ancien/depot')
+  client.renderOrbit({ watchers: [before], open: true, anchor: before })
+  client.commitEffects()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(client.slots[0].value[0].repo, 'ancien/depot')
+  await client.intervals[0].callback()
+  assert.equal(client.slots[0].value, null)
+  assert.equal(client.slots[3].value, null)
+  const hidden = textOf(client.renderOrbit().nodes)
+  assert.ok(!hidden.includes('ancien/depot'))
+  assert.match(hidden, /DSH/)
+  await client.intervals[0].callback()
+  assert.equal(client.slots[0].value[0].repo, 'nouveau/depot')
+  assert.equal(client.slots[1].value, null)
 })
 
 test('Orbit /state concurrent : une ancienne réponse ne doit pas écraser le nouveau watcher, le dernier succès efface l’erreur de lecture', async () => {
@@ -686,26 +841,26 @@ test('Orbit /state concurrent : une ancienne réponse ne doit pas écraser le no
       return Promise.resolve(response({ ok: true }))
     },
   })
-  client.renderOrbit({ watchers: null, orbitError: '读取失败：offline', open: true })
+  client.renderOrbit({ watchers: null, orbitError: 'Échec de la lecture : offline', open: true })
   client.commitEffects()
   assert.equal(reads.length, 1, 'le montage doit lancer le premier /state')
   assert.equal(client.intervals.length, 1, 'le montage doit enregistrer le polling')
   const latest = client.intervals[0].callback()
   assert.equal(reads.length, 2, 'même tant que le précédent n’est pas terminé, le numéro de série doit permettre de départager les réponses concurrentes')
 
-  newer.resolve(response({ watchers: [watcher('new/state', { title: '新状态' })] }))
+  newer.resolve(response({ watchers: [watcher('new/state', { title: 'Nouvel état' })] }))
   await latest
   const fresh = client.renderOrbit()
   assert.equal(client.slots[0].value[0].repo, 'new/state', 'la réponse plus récente doit primer')
-  assert.ok(textOf(fresh.nodes).includes('新状态'))
-  assert.ok(!textOf(fresh.nodes).includes('读取失败：offline'), 'le dernier succès doit effacer l’erreur de lecture')
+  assert.ok(textOf(fresh.nodes).includes('Nouvel état'))
+  assert.ok(!textOf(fresh.nodes).includes('Échec de la lecture : offline'), 'le dernier succès doit effacer l’erreur de lecture')
 
-  older.resolve(response({ watchers: [watcher('old/state', { title: '旧状态' })] }))
+  older.resolve(response({ watchers: [watcher('old/state', { title: 'Ancien état' })] }))
   await new Promise((resolve) => setImmediate(resolve))
   const settled = client.renderOrbit()
   assert.equal(client.slots[0].value[0].repo, 'new/state', 'le nouveau watcher doit être conservé même après le retour de l’ancienne réponse')
-  assert.ok(textOf(settled.nodes).includes('新状态'))
-  assert.ok(!textOf(settled.nodes).includes('旧状态'), 'l’ancienne réponse ne doit pas recouvrir le nouveau watcher')
+  assert.ok(textOf(settled.nodes).includes('Nouvel état'))
+  assert.ok(!textOf(settled.nodes).includes('Ancien état'), 'l’ancienne réponse ne doit pas recouvrir le nouveau watcher')
 })
 
 test('Orbit /state concurrent : un ancien échec de lecture ne doit pas écraser un succès plus récent ni son résultat d’effacement d’erreur', async () => {
@@ -717,7 +872,7 @@ test('Orbit /state concurrent : un ancien échec de lecture ne doit pas écraser
       ? pendingReads.shift().promise
       : Promise.resolve(response({ ok: true })),
   })
-  client.renderOrbit({ watchers: null, orbitError: '读取失败：previous', open: true })
+  client.renderOrbit({ watchers: null, orbitError: 'Échec de la lecture : previous', open: true })
   client.commitEffects()
   const latest = client.intervals[0].callback()
   newer.resolve(response({ watchers: [watcher('new/state')] }))
@@ -744,13 +899,13 @@ test('Orbit : un échec de suppression reste dans la Modal courante, busy interd
   const row = watcher()
   const opened = client.renderOrbit({ watchers: [row], open: true })
   const ring = attach(ringOf(opened.nodes), 'orbit-ring')
-  button(opened.nodes, '删除').props.onClick()
+  button(opened.nodes, 'Supprimer').props.onClick()
   const confirming = client.renderOrbit()
   const modal = one(localModals(confirming.nodes), 'la Modal de confirmation doit s’afficher avant la suppression')
-  const first = button(confirming.nodes, '确认删除').props.onClick()
-  assert.equal(await button(confirming.nodes, '确认删除').props.onClick(), false, 'le clic répété sur confirmer doit être bloqué par busyRef')
+  const first = button(confirming.nodes, 'Confirmer la suppression').props.onClick()
+  assert.equal(await button(confirming.nodes, 'Confirmer la suppression').props.onClick(), false, 'le clic répété sur confirmer doit être bloqué par busyRef')
   assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 1)
-  const close = one(confirming.nodes.filter((node) => node.type === 'button' && node.props['aria-label'] === '关闭'), 'bouton de fermeture de la Modal manquant')
+  const close = one(confirming.nodes.filter((node) => node.type === 'button' && node.props['aria-label'] === 'Fermer'), 'bouton de fermeture de la Modal manquant')
   assert.equal(close.props.onClick(), false, 'pendant la pending de suppression, Escape/masque/fermeture ne doivent pas faire perdre à l’erreur sa position visible courante')
 
   post.resolve(response({ error: 'delete denied' }, false, 500))
@@ -759,10 +914,10 @@ test('Orbit : un échec de suppression reste dans la Modal courante, busy interd
   const failedModal = one(localModals(failed.nodes), 'après un échec de suppression, la Modal de confirmation doit être conservée pour la reprise')
   const alerts = failed.nodes.filter((node) => node.props?.role === 'alert' && textOf(node).includes('delete denied'))
   assert.equal(alerts.length, 1, 'l’erreur de suppression doit s’afficher dans la Modal de confirmation courante, pas seulement dans l’Orbit déjà fermé')
-  assert.ok(textOf(failedModal).includes('删除失败：delete denied'), 'role=alert doit se trouver dans le sous-arbre de la Modal courante')
-  assert.equal(button(failed.nodes, '确认删除').props.disabled, false, 'après un échec, le busy du bouton de confirmation doit être levé')
+  assert.ok(textOf(failedModal).includes('Échec de la suppression : delete denied'), 'role=alert doit se trouver dans le sous-arbre de la Modal courante')
+  assert.equal(button(failed.nodes, 'Confirmer la suppression').props.disabled, false, 'après un échec, le busy du bouton de confirmation doit être levé')
 
-  assert.equal(await button(failed.nodes, '确认删除').props.onClick(), true, 'la fermeture n’est autorisée qu’après une reprise explicite réussie')
+  assert.equal(await button(failed.nodes, 'Confirmer la suppression').props.onClick(), true, 'la fermeture n’est autorisée qu’après une reprise explicite réussie')
   const done = client.renderOrbit()
   assert.equal(localModals(done.nodes).length, 0, 'la Modal de confirmation ne se ferme qu’après une reprise réussie')
   assert.equal(calls.filter(([, init]) => init?.method === 'POST').length, 2)
@@ -780,10 +935,10 @@ test('Orbit : après un échec de suppression, Escape peut toujours annuler de l
   })
   const opened = client.renderOrbit({ watchers: [watcher()], open: true })
   const ring = attach(ringOf(opened.nodes), 'orbit-ring')
-  button(opened.nodes, '删除').props.onClick()
+  button(opened.nodes, 'Supprimer').props.onClick()
   const confirming = client.renderOrbit()
   client.commitEffects()
-  assert.equal(await button(confirming.nodes, '确认删除').props.onClick(), false)
+  assert.equal(await button(confirming.nodes, 'Confirmer la suppression').props.onClick(), false)
   const failed = client.renderOrbit()
   client.commitEffects()
   assert.equal(localModals(failed.nodes).length, 1)

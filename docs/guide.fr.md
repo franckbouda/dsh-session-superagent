@@ -10,7 +10,7 @@ Installez la version publiée dans le profil que vous utilisez.
 dsh plugin --profile desktop add dabou-dsh-superagent
 ```
 
-Dans la déclaration du plugin `session-superagent`, ajoutez `locale: fr` à la configuration existante, puis rechargez l’hôte. Un profil de développement peut utiliser une installation locale du paquet pour essayer cette traduction avant publication. Le guide d’installation détaille le premier réveil et sa vérification. [Installer le plugin](../SETUP.md)
+SuperAgent utilise le français au premier chargement, y compris si un ancien profil déclarait une autre langue. Le guide d’installation détaille le premier réveil et sa vérification. [Installer le plugin](../SETUP.md)
 
 ```yaml
 config:
@@ -36,6 +36,18 @@ watch_doctor({repo:"organisation/projet"})
 La veille ordinaire se crée avec `watch_start`. Pour recevoir uniquement les nouveaux commentaires, ajoutez `onlyNewComments:true`. Pour suivre spécifiquement les échanges d’une PR ou d’une MR, utilisez `watch_pr_start` et consultez `watch_pr_status`. Le suivi des nouveaux commits de PR est disponible sur GitHub. Les objectifs, les titres et les commentaires enregistrés gardent leur langue d’origine.
 
 GitHub peut utiliser le compte connecté à `gh`. Les références GitLab ci-dessus utilisent l’API de GitLab.com. Pour configurer une veille GitLab, ouvrez **Réglages → Identifiants** dans le panneau, renseignez **Jeton GitLab**, puis cliquez sur **Enregistrer les identifiants**. Un champ vide conserve le jeton déjà configuré, même si vous enregistrez un autre identifiant.
+
+Si un groupe GitLab.com porte le nom d’une instance configurée, collez l’adresse HTTPS complète. Par exemple, `https://gitlab.com/git.exemple.fr/equipe/projet` et `https://git.exemple.fr/equipe/projet` désignent deux projets distincts. En cas d’homonymie, le plugin précise l’hôte dans la référence, par exemple `gitlab://gitlab.com/git.exemple.fr/equipe/projet`. Les veilles existantes gardent leur identifiant.
+
+Pour les tickets, `watch_ack` vérifie le projet GitHub ou GitLab avant l’écriture. Une ancienne veille dont le numéro de projet est inconnu le mémorise lors du premier acquittement vérifié. Si vous avez transféré ou remplacé un projet, contrôlez d’abord son adresse et son numéro. Une veille suspendue ou en observation seule refuse les nouveaux acquittements.
+
+## Suivre tout un dépôt
+
+Choisissez les événements et les conditions du suivi dans le formulaire, puis utilisez la simulation pour vérifier un cas qui doit passer et un cas à exclure. Le mode observation consigne le résultat sans appeler la session. Le mode notification attend la disponibilité de la session.
+
+- [Couverture par forge, limites et relais](flux-depot.fr.md)
+- [Consulter les pipelines, les tâches et les commentaires dans GitLab](actions-gitlab.fr.md)
+- [Séparer les états de Desktop et Web lors d’une mise à niveau](migration-etat.fr.md)
 
 ## Régler les réveils
 
@@ -83,6 +95,18 @@ node bin/check.mjs --locale fr --port 65466
 `watch_status({format:"json"})` fournit des données structurées. La langue modifie les explications destinées à être lues. Les noms d’outils, les clés JSON, les valeurs techniques et les étiquettes configurées restent utilisables par les intégrations. [Contrat des outils](contrat-json.fr.md)
 
 La route GitHub accepte les opérations d’écriture avec `confirm:true`. Les identifiants sont gérés par le plugin. Lors d’une intervention au nom d’un utilisateur, convenez avec lui des actions à publier sur le dépôt et du texte du commentaire.
+
+### Lire toutes les veilles d’une session
+
+Depuis une session identifiée par DSH, utilisez `watch_status()` pour les tickets et les dépôts, puis `watch_pr_status()` pour les demandes de fusion. Les réponses courtes gardent leur présentation habituelle. Si le texte dépasse la limite de rendu de DSH, par défaut 8 192 caractères Unicode, reprenez la commande proposée en fin de réponse.
+
+Pour une intégration, commencez par `watch_status({format:"json"})` ou `watch_pr_status({format:"json"})`. Sans objet `page`, la lecture est terminée. Si `page.nextCursor` contient une chaîne, transmettez-la telle quelle au même outil. Par exemple, pour les tickets et les dépôts, si `page` désigne l’objet de la dernière réponse, appelez `watch_status({format:"json", cursor:page.nextCursor})`. Continuez jusqu’à ce que `page.nextCursor` vaille `null`.
+
+- `page.offset` indique la position dans la liste des veilles, suivies des vues partagées en lecture seule. `page.totalWatchers` et `page.totalShared` donnent les deux effectifs.
+- Lorsque `page.detailOffset` est présent, même à zéro, `watchers[0]` décrit une partie de la même veille. Regroupez les notifications puis les décisions dans l’ordre des pages. Une veille de dépôt montre au plus les 12 notifications non lues les plus anciennes et les 12 décisions les plus récentes. Pour une demande de fusion, réunissez les entrées de `seenComments` par numéro.
+- Si une entrée est trop longue pour une page, concaténez les valeurs de `page.fragment` dans l’ordre, puis décodez le JSON obtenu.
+
+Le curseur appartient à la session, à l’outil et au format choisis. Si les droits ou la liste changent et que la reprise est refusée, abandonnez les résultats partiels et recommencez sans curseur. Sans session identifiée, aucune veille n’est communiquée. Attendez d’avoir identifié la cible complète avant toute intervention. La route HTTP du panneau garde son fonctionnement habituel.
 
 ## Recevoir un premier réveil
 

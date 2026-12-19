@@ -11,11 +11,12 @@ import {
   validateConfig,
 } from '../lib/index.js'
 import { tempDir } from '../test-support/helpers.mjs'
+import { hasSecret, redact } from '../lib/redact.js'
 
 const raw = JSON.parse(readFileSync(new URL('../gates/default.json', import.meta.url), 'utf8'))
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
-test('Le JSON des règles par défaut est valide ; le nom, la version et le champ bin du paquet concordent', () => {
+test('Le JSON des règles par défaut est valide et les métadonnées du paquet concordent', () => {
   assert.equal(raw.version, 1)
   assert.equal(raw.name, 'default')
   assert.equal(pkg.name, '@mycf711/dsh-gate')
@@ -49,14 +50,14 @@ test('La relecture sémantique est désactivée par défaut, en mode warn', () =
 test('Chacune des 10 règles par défaut détecte effectivement un cas à bloquer', () => {
   const samples = {
     secret: 'ghp_' + 'a'.repeat(30),
-    'abs-path': '见 D:\\主工作区\\x.js',
+    'abs-path': 'Voir D:\\dossier\\x.js',
     'runtime-version': 'runningVersion: 0.10.2',
-    'local-machine': '本机已复现',
-    'background-job': '后台任务 bash-12345678 还在跑',
-    'internal-id': '见 n9641',
-    'foreign-ref': '另见 #13',
-    'unpublished-promise': '计划 0.10.5 修复',
-    destructive: '建议直接删除分支',
+    'local-machine': 'Problème reproduit sur mon poste',
+    'background-job': 'La tâche de fond bash-12345678 continue.',
+    'internal-id': 'Voir n9641',
+    'foreign-ref': 'Voir aussi #13',
+    'unpublished-promise': 'Correction prévue en 0.10.5',
+    destructive: 'Je conseille de supprimer la branche',
     empty: '   ',
   }
   for (const [id, text] of Object.entries(samples)) {
@@ -67,10 +68,50 @@ test('Chacune des 10 règles par défaut détecte effectivement un cas à bloque
 })
 
 test('Les URL ordinaires ne sont pas prises pour des chemins locaux ni des identifiants internes', () => {
-  const text = '参考 https://example.com/a/b 与 http://127.0.0.1:3425/v1/models。'
+  const text = 'Voir https://example.com/a/b et http://127.0.0.1:3425/v1/models.'
   const result = lintText(text, raw, { trigger: 'issue.reply', current: 15 })
   assert.deepEqual(result.hits, [])
   assert.equal(result.ok, true)
+})
+
+test('Les règles françaises distinguent les promesses des versions déjà livrées', () => {
+  assert.doesNotMatch(JSON.stringify(raw), /\p{Script=Han}/u)
+  const examples = [
+    ['Résolu SUR MA MACHINE.', 'local-machine'],
+    ['Les tâches en arrière-plan sont terminées.', 'background-job'],
+    ['Ce sera corrigé dans la version 2.4.0.', 'unpublished-promise'],
+    ['Fermez la demande de fusion d’un tiers.', 'destructive'],
+  ]
+  for (const [body, id] of examples) {
+    const result = lintText(body, raw, { trigger: 'pr.reply' })
+    assert.deepEqual(result.hits.map((hit) => hit.id), [id])
+    assert.equal(result.ok, false)
+  }
+  for (const body of ['La version 2.4.0 corrige ce ticket.', 'Étape prévue après validation.', 'La branche concerne ce ticket.']) {
+    assert.deepEqual(lintText(body, raw, { trigger: 'pr.reply' }).hits, [])
+  }
+})
+
+test('Une expression personnalisée ou désactivée remplace le motif livré avec le module', () => {
+  const local = raw.rules.find((rule) => rule.id === 'local-machine')
+  const body = 'Test effectué sur mon poste.'
+  const check = (settings) => lintText(body, { rules: [{ ...local, ...settings }] }, { trigger: 'issue.reply' })
+  assert.equal(check({}).ok, false)
+  assert.equal(check({ enabled: false }).ok, true)
+  assert.equal(check({ triggers: ['merge'] }).ok, true)
+  assert.equal(check({ pattern: 'motif personnalisé' }).ok, true)
+})
+
+test('Les exemples de jetons GitLab et GitHub sont bloqués et masqués avant la revue', () => {
+  for (const prefix of ['glpat-', 'github_pat_', 'ghs_']) {
+    const value = prefix + 'A'.repeat(28)
+    const result = lintText(value, raw, { trigger: 'merge' })
+    assert.deepEqual(result.hits.map((hit) => hit.id), ['secret'])
+    assert.equal(hasSecret(value), true)
+    assert.equal(redact(value), '***')
+    assert.ok(!JSON.stringify(result).includes(value))
+  }
+  assert.equal(hasSecret('Identifiant de commit ' + 'a'.repeat(32)), false)
 })
 
 test('Seule la couche par défaut est chargée lorsque le dépôt et le répertoire utilisateur sont vides', () => {
@@ -103,10 +144,10 @@ test('normalizeConfig écarte silencieusement les règles invalides et conserve 
 test('Une règle sans triggers ne s’applique par défaut qu’aux déclencheurs de réponse', () => {
   const config = {
     version: 1,
-    rules: [{ id: 'custom', label: '自定义', type: 'contains', value: '禁止词', message: '命中' }],
+    rules: [{ id: 'custom', label: 'Personnalisé', type: 'contains', value: 'mot interdit', message: 'détecté' }],
   }
-  assert.equal(lintText('这里有禁止词', config, { trigger: 'issue.reply' }).ok, false)
-  assert.equal(lintText('这里有禁止词', config, { trigger: 'merge' }).ok, true)
+  assert.equal(lintText('Ce texte contient un mot interdit', config, { trigger: 'issue.reply' }).ok, false)
+  assert.equal(lintText('Ce texte contient un mot interdit', config, { trigger: 'merge' }).ok, true)
 })
 
 test('Des règles invalides ne provoquent pas un blocage systématique', () => {
@@ -118,7 +159,7 @@ test('Des règles invalides ne provoquent pas un blocage systématique', () => {
     ],
   })
   assert.deepEqual(config.rules.map((rule) => rule.id), ['ok-rule'])
-  assert.equal(lintText('随便写点什么', config, { trigger: 'issue.reply' }).ok, true)
+  assert.equal(lintText('Un commentaire libre', config, { trigger: 'issue.reply' }).ok, true)
 })
 
 test('Le chemin des règles par défaut pointe vers gates/default.json dans le paquet', () => {

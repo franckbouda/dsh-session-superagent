@@ -1,13 +1,3 @@
-// C1 : préserver extends lors de l’écriture sur disque.
-//
-// `writeGateConfig()` **réécrit la couche entière**. Auparavant, seuls les champs `version/name/rules/semantic` étaient écrits :
-// `extends` était ignoré sans avertissement (Q1-F3). Modifier une seule règle faisait donc perdre les règles
-// du fichier de base partagé, alors que l’enregistrement semblait avoir réussi.
-//
-// Comportement garanti (docs/任务书-dsh-gate-v3.md) : en cas de doute, l’écriture est refusée (fail closed).
-//   - `false` / `"none"` : autorisés et réécrits à l’identique ;
-//   - `true` / `"default"` / chemin sous forme de chaîne / objet incorporé : erreur explicite avec le **chemin de la configuration** et la **marche à suivre** ;
-//   - si le fichier contient déjà un `extends` partagé, la réécriture est refusée même si `extends` est absent des arguments ou vaut `false`.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -25,11 +15,11 @@ import { tempDir, writeJsonFile, writeTextFile } from '../test-support/helpers.m
 
 const rule = (id = 'own', extra = {}) => ({
   id,
-  label: '自定义 ' + id,
+  label: 'Personnalisé ' + id,
   type: 'contains',
-  value: '禁止词-' + id,
+  value: 'mot interdit-' + id,
   triggers: ['issue.reply'],
-  message: '命中',
+  message: 'détecté',
   ...extra,
 })
 
@@ -46,9 +36,9 @@ const leftovers = (dir) => readdirSync(dir).filter((name) => name.includes('.tmp
 function assertExtendsError(fn, path) {
   assert.throws(fn, (error) => {
     const message = String((error && error.message) || error)
-    assert.match(message, /无法安全写入 extends/)
+    assert.match(message, /Écriture non sûre du champ extends/)
     assert.ok(message.includes(path), 'L’erreur doit indiquer le chemin du fichier de configuration ; message reçu : ' + message)
-    assert.match(message, /解决方式/)
+    assert.match(message, /Solution proposée/)
     assert.equal(error.code, 'extends_not_preservable')
     assert.equal(error.path, path)
     return true

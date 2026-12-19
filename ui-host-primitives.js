@@ -1,5 +1,5 @@
-// L84d：DSH 宿主原语的薄适配层。
-// 这里只转换调用面，不实现焦点圈、portal、定位、计时或第二套弹层。
+// L84d. Adaptation des primitives DSH pour le panneau SuperAgent.
+// L’hôte conserve la gestion du focus, des portails, du placement et de la durée d’affichage.
 
 const TOOLTIP_ICONS = Object.freeze({
   question: 'IconQuestionOutlineMedium',
@@ -9,28 +9,28 @@ const TOOLTIP_ICONS = Object.freeze({
   alert: 'IconWarningOutlineMedium',
 })
 
-/** 只清除 id 仍相同的 Toast；旧 Toast 的完成回调不能清除新通知。 */
+/** Le rappel de l’ancienne notification ne doit pas effacer une notification plus récente. */
 export function dismissToast(current, id) {
   return current && current.id === id ? null : current
 }
 
 /**
- * 用宿主注入的 React 与 @deepseek-ai/dsh-client-ui-primitives 创建适配器。
- * 原语必须由调用方通过 factory require 取得；本模块不做文件系统包解析。
+ * Réutilise React et @deepseek-ai/dsh-client-ui-primitives fournis par DSH.
+ * Le fournisseur de modules de l’hôte résout les dépendances lors de l’appel.
  */
-export function createHostUi({ React, primitives, localize = (source) => source } = {}) {
+export function createHostUi({ React, primitives } = {}) {
   if (!React || typeof React.createElement !== 'function' || typeof React.cloneElement !== 'function' || typeof React.isValidElement !== 'function') {
-    throw new TypeError(localize('createHostUi 需要宿主 React.createElement、React.cloneElement 与 React.isValidElement', 'createHostUi requiert React.createElement, React.cloneElement et React.isValidElement'))
+    throw new TypeError('createHostUi requiert React.createElement, React.cloneElement et React.isValidElement')
   }
   if (!primitives || (typeof primitives !== 'object' && typeof primitives !== 'function')) {
-    throw new TypeError(localize('createHostUi 需要 DSH primitives', 'createHostUi requiert les composants DSH'))
+    throw new TypeError('createHostUi requiert les composants DSH')
   }
 
   const h = React.createElement
   const primitive = (name) => {
     const value = primitives[name]
     if (!value) {
-      throw new Error(localize(`DSH primitives.${name} 不可用；适配层不会创建替代弹层`, `Le composant DSH ${name} requis par la fenêtre est indisponible`))
+      throw new Error(`Le composant DSH ${name} requis par la fenêtre est indisponible`)
     }
     return value
   }
@@ -44,7 +44,7 @@ export function createHostUi({ React, primitives, localize = (source) => source 
       footer,
       onClose,
       className,
-      closeLabel: localize('关闭', 'Fermer'),
+      closeLabel: 'Fermer',
     }, children)
   }
 
@@ -55,16 +55,16 @@ export function createHostUi({ React, primitives, localize = (source) => source 
       text: item.text,
       tone: item.tone,
       holdMs: 3000,
-      // success 由宿主生成内建勾；error 必须显式使用官方 warning icon。
+      // DSH fournit la coche de succès. Une erreur nécessite une icône d’alerte explicite.
       icon: item.tone === 'error' ? h(primitive('IconWarningOutlineMedium')) : undefined,
-      // 宿主 onDone 不带参数；这里只把完成项 id 交回调用方做 id guard。
+      // Le rappel DSH ne reçoit aucun argument. L’identifiant désigne la notification terminée.
       onDone: () => onDone(item.id),
     })
   }
 
   const defaultTooltipIcon = (icon) => {
     if (React.isValidElement(icon)) return icon
-    // 与现有 InfoTip 一样，未识别的字符串回退到 question，但不自绘 SVG。
+    // Comme InfoTip, utiliser le point d’interrogation officiel pour toute icône inconnue.
     const exportName = TOOLTIP_ICONS[icon] || TOOLTIP_ICONS.question
     return h(primitive(exportName))
   }
@@ -72,7 +72,7 @@ export function createHostUi({ React, primitives, localize = (source) => source 
   function Tooltip({ text, icon = 'question', warn = false, children } = {}) {
     const HostTooltip = primitive('Tooltip')
     if (typeof React.cloneElement !== 'function') {
-      throw new TypeError(localize('Tooltip 需要宿主 React.cloneElement 以合并 trigger ref', 'L’infobulle requiert React.cloneElement pour gérer le focus du bouton'))
+      throw new TypeError('L’infobulle requiert React.cloneElement pour gérer le focus du bouton')
     }
     const [remountKey, setRemountKey] = React.useState(0)
     const [scrollFocusSuppressed, setScrollFocusSuppressed] = React.useState(false)
@@ -84,7 +84,7 @@ export function createHostUi({ React, primitives, localize = (source) => source 
       const closeOnScroll = () => {
         const triggerNode = triggerNodeRef.current
         const activeElement = typeof document === 'undefined' ? null : document.activeElement
-        // 必须在卸载前记录；只有焦点原本位于 trigger 或其内部才允许恢复。
+        // Avant le démontage, vérifier si le déclencheur ou un descendant possède le focus.
         restoreFocusRef.current = Boolean(triggerNode && activeElement && (
           activeElement === triggerNode
           || (typeof triggerNode.contains === 'function' && triggerNode.contains(activeElement))
@@ -92,11 +92,11 @@ export function createHostUi({ React, primitives, localize = (source) => source 
         setRemountKey((current) => current + 1)
         setScrollFocusSuppressed(restoreFocusRef.current)
       }
-      // DSH Tooltip 没有受控 open 或 scroll listener；capture 可同时覆盖嵌套滚动容器。
+      // Observer en capture les conteneurs imbriqués. Tooltip ne signale pas leur défilement.
       target.addEventListener('scroll', closeOnScroll, true)
       return () => target.removeEventListener('scroll', closeOnScroll, true)
     }, [])
-    // children 可替换 trigger；省略时保留 InfoTip 的 button / dt-info 调用面。
+    // Sans enfant personnalisé, conserver le bouton dt-info de InfoTip.
     const trigger = children === undefined
       ? h('button', {
           type: 'button',
@@ -105,7 +105,7 @@ export function createHostUi({ React, primitives, localize = (source) => source 
         }, defaultTooltipIcon(icon))
       : children
     if (!React.isValidElement(trigger)) {
-      throw new TypeError(localize('Tooltip children 必须是单个 React element', 'Le déclencheur de l’infobulle doit être un seul élément React'))
+      throw new TypeError('Le déclencheur de l’infobulle doit être un seul élément React')
     }
     // React 19 : le ref est une prop ordinaire — lire element.ref n'est plus la source fiable
     // (avertissement en dev). React 18 : le ref vit sur element.ref, pas dans props.
@@ -117,23 +117,23 @@ export function createHostUi({ React, primitives, localize = (source) => source 
     }, [originalRef])
     React.useEffect(() => {
       if (!restoreFocusRef.current) return undefined
-      // 标记只消费一次；即使新 ref 缺失，也不能在后续无关渲染中抢焦点。
+      // Consommer ce marqueur une seule fois, même si la référence manque, pour préserver le focus.
       restoreFocusRef.current = false
       const triggerNode = triggerNodeRef.current
       try {
         if (triggerNode && typeof triggerNode.focus === 'function'
           && (!('isConnected' in triggerNode) || triggerNode.isConnected)) {
-          // 官方 disabled 会清 open/pinned，并让 focus 打开路径早退；只覆盖这次同步回焦，避免立即重开。
-          // preventScroll 同时避免焦点归还自身再次滚动容器，形成 scroll -> remount 循环。
+          // Pendant la restitution du focus, disabled empêche Tooltip de se rouvrir.
+          // preventScroll évite de relancer le défilement et donc le montage.
           triggerNode.focus({ preventScroll: true })
         }
       } finally {
-        // focus 返回立即恢复官方 hover/focus/click；不改变 key，也不再 detach/attach trigger。
+        // Réactiver le survol, le focus et le clic sans remplacer le déclencheur.
         setScrollFocusSuppressed(false)
       }
       return undefined
     }, [remountKey])
-    // DSH 会再次 cloneElement 并合并 ref/handlers；这里只补适配 ref，保留原 ref 与全部 props。
+    // DSH combine également les références et les gestionnaires. Conserver les propriétés d’origine.
     return h(HostTooltip, {
       key: remountKey,
       label: text,
@@ -145,7 +145,7 @@ export function createHostUi({ React, primitives, localize = (source) => source 
     }, React.cloneElement(trigger, { ref: setTriggerRef }))
   }
 
-  // 无第二套 timer：notify 只替换当前项，dismiss 交给 Toast.onDone(id) 调用。
+  // Toast pilote le délai et appelle dismiss à la fin de la notification courante.
   function createToastState() {
     const [item, setItem] = React.useState(null)
     const sequence = React.useRef(0)

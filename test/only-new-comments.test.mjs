@@ -39,7 +39,7 @@ function makeEntry(number = 1, extra = {}) {
 
 function makeItem(number = 1, extra = {}) {
   return {
-    number, title: '条目 ' + number, state: 'open', updated_at: PUSH,
+    number, title: 'Ticket ' + number, state: 'open', updated_at: PUSH,
     user: { login: 'octocat' }, labels: [], assignees: [], comments: 0,
     html_url: 'https://github.com/acme/comments/issues/' + number,
     ...extra,
@@ -101,7 +101,7 @@ test('onlyNewComments : sans commentaire, pas de réveil et ni seen ni cursor av
   const entry = makeEntry()
   await poll(entry, [makeItem()], githubDeps())
   assert.equal(entry.deferReason, null)
-  assert.equal(entry.filterCounts['无新评论'], 1)
+  assert.equal(entry.filterCounts['aucun nouveau commentaire'], 1)
   assert.deepEqual(entry.seen, {})
   assert.equal(entry.cursor, BASE)
 })
@@ -195,8 +195,8 @@ test('onlyNewComments : l’échec de requête des commentaires est compté à p
   const deps = { ghRun: async () => ({ code: 1, stdout: '', stderr: 'boom' }) }
   await poll(entry, [makeItem()], deps)
   assert.equal(entry.deferReason, null)
-  assert.equal(entry.filterCounts['评论获取失败'], 1)
-  assert.equal(entry.filterCounts['无新评论'], undefined)
+  assert.equal(entry.filterCounts['lecture des commentaires en échec'], 1)
+  assert.equal(entry.filterCounts['aucun nouveau commentaire'], undefined)
   assert.deepEqual(entry.seen, {})
   assert.equal(entry.cursor, BASE)
   assert.equal(entry.etag, undefined, 'ne pas soumettre l’ETag, sinon le 304 du cycle suivant avalerait l’échec')
@@ -211,8 +211,8 @@ test('onlyNewComments : une réponse vide des commentaires GitHub est un échec 
   }
   await poll(entry, [makeItem()], deps)
   assert.equal(entry.deferReason, null)
-  assert.equal(entry.filterCounts['评论获取失败'], 1)
-  assert.equal(entry.filterCounts['无新评论'], undefined)
+  assert.equal(entry.filterCounts['lecture des commentaires en échec'], 1)
+  assert.equal(entry.filterCounts['aucun nouveau commentaire'], undefined)
   assert.deepEqual(entry.seen, {})
   assert.equal(entry.cursor, BASE)
   assert.equal(entry.etag, undefined)
@@ -269,7 +269,7 @@ test('onlyNewComments : quand la discussion Gitee compte exactement 500 commenta
   assert.deepEqual(pages, [1, 2, 3, 4, 5, 6])
   assert.equal(entry.deferReason, 'observe')
   assert.ok(entry.obs['issue:500'].observedRound)
-  assert.equal(entry.filterCounts['评论获取失败'], undefined)
+  assert.equal(entry.filterCounts['lecture des commentaires en échec'], undefined)
 })
 
 test('onlyNewComments : quand la discussion Gitee dépasse 500 commentaires, retry comme un échec de récupération ; sans feindre d’avoir vu le plus récent', async () => {
@@ -286,8 +286,8 @@ test('onlyNewComments : quand la discussion Gitee dépasse 500 commentaires, ret
   await poll(entry, [makeItem(501)], { fetchImpl })
   assert.deepEqual(pages, [1, 2, 3, 4, 5, 6])
   assert.equal(entry.deferReason, null)
-  assert.equal(entry.filterCounts['评论获取失败'], 1)
-  assert.equal(entry.filterCounts['无新评论'], undefined)
+  assert.equal(entry.filterCounts['lecture des commentaires en échec'], 1)
+  assert.equal(entry.filterCounts['aucun nouveau commentaire'], undefined)
   assert.deepEqual(entry.seen, { 501: OLD })
   assert.equal(entry.cursor, BASE)
 })
@@ -328,8 +328,8 @@ test('onlyNewComments : quand le même lot contient d’autres fresh, pending ne
   }
   await poll(entry, [makeItem(1), makeItem(2)], deps)
   const message = String(calls.at(-1))
-  assert.match(message, /条目 1/)
-  assert.ok(!message.includes('条目 2'), 'le pending d’ancien commentaire ne doit pas en profiter pour repasser à cause d’un autre fresh : ' + message)
+  assert.match(message, /Ticket 1/)
+  assert.ok(!message.includes('Ticket 2'), 'le pending d’ancien commentaire ne doit pas en profiter pour repasser à cause d’un autre fresh : ' + message)
   assert.deepEqual(entry.pending[2], pending[2], 'le pending n’ayant pas passé le filtre nouveau commentaire doit être préservé')
 })
 

@@ -54,44 +54,44 @@ import { partitionItems, splitFresh, advanceSeen, recordReported, pruneSeen, new
 
 const item = (number, updatedAt) => ({ number, updated_at: updatedAt, state: 'open', title: `t${number}`, html_url: `https://x/${number}`, user: { login: 'me' } })
 
-test('empty state reports every item as news', () => {
+test('Quand l’état est vide, tous les éléments sont signalés comme nouveaux', () => {
   const items = [item(1, '2026-01-01T00:00:00Z'), item(2, '2026-01-02T00:00:00Z')]
   assert.equal(splitFresh(items, {}).length, 2)
 })
 
-test('per-item watermark suppresses the item it already reported', () => {
+test('La date enregistrée pour chaque élément évite de signaler deux fois la même mise à jour', () => {
   const items = [item(2, '2026-01-02T00:00:00Z')]
   const state = { seen: { 2: '2026-01-02T00:00:00Z' } }
-  assert.equal(splitFresh(items, state).length, 0, 'the same updated_at is not news')
+  assert.equal(splitFresh(items, state).length, 0, 'une date updated_at identique ne signale aucun changement')
 })
 
-test('a newer update on a seen item is news again', () => {
+test('Une mise à jour plus récente d’un élément connu est signalée à son tour', () => {
   const items = [item(2, '2026-01-03T00:00:00Z')]
   const state = { seen: { 2: '2026-01-02T00:00:00Z' } }
   assert.equal(splitFresh(items, state).length, 1)
 })
 
-test('the global cursor only floors never-seen items', () => {
+test('Le curseur global fixe une date minimale uniquement pour les éléments jamais vus', () => {
   const items = [item(5, '2026-01-05T00:00:00Z')]
   assert.equal(splitFresh(items, { cursor: '2026-01-06T00:00:00Z' }).length, 0)
   assert.equal(splitFresh(items, { cursor: '2026-01-04T00:00:00Z' }).length, 1)
 })
 
-test('advanceSeen records each reported item and keeps old keys', () => {
+test('advanceSeen enregistre chaque élément signalé et conserve les clés existantes', () => {
   const next = advanceSeen({ 1: 'a' }, [item(2, 'b'), item(3, 'c')])
   assert.deepEqual(next, { 1: 'a', 2: 'b', 3: 'c' })
 })
 
-test('decideWake refuses a running agent and allows an idle one', () => {
+test('decideWake refuse de réveiller un agent occupé et autorise le réveil d’un agent inactif', () => {
   assert.equal(decideWake('running').ok, false)
-  assert.match(decideWake('running').reason, /busy/)
+  assert.match(decideWake('running').reason, /Session occupée/)
   assert.equal(decideWake('idle').ok, true)
-  assert.equal(decideWake(undefined).ok, true, 'unknown status is not a blocker')
+  assert.equal(decideWake(undefined).ok, true, 'un état inconnu ne bloque pas le réveil')
   // quand l’agent principal attend une sous-tâche, son status reste idle (le status ne reflète que sa propre phase) —
   // seul la sonde de sous-tâches peut bloquer ce chemin (test utilisateur du 2026-11-15 : tâche principale sans conversation, deux sous-tâches en cours).
   const busySub = decideWake('idle', { known: true, running: 2 })
   assert.equal(busySub.ok, false, 'quand une sous-tâche tourne, le réveil doit être refusé')
-  assert.match(busySub.reason, /2 个子任务/)
+  assert.match(busySub.reason, /Sous-tâches en cours : 2/)
   assert.equal(decideWake('idle', { known: true, running: 0 }).ok, true, 'quand toutes les sous-tâches sont terminées, réveil normal')
   assert.equal(decideWake('idle', { known: false, running: 0 }).ok, true, 'quand la sonde est injoignable, continuer selon l’ancien comportement')
 })
@@ -104,31 +104,31 @@ test('formatWatchText est le bon de tâche : type/étiquettes/assignation/lien c
     assignees: [{ login: 'alice' }],
   }
   const text = formatWatchText('o/r', [rich])
-  assert.match(text, /^【主理鱼】o\/r 有 1 条新动态：/)
-  assert.match(text, /#7 \[open\] t7 — @me \(issue\) 标签: bug, ai-fix 指派: @alice https:\/\/x\/7/)
+  assert.match(text, /^\[SuperAgent\] o\/r — 1 nouvelle activité\./)
+  assert.match(text, /#7 \[ouvert\] t7 — @me \(ticket\) Étiquettes : bug, ai-fix Assignés : @alice https:\/\/x\/7/)
   assert.match(text, /AGENTS\.md/)
-  assert.match(text, /不要扩大范围/)
+  assert.match(text, /respecte AGENTS\.md et le périmètre/)
 })
 
 test('formatWatchText donne les entrées non dépliées sous forme de numéros, sans perdre d’information', () => {
   const text = formatWatchText('o/r', [item(1, '2026-01-01T00:00:00Z')], { more: 3, restNumbers: [2, 3, 4] })
-  assert.match(text, /另有 3 条：#2 #3 #4/)
+  assert.match(text, /3 autres : #2 #3 #4/)
 })
 
-test('newestUpdatedAt picks the newest timestamp', () => {
+test('newestUpdatedAt renvoie la date de mise à jour la plus récente', () => {
   const fresh = [item(1, '2026-01-01T00:00:00Z'), item(2, '2026-03-01T00:00:00Z')]
   assert.equal(newestUpdatedAt(fresh), '2026-03-01T00:00:00Z')
   assert.equal(newestUpdatedAt([]), null)
 })
 
-test('cooldown suppresses the churn that follows our own handling', () => {
+test('Le délai de refroidissement évite de signaler les changements dus à notre propre intervention', () => {
   const now = Date.parse('2026-01-01T00:00:30Z')
   const items = [item(9, '2026-01-01T00:00:20Z')]
   const state = { seen: { 9: '2026-01-01T00:00:10Z' }, lastReported: { 9: now - 20_000 } }
   assert.equal(splitFresh(items, state, { now, cooldownMs: 180_000 }).length, 0)
 })
 
-test('after the cooldown a new update is reported again', () => {
+test('Le signalement des mises à jour reprend après le délai de refroidissement', () => {
   const now = Date.parse('2026-01-01T00:10:00Z')
   const items = [item(9, '2026-01-01T00:09:50Z')]
   const state = { seen: { 9: '2026-01-01T00:09:40Z' }, lastReported: { 9: now - 200_000 } }
@@ -145,7 +145,7 @@ test('recordReported tamponne chaque élément signalé (et jette les périmés)
   assert.equal(next[3], now)
 })
 
-test('partitionItems absorbs our own bump instead of delaying it', () => {
+test('partitionItems absorbe notre propre mise à jour sans la mettre en attente', () => {
   const now = Date.parse('2026-01-01T00:00:30Z')
   const items = [item(9, '2026-01-01T00:00:20Z')]
   const state = { seen: { 9: '2026-01-01T00:00:10Z' }, lastReported: { 9: now - 20_000 } }
@@ -154,14 +154,14 @@ test('partitionItems absorbs our own bump instead of delaying it', () => {
   assert.equal(absorbed.length, 1)
 })
 
-test('absorbed bumps never resurface once the cooldown is over', () => {
+test('Les mises à jour déjà absorbées ne réapparaissent pas à la fin du délai de refroidissement', () => {
   const t0 = Date.parse('2026-01-01T00:00:30Z')
   const items = [item(9, '2026-01-01T00:00:20Z')]
   let state = { seen: { 9: '2026-01-01T00:00:10Z' }, lastReported: { 9: t0 - 20_000 } }
   const first = partitionItems(items, state, { now: t0, cooldownMs: 180_000 })
   state = { ...state, seen: advanceSeen(state.seen, first.absorbed) }
   const later = partitionItems(items, { ...state, lastReported: {} }, { now: t0 + 600_000, cooldownMs: 180_000 })
-  assert.equal(later.fresh.length, 0, 'watermark already covered it')
+  assert.equal(later.fresh.length, 0, 'le curseur avait déjà enregistré cette modification')
   assert.equal(later.absorbed.length, 0)
 })
 
@@ -281,13 +281,13 @@ test('pruneWakeTimes ne conserve que les réveils de la dernière heure', () => 
 })
 
 test('hasAckLabel : insensible à la casse, reconnaît l’étiquette', () => {
-  const done = { labels: [{ name: 'bug' }, { name: '主理鱼:已处理' }] }
+  const done = { labels: [{ name: 'bug' }, { name: 'SuperAgent:traité' }] }
   const nope = { labels: [{ name: 'bug' }] }
   assert.equal(hasAckLabel(done), true)
-  assert.equal(hasAckLabel(done, '主理鱼:已处理'), true)
+  assert.equal(hasAckLabel(done, 'SuperAgent:traité'), true)
   assert.equal(hasAckLabel(nope), false)
   assert.equal(hasAckLabel({}), false)
-  assert.equal(hasAckLabel({ labels: ['主理鱼:已处理'] }), true, 'les étiquettes sous forme de chaîne doivent aussi être reconnues')
+  assert.equal(hasAckLabel({ labels: ['SuperAgent:traité'] }), true, 'les étiquettes sous forme de chaîne doivent aussi être reconnues')
 })
 
 test('pruneSeen : les enregistrements trop âgés et trop nombreux sont jetés ; les restants du plus récent au plus ancien', () => {
@@ -296,7 +296,7 @@ test('pruneSeen : les enregistrements trop âgés et trop nombreux sont jetés ;
     1: '2026-08-01T00:00:00Z',   // il y a plus de 90 jours, trop âgé
     2: '2026-10-31T12:00:00Z',   // il y a 1 jour
     3: '2026-10-20T12:00:00Z',   // il y a 12 jours
-    4: '不是时间',
+    4: 'date invalide',
   }
   const kept = pruneSeen(seen, { now })
   assert.deepEqual(Object.keys(kept).sort(), ['2', '3'])
@@ -321,21 +321,21 @@ test('worktreePlan : chemins sûrs, branches par paires, différents à chaque f
 test('formatWatchText avec explication de l’espace de travail isolé / de l’échec d’isolation', () => {
   const one = [item(1, '2026-01-01T00:00:00Z')]
   const ok = formatWatchText('o/r', one, { isolation: { dir: 'D:/x/.dsh-zhuli/a', branch: 'zhuli/a' } })
-  assert.ok(ok.includes('【隔离工作区】D:/x/.dsh-zhuli/a'), ok)
+  assert.ok(ok.includes('[Espace de travail isolé] D:/x/.dsh-zhuli/a'), ok)
   assert.ok(ok.includes('zhuli/a'))
-  assert.ok(ok.includes('别碰主工作区'))
+  assert.ok(ok.includes('travaille dans ce répertoire'))
   const bad = formatWatchText('o/r', one, { isolation: { error: 'not a git repo' } })
-  assert.ok(bad.includes('【隔离失败】not a git repo'), bad)
+  assert.ok(bad.includes('[Échec de l\'isolation] not a git repo'), bad)
   const plain = formatWatchText('o/r', one)
-  assert.ok(!plain.includes('隔离'), 'sans option d’isolement, ce passage ne doit pas apparaître')
+  assert.ok(!plain.includes('isolé'), 'sans option d’isolement, ce passage ne doit pas apparaître')
 })
 
 test('decodeBody : UTF-8 décodé normalement, les octets GBK pris en charge en secours automatique', () => {
-  const utf8 = Buffer.from('D:/中文路径/x', 'utf8')
-  assert.equal(decodeBody(utf8), 'D:/中文路径/x')
-  // octets GBK de « D:/中文路径 » : 中=D6D0 文=CEC4 路=C2B7 径=BEB6
-  const gbk = Buffer.from([0x44, 0x3a, 0x2f, 0xd6, 0xd0, 0xce, 0xc4, 0xc2, 0xb7, 0xbe, 0xb6])
-  assert.equal(decodeBody(gbk), 'D:/中文路径')
+  const utf8 = Buffer.from('D:/étude/x', 'utf8')
+  assert.equal(decodeBody(utf8), 'D:/étude/x')
+  // La séquence GBK A8 A6 représente « é » et ne constitue pas un préfixe UTF-8 valide.
+  const gbk = Buffer.from([0x44, 0x3a, 0x2f, 0xa8, 0xa6, 0x74, 0x75, 0x64, 0x65])
+  assert.equal(decodeBody(gbk), 'D:/étude')
   assert.equal(decodeBody(Buffer.alloc(0)), '')
 })
 
@@ -375,7 +375,7 @@ test('inActiveHours : plage ordinaire / traversée de nuit / valeur vide', () =>
   assert.equal(inActiveHours('22:00-06:00', at(2)), true, 'la traversée de nuit doit tenir')
   assert.equal(inActiveHours('22:00-06:00', at(12)), false)
   assert.equal(inActiveHours('', at(3)), true, 'vide = toujours actif')
-  assert.equal(inActiveHours('乱写', at(3)), true, 'un format incorrect dégénère en toujours actif')
+  assert.equal(inActiveHours('invalide', at(3)), true, 'un format incorrect dégénère en toujours actif')
   assert.equal(inActiveHours('09:00-09:00', at(3)), true, 'des bornes identiques sont aussi traitées comme toujours actif')
 })
 
@@ -419,13 +419,13 @@ test('mergePollResult : les champs de config font foi depuis le disque ; seuls l
 test('filterReason : chaque filtrage donne une raison en langage humain', () => {
   const base = { number: 1, state: 'open', user: { login: 'me' } }
   assert.equal(filterReason(base), null, 'quand rien n’est configuré, cela doit passer')
-  assert.equal(filterReason({ ...base, state: 'closed' }), '已关闭')
-  assert.equal(filterReason({ ...base, draft: true }), '草稿 PR')
-  assert.equal(filterReason({ ...base, user: { login: 'x[bot]' } }), '机器人')
-  assert.equal(filterReason({ ...base, labels: [{ name: 'wontfix' }] }, normalizeFilters({ ignoreLabels: ['wontfix'] })), '排除标签: wontfix')
-  assert.equal(filterReason({ ...base, labels: [{ name: 'bug' }] }, normalizeFilters({ labels: ['ai-fix'] })), '不在标签白名单: ai-fix')
-  assert.equal(filterReason(base, normalizeFilters({ onlyAssigned: true })), '没有指派给人')
-  assert.equal(filterReason({ ...base, assignees: [{ login: 'bob' }] }, normalizeFilters({ onlyAssigned: true, assignee: 'alice' })), '未指派给 @alice')
+  assert.equal(filterReason({ ...base, state: 'closed' }), 'élément fermé')
+  assert.equal(filterReason({ ...base, draft: true }), 'PR en brouillon')
+  assert.equal(filterReason({ ...base, user: { login: 'x[bot]' } }), 'robot')
+  assert.equal(filterReason({ ...base, labels: [{ name: 'wontfix' }] }, normalizeFilters({ ignoreLabels: ['wontfix'] })), 'étiquette exclue : wontfix')
+  assert.equal(filterReason({ ...base, labels: [{ name: 'bug' }] }, normalizeFilters({ labels: ['ai-fix'] })), 'étiquettes attendues : ai-fix')
+  assert.equal(filterReason(base, normalizeFilters({ onlyAssigned: true })), 'sans responsable')
+  assert.equal(filterReason({ ...base, assignees: [{ login: 'bob' }] }, normalizeFilters({ onlyAssigned: true, assignee: 'alice' })), 'non attribué à @alice')
 })
 
 test('pushFiltered : le tampon circulaire ne garde que les max plus récents', () => {
@@ -438,25 +438,25 @@ test('pushFiltered : le tampon circulaire ne garde que les max plus récents', (
 test('formatWatchText apporte le « goal/règles » du watcher dans le message, et aplatit les retours à la ligne', () => {
   const one = [item(1, '2026-01-01T00:00:00Z')]
   const without = formatWatchText('o/r', one)
-  const withGoal = formatWatchText('o/r', one, { goal: '把 widget 的 issue 都处理完' + String.fromCharCode(10) + '第二行' })
+  const withGoal = formatWatchText('o/r', one, { goal: 'Traiter les tickets de widget' + String.fromCharCode(10) + 'Deuxième ligne' })
   assert.notEqual(without, withGoal, 'le message avec goal doit différer de celui sans (0.8.8 avait oublié la concaténation)')
-  assert.ok(withGoal.includes('本条目主理目标：把 widget 的 issue 都处理完 第二行'), withGoal)
+  assert.ok(withGoal.includes('Objectif : Traiter les tickets de widget Deuxième ligne'), withGoal)
 })
 
 test('mergePollResult doit préserver filteredLog (le « récemment filtré » du panneau s’appuie sur lui pour atterrir sur le disque)', () => {
   const stored = { id: 'a/b#s1', enabled: true, filters: { labels: [] } }
-  const polled = { id: 'a/b#s1', filteredLog: [{ at: 'now', number: 7, title: 't', reason: '机器人' }] }
+  const polled = { id: 'a/b#s1', filteredLog: [{ at: 'now', number: 7, title: 't', reason: 'robot' }] }
   const merged = mergePollResult(stored, polled)
   assert.deepEqual(merged.filteredLog, polled.filteredLog, 'si filteredLog fuit la liste blanche, il sera illisible pour toujours')
 })
 
 test('classifyGhError : transforme les erreurs brutes de gh en langage humain (EOF déjà vécu en vrai)', () => {
   const cases = [
-    ['Get "https://api.github.com/repos/a/b/issues?per_page=20": EOF', 'network', '网络抖动'],
+    ['Get "https://api.github.com/repos/a/b/issues?per_page=20": EOF', 'network', 'Connexion à GitHub interrompue'],
     ['HTTP 401: Bad credentials', 'auth', 'gh auth login'],
-    ['HTTP 404: Not Found', 'notfound', 'owner/name'],
+    ['HTTP 404: Not Found', 'notfound', 'Vérifiez le chemin du dépôt et les droits du compte'],
     ['gh: command not found', 'nogh', 'PATH'],
-    ['HTTP 403: API rate limit exceeded', 'ratelimit', '限流'],
+    ['HTTP 403: API rate limit exceeded', 'ratelimit', 'Limite de requêtes'],
     ['something odd', 'other', ''],
   ]
   for (const [input, kind, hintPart] of cases) {
@@ -468,7 +468,7 @@ test('classifyGhError : transforme les erreurs brutes de gh en langage humain (E
     } else {
       // « other » a maintenant aussi une indication de secours : il doit y avoir une « prochaine étape », sans cibler une cause précise
       assert.ok(got.hint.length > 0, `${input} : l’indication de secours ne peut pas être vide`)
-      assert.ok(got.hint.includes('watch_doctor') || got.hint.includes('重试'), `${input} : le secours doit donner la prochaine étape : ${got.hint}`)
+      assert.ok(got.hint.includes('watch_doctor') || got.hint.includes('nouvelle tentative'), `${input} : le secours doit donner la prochaine étape : ${got.hint}`)
     }
   }
   // les URL longues doivent être comprimées, sinon le panneau sera envahi par une adresse API entière
@@ -516,18 +516,13 @@ test('l’ETag n’avance qu’après la réelle consommation de ce cycle (pas d
 
   // 3) aucune soumission d’ETag avant le return de chaque branche « report » — ces branches laissent volontairement seen/cursor intacts,
   //    si l’ETag avançait, la requête conditionnelle suivante recevrait 304 et repartirait directement, fresh ne serait pas recalculé — perte d’événements.
-  const deferMarkers = [
-    '会话正忙，下一轮重试',
-    '这条会话一小时内已被唤醒',
-    '每小时最多唤醒',
-    '本轮期间被暂停或删除',
-    '会话已不在',
-  ]
-  for (const marker of deferMarkers) {
-    const at = lines.findIndex((line) => line.includes(marker) && /lastDeferred\s*=/.test(line))
-    if (at < 0) continue // ne pas bloquer quand le texte change selon les versions ; on ne valide que les endroits présents
-    const window = lines.slice(at, Math.min(at + 7, lines.length)).join('\n')
-    assert.ok(!/commitEtag\(\)/.test(window), 'la branche de report « ' + marker + ' » ne doit pas soumettre l’ETag')
+  const poll = source.slice(source.indexOf('async function pollWithItems')).split('\n}\n')[0]
+  const deferred = poll.split(/entry\.lastDeferred\s*=\s*say\('fr\./).slice(1)
+    .filter((block) => !block.startsWith('observation_seule_'))
+  assert.ok(deferred.length >= 5, 'On doit retrouver les reports de quota, de session et d’admission.')
+  for (const block of deferred) {
+    const beforeReturn = block.split(/\breturn\b/)[0]
+    assert.doesNotMatch(beforeReturn, /commitEtag\(\)/, 'Pas de validation de l’ETag lors d’un report.')
   }
 
   // 4) le module se charge toujours normalement, l’interface __test n’a pas changé
@@ -611,47 +606,47 @@ test('Retry-After : en limite de débit stage 2, on attend ce que dit le serveur
 
 test('countReasons : cumule par raison et trie par nombre (quand le client demande « pourquoi pas de réveil », il faut une réponse)', () => {
   let counts = {}
-  counts = countReasons(counts, '不在标签白名单: ai-fix')
-  counts = countReasons(counts, '不在标签白名单: ai-fix')
-  counts = countReasons(counts, '机器人')
-  assert.deepEqual(counts, { '不在标签白名单: ai-fix': 2, 机器人: 1 })
+  counts = countReasons(counts, 'étiquettes attendues : ai-fix')
+  counts = countReasons(counts, 'étiquettes attendues : ai-fix')
+  counts = countReasons(counts, 'robot')
+  assert.deepEqual(counts, { 'étiquettes attendues : ai-fix': 2, robot: 1 })
   assert.deepEqual(countReasons(counts, ''), counts, 'une raison vide n’est pas comptée')
   // les kinds ont une limite, et ce sont les plus nombreux qui sont conservés
   let many = {}
-  for (let i = 0; i < 30; i += 1) many = countReasons(many, '原因' + i, { maxKinds: 5 })
+  for (let i = 0; i < 30; i += 1) many = countReasons(many, 'Motif' + i, { maxKinds: 5 })
   assert.equal(Object.keys(many).length, 5)
   assert.deepEqual(Object.keys(countReasons({}, 'x', { maxKinds: 5 })), ['x'])
 })
 
 test('le message de réveil apporte « pourquoi ces entrées » (donner seulement le résultat sans les bases empêche le destinataire de régler les filtres)', () => {
-  const items = [{ number: 7, title: '修一下登录', state: 'open', html_url: 'https://x/7', user: { login: 'a' }, labels: [], assignees: [] }]
+  const items = [{ number: 7, title: 'Corriger la connexion', state: 'open', html_url: 'https://x/7', user: { login: 'a' }, labels: [], assignees: [] }]
   const text = formatWatchText('o/r', items, {
     changedTotal: 9,
     batchLimit: 1,
-    skippedReasons: { '不在标签白名单: ai-fix': 5, '机器人': 3, '草稿': 0 },
+    skippedReasons: { 'étiquettes attendues : ai-fix': 5, 'robot': 3, 'brouillon': 0 },
   })
-  assert.ok(text.includes('【为什么是这几条】'), text.slice(0, 120))
-  assert.ok(text.includes('本轮共 9 条变化'), 'il doit être dit combien de changements au total')
-  assert.ok(text.includes('取前 1 条'), 'il doit être dit comment ce lot a été tronqué')
-  assert.ok(text.includes('不在标签白名单: ai-fix × 5') && text.includes('机器人 × 3'), 'il doit être dit ce qui a été sauté')
-  assert.ok(!text.includes('草稿 × 0'), 'ne pas gonfler avec les comptes à 0')
+  assert.ok(text.includes('[Pourquoi ces éléments]'), text.slice(0, 120))
+  assert.ok(text.includes('9 changements'), 'il doit être dit combien de changements au total')
+  assert.ok(text.includes('1 prioritaire'), 'il doit être dit comment ce lot a été tronqué')
+  assert.ok(text.includes('étiquettes attendues : ai-fix × 5') && text.includes('robot × 3'), 'il doit être dit ce qui a été sauté')
+  assert.ok(!text.includes('brouillon × 0'), 'ne pas gonfler avec les comptes à 0')
 
   // sans information de base, ne pas ajouter une ligne sortie de nulle part
   const plain = formatWatchText('o/r', items, {})
-  assert.ok(!plain.includes('【为什么是这几条】'), 'sans information, ne pas inventer')
+  assert.ok(!plain.includes('[Pourquoi ces éléments]'), 'sans information, ne pas inventer')
 })
 
 test('les critères d’achèvement du message de réveil sont trois observations (esprit Given-When-Then)', () => {
   const items = [{ number: 1, title: 'x', state: 'open', html_url: 'https://x/1', user: { login: 'u' }, labels: [], assignees: [] }]
-  const text = formatWatchText('o/r', items, { criteria: ['改了什么', '怎么验证的', '回写到哪', '第四条留着', '第五条会被截'] })
-  assert.ok(text.includes('【完成标准】'), 'un bloc de critères d’achèvement indépendant doit exister')
-  assert.ok(text.includes('1. 改了什么') && text.includes('3. 回写到哪'), 'listés par numéro d’ordre')
-  assert.ok(text.includes('第四条留着') && !text.includes('第五条'), '4 au maximum ; à partir de la 5ᵉ, on jette')
+  const text = formatWatchText('o/r', items, { criteria: ['Changements', 'Vérification', 'Compte rendu', 'Quatrième à conserver', 'Cinquième à écarter'] })
+  assert.ok(text.includes('[Critères d\'achèvement]'), 'un bloc de critères d’achèvement indépendant doit exister')
+  assert.ok(text.includes('1. Changements') && text.includes('3. Compte rendu'), 'listés par numéro d’ordre')
+  assert.ok(text.includes('Quatrième à conserver') && !text.includes('Cinquième'), '4 au maximum ; à partir de la 5ᵉ, on jette')
   // sans critères fournis, retour à la phrase d’origine
   const plain = formatWatchText('o/r', items, {})
-  assert.ok(!plain.includes('【完成标准】'))
+  assert.ok(!plain.includes('[Critères d\'achèvement]'))
   // sans standard explicite, la fin doit quand même contenir une exigence de recette observable (désormais répartie sur trois lignes numérotées)
-  assert.ok(plain.includes('没有测试结果不算完成'), 'il faut préserver la ligne de fond « 没有测试结果不算完成 »')
+  assert.ok(plain.includes('Note les résultats des tests'), 'il faut préserver la ligne de fond « Note les résultats des tests »')
 })
 
 test('un dépôt en lecture seule doit être dit franchement dans le bon de tâche (sinon la session tente d’écrire et prend 403)', () => {
@@ -659,19 +654,19 @@ test('un dépôt en lecture seule doit être dit franchement dans le bon de tâc
   assert.equal(accessNote(null), '')
   assert.equal(accessNote({}), '', 'quand c’est inconnu, ne pas deviner')
   const note = accessNote({ repo: 'o/r', push: false })
-  assert.ok(note.includes('只有读权限'), note)
-  assert.ok(note.includes('没法回写'), note)
+  assert.ok(note.includes('accessible en lecture seule'), note)
+  assert.ok(note.includes('compte autorisé pour commenter'), note)
 
   const items = [{ number: 1, title: 'x', state: 'open', html_url: 'https://x/1', user: { login: 'u' }, labels: [], assignees: [] }]
   const text = formatWatchText('o/r', items, { access: note })
-  assert.ok(text.includes('【权限提示】'), 'doit tenir sa propre ligne, pas mélangé au corps')
+  assert.ok(text.includes('[Note d\'accès]'), 'doit tenir sa propre ligne, pas mélangé au corps')
 })
 
 test('note de structure du dépôt : Issues désactivées / fork — il faut le dire à l’avance (sinon on surveille un dépôt qui n’aura jamais d’entrées)', () => {
   assert.equal(repoStructureNote(null), '')
   assert.equal(repoStructureNote({ hasIssues: true, fork: false }), '')
   const closed = repoStructureNote({ repo: 'o/r', hasIssues: false })
-  assert.ok(closed.includes('关闭了 Issues'), closed)
+  assert.ok(closed.includes('Les issues sont désactivées'), closed)
   const fork = repoStructureNote({ repo: 'me/r', fork: true, parent: 'up/r' })
   assert.ok(fork.includes('fork') && fork.includes('up/r'), fork)
   // un fork avec des issues (ouvertes par l’utilisateur lui-même) : pas d’avertissement
@@ -680,10 +675,10 @@ test('note de structure du dépôt : Issues désactivées / fork — il faut le 
 
 test("#108 : avertissement « Issues désactivées » selon le type de veille — issues oui, PR non", () => {
   // Veille d'issues sur un dépôt sans Issues → avertissement (comportement attendu).
-  assert.ok(repoStructureNote({ repo: "o/r", hasIssues: false, watchKind: "issue" }).includes("关闭了 Issues"),
+  assert.ok(repoStructureNote({ repo: "o/r", hasIssues: false, watchKind: "issue" }).includes("Les issues sont désactivées"),
     "veille d'issues sans Issues → avertissement")
   // watchKind absent (veille historique) → avertissement (compatibilité ascendante).
-  assert.ok(repoStructureNote({ repo: "o/r", hasIssues: false }).includes("关闭了 Issues"),
+  assert.ok(repoStructureNote({ repo: "o/r", hasIssues: false }).includes("Les issues sont désactivées"),
     "watchKind absent → avertissement (compat)")
   // Veille de PR sur un dépôt sans Issues → PAS d'avertissement : les PR passent par une
   // requête distincte (l'option GitHub « Issues » ne les empêche pas).
@@ -698,7 +693,7 @@ test('badges de capacité du dépôt : archivé/désactivé/sans Issues/fork/lec
   assert.deepEqual(repoBadges(null), [])
   assert.deepEqual(repoBadges({ push: true, hasIssues: true }), [], 'un dépôt normal ne doit pas avoir de badge')
   const archived = repoBadges({ archived: true })
-  assert.ok(archived.some((b) => b.text === '已归档' && b.tone === 'warning'))
+  assert.ok(archived.some((b) => b.text === 'Archivé' && b.tone === 'warning'))
   const full = repoBadges({ archived: true, disabled: true, hasIssues: false, fork: true, parent: 'up/r', push: false, private: true })
   assert.equal(full.length, 6, full.map((b) => b.text).join('|'))
   assert.ok(full.some((b) => b.tone === 'danger'), 'désactivé doit utiliser la couleur dangereuse')
@@ -723,26 +718,26 @@ test('« qui a parlé en dernier » : une ligne si connu, vide sinon (interdit d
   assert.equal(commentSummaryLine({ login: 'octocat', at: '2026-11-02T08:00:00Z' }), '@octocat 2026-11-02T08:00:00Z')
 
   const items = [{
-    number: 5, title: '有人已经在处理', state: 'open', html_url: 'https://x/5',
+    number: 5, title: 'Déjà en cours de traitement', state: 'open', html_url: 'https://x/5',
     user: { login: 'author' }, labels: [], assignees: [], comments: 2,
     lastComment: { login: 'helper', at: '2026-11-02T07:00:00Z' },
   }]
   const text = formatWatchText('o/r', items, {})
-  assert.ok(text.includes('最后评论: @helper'), text.slice(0, 200))
+  assert.ok(text.includes('Dernier commentaire : @helper'), text.slice(0, 200))
 })
 
 test('Quand le dernier commentaire est « le mien », il faut le dire clairement (ce n’est pas que quelqu’un traite : c’est la trace du tour précédent)', () => {
   assert.equal(commentSummaryLine({ login: 'helper', at: 't' }, 'me'), '@helper t')
-  assert.equal(commentSummaryLine({ login: 'ME', at: 't' }, 'me'), '我（上一轮留的） t', 'insensible à la casse')
+  assert.equal(commentSummaryLine({ login: 'ME', at: 't' }, 'me'), 'moi (laissé au tour précédent) t', 'insensible à la casse')
   assert.equal(commentSummaryLine({ login: 'helper', at: 't' }, null), '@helper t', 'quand on ne sait pas qui « moi » est, afficher normalement')
 
   const items = [{
-    number: 6, title: '上一轮我评论过', state: 'open', html_url: 'https://x/6',
+    number: 6, title: 'Mon commentaire précédent', state: 'open', html_url: 'https://x/6',
     user: { login: 'author' }, labels: [], assignees: [], comments: 1,
     lastComment: { login: 'me', at: '2026-11-02T06:00:00Z', self: true },
   }]
   const text = formatWatchText('o/r', items, {})
-  assert.ok(text.includes('我（上一轮留的）'), text.slice(0, 200))
+  assert.ok(text.includes('laissé par moi au tour précédent'), text.slice(0, 200))
 })
 
 test('GraphQL en lot : plusieurs entrées d’un coup, un NOT_FOUND isolé n’affecte pas les autres', () => {
@@ -770,9 +765,9 @@ test('GraphQL en lot : plusieurs entrées d’un coup, un NOT_FOUND isolé n’a
 test('raison de fermeture et « réouvertures à répétition » : seule la réouverture alerte dans le message', () => {
   assert.equal(stateReasonNote(null), '')
   assert.equal(stateReasonNote({ state: 'open' }), '', 'sans raison, ne rien dire')
-  assert.match(stateReasonNote({ state: 'open', state_reason: 'reopened' }), /重新打开/)
-  assert.match(stateReasonNote({ state: 'closed', state_reason: 'not_planned' }), /不做/)
-  assert.match(stateReasonNote({ state: 'closed', state_reason: 'completed' }), /已完成/)
+  assert.match(stateReasonNote({ state: 'open', state_reason: 'reopened' }), /rouvert/)
+  assert.match(stateReasonNote({ state: 'closed', state_reason: 'not_planned' }), /non prévu/)
+  assert.match(stateReasonNote({ state: 'closed', state_reason: 'completed' }), /terminé/)
 
   const base = { number: 11, title: 'x', html_url: 'https://x/11', user: { login: 'u' }, labels: [], assignees: [] }
   const reopened = formatWatchText('o/r', [{ ...base, state: 'open', state_reason: 'reopened' }], {})
@@ -819,12 +814,12 @@ test('interrupteurs de priorité : une fois une pondération désactivée, on tr
 test('état d’assignation : sans assignation, le dire franchement ; pondération désactivée par défaut', () => {
   assert.equal(assignmentNote(null), '')
   assert.equal(assignmentNote({ assignees: [{ login: 'a' }] }), '')
-  assert.equal(assignmentNote({ assignees: [] }), '未认领')
-  assert.equal(assignmentNote({}), '未认领')
+  assert.equal(assignmentNote({ assignees: [] }), 'Non assigné')
+  assert.equal(assignmentNote({}), 'Non assigné')
 
   const item = { number: 9, title: 'x', state: 'open', html_url: 'https://x/9', user: { login: 'u' }, labels: [], assignees: [] }
   const text = formatWatchText('o/r', [item], {})
-  assert.ok(text.includes('未认领'), 'le message doit le dire franchement')
+  assert.ok(text.includes('Non assigné'), 'le message doit le dire franchement')
 
   // pas de pondération par défaut ; seulement si activée explicitement
   assert.equal(priorityScore(item), 0)
@@ -856,14 +851,14 @@ test('table des signaux de triage : chaque entrée doit dire « fait ou jugement
 test('depuis combien de temps c’est à l’abandon : open et au-delà du seuil seulement ; closed ne fait pas de bruit', () => {
   const now = Date.parse('2026-11-02T00:00:00Z')
   const old = { state: 'open', updated_at: '2026-09-01T00:00:00Z' } // 62 jours
-  assert.match(stalenessNote(old, { now }), /躺了 62 天/)
+  assert.match(stalenessNote(old, { now }), /Inactif depuis 62 jours/)
   assert.equal(stalenessNote({ state: 'open', updated_at: '2026-11-01T00:00:00Z' }, { now }), '', 'récemment mis à jour ne compte pas comme à l’abandon')
   assert.equal(stalenessNote({ state: 'closed', updated_at: '2026-09-01T00:00:00Z' }, { now }), '', 'closed : pas de marque')
   assert.equal(stalenessNote({ state: 'open' }, { now }), '', 'sans horodatage, ne pas deviner')
   assert.equal(stalenessNote({ state: 'open', updated_at: '2026-09-01T00:00:00Z' }, { now, thresholdDays: 90 }), '', 'le seuil est réglable')
 
   const item = { number: 3, title: 'x', state: 'open', html_url: 'https://x/3', user: { login: 'u' }, labels: [], assignees: [], updated_at: new Date(Date.now() - 40 * 86400000).toISOString() }
-  assert.ok(formatWatchText('o/r', [item], {}).includes('躺了 40 天'), 'le message doit le marquer')
+  assert.ok(formatWatchText('o/r', [item], {}).includes('Inactif depuis 40 jours'), 'le message doit le marquer')
   assert.equal(priorityScore(item), 0, 'par défaut, ne participe pas au tri')
   assert.equal(priorityScore(item, { stale: true }), 2, 'une fois activé : +2')
 })
@@ -882,25 +877,25 @@ test('PR associées : open d’abord, déduplication, et le message rappelle « 
 
   assert.equal(linkedPrNote(null), '')
   assert.equal(linkedPrNote([]), '')
-  assert.equal(linkedPrNote([{ number: 20, state: 'OPEN' }]), '已有 PR #20（进行中）')
-  assert.equal(linkedPrNote([{ number: 20, state: 'OPEN', draft: true }]), '已有 PR #20（进行中·草稿）', 'le brouillon doit être clairement dit')
-  assert.equal(linkedPrNote([{ number: 21, state: 'MERGED', draft: true }]), '已有 PR #21（已合并）', 'Une fusionnée ne peut pas être un brouillon ; pas de suffixe')
-  assert.equal(linkedPrNote([{ number: 22, state: 'OPEN', mergeable: 'CONFLICTING' }]), '已有 PR #22（进行中·有冲突）', 'le conflit doit être dit')
-  assert.equal(linkedPrNote([{ number: 23, state: 'OPEN', review: 'REVIEW_REQUIRED' }]), '已有 PR #23（进行中·等 review）')
-  assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'FAILURE' }]), '已有 PR #26（进行中·CI 失败）')
-  assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'PENDING' }]), '已有 PR #26（进行中·CI 运行中）')
-  assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'SUCCESS' }]), '已有 PR #26（进行中）', 'CI au vert : inutile de le mentionner')
-  assert.equal(linkedPrNote([{ number: 24, state: 'OPEN', review: 'CHANGES_REQUESTED' }]), '已有 PR #24（进行中·被要求修改）')
+  assert.equal(linkedPrNote([{ number: 20, state: 'OPEN' }]), 'Une PR existe : #20 (en cours)')
+  assert.equal(linkedPrNote([{ number: 20, state: 'OPEN', draft: true }]), 'Une PR existe : #20 (en cours·brouillon)', 'le brouillon doit être clairement dit')
+  assert.equal(linkedPrNote([{ number: 21, state: 'MERGED', draft: true }]), 'Une PR existe : #21 (fusionnée)', 'Une fusionnée ne peut pas être un brouillon ; pas de suffixe')
+  assert.equal(linkedPrNote([{ number: 22, state: 'OPEN', mergeable: 'CONFLICTING' }]), 'Une PR existe : #22 (en cours·conflit)', 'le conflit doit être dit')
+  assert.equal(linkedPrNote([{ number: 23, state: 'OPEN', review: 'REVIEW_REQUIRED' }]), 'Une PR existe : #23 (en cours·en attente de revue)')
+  assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'FAILURE' }]), 'Une PR existe : #26 (en cours·CI en échec)')
+  assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'PENDING' }]), 'Une PR existe : #26 (en cours·CI en cours)')
+  assert.equal(linkedPrNote([{ number: 26, state: 'OPEN', ci: 'SUCCESS' }]), 'Une PR existe : #26 (en cours)', 'CI au vert : inutile de le mentionner')
+  assert.equal(linkedPrNote([{ number: 24, state: 'OPEN', review: 'CHANGES_REQUESTED' }]), 'Une PR existe : #24 (en cours·modifications demandées)')
   assert.equal(
     linkedPrNote([{ number: 25, state: 'OPEN', mergeable: 'CONFLICTING', review: 'REVIEW_REQUIRED', draft: true }]),
-    '已有 PR #25（进行中·草稿·有冲突·等 review）',
+    'Une PR existe : #25 (en cours·brouillon·conflit·en attente de revue)',
     'plusieurs statuts peuvent se cumuler',
   )
-  assert.equal(linkedPrNote([{ number: 21, state: 'MERGED' }]), '已有 PR #21（已合并）')
-  assert.match(linkedPrNote([{ number: 20, state: 'OPEN' }, { number: 21, state: 'CLOSED' }]), /等 2 个/)
+  assert.equal(linkedPrNote([{ number: 21, state: 'MERGED' }]), 'Une PR existe : #21 (fusionnée)')
+  assert.match(linkedPrNote([{ number: 20, state: 'OPEN' }, { number: 21, state: 'CLOSED' }]), /etc\. 2/)
 
   const item = { number: 7, title: 'x', state: 'open', html_url: 'u7', user: { login: 'u' }, labels: [], assignees: [], linkedPr: [{ number: 20, state: 'OPEN' }] }
-  assert.ok(formatWatchText('o/r', [item], {}).includes('已有 PR #20'), 'le message doit le rappeler')
+  assert.ok(formatWatchText('o/r', [item], {}).includes('Une PR existe : #20'), 'le message doit le rappeler')
 })
 
 test('la classification des erreurs couvre les 12 cas réellement vus (ne pas retomber sur other)', () => {
@@ -941,7 +936,7 @@ test('hors plage horaire, il faut calculer « combien de temps avant l’ouvertu
   assert.equal(msUntilActiveWindow('22:00-06:00', at(15, 0)), 7 * 60 * 60 * 1000)
   // invalide/vide → 0 (considéré comme toujours actif)
   assert.equal(msUntilActiveWindow('', at(3, 0)), 0)
-  assert.equal(msUntilActiveWindow('乱写', at(3, 0)), 0)
+  assert.equal(msUntilActiveWindow('invalide', at(3, 0)), 0)
   // toujours >= 1 seconde, pour éviter la boucle infinie à délai 0
   assert.ok(msUntilActiveWindow('09:00-18:00', at(8, 59)) >= 1000)
 })
@@ -1022,33 +1017,33 @@ test('limite au niveau de la session : les réveils de plusieurs veilles s’add
 
 test('plusieurs réveils d’une même session fusionnés en un seul (mesuré : trois veilles avec à peine 1 s d’écart)', () => {
   assert.equal(mergeWakeTexts([]), '')
-  assert.equal(mergeWakeTexts(['只有一条']), '只有一条', 'une seule : pas d’emballage')
+  assert.equal(mergeWakeTexts(['Un seul message']), 'Un seul message', 'une seule : pas d’emballage')
   assert.equal(mergeWakeTexts(['', '   ']), '', 'contenu vide jeté')
-  const merged = mergeWakeTexts(['A 仓库有 2 条', 'B 仓库有 1 条', 'C 仓库有 3 条'])
-  assert.ok(merged.includes('3 处变化'), 'il doit être dit combien d’endroits ont été fusionnés : ' + merged.slice(0, 60))
-  assert.ok(merged.includes('第 1 处') && merged.includes('第 3 处'), 'chaque endroit doit avoir son séparateur')
-  assert.ok(merged.includes('A 仓库有 2 条') && merged.includes('C 仓库有 3 条'), 'le contenu ne doit pas se perdre')
+  const merged = mergeWakeTexts(['Dépôt A (2)', 'Dépôt B (1)', 'Dépôt C (3)'])
+  assert.ok(merged.includes('3 changements'), 'il doit être dit combien d’endroits ont été fusionnés : ' + merged.slice(0, 60))
+  assert.ok(merged.includes('Changement 1') && merged.includes('Changement 3'), 'chaque endroit doit avoir son séparateur')
+  assert.ok(merged.includes('Dépôt A (2)') && merged.includes('Dépôt C (3)'), 'le contenu ne doit pas se perdre')
 })
 
-test('à la fusion, le même bloc 【完成标准】 ne reste qu’une seule fois (mesuré : jusqu’à presque la moitié de la longueur en moins)', () => {
-  const item = (n, repo) => ({ number: n, title: repo + ' 的标题', state: 'open', html_url: 'https://x/' + n, user: { login: 'u' }, labels: [], assignees: [] })
+test('à la fusion, le même bloc [Critères d\'achèvement] ne reste qu’une seule fois (mesuré : jusqu’à presque la moitié de la longueur en moins)', () => {
+  const item = (n, repo) => ({ number: n, title: repo + ' — titre', state: 'open', html_url: 'https://x/' + n, user: { login: 'u' }, labels: [], assignees: [] })
   const opts = {
-    criteria: ['改了什么：…', '怎么验证的：…', '回写到哪：…'],
-    goal: '让客户的问题当天有回应',
+    criteria: ['Changements · …', 'Vérification · …', 'Compte rendu · …'],
+    goal: 'Répondre le jour même',
   }
   const a = formatWatchText('o/repoA', [item(1, 'repoA')], opts)
   const b = formatWatchText('o/repoB', [item(2, 'repoB')], opts)
   const merged = mergeWakeTexts([a, b])
-  const count = (needle) => (merged.match(new RegExp(needle, 'g')) || []).length
-  assert.equal(count('【完成标准】'), 1, 'les critères d’achèvement ne doivent apparaître qu’une fois')
-  assert.equal(count('本条目主理目标'), 1, 'la ligne de goal ne doit apparaître qu’une fois')
+  const count = (needle) => merged.split(needle).length - 1
+  assert.equal(count('[Critères d\'achèvement]'), 1, 'les critères d’achèvement ne doivent apparaître qu’une fois')
+  assert.equal(count('Objectif :'), 1, 'la ligne de goal ne doit apparaître qu’une fois')
   assert.ok(merged.includes('repoA') && merged.includes('repoB'), 'le contenu des deux dépôts doit être là')
   assert.ok(merged.length < a.length * 2, 'après fusion, ce doit être nettement plus court qu’une simple concaténation : ' + merged.length + ' vs ' + a.length * 2)
 
   // des critères d’achèvement différents sont chacun conservés (ne pas supprimer par erreur)
-  const c = formatWatchText('o/repoC', [item(3, 'c')], { criteria: ['另一套标准'] })
+  const c = formatWatchText('o/repoC', [item(3, 'c')], { criteria: ['Autre critère'] })
   const mixed = mergeWakeTexts([a, c])
-  assert.equal((mixed.match(new RegExp('【完成标准】', 'g')) || []).length, 2, 'des critères d’achèvement différents doivent tous être conservés')
+  assert.equal(mixed.split('[Critères d\'achèvement]').length - 1, 2, 'des critères d’achèvement différents doivent tous être conservés')
 })
 
 test('bridage du recyclage : sans dépassement et tout juste exécuté, on saute ; en dépassement, exécution immédiate', () => {
@@ -1084,18 +1079,18 @@ test('mini timeline : bornée, ne garde que les N plus récentes, ne casse pas a
 
 test('les mêmes événements consécutifs fusionnés en un avec un compteur (sinon des enregistrements identiques à chaque cycle rempliraient les 20 entrées)', () => {
   let events = []
-  for (let i = 0; i < 10; i += 1) events = pushEvent(events, { kind: 'cap-watcher', text: '每小时最多唤醒 6 次' })
+  for (let i = 0; i < 10; i += 1) events = pushEvent(events, { kind: 'cap-watcher', text: 'Au plus 6 réveils par heure' })
   assert.equal(events.length, 1, '10 fois de suite doivent fusionner en 1')
   assert.equal(events[0].count, 10, 'le comptage doit être noté : ' + JSON.stringify(events[0]))
 
   // un autre événement intercalé empêche la fusion, et le compteur repart après fusion
-  events = pushEvent(events, { kind: 'wake', text: '唤醒了 2 条：#1 #2' })
-  events = pushEvent(events, { kind: 'cap-watcher', text: '每小时最多唤醒 6 次' })
+  events = pushEvent(events, { kind: 'wake', text: 'Deux réveils pour #1 et #2' })
+  events = pushEvent(events, { kind: 'cap-watcher', text: 'Au plus 6 réveils par heure' })
   assert.equal(events.length, 3, 'non consécutifs : ne pas fusionner : ' + JSON.stringify(events.map((e) => e.kind)))
   assert.equal(events[2].count, undefined, 'la nouvelle entrée n’a pas de comptage')
 
   // même kind mais texte différent : pas de fusion non plus (des raisons différentes doivent se voir séparément)
-  events = pushEvent(events, { kind: 'cap-watcher', text: '这条会话一小时内已被唤醒 12 次' })
+  events = pushEvent(events, { kind: 'cap-watcher', text: 'Cette session a reçu 12 réveils en une heure' })
   assert.equal(events.length, 4)
 
   // après fusion, toujours bornée
@@ -1115,10 +1110,10 @@ test('les événements fusionnés doivent répondre « cela a duré combien de t
   assert.equal(events[0].at, t1, 'at doit être mis à jour avec la plus récente')
   assert.equal(events[0].count, 2)
 
-  assert.equal(durationText(t0, t1), '42 分钟')
-  assert.equal(durationText(t0, '2026-11-02T12:05:00.000Z'), '2 小时 5 分')
-  assert.equal(durationText(t0, '2026-11-02T12:00:00.000Z'), '2 小时')
-  assert.equal(durationText(t0, t0), '不到 1 分钟')
+  assert.equal(durationText(t0, t1), '42 min')
+  assert.equal(durationText(t0, '2026-11-02T12:05:00.000Z'), '2 h 5 min')
+  assert.equal(durationText(t0, '2026-11-02T12:00:00.000Z'), '2 h')
+  assert.equal(durationText(t0, t0), 'moins de 1 min')
   assert.equal(durationText(null, t1), '', 'entrée manquante : vide')
   assert.equal(durationText(t1, t0), '', 'temps inversé : vide')
 })
@@ -1135,7 +1130,7 @@ test('réveillé mais sans réponse : un ack réinitialise le compteur, sinon il
   // ack antérieur au réveil (ack du tour précédent) -> ne compte pas comme la réponse de celui-ci
   assert.equal(silentStreak({ previousWakeAt: wake, lastAckedAt: '2026-11-02T09:00:00.000Z', previousStreak: 1 }), 2)
   // mauvaises données : ne pas casser
-  assert.equal(silentStreak({ previousWakeAt: '乱写', previousStreak: 2 }), 2)
+  assert.equal(silentStreak({ previousWakeAt: 'invalide', previousStreak: 2 }), 2)
   assert.equal(typeof silentStreak(), 'number')
 })
 
@@ -1172,7 +1167,7 @@ test('le nombre bloqué par la limite est compté par champ, sans correspondance
   ]
   assert.equal(countCapped(list), 2)
   // même si le texte écrit « limite », sans champ cela ne compte pas (c’est exactement la source des faux jugements de l’ancienne implémentation)
-  assert.equal(countCapped([{ id: 'x', lastDeferred: '每小时最多唤醒 6 次' }]), 0)
+  assert.equal(countCapped([{ id: 'x', lastDeferred: 'Au plus 6 réveils par heure' }]), 0)
   assert.equal(countCapped({ a: { deferReason: 'cap-session' } }), 1, 'accepte un objet en argument')
   assert.equal(countCapped(null), 0)
 })
@@ -1197,27 +1192,27 @@ test('traçabilité unitaire : assembler « pourquoi pas de réveil » en une co
     repo: 'acme/x',
     seen: { 42: '2026-11-02T09:55:00.000Z' },
     lastReported: { 42: '2026-11-02T09:55:00.000Z' },
-    filteredLog: [{ at: '2026-11-02T09:30:00.000Z', number: 51, title: 'x', reason: '已关闭' }],
+    filteredLog: [{ at: '2026-11-02T09:30:00.000Z', number: 51, title: 'x', reason: 'élément fermé' }],
     history: [
       { at: '2026-11-02T09:55:00.000Z', numbers: [42], ok: true, reason: null },
       { at: '2026-11-02T09:41:00.000Z', numbers: [43], ok: false, reason: 'agent busy (running)' },
     ],
   }
   const hit = itemTrace(watcher, 42)
-  assert.match(hit.verdict, /已经唤醒过 1 次/)
+  assert.match(hit.verdict, /Réveils réussis : 1/)
   assert.equal(hit.seen, '2026-11-02T09:55:00.000Z')
   assert.equal(hit.wakes.length, 1)
 
   const filtered = itemTrace(watcher, 51)
-  assert.match(filtered.verdict, /被过滤掉了：已关闭/)
+  assert.match(filtered.verdict, /Élément filtré : élément fermé/)
   assert.equal(filtered.wakes.length, 0)
 
   const failed = itemTrace(watcher, 43)
-  assert.match(failed.verdict, /尝试唤醒过 1 次但都没成功/)
+  assert.match(failed.verdict, /Tentatives de réveil sans succès : 1/)
   assert.equal(failed.wakes[0].ok, false)
 
   const unknown = itemTrace(watcher, 999)
-  assert.match(unknown.verdict, /还没轮到它/)
+  assert.match(unknown.verdict, /Élément en attente/)
   assert.equal(itemTrace(watcher, null), null)
   assert.equal(itemTrace(null, 1), null)
 })
@@ -1297,17 +1292,17 @@ test('la ligne des sauts doit donner le total (ne citer que les trois premières
   const items = [{ number: 1, title: 'x', state: 'open', html_url: 'https://x/1', user: { login: 'u' }, labels: [], assignees: [] }]
   const text = formatWatchText('o/r', items, {
     changedTotal: 9, batchLimit: 1,
-    skippedReasons: { '已关闭': 5, '机器人': 2, '草稿 PR': 1, '已 ack': 1 },
+    skippedReasons: { 'élément fermé': 5, 'robot': 2, 'PR en brouillon': 1, 'déjà traité': 1 },
   })
-  assert.ok(text.includes('本轮跳过 9 条'), 'le total doit faire 5+2+1+1=9 : ' + text.split(String.fromCharCode(10)).find((l) => l.includes('跳过')))
-  assert.ok(text.includes('已关闭 × 5'), 'les trois premières raisons doivent être listées')
-  assert.ok(text.includes('草稿 PR × 1'), 'la troisième raison est dans la liste')
-  assert.ok(!text.includes('已 ack × 1'), 'la quatrième raison n’est plus listée (les trois premières seulement)')
-  assert.ok(text.includes('等）'), 'quand c’est tronqué, il faut marquer « 等 »')
+  assert.ok(text.includes('9 ignorés'), 'le total doit faire 5+2+1+1=9 : ' + text.split(String.fromCharCode(10)).find((l) => l.includes('ignorés')))
+  assert.ok(text.includes('élément fermé × 5'), 'les trois premières raisons doivent être listées')
+  assert.ok(text.includes('PR en brouillon × 1'), 'la troisième raison est dans la liste')
+  assert.ok(!text.includes('déjà traité × 1'), 'la quatrième raison n’est plus listée (les trois premières seulement)')
+  assert.ok(text.includes('etc.)'), 'quand c’est tronqué, il faut marquer « etc. »')
 
   // sans saut, cette ligne ne doit pas apparaître
   const none = formatWatchText('o/r', items, { changedTotal: 1, batchLimit: 1, skippedReasons: {} })
-  assert.ok(!none.includes('本轮跳过'), 'sans saut, ne pas en parler')
+  assert.ok(!none.includes('ignoré'), 'sans saut, ne pas en parler')
 })
 
 test('chaque catégorie d’erreur doit donner la « prochaine étape » (ce que le client redoute le plus face à une erreur, c’est de ne pas savoir quoi faire)', () => {
@@ -1328,24 +1323,24 @@ test('chaque catégorie d’erreur doit donner la « prochaine étape » (ce que
   // la catégorie de secours doit pointer vers une action exécutable
   const fallback = classifyGhError('something totally unexpected')
   assert.equal(fallback.kind, 'other')
-  assert.match(fallback.hint, /watch_doctor|重试/)
+  assert.match(fallback.hint, /watch_doctor|nouvelle tentative/)
 })
 
 test('avec une seule modification, ne plus expliquer « pourquoi ces entrées » (c’est du bruit)', () => {
   const one = [{ number: 7, title: 'x', state: 'open', html_url: 'https://x/7', user: { login: 'u' }, labels: [], assignees: [] }]
   const single = formatWatchText('o/r', one, { changedTotal: 1, batchLimit: 5 })
-  assert.ok(!single.includes('【为什么是这几条】'), 'une seule entrée ne doit pas expliquer le tri : ' + single.slice(0, 120))
+  assert.ok(!single.includes('[Pourquoi ces éléments]'), 'une seule entrée ne doit pas expliquer le tri : ' + single.slice(0, 120))
   assert.ok(single.includes('#7'), 'l’entrée elle-même doit encore être là')
 
   // avec plusieurs entrées, l’explication doit être conservée (le client doit savoir pourquoi elles ne sont pas dépliées)
   const many = [one[0], { ...one[0], number: 8 }]
   const multi = formatWatchText('o/r', many, { changedTotal: 9, batchLimit: 5 })
-  assert.ok(multi.includes('【为什么是这几条】'), 'avec plusieurs entrées, il faut une explication')
-  assert.ok(multi.includes('本轮共 9 条变化'), 'l’explication doit apporter le total')
+  assert.ok(multi.includes('[Pourquoi ces éléments]'), 'avec plusieurs entrées, il faut une explication')
+  assert.ok(multi.includes('9 changements'), 'l’explication doit apporter le total')
 
   // une seule entrée mais avec sauts : l’information de saut doit quand même être dite (ce n’est pas une explication de tri, c’est « j’ai aussi regardé autre chose »)
-  const withSkip = formatWatchText('o/r', one, { changedTotal: 1, batchLimit: 5, skippedReasons: { '已关闭': 2 } })
-  assert.ok(withSkip.includes('本轮跳过 2 条'), 'l’information de saut ne doit pas se perdre')
+  const withSkip = formatWatchText('o/r', one, { changedTotal: 1, batchLimit: 5, skippedReasons: { 'élément fermé': 2 } })
+  assert.ok(withSkip.includes('2 ignorés'), 'l’information de saut ne doit pas se perdre')
 })
 
 test('les entrées déjà réveillées auparavant doivent être marquées dans le message (ce n’est pas un nouveau problème)', () => {
@@ -1356,13 +1351,13 @@ test('les entrées déjà réveillées auparavant doivent être marquées dans l
   })
   const line7 = text.split(String.fromCharCode(10)).find((l) => l.startsWith('#7')) || ''
   const line8 = text.split(String.fromCharCode(10)).find((l) => l.startsWith('#8')) || ''
-  assert.ok(line7.includes('之前叫醒过'), 'les déjà réveillés doivent être marqués : ' + line7)
+  assert.ok(line7.includes('Déjà réveillé'), 'les déjà réveillés doivent être marqués : ' + line7)
   assert.ok(line7.includes('2026-10-30'), 'la date doit être présente')
-  assert.ok(!line8.includes('之前叫醒过'), 'ceux qui n’ont pas été réveillés ne doivent pas être marqués')
+  assert.ok(!line8.includes('Déjà réveillé'), 'ceux qui n’ont pas été réveillés ne doivent pas être marqués')
 
   // sans seenBefore, comportement inchangé
   const plain = formatWatchText('o/r', [item(7)], { changedTotal: 1, batchLimit: 5 })
-  assert.ok(!plain.includes('之前叫醒过'))
+  assert.ok(!plain.includes('Déjà réveillé'))
 })
 
 test('l’étiquette ack supprimée à la main : le watermark local bloque toujours les réveils en double (les trois cas vérifiés)', () => {
@@ -1371,7 +1366,7 @@ test('l’étiquette ack supprimée à la main : le watermark local bloque toujo
     user: { login: 'u' }, labels: [], assignees: [],
     updated_at: '2026-11-02T10:00:00.000Z', ...over,
   })
-  const labelled = item({ labels: [{ name: '主理鱼:已处理' }] })
+  const labelled = item({ labels: [{ name: 'SuperAgent:traité' }] })
 
   // ① étiquette présente : sauter, et laisser un enregistrement traçable
   assert.equal(hasAckLabel(labelled), true, 'avec étiquette, elle doit être reconnue')
@@ -1405,7 +1400,7 @@ test('erreurs permanentes (404 / renommage) : attendre au moins une demi-heure a
 test('à l’entrée en attente hors plage, effacer les anciennes erreurs (sinon le panneau affichera « anomalie » en permanence)', () => {
   const entry = {
     activeHours: '09:00-23:00',
-    lastError: 'gh: HTTP 304（没归类的错误）',
+    lastError: 'gh: HTTP 304 (erreur non classée)',
     lastErrorAt: '2026-11-02T14:30:50.655Z',
     consecutiveFailures: 4,
   }
@@ -1414,7 +1409,7 @@ test('à l’entrée en attente hors plage, effacer les anciennes erreurs (sinon
   assert.equal(entry.lastError, null, 'l’ancienne erreur doit être effacée')
   assert.equal(entry.lastErrorAt, null)
   assert.equal(entry.consecutiveFailures, 0, 'le compteur d’échecs doit aussi revenir à zéro')
-  assert.ok(entry.lastDeferred.includes('597 分钟'), 'il doit être dit après combien de temps commencer : ' + entry.lastDeferred)
+  assert.ok(entry.lastDeferred.includes('597 min'), 'il doit être dit après combien de temps commencer : ' + entry.lastDeferred)
   assert.ok(Date.parse(entry.nextAt) > Date.now(), 'nextAt doit pointer vers le futur')
 })
 
@@ -1425,18 +1420,18 @@ test('identifiants invalides : backoff de 30 minutes (l’auth ne guérit pas to
 })
 
 test('fusion des messages de réveil : le « ensuite » final ne reste qu’une seule fois (les critères d’achèvement au contenu différent sont chacun conservés)', () => {
-  const tail = String.fromCharCode(10, 10) + '接下来：' + String.fromCharCode(10)
-    + '1. 先读仓库 AGENTS.md 的判断规则；' + String.fromCharCode(10)
-    + '2. 没有测试结果不算完成；' + String.fromCharCode(10)
-    + '3. 做完一条就写回 GitHub。'
-  const items = [1, 2, 3].map((n) => '【主理鱼】o/r 有 1 条新动态：' + String.fromCharCode(10)
-    + '# ' + n + ' 标题' + String.fromCharCode(10) + '【完成标准】' + String.fromCharCode(10)
-    + '1. 第 ' + n + ' 条的标准' + tail)
+  const tail = String.fromCharCode(10, 10) + 'Ensuite :' + String.fromCharCode(10)
+    + '1. Consulte les règles du dépôt dans AGENTS.md.' + String.fromCharCode(10)
+    + '2. Note les résultats des tests.' + String.fromCharCode(10)
+    + '3. Réponds sur GitHub après le traitement de chaque issue.'
+  const items = [1, 2, 3].map((n) => '[SuperAgent] o/r — 1 nouvelle activité.' + String.fromCharCode(10)
+    + '# ' + n + ' Titre' + String.fromCharCode(10) + '[Critères d\'achèvement]' + String.fromCharCode(10)
+    + '1. Critère du ticket ' + n + tail)
   const merged = watchModule.mergeWakeTexts(items)
-  const tailCount = (merged.match(/接下来：/g) || []).length
+  const tailCount = (merged.match(/Ensuite :/g) || []).length
   assert.equal(tailCount, 1, 'la fin ne doit apparaître qu’une fois (réel ' + tailCount + ')')
   for (const n of [1, 2, 3]) {
-    assert.ok(merged.includes('第 ' + n + ' 条的标准'), 'les critères d’achèvement propres à chaque entrée doivent être conservés')
+    assert.ok(merged.includes('Critère du ticket ' + n), 'les critères d’achèvement propres à chaque entrée doivent être conservés')
   }
   // assertions surtout structurelles : la fusion ajoute des lignes de séparation « —— Nᵉ endroit —— », donc la longueur n’exige qu’une petite économie nette
   const saved = items.join('').length - merged.length
@@ -1471,11 +1466,11 @@ test('les formulations « gh introuvable » doivent toutes être reconnues (libe
 test('403 à diviser en deux choses : limite de débit (attendre) et droits insuffisants (modifier le token / les droits du dépôt)', () => {
   const rate = watchModule.classifyGhError('gh: HTTP 403: API rate limit exceeded for 1.2.3.4')
   assert.equal(rate.kind, 'ratelimit')
-  assert.ok(rate.hint.includes('等'), 'la limite de débit demande seulement d’attendre : ' + rate.hint)
+  assert.ok(rate.hint.includes('Patientez'), 'la limite de débit demande seulement d’attendre : ' + rate.hint)
 
   const perm = watchModule.classifyGhError('HTTP 403: Resource not accessible by integration')
   assert.equal(perm.kind, 'permission', 'un problème de droits ne compte pas comme limite de débit')
-  assert.ok(/token|权限/.test(perm.hint), 'doit pointer vers le token / les droits : ' + perm.hint)
+  assert.ok(/jeton|autorisations/.test(perm.hint), 'doit pointer vers le token / les droits : ' + perm.hint)
 
   const admin = watchModule.classifyGhError('HTTP 403: Must have admin rights to Repository.')
   assert.equal(admin.kind, 'permission')
@@ -1510,13 +1505,13 @@ test('critères d’achèvement du message de réveil : corrects avec et sans is
   const { wakeCriteria } = await import('../lib/watch.js')
   const plain = wakeCriteria({})
   assert.equal(plain.length, 3)
-  assert.ok(plain[2].includes('在 issue 里留言'), 'sans isolat, il ne faut pas parler de branche : ' + plain[2])
-  assert.ok(!plain[2].includes('推分支'), 'dire « pousser la branche » sans isolat = mentir : ' + plain[2])
+  assert.ok(plain[2].includes('Commente le ticket'), 'sans isolat, il ne faut pas parler de branche : ' + plain[2])
+  assert.ok(!plain[2].includes('Pousse la branche'), 'dire « pousser la branche » sans isolat = mentir : ' + plain[2])
 
   const isolated = wakeCriteria({ isolation: { dir: '/tmp/wt', branch: 'b' } })
-  assert.ok(isolated[2].includes('推分支并开 PR'), 'avec isolat, il faut lui apprendre à pousser la branche : ' + isolated[2])
+  assert.ok(isolated[2].includes('Pousse la branche, ouvre une demande de fusion'), 'avec isolat, il faut lui apprendre à pousser la branche : ' + isolated[2])
 
-  assert.ok(wakeCriteria()[2].includes('在 issue 里留言'))
+  assert.ok(wakeCriteria()[2].includes('Commente le ticket'))
 })
 
 test('lib/index.js ne référence plus d’iso non déclaré (cette ReferenceError n’éclatait que lorsqu’une session inerte envoie vraiment un message)', () => {
@@ -1557,7 +1552,7 @@ test('« session introuvable » : d’abord un délai de grâce — après un re
 test('dans lib/index.js, « la session n’est plus là » doit passer par le jugement de grâce, pas par une condamnation directe', () => {
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   assert.ok(src.includes('sessionMissingVerdict('), 'le jugement de grâce doit être appelé')
-  assert.ok(!/setEntryError\(entry, '会话已不在：请删除或重建这条主理鱼'\)/.test(src), 'la formulation d’origine de ce conseil irréversible ne doit plus réapparaître')
+  assert.doesNotMatch(src, /setEntryError\(entry, '[^'\n]*(?:supprimez|recréez) cette veille/i, 'Une absence temporaire ne doit pas imposer de suppression.')
 })
 
 test('la première synchronisation ne doit pas dire « nouvelle activité » : les entrées déjà là avant doivent être dites franchement', async () => {
@@ -1565,11 +1560,11 @@ test('la première synchronisation ne doit pas dire « nouvelle activité » : l
   const item = { number: 7, title: 'x', user: { login: 'a' }, html_url: 'u', state: 'open' }
 
   const first = formatWatchText('o/r', [item], { firstSync: true }).split(String.fromCharCode(10))[0]
-  assert.ok(first.includes('首次同步'), 'la première fois doit expliquer qu’il s’agit de la première synchronisation : ' + first)
-  assert.ok(!first.includes('新动态'), 'la première synchronisation ne doit pas dire « nouvelle activité » : ' + first)
+  assert.ok(first.includes('première synchronisation'), 'la première fois doit expliquer qu’il s’agit de la première synchronisation : ' + first)
+  assert.ok(!first.includes('nouvelle activité'), 'la première synchronisation ne doit pas dire « nouvelle activité » : ' + first)
 
   const normal = formatWatchText('o/r', [item], {}).split(String.fromCharCode(10))[0]
-  assert.ok(normal.includes('新动态'), 'd’habitude, c’est bien « nouvelle activité » : ' + normal)
+  assert.ok(normal.includes('nouvelle activité'), 'd’habitude, c’est bien « nouvelle activité » : ' + normal)
 })
 
 test('compte d’agent lié : le message de réveil doit mentionner l’identité, mais **ne doit pas contenir de chemin** (la conception d’origine de la PR #7 laissait fuir le répertoire local)', async () => {
@@ -1577,12 +1572,12 @@ test('compte d’agent lié : le message de réveil doit mentionner l’identit�
   const item = { number: 7, title: 'x', user: { login: 'a' }, html_url: 'u', state: 'open' }
 
   const bound = formatWatchText('o/r', [item], { identityBound: true })
-  assert.ok(bound.includes('【提交身份】'), 'il doit rappeler que l’identité de session peut différer')
-  assert.ok(bound.includes('请向用户索取'), 'il doit être dit d’où vient le chemin')
+  assert.ok(bound.includes('[Identité de commit]'), 'il doit rappeler que l’identité de session peut différer')
+  assert.ok(bound.includes('Demande à l’utilisateur'), 'il doit être dit d’où vient le chemin')
   assert.ok(!bound.includes('GH_CONFIG_DIR='), 'ne pas fourrer l’assignation complète de la variable d’environnement dans le message : ' + bound.slice(0, 120))
   assert.ok(!/AppData|Users\\|\/home\//.test(bound), 'aucun chemin local ne doit apparaître')
 
-  assert.ok(!formatWatchText('o/r', [item], {}).includes('【提交身份】'), 'sans liaison, il ne faut pas en parler')
+  assert.ok(!formatWatchText('o/r', [item], {}).includes('[Identité de commit]'), 'sans liaison, il ne faut pas en parler')
 })
 
 test('lastReopened / lastStates doivent survivre entre les cycles (un oubli de la liste blanche = le panneau ne verrait jamais « rouvert »)', async () => {
@@ -1602,7 +1597,7 @@ test('la liste blanche doit couvrir tous les champs « résultat de sondage » (
   // ces champs sont tous calculés par le sondage : un oubli et la fonction correspondante cesse silencieusement
   const must = [
     'etag', 'needsReauth', 'lastErrorAt', 'deferReason', 'silentWakes', 'prevWakeAt',
-    'dailyWakes', 'absorbedLog', 'filterCounts', 'repoAccess', 'sessionMissingSince',
+    'dailyWakes', 'absorbedLog', 'filterCounts', 'repoAccess', 'sessionMissingSince', 'sessionRecoveredAt',
     'minIntervalSec', 'lastCleanupAt', 'lastReopened', 'lastStates',
     // la bulle « quelle a été la dernière entrée réveillée » : calculé seulement en mémoire ; hors liste blanche, il ne sera jamais écrit dans le fichier d’état
     'lastWakeItem',
@@ -1620,8 +1615,8 @@ test('la liste blanche doit couvrir tous les champs « résultat de sondage » (
 test('wakeTimes écrit en non-tableau ne doit pas faire casser (le prix d’une mauvaise donnée ne doit pas être un 500 de tout le panneau)', async () => {
   const { pruneWakeTimes } = await import('../lib/watch.js')
   for (const bad of ['abc', {}, 0, true, { a: 1 }]) {
-    assert.doesNotThrow(() => pruneWakeTimes(bad), '输入 ' + JSON.stringify(bad) + ' ne doit pas lever')
-    assert.deepEqual(pruneWakeTimes(bad), [], '输入 ' + JSON.stringify(bad) + ' doit donner un tableau vide')
+    assert.doesNotThrow(() => pruneWakeTimes(bad), 'Entrée ' + JSON.stringify(bad) + ' ne doit pas lever')
+    assert.deepEqual(pruneWakeTimes(bad), [], 'Entrée ' + JSON.stringify(bad) + ' doit donner un tableau vide')
   }
   // entrée normale : comme avant
   const now = Date.now()
@@ -1644,7 +1639,7 @@ test('le watermark ne recule pas : un vieux snapshot dans les mains d’un tick 
 test('partitionItems recevant un non-tableau ne doit pas lever (un mauvais état mettrait la veille en backoff permanent)', async () => {
   const { partitionItems } = await import('./fixtures/legacy-watermark.mjs')
   for (const bad of ['abc', {}, 0, true, undefined, null]) {
-    assert.doesNotThrow(() => partitionItems(bad, {}), '输入 ' + JSON.stringify(bad) + ' ne doit pas lever')
+    assert.doesNotThrow(() => partitionItems(bad, {}), 'Entrée ' + JSON.stringify(bad) + ' ne doit pas lever')
     const { fresh, absorbed } = partitionItems(bad, {})
     assert.deepEqual(fresh, [])
     assert.deepEqual(absorbed, [])
@@ -1671,6 +1666,22 @@ test('id=__proto__ ne doit pas polluer le prototype (T19 : une seule requête mo
   assert.equal(res.ok, false, '__proto__ doit être refusé')
   assert.equal(({}).enabled, undefined, 'Object.prototype a été pollué')
   assert.equal(state.watchers['a#b'].enabled, true, 'les entrées normales ne doivent pas être touchées')
+})
+
+test('Un réveil différé par une session dédiée occupée conserve ses repères dans les deux langues', async () => {
+  const { planWakeSettlement } = await import('../lib/watch.js')
+  const entry = { history: [], cursor: 'v1' }
+  for (const reason of ['Session dédiée occupée · thinking', 'worker busy: thinking']) {
+    const report = planWakeSettlement(entry, { ok: false, reason, fresh: [{ number: 42 }] })
+    assert.equal(report.bumpBackoff, false)
+    assert.equal(report.commitEtag, false)
+    assert.equal(report.advanceWatermark, false)
+    assert.match(report.lastDeferred, /occupée/)
+    assert.equal(report.error, null)
+  }
+  const failure = planWakeSettlement(entry, { ok: false, reason: 'Session dédiée introuvable' })
+  assert.equal(failure.bumpBackoff, true)
+  assert.match(failure.error, /introuvable/)
 })
 
 test('quand la session est occupée, **ne pas** avancer le watermark (T20 : sinon le 304 du cycle suivant ferait taire ce commentaire pour toujours)', async () => {
@@ -1799,27 +1810,27 @@ test('l’intervalle réel = le plus grand entre la config et x-poll-interval (T
 
 test('à la fusion de plusieurs réveils, le « ensuite » doit rester (T31 M2 : la déduplication avalait toute la série d’instructions)', async () => {
   const { mergeWakeTexts } = await import('../lib/watch.js')
-  const one = '第 1 处\n【完成标准】\n- 有 ack\n接下来：\n1. 读 AGENTS.md\n2. 改\n3. 回'
-  const two = '第 2 处\n【完成标准】\n- 有 ack\n接下来：\n1. 读 AGENTS.md\n2. 改\n3. 回'
+  const one = 'Changement 1\n[Critères d\'achèvement]\n- Avec acquittement\nEnsuite :\n1. Lis AGENTS.md\n2. Corrige\n3. Réponds'
+  const two = 'Changement 2\n[Critères d\'achèvement]\n- Avec acquittement\nEnsuite :\n1. Lis AGENTS.md\n2. Corrige\n3. Réponds'
   const merged = mergeWakeTexts([one, two])
-  const tails = (merged.match(/接下来：/g) || []).length
+  const tails = (merged.match(/Ensuite :/g) || []).length
   assert.equal(tails, 1, 'après fusion, le « ensuite » doit apparaître exactement 1 fois ; réel ' + tails)
-  assert.match(merged, /读 AGENTS\.md/, 'la série d’instructions suivantes ne doit pas se perdre')
+  assert.match(merged, /Lis AGENTS\.md/, 'la série d’instructions suivantes ne doit pas se perdre')
   // les critères d’achèvement doivent être dédupliqués (une seule copie)
-  assert.equal((merged.match(/【完成标准】/g) || []).length, 1, 'les critères d’achèvement ne doivent rester qu’en une copie')
+  assert.equal((merged.match(/\[Critères d\'achèvement\]/g) || []).length, 1, 'les critères d’achèvement ne doivent rester qu’en une copie')
 })
 
 test('« prendre les N premières » veut dire priorité, pas « mis à jour récemment » (T31 M3 : le texte ne concordait pas avec le tri réel)', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
   const list = [1, 2, 3, 4, 5].map((n) => ({ number: n, title: 't' + n, state: 'open', html_url: 'u' + n, updated_at: '2026-11-05T00:00:00Z' }))
   const text = formatWatchText('o/r', list, { batchLimit: 3, changedTotal: 9 })
-  assert.ok(!text.includes('最近更新'), 'ne plus écrire « par mis à jour récemment » — le tri réel est par priorityScore')
-  assert.match(text, /按优先级取前 3 条/)
+  assert.ok(!text.includes('mis à jour récemment'), 'ne plus écrire « par mis à jour récemment » — le tri réel est par priorityScore')
+  assert.match(text, /3 prioritaires/)
 })
 
 test('un titre très long ne fait pas dépasser 120 caractères aux lignes (T31 M1 : une ligne de 175 caractères fait un mur dans la fenêtre de chat)', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
-  const huge = '【超长标题】' + '很长的说明文字'.repeat(30)
+  const huge = '[Titre très long]' + 'Description très longue'.repeat(30)
   const text = formatWatchText('o/r', [{ number: 55, title: huge, state: 'open', html_url: 'https://example.invalid/55' }], {})
   const over = text.split(String.fromCharCode(10)).filter((line) => [...line].length > 120)
   assert.equal(over.length, 0, 'des lignes dépassent 120 caractères : ' + over.map((l) => [...l].length).join(','))
@@ -1866,9 +1877,9 @@ test('validateActiveHours : validation stricte segment par segment, normalisatio
 test('la raison d’échec du réveil doit être compréhensible du client (T33 M3 : c’était du jargon interne anglais comme session not live)', async () => {
   const { decideWake } = await import('../lib/watch.js')
   const busy = decideWake('running').reason
-  assert.match(busy, /[\u4e00-\u9fa5]/, 'une explication en chinois doit être présente : ' + busy)
-  assert.match(busy, /顺延|等/, 'la prochaine étape doit être dite : ' + busy)
-  assert.match(busy, /busy/, 'la valeur d’état anglaise servant au dépannage doit être conservée : ' + busy)
+  assert.doesNotMatch(busy, /\p{Script=Han}/u, 'une explication en français doit être présente : ' + busy)
+  assert.match(busy, /différé/, 'la prochaine étape doit être dite : ' + busy)
+  assert.match(busy, /running/, 'la valeur d’état anglaise servant au dépannage doit être conservée : ' + busy)
 })
 
 test('lastReported doit être borné (T36 M1 : auparavant ça ne faisait qu’augmenter ; 20 veilles sur 30 jours ≈ 14 Mo)', async () => {
@@ -1892,20 +1903,20 @@ test('ne traiter que les gens de la liste (version minimale de la Policy du prot
   assert.equal(by('alice', ['alice']), null, 'elle est dans la liste')
   assert.equal(by('Alice', ['alice']), null, 'insensible à la casse')
   assert.equal(by('alice', ['@alice']), null, 'le préfixe @ est autorisé')
-  assert.match(String(by('bob', ['alice'])), /作者不在名单/, 'hors liste : la raison doit être expliquée (visible via /state et trace)')
+  assert.match(String(by('bob', ['alice'])), /auteur hors sélection/, 'hors liste : la raison doit être expliquée (visible via /state et trace)')
   // normalizeFilters doit retirer le @, sinon les valeurs enregistrées par le panneau ne correspondront pas
   assert.deepEqual(normalizeFilters({ allowAuthors: ['@Alice', ' bob '] }).allowAuthors, ['Alice', 'bob'])
 })
 
 test('quand le même numéro est réveillé à nouveau, il faut rapporter les mots laissés par l’ack précédent (demande 2 : ne pas laisser de fils pendant)', async () => {
   const { formatWatchText } = await import('../lib/watch.js')
-  const items = [{ number: 7, title: '修登录', state: 'open', user: { login: 'alice' }, labels: [], assignees: [], html_url: 'https://x/7' }]
-  const withNote = formatWatchText('o/r', items, { acked: { 7: { at: '2026-11-01T10:00:00Z', note: '已修，见 #57' } } })
-  assert.match(withNote, /上次处理/, 'il faut indiquer que cette entrée a déjà été traitée')
-  assert.match(withNote, /已修，见 #57/, 'les mots laissés la dernière fois doivent être rapportés tels quels')
+  const items = [{ number: 7, title: 'Réparer la connexion', state: 'open', user: { login: 'alice' }, labels: [], assignees: [], html_url: 'https://x/7' }]
+  const withNote = formatWatchText('o/r', items, { acked: { 7: { at: '2026-11-01T10:00:00Z', note: 'Résolu, voir #57' } } })
+  assert.match(withNote, /Traité la dernière fois/, 'il faut indiquer que cette entrée a déjà été traitée')
+  assert.match(withNote, /Résolu, voir #57/, 'les mots laissés la dernière fois doivent être rapportés tels quels')
   assert.match(withNote, /2026-11-01/, 'la date doit être présente, pour juger de l’ancienneté')
   const without = formatWatchText('o/r', items, {})
-  assert.ok(!without.includes('上次处理'), 'jamais enregistré : ne pas inventer')
+  assert.ok(!without.includes('Traité la dernière fois'), 'jamais enregistré : ne pas inventer')
 })
 
 test('les entrées proposées sans accusé de réception sont représentées au cycle suivant (version minimale du Ticket « open »)', async () => {
@@ -2036,8 +2047,8 @@ test('le message de réveil doit marquer « proposé au tour précédent, pas en
   const { formatWatchText } = await import('../lib/watch.js')
   const item = { number: 7, title: 'x', state: 'open', user: { login: 'a' }, labels: [], assignees: [], html_url: 'https://x/7', retryOf: { tries: 1, first: '2026-11-05T00:00:00Z', at: '2026-11-05T00:00:00Z' } }
   const text = formatWatchText('o/r', [item], {})
-  assert.match(text, /上一轮提过/, 'doit être marqué, sinon la session croit à un nouvel événement')
-  assert.match(text, /第 2 次/, 'il doit être dit à quelle itération')
+  assert.match(text, /Signalé au tour précédent/, 'doit être marqué, sinon la session croit à un nouvel événement')
+  assert.match(text, /essai 2/, 'il doit être dit à quelle itération')
 })
 
 test('acked / pending doivent vraiment être écrits dans le fichier d’état (la liste blanche est maintenue à la main ; un oubli = perte silencieuse)', async () => {
@@ -2066,7 +2077,7 @@ test('qualité du réveil : taux d’action / délai de démarrage / accusés ma
   assert.equal(q.itemsAcked, 2, 'les 1 de acked et les 3 de lastAcked comptent tous comme action')
   assert.equal(q.actionRate, 0.67)
   assert.equal(q.medianLatencyMs, 180000, 'les deux sont à 3 minutes')
-  assert.match(q.verdict, /偏低/, '2/3 sous 0,7 doit être dit')
+  assert.match(q.verdict, /Peu de suites données/, '2/3 sous 0,7 doit être dit')
   // jamais réveillé = pas de données, pas 0
   const empty = wakeQuality({ history: [] })
   assert.equal(empty.actionRate, null, 'jamais réveillé ne doit pas afficher 0 %')
@@ -2230,7 +2241,7 @@ test('pollPrOnce : après un réveil réussi, le watermark avance jusqu’au der
   await withPrState(async () => {
     const mod = await prModule('advance')
     const wake = fakeWake({ ok: true })
-    const entry = prEntry({ goal: '把 CI 修绿', audit: true })
+    const entry = prEntry({ goal: 'Corriger la CI', audit: true })
     // en production, cette veille est déjà dans le fichier d’état (le tick tient le même objet que le disque) ; ici on écrit d’abord puis on sonde
     mod.__test.writeState({ watchers: { [entry.id]: entry } })
     await mod.__test.pollPrOnce({}, entry, 300_000, null, {
@@ -2239,12 +2250,12 @@ test('pollPrOnce : après un réveil réussi, le watermark avance jusqu’au der
     })
     assert.equal(wake.calls.length, 1)
     const text = wake.calls[0].text
-    assert.match(text, /^【PR 响应】o\/r#7 有 2 条新评论/)
-    assert.match(text, /PR: T7/)
-    assert.match(text, /分支: feat\/x/)
-    assert.match(text, /评论者: alice（非本人）/)
-    assert.match(text, /目标: 把 CI 修绿/)
-    assert.match(text, /审计: 开启（subagent 模式）/, 'le paragraphe d’explication d’audit doit être ajouté à la fin du message')
+    assert.match(text, /^\[Suivi PR\] o\/r#7 — 2 nouveaux commentaires/)
+    assert.match(text, /PR : T7/)
+    assert.match(text, /Branche : feat\/x/)
+    assert.match(text, /Auteur du commentaire : alice/)
+    assert.match(text, /Objectif : Corriger la CI/)
+    assert.match(text, /Contrôles demandés : audit par un sous-agent/, 'le paragraphe d’explication d’audit doit être ajouté à la fin du message')
     assert.deepEqual(entry.seenComments, { 7: 12 }, 'le watermark n’avance qu’après l’envoi réel')
     // avancer en mémoire ne suffit pas : persistEntry passe par la liste blanche de mergePollResult ; un champ oublié = « calculé mais non stocké »
     const stored = mod.__test.readState().watchers['pr:o/r#session-pr']
@@ -2265,13 +2276,12 @@ test('pollPrOnce : quand l’audit et l’audit adversarial sont tous activés, 
     })
     assert.equal(wake.calls.length, 1)
     const text = wake.calls[0].text
-    const auditLines = text.split('\n').filter((line) => line.startsWith('审计:') || line.startsWith('对抗性审计:'))
+    const auditLines = text.split('\n').filter((line) => line.startsWith('Contrôles demandés :'))
     // égalité stricte : mesuré le 2026-11-13, quand les deux sont activés, le message ne contenait que « audit adversarial » —
     // c’était alors `if (adversarialAudit) ... else if (audit) ...` ; l’audit adversarial avalait l’audit.
     assert.deepEqual(auditLines, [
-      '审计: 开启（inline 模式）',
-      '对抗性审计: 开启（inline 模式）',
-    ], 'les deux activés doivent chacun tenir une ligne, dans l’ordre « audit d’abord, puis adversarial »')
+      'Contrôles demandés : audit et audit contradictoire dans cette session.',
+    ], 'les deux contrôles doivent être mentionnés, dans l’ordre « audit d’abord, puis adversarial »')
   })
 })
 
@@ -2282,14 +2292,14 @@ test('pollPrOnce : échec du réveil, pas d’avancée du watermark', async () =
 
     // session occupée : ce cycle ne doit de toute façon pas consommer ; le watermark ne bouge pas et pas de backoff non plus (retry immédiat au suivant)
     const busyEntry = prEntry()
-    await mod.__test.pollPrOnce({}, busyEntry, 300_000, null, { ...prDeps(rows), wake: fakeWake({ ok: false, reason: '会话正忙（agent busy）' }) })
+    await mod.__test.pollPrOnce({}, busyEntry, 300_000, null, { ...prDeps(rows), wake: fakeWake({ ok: false, busy: true, reason: 'Session occupée' }) })
     assert.deepEqual(busyEntry.seenComments, {})
     assert.equal(busyEntry.consecutiveFailures || 0, 0, 'session occupée n’est pas un échec ; pas de backoff')
-    assert.match(String(busyEntry.lastDeferred), /会话正忙/)
+    assert.match(String(busyEntry.lastDeferred), /Session occupée/)
 
     // vrai échec de livraison : backoff requis, mais l’avancée du watermark reste interdite
     const brokenEntry = prEntry()
-    await mod.__test.pollPrOnce({}, brokenEntry, 300_000, null, { ...prDeps(rows), wake: fakeWake({ ok: false, reason: '宿主没给这个会话提供投递入口' }) })
+    await mod.__test.pollPrOnce({}, brokenEntry, 300_000, null, { ...prDeps(rows), wake: fakeWake({ ok: false, reason: 'Aucun canal de livraison proposé par l’hôte' }) })
     assert.deepEqual(brokenEntry.seenComments, {})
     assert.equal(brokenEntry.consecutiveFailures, 1)
     assert.ok(brokenEntry.nextAt, 'un échec doit planifier la prochaine heure de backoff')
@@ -2327,7 +2337,7 @@ test('pollPrOnce : en mode observation seule, pas d’avancée du watermark', as
     assert.equal(wake.calls.length, 0, 'observation seule : pas de vrai réveil')
     assert.deepEqual(entry.seenComments, {}, 'observation seule : pas d’avancée du watermark')
     assert.equal(entry.deferReason, 'observe')
-    assert.match(String(entry.lastDeferred), /仅观察/)
+    assert.match(String(entry.lastDeferred), /Observation seule/)
   })
 })
 
@@ -2339,8 +2349,8 @@ test('pollPrOnce : au-delà de 10 commentaires, le message est tronqué et le wa
     const comments = Array.from({ length: 12 }, (_, i) => prComment(i + 1, 'alice'))
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...prDeps([{ number: 7, comments }]), wake })
     const text = wake.calls[0].text
-    assert.equal(text.split('评论者:').length - 1, 10, '10 commentaires au plus par message')
-    assert.match(text, /还有 2 条/, 'le reste doit donner son nombre ; impossible de le perdre en silence')
+    assert.equal(text.split('Auteur du commentaire :').length - 1, 10, '10 commentaires au plus par message')
+    assert.match(text, /2 commentaires supplémentaires/, 'le reste doit donner son nombre ; impossible de le perdre en silence')
     assert.deepEqual(entry.seenComments, { 7: 10 }, 'le watermark ne progresse que jusqu’au 10ᵉ déplié : les 11/12 non dépliés ne doivent pas être jugés lus')
 
     // deuxième cycle : les deux non dépliées au cycle précédent doivent être re-signalées — la garde PR n’a pas de pending de secours ; pousser le watermark trop loin, c’est le silence permanent.
@@ -2416,7 +2426,7 @@ test('pollPrOnce via Gitee : fetchImpl injecté, commentaires normalisés par id
       ok: true,
       status: 200,
       text: async () => (String(url).includes('/comments')
-        ? JSON.stringify([{ id: '31', user: { login: 'alice' }, body: '这里还有问题', created_at: '2026-11-13T02:00:00Z' }])
+        ? JSON.stringify([{ id: '31', user: { login: 'alice' }, body: 'Encore un problème ici', created_at: '2026-11-13T02:00:00Z' }])
         : JSON.stringify([{
           number: 5,
           title: 'Gitee PR',
@@ -2428,7 +2438,7 @@ test('pollPrOnce via Gitee : fetchImpl injecté, commentaires normalisés par id
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { fetchImpl, selfLogin: 'me', wake })
     const text = wake.calls[0].text
     assert.match(text, /o\/r#5/)
-    assert.match(text, /评论者: alice（非本人）/)
+    assert.match(text, /Auteur du commentaire : alice/)
     assert.deepEqual(entry.seenComments, { 5: 31 }, 'les id sous forme de chaîne doivent être convertis en nombres avant la comparaison du watermark')
   })
 })
@@ -2543,8 +2553,8 @@ test('pollPrOnce : au-delà de 10 commentaires sur une seule PR, le message est 
     })
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { fetchImpl, selfLogin: 'me', wake })
     const text = wake.calls[0].text
-    assert.equal(text.split('评论者:').length - 1, 10, '10 commentaires au plus par message')
-    assert.match(text, /还有 2 条/, 'le reste doit donner son nombre ; impossible de le perdre en silence')
+    assert.equal(text.split('Auteur du commentaire :').length - 1, 10, '10 commentaires au plus par message')
+    assert.match(text, /2 commentaires supplémentaires/, 'le reste doit donner son nombre ; impossible de le perdre en silence')
     assert.deepEqual(entry.seenComments, { 7: 10 }, 'entrée décroissante : d’abord trier par id croissant, puis ne pousser que jusqu’au 10ᵉ déplié')
   })
 })
@@ -2560,7 +2570,7 @@ test('pollPrOnce hors plage active sort en avance : pas de requête, pas de rév
     assert.equal(wake.calls.length, 0, 'hors plage active : pas de réveil')
     assert.deepEqual(entry.seenComments, {}, 'hors plage active : pas d’avancée du watermark')
     assert.equal(entry.deferReason, 'active-hours')
-    assert.match(String(entry.lastDeferred), /不在活跃时段/)
+    assert.match(String(entry.lastDeferred), /En dehors de la plage active/)
     // au passage, noter la prochaine heure de fenêtre : enterActiveHoursDefer doit écrire nextAt, sinon le tick réessaie immédiatement
     assert.ok(entry.nextAt, 'la prochaine doit être planifiée')
   })
@@ -2583,7 +2593,7 @@ test('pollPrOnce : timeout gh sur la liste = attente d’environ 30 s puis retry
     // avec permanentBackoffMs / backoff exponentiel, jusqu’à 30 minutes — exactement ce que les utilisateurs plaignaient : « le réseau tremble et plus rien ne s’appelle pendant longtemps ».
     assert.equal(Number(after.consecutiveFailures) || 0, 0, 'un timeout n’est pas un échec ; les niveaux de backoff ne doivent pas s’additionner')
     assert.equal(after.deferReason, 'timeout', 'la raison de report doit distinguer le timeout des vraies erreurs')
-    assert.match(String(after.lastError), /超时/, 'le texte d’erreur doit parler en langage humain : ' + after.lastError)
+    assert.match(String(after.lastError), /dépassé le délai/, 'le texte d’erreur doit parler en langage humain : ' + after.lastError)
     const waitMs = Date.parse(after.nextAt) - before
     assert.ok(waitMs > 0 && waitMs <= 40_000, 'environ 30 s d’attente, pas 30 minutes : ' + waitMs)
   })
@@ -2621,8 +2631,8 @@ test('pollPrOnce : busy / échec de livraison / observation seule ne journalisen
     const mod = await prModule('pr-waketimes-no')
     const rows = [{ number: 7, comments: [prComment(1, 'alice')] }]
     for (const [tag, over, result] of [
-      ['busy', {}, { ok: false, reason: '会话正忙（agent busy）' }],
-      ['deliver', {}, { ok: false, reason: '宿主没给这个会话提供投递入口' }],
+      ['busy', {}, { ok: false, reason: 'Session occupée' }],
+      ['deliver', {}, { ok: false, reason: 'Aucun canal de livraison proposé par l’hôte' }],
       ['observe', { observe: true }, { ok: true }],
     ]) {
       const entry = prEntry({ id: 'pr:o/r#' + tag, wakeTimes: [], ...over })
@@ -2672,8 +2682,8 @@ test('watch_pr_status ne rapporte que les gardes PR, avec watermark et interrupt
       assert.equal(w.intervalSec, 300)
       // mode texte : une ligne par garde
       const text = await status.execute({})
-      assert.match(text, /o\/r → session-pr \| 每 300s \| 跟 2 个 PR/)
-      assert.match(text, /审计=inline/)
+      assert.match(text, /o\/r → session-pr \| toutes les 300 s \| PR suivies : 2/)
+      assert.match(text, /audit=inline/)
     })
   } finally {
     if (previousNoPoll === undefined) delete process.env.DSH_SUPERAGENT_NO_POLL
@@ -2700,7 +2710,7 @@ test('watch_pr_status renvoie une vue vide quand il n’y a pas de garde PR', as
       const view = JSON.parse(await status.execute({ format: 'json' }))
       assert.deepEqual(view.watchers, [])
       assert.equal(view.session.used, 0)
-      assert.equal(await status.execute({}), '(no PR watchers)')
+      assert.equal(await status.execute({}), '(Aucune veille de PR)')
     })
   } finally {
     if (previousNoPoll === undefined) delete process.env.DSH_SUPERAGENT_NO_POLL
@@ -2766,7 +2776,7 @@ test('pollPrOnce ne parvenant pas à obtenir le compte courant : sortie en avanc
     assert.equal(deps.calls.length, 0, 'ne pas se reconnaître : aucune requête ne doit partir')
     assert.equal(wake.calls.length, 0, 'pas de réveil')
     assert.deepEqual(entry.seenComments, {}, 'pas d’avancée du watermark')
-    assert.match(String(entry.lastError), /取不到当前账号/)
+    assert.match(String(entry.lastError), /Compte courant indisponible/)
     assert.ok(entry.consecutiveFailures > 0, 'compter comme un échec, avec backoff')
   })
 })
@@ -2783,8 +2793,8 @@ test('pollPrOnce : limite horaire par veille atteinte, seul defer est journalis�
     assert.equal(wake.calls.length, 0, 'limite atteinte : pas de réveil')
     assert.deepEqual(entry.seenComments, {}, 'accumuler ne doit pas vouloir dire jeter')
     assert.equal(entry.deferReason, 'cap-watcher')
-    assert.match(String(entry.lastDeferred), /每小时最多唤醒 6 次/)
-    assert.match(String(entry.lastDeferred), /攒 1 条/)
+    assert.match(String(entry.lastDeferred), /Limite de 6 réveil\(s\) par heure/)
+    assert.match(String(entry.lastDeferred), /Éléments en attente : 1/)
   })
 })
 
@@ -2808,7 +2818,7 @@ test('pollPrOnce : limite au niveau de la session atteinte, seul defer est journ
     assert.equal(wake.calls.length, 0, 'budget de session épuisé : pas de réveil')
     assert.deepEqual(entry.seenComments, {}, 'le watermark ne bouge pas')
     assert.equal(entry.deferReason, 'cap-session')
-    assert.match(String(entry.lastDeferred), /上限 12/)
+    assert.match(String(entry.lastDeferred), /limite de 12/)
   })
 })
 
@@ -2965,7 +2975,7 @@ test('watch_pr_ack : aucune garde PR → erreur', async () => {
       const ack = tools.find((tool) => tool.name === 'watch_pr_ack')
       const out = JSON.parse(await ack.execute({ repo: 'o/r', pr: 1, commentId: 9, format: 'json' }))
       assert.equal(out.ok, false)
-      assert.match(String(out.error), /PR 守/)
+      assert.match(String(out.error), /veille de PR/)
     })
   } finally {
     if (previousNoPoll === undefined) delete process.env.DSH_SUPERAGENT_NO_POLL
@@ -2995,7 +3005,7 @@ test('watch_pr_ack : sans commentId et sans accès au plus récent → erreur au
       // hors ligne, l’objet renvoyé par gh n’est pas un tableau → pas de dernier commentaire → une erreur est obligatoire ; le watermark ne doit pas être poussé à undefined
       const out = JSON.parse(await ack.execute({ repo: 'o/r', pr: 7, format: 'json' }))
       assert.equal(out.ok, false)
-      assert.match(String(out.error), /最新评论/)
+      assert.match(String(out.error), /dernier commentaire/)
       assert.deepEqual(mod.__test.readState().watchers['pr:o/r#session-pr'].seenComments, { 7: 3 }, 'en cas d’échec, le watermark ne bouge pas')
     })
   } finally {
@@ -3010,13 +3020,13 @@ test('pollPrOnce : chez Gitee, l’échec commentaires d’une seule PR ne saute
     const wake = fakeWake({ ok: true })
     const entry = prEntry({ provider: 'gitee' })
     const list = [
-      { number: 7, title: '七', state: 'open', head: { repo: { full_name: 'x/r' }, user: { login: 'me' }, ref: 'b7' }, base: { repo: { full_name: 'o/r' } } },
-      { number: 8, title: '八', state: 'open', head: { repo: { full_name: 'x/r' }, user: { login: 'me' }, ref: 'b8' }, base: { repo: { full_name: 'o/r' } } },
+      { number: 7, title: 'Sept', state: 'open', head: { repo: { full_name: 'x/r' }, user: { login: 'me' }, ref: 'b7' }, base: { repo: { full_name: 'o/r' } } },
+      { number: 8, title: 'Huit', state: 'open', head: { repo: { full_name: 'x/r' }, user: { login: 'me' }, ref: 'b8' }, base: { repo: { full_name: 'o/r' } } },
     ]
     const fetchImpl = async (url) => {
       if (/\/pulls\?/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify(list) }
       if (/\/pulls\/7\/comments/.test(url)) return { ok: false, status: 500, text: async () => 'boom' }
-      if (/\/pulls\/8\/comments/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify([{ id: 200, user: { login: 'bob' }, body: '有新意见', created_at: '2026-01-01T00:00:00Z' }]) }
+      if (/\/pulls\/8\/comments/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify([{ id: 200, user: { login: 'bob' }, body: 'Nouvel avis', created_at: '2026-01-01T00:00:00Z' }]) }
       return { ok: false, status: 404, text: async () => '' }
     }
     await mod.__test.pollPrOnce({}, entry, 300_000, null, { fetchImpl, wake, selfLogin: 'me' })
@@ -3064,7 +3074,7 @@ test('pollPrOnce : réponse GraphQL partielle (errors + nodes=[null]) — le wat
       if (rest) {
         // seul la première synchronisation (seenId=0) passe par le REST complet : s’il est appelé ici, c’est que le watermark a été taillé.
         restCalls.push(Number(rest[3]))
-        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'alice' }, body: '旧评论', created_at: '2026-11-13T00:00:00Z' }]) }
+        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'alice' }, body: 'ancien commentaire', created_at: '2026-11-13T00:00:00Z' }]) }
       }
       round += 1
       const payload = round === 1
@@ -3072,7 +3082,7 @@ test('pollPrOnce : réponse GraphQL partielle (errors + nodes=[null]) — le wat
         : { data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
             number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
             headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
-            comments: { nodes: [{ databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' }] },
+            comments: { nodes: [{ databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: 'ancien commentaire' }] },
           }] } } }
       return { code: 0, stderr: '', stdout: JSON.stringify(payload) }
     }
@@ -3105,7 +3115,7 @@ test('pollPrOnce : troncature de la fenêtre de commentaires (commentsTruncated)
       { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
         headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
         comments: { pageInfo: { hasPreviousPage: true }, nodes: [
-          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: 'ancien commentaire' },
         ] },
       },
     ] } } }
@@ -3122,7 +3132,7 @@ test('pollPrOnce : troncature de la fenêtre de commentaires (commentsTruncated)
       { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
         headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
         comments: { pageInfo: { hasPreviousPage: true }, nodes: [
-          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: 'ancien commentaire' },
         ] },
       },
     ] } } }
@@ -3147,7 +3157,7 @@ test('pollPrOnce : troncature de la fenêtre de revues (reviewsTruncated) — ce
       { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
         headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
         comments: { pageInfo: { hasPreviousPage: false }, nodes: [
-          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: 'ancien commentaire' },
         ] },
         reviews: { pageInfo: { hasPreviousPage: true }, nodes: [
           { databaseId: 21, state: 'APPROVED', submittedAt: '2026-11-13T00:00:00Z', author: { login: 'me' }, comments: { totalCount: 0 } },
@@ -3173,7 +3183,7 @@ test('pollPrOnce : liste complète (fenêtres de sous-listes complètes) — le 
       { number: 7, title: 'PR 7', isDraft: false, headRefName: 'b7',
         headRepository: { nameWithOwner: 'me/r' }, baseRepository: { nameWithOwner: 'o/r' },
         comments: { pageInfo: { hasPreviousPage: false }, nodes: [
-          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: '旧评论' },
+          { databaseId: 14, author: { login: 'alice' }, createdAt: '2026-11-13T00:00:00Z', body: 'ancien commentaire' },
         ] },
         reviews: { pageInfo: { hasPreviousPage: false }, nodes: [] },
       },
@@ -3202,7 +3212,7 @@ test('watch_pr_status : ne renvoie que les gardes PR de cette session, sans déb
     const state = mod.__test.readState()
     state.watchers = {
       'pr:o/r#session-a': prEntry({ id: 'pr:o/r#session-a', sessionId: 'session-a', seenComments: { 7: 3 } }),
-      'pr:o/r#session-b': prEntry({ id: 'pr:o/r#session-b', sessionId: 'session-b', repo: 'other/private', goal: 'B 的私有目标', seenComments: { 8: 5 } }),
+      'pr:o/r#session-b': prEntry({ id: 'pr:o/r#session-b', sessionId: 'session-b', repo: 'other/private', goal: 'Objectif privé de B', seenComments: { 8: 5 } }),
     }
     mod.__test.writeState(state)
     const status = tools.find((tool) => tool.name === 'watch_pr_status')
@@ -3211,7 +3221,7 @@ test('watch_pr_status : ne renvoie que les gardes PR de cette session, sans déb
     const ids = out.watchers.map((w) => w.id)
     assert.deepEqual(ids, ['pr:o/r#session-a'], 'les gardes PR des autres sessions ne doivent pas apparaître')
     assert.equal(out.session.id, 'session-a')
-    assert.ok(!JSON.stringify(out).includes('B 的私有目标'), 'le goal d’une autre session ne doit pas fuiter')
+    assert.ok(!JSON.stringify(out).includes('Objectif privé de B'), 'le goal d’une autre session ne doit pas fuiter')
   })
 })
 
@@ -3233,7 +3243,7 @@ test('watch_ack : quand il n’y a que des gardes PR, il dit clairement « c’e
     const ack = tools.find((tool) => tool.name === 'watch_ack')
     const out = JSON.parse(await ack.execute({ repo: 'o/r', numbers: 7, format: 'json' }))
     assert.equal(out.ok, false, 'quand il n’y a que des gardes PR, watch_ack doit refuser')
-    assert.match(String(out.error), /PR 守/, 'l’erreur doit dire clairement qu’il s’agit d’une garde PR, pas « aucune veille »')
+    assert.match(String(out.error), /suit les PR/, 'l’erreur doit dire clairement qu’il s’agit d’une garde PR, pas « aucune veille »')
     assert.deepEqual(mod.__test.readState().watchers['pr:o/r#session-pr'].seenComments, { 7: 3 }, 'le watermark de commentaires PR ne doit pas être écrit dans le watermark issue')
   })
 })
@@ -3311,7 +3321,7 @@ test('issue #54 : sans session vivante, refus explicite, pas de repli sur la pre
     watchers: { [b.id]: b },
   })
   assert.equal(out.ok, false)
-  assert.match(String(out.error), /no live session/)
+  assert.match(String(out.error), /session active/)
   assert.match(String(out.error), /watch_ack/)
   assert.deepEqual(after, before, 'au refus, l’état d’aucune session ne doit changer')
 })
@@ -3338,9 +3348,9 @@ test('issue #54 : les gardes PR d’une autre session ne déclenchent pas le mes
     args: { repo: 'o/r' },
   })
   assert.equal(out.ok, false)
-  assert.match(String(out.error), /本会话/)
-  assert.match(String(out.error), /其它会话/)
-  assert.doesNotMatch(String(out.error), /PR 守/, 'une autre session ayant des gardes PR ne rend pas cette session PR-only')
+  assert.match(String(out.error), /Cette session/)
+  assert.match(String(out.error), /autre session/)
+  assert.doesNotMatch(String(out.error), /suit les PR/, 'une autre session ayant des gardes PR ne rend pas cette session PR-only')
   assert.deepEqual(after, before)
 })
 
@@ -3351,8 +3361,8 @@ test('issue #54 : repo explicite avec des gardes uniquement dans une autre sessi
     args: { repo: 'o/r' },
   })
   assert.equal(out.ok, false)
-  assert.match(String(out.error), /本会话/)
-  assert.match(String(out.error), /其它会话/)
+  assert.match(String(out.error), /Cette session/)
+  assert.match(String(out.error), /autre session/)
   assert.deepEqual(after, before, 'ni étiquetage de B ni avancée de son watermark ne doivent être faits')
 })
 
@@ -3384,9 +3394,9 @@ test('issue #54 : suppression de la veille pendant l’await distant — renvoie
     const out = JSON.parse(await pending)
 
     assert.equal(out.ok, false, 'quand la veille locale est supprimée, un ack non soldé ne doit pas être rapporté comme ok:true')
-    assert.match(String(out.error), /远端标签可能已写入/)
-    assert.match(String(out.error), /本地水位未推进/)
-    assert.match(String(out.error), /删除或替换/)
+    assert.match(String(out.error), /Le marquage distant a pu réussir/)
+    assert.match(String(out.error), /Le curseur local n’a pas avancé/)
+    assert.match(String(out.error), /supprimée ou remplacée/)
     const after = mod.__test.readState()
     assert.deepEqual(after.watchers, {}, 'la suppression concurrente ne doit pas être ressuscitée par le solde de l’ack')
     assert.equal(typeof after.deleted[original.id], 'string', 'la tombstone officielle doit être préservée')
@@ -3414,7 +3424,7 @@ test('issue #54 : après suppression et reconstruction d’une veille de même I
     await tools.find((tool) => tool.name === 'watch_start').execute({ repo: 'o/r' })
     const out = JSON.parse(await pending)
     assert.equal(out.ok, false)
-    assert.match(String(out.error), /删除或替换/)
+    assert.match(String(out.error), /supprimée ou remplacée/)
     const current = mod.__test.readState().watchers[original.id]
     assert.equal(current.lastAcked, undefined)
     assert.equal(current.obs['issue:54'], undefined)
@@ -3472,13 +3482,13 @@ test('pollPrOnce : le réveil mis en file au cycle précédent part d’abord ; 
       headRefName: 'b7',
       headRepository: { nameWithOwner: 'me/r' },
       baseRepository: { nameWithOwner: 'o/r' },
-      comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'review 意见' }],
+      comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'avis de revue' }],
     }]
     const ghRun = async (file, args) => {
       const joined = (args || []).join(' ')
       // la première synchronisation (seenId=0) passe par le REST complet : un tableau est obligatoire, sinon c’est jugé « la liste de commentaires n’est pas un tableau »
       if (joined.includes('/issues/7/comments')) {
-        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'someone' }, body: 'review 意见', created_at: '2026-11-13T00:00:00Z' }]) }
+        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'someone' }, body: 'avis de revue', created_at: '2026-11-13T00:00:00Z' }]) }
       }
       return { code: 0, stderr: '', stdout: JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: rows } } }) }
     }
@@ -3536,12 +3546,12 @@ test('pollPrOnce : la tâche principale est inactive mais une sous-tâche tourne
       headRefName: 'b7',
       headRepository: { nameWithOwner: 'me/r' },
       baseRepository: { nameWithOwner: 'o/r' },
-      comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'review 意见' }],
+      comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'avis de revue' }],
     }]
     const ghRun = async (file, args) => {
       const joined = (args || []).join(' ')
       if (joined.includes('/issues/7/comments')) {
-        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'someone' }, body: 'review 意见', created_at: '2026-11-13T00:00:00Z' }]) }
+        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'someone' }, body: 'avis de revue', created_at: '2026-11-13T00:00:00Z' }]) }
       }
       return { code: 0, stderr: '', stdout: JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: rows } } }) }
     }
@@ -3554,7 +3564,7 @@ test('pollPrOnce : la tâche principale est inactive mais une sous-tâche tourne
     assert.equal(followed.length, 0, 'tant qu’une sous-tâche tourne, la tâche principale ne doit pas être réveillée')
     assert.equal(entry.seenComments[7], undefined, 'pas de réveil = pas d’avancée du watermark (sinon les commentaires seraient traités comme déjà pris en charge)')
     assert.equal(entry.deferReason, 'busy', 'busy journalisé ; une fois la sous-tâche terminée, ce cycle réessaie naturellement')
-    assert.match(String(entry.lastDeferred), /2 个子任务/, 'il doit être écrit clairement pourquoi c’est reporté')
+    assert.match(String(entry.lastDeferred), /Sous-tâches en cours : 2/, 'il doit être écrit clairement pourquoi c’est reporté')
   })
 })
 
@@ -3592,12 +3602,12 @@ test('pollPrOnce : un petit-enfant running bloque aussi le réveil (preuve de re
       headRefName: 'b7',
       headRepository: { nameWithOwner: 'me/r' },
       baseRepository: { nameWithOwner: 'o/r' },
-      comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'review 意见' }],
+      comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'avis de revue' }],
     }]
     const ghRun = async (file, args) => {
       const joined = (args || []).join(' ')
       if (joined.includes('/issues/7/comments')) {
-        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'someone' }, body: 'review 意见', created_at: '2026-11-13T00:00:00Z' }]) }
+        return { code: 0, stderr: '', stdout: JSON.stringify([{ id: 14, user: { login: 'someone' }, body: 'avis de revue', created_at: '2026-11-13T00:00:00Z' }]) }
       }
       return { code: 0, stderr: '', stdout: JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false }, nodes: rows } } }) }
     }
@@ -3609,7 +3619,7 @@ test('pollPrOnce : un petit-enfant running bloque aussi le réveil (preuve de re
     assert.equal(followed.length, 0, 'tant que le petit-enfant tourne, il ne faut pas non plus s’interposer (ne regarder que les enfants directs le manquerait)')
     assert.equal(entry.seenComments[7], undefined, 'pas de réveil = pas d’avancée du watermark')
     assert.equal(entry.deferReason, 'busy', 'le refus du petit-enfant doit aussi journaliser busy')
-    assert.match(String(entry.lastDeferred), /1 个子任务/, 'il faut compter jusqu’au petit-enfant')
+    assert.match(String(entry.lastDeferred), /Sous-tâches en cours : 1/, 'il faut compter jusqu’au petit-enfant')
   })
 })
 
@@ -3626,7 +3636,7 @@ test('pollPrOnce : le réveil déjà mis en file ne doit pas partir tant que la 
         headRefName: 'b7',
         headRepository: { nameWithOwner: 'me/r' },
         baseRepository: { nameWithOwner: 'o/r' },
-        comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'review 意见' }],
+        comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'avis de revue' }],
       }], { selfLogin: 'me' })
 
       const followed = []
@@ -3691,7 +3701,7 @@ test('pollPrOnce : inactive au moment du contrôle, l’enfant démarre avant l�
         headRefName: 'b7',
         headRepository: { nameWithOwner: 'me/r' },
         baseRepository: { nameWithOwner: 'o/r' },
-        comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'review 意见' }],
+        comments: [{ id: 14, author: { login: 'someone' }, createdAt: '2026-11-13T00:00:00Z', body: 'avis de revue' }],
       }], { selfLogin: 'me' })
 
       const followed = []
@@ -3744,13 +3754,13 @@ test('filterReason : les bots de la liste de confiance ne sont pas affectés par
   const other = { number: 2, user: { login: 'random-bot[bot]', type: 'Bot' }, state: 'open', labels: [] }
 
   // sans liste de confiance → exactement l’ancien comportement (couperet)
-  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: [] }), '机器人')
-  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS }), '机器人', 'la valeur par défaut doit égaler l’ancien comportement')
+  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: [] }), 'robot')
+  assert.equal(filterReason(dep, { ...DEFAULT_FILTERS }), 'robot', 'la valeur par défaut doit égaler l’ancien comportement')
 
   // hit dans la liste de confiance → laisser passer
   assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), null)
   // pas de hit dans la liste → toujours sauter (ne pas tout ouvrir aux bots parce qu’une liste existe)
-  assert.equal(filterReason(other, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), '机器人')
+  assert.equal(filterReason(other, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), 'robot')
 
   // tolérance : préfixe @, casse
   assert.equal(filterReason(dep, { ...DEFAULT_FILTERS, trustedBots: ['@dependabot[bot]'] }), null, 'avec le préfixe @, il doit aussi être reconnu')
@@ -3764,13 +3774,13 @@ test('filterReason : les bots de la liste de confiance ne sont pas affectés par
 test('filterReason : la liste de confiance ne contourne pas les autres filtres (ce n’est pas un passe-partout)', () => {
   const depDraft = { number: 1, draft: true, user: { login: 'dependabot[bot]', type: 'Bot' }, state: 'open', labels: [] }
   // le filtre brouillon reste actif : la liste de confiance ne débloque que la clause « bot »
-  assert.equal(filterReason(depDraft, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), '草稿 PR')
+  assert.equal(filterReason(depDraft, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), 'PR en brouillon')
 
   const depClosed = { number: 1, user: { login: 'dependabot[bot]', type: 'Bot' }, state: 'closed', labels: [] }
-  assert.equal(filterReason(depClosed, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), '已关闭')
+  assert.equal(filterReason(depClosed, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'] }), 'élément fermé')
 
   const depIgnored = { number: 1, user: { login: 'dependabot[bot]', type: 'Bot' }, state: 'open', labels: [{ name: 'wontfix' }] }
-  assert.equal(filterReason(depIgnored, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'], ignoreLabels: ['wontfix'] }), '排除标签: wontfix')
+  assert.equal(filterReason(depIgnored, { ...DEFAULT_FILTERS, trustedBots: ['dependabot[bot]'], ignoreLabels: ['wontfix'] }), 'étiquette exclue : wontfix')
 })
 
 // normalizeFilters **jette les champs inconnus** — une option de config nouvellement ajoutée et non enregistrée ici,
@@ -3908,13 +3918,13 @@ test('filterReason : des filters modifiés à la main en forme bizarre ne doiven
   // la chaîne doit être traitée comme « un label » ou « plusieurs labels séparés par des virgules » ; pas d’exception
   const s1 = run({ labels: 'p1' })
   assert.ok(s1.ok, 'labels en chaîne ne doit pas lever : ' + s1.error)
-  assert.equal(s1.value, '不在标签白名单: p1', 'la chaîne doit être correctement interprétée comme liste de confiance')
+  assert.equal(s1.value, 'étiquettes attendues : p1', 'la chaîne doit être correctement interprétée comme liste de confiance')
   const s2 = run({ ignoreLabels: 'wontfix' })
   assert.ok(s2.ok, 'ignoreLabels en chaîne ne doit pas lever : ' + s2.error)
   const s3 = run({ allowAuthors: '@alice' })
   assert.ok(s3.ok, 'allowAuthors en chaîne ne doit pas lever : ' + s3.error)
   // le comportement tableau doit rester exactement le même
-  assert.equal(run({ labels: ['p1'] }).value, '不在标签白名单: p1')
+  assert.equal(run({ labels: ['p1'] }).value, 'étiquettes attendues : p1')
   // vide / forme bizarre : traité comme non configuré, sans lever
   for (const v of [null, undefined, 123, {}, []]) {
     const r = run({ labels: v, ignoreLabels: v, allowAuthors: v })
@@ -3950,7 +3960,7 @@ test('writeState : writeError ne doit pas être sérialisé dans le fichier d’
 // pendant que toute la boucle d’événements de l’hôte est entièrement gelée.
 //
 // budget total ramené à 3 s : largement suffisant pour la concurrence normale (millisecondes) ; si vraiment on ne l’obtient pas, échec rapide,
-// et le catch de writeState journalise `state write lock timed out` dans writeError, pour que le niveau supérieur le voie.
+// et le catch de writeState journalise le dépassement du délai de verrouillage dans writeError, pour que le niveau supérieur le voie.
 test('verrou d’écriture d’état : en verrou vivant (live-lock), échec rapide et rapport honnête ; pas de demi-minute de gel', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
   const { writeFileSync, mkdirSync } = await import('node:fs')
@@ -3972,7 +3982,7 @@ test('verrou d’écriture d’état : en verrou vivant (live-lock), échec rapi
   assert.ok(ms < 8000, 'le verrou vivant doit échouer rapidement ; temps réel ' + ms + 'ms (l’ancienne version ~35600 ms)')
   // l’échec doit être visible : writeError doit être dans la valeur de retour ; pas de fausse réussite
   assert.ok(merged && merged.writeError, 'le timeout du verrou doit être journalisé dans writeError, sinon le niveau supérieur croit que l’écriture a réussi')
-  assert.ok(String(merged.writeError.message).includes('lock timed out'),
+  assert.ok(String(merged.writeError.message).includes('verrou d’écriture dépassé'),
     'le message d’erreur doit dire clairement qu’il s’agit d’un timeout de verrou : ' + String(merged.writeError.message))
 })
 
@@ -4046,7 +4056,7 @@ test('filterReason : les formes bizarres d’assignee et d’item.labels ne doiv
   assert.doesNotThrow(() => filterReason({ ...base, labels: 'p1' }, { ...DEFAULT_FILTERS }))
   // la sémantique normale n’est pas affectée
   assert.equal(filterReason(base, { ...DEFAULT_FILTERS, onlyAssigned: true, assignee: 'bob' }), null)
-  assert.equal(filterReason(base, { ...DEFAULT_FILTERS, onlyAssigned: true, assignee: 'carol' }), '未指派给 @carol')
+  assert.equal(filterReason(base, { ...DEFAULT_FILTERS, onlyAssigned: true, assignee: 'carol' }), 'non attribué à @carol')
 })
 
 // ── verrou résiduel de crash : le processus détenteur mort doit être recyclé immédiatement (lacune signalée par le groupe C en double aveugle)──────
@@ -4142,13 +4152,13 @@ test('unroutedExplain : quand la cible est injoignable, il faut dire « hit mais
   const { unroutedExplain } = await import('../lib/watch.js')
   const r = unroutedExplain({
     reason: 'unrouted',
-    rejectedTarget: { sessionId: 'GONE', reason: '目标会话不在宿主里（GONE）' },
+    rejectedTarget: { sessionId: 'GONE', reason: 'Session absente de l’hôte (GONE)' },
     skipped: [],
   }, { candidates: ['LIVE-1', 'GONE'], known: 1 })
   assert.equal(r.code, 'target-unreachable', 'doit rapporter target-unreachable, pas rule-missed')
   assert.ok(r.text.includes('GONE'), 'il doit nommer la session injoignable : ' + r.text)
   assert.equal(r.text.includes('[object Object]'), false, 'ne pas envoyer l’objet tel quel via String : ' + r.text)
-  assert.equal(r.text.includes('没有任何规则命中'), false, 'la règle a correspondu ; ne pas dire le contraire : ' + r.text)
+  assert.equal(r.text.includes('Aucune règle ne correspond'), false, 'la règle a correspondu ; ne pas dire le contraire : ' + r.text)
 })
 
 // forme ancienne : quand rejectedTarget est une chaîne pure, il faut aussi pouvoir lire l’id de session (ne pas afficher (inconnu))
@@ -4182,7 +4192,7 @@ test('scanStaleTickets : périmé jugé par statut × âge ; les états finaux n
   assert.equal(ids.includes('ended-old'), false, 'un état final ne doit pas être rapporté comme périmé')
   // r[0] est blocked-old (le plus périmé) ; on vérifie que reason parle bien de son propre statut
   assert.ok(r[0].reason.includes('blocked'), 'reason doit dire clairement le statut : ' + r[0].reason)
-  assert.ok(/\d+ 分钟/.test(r[0].reason), 'reason doit dire clairement depuis combien de temps : ' + r[0].reason)
+  assert.ok(/\d+ min/.test(r[0].reason), 'reason doit dire clairement depuis combien de temps : ' + r[0].reason)
 })
 
 test('scanStaleTickets : les entrées malformées ne font pas casser', async () => {
@@ -4394,7 +4404,7 @@ test('watch_start : workdir partagé entre sessions = alerte ; même session = p
   who = 'S2'
   const otherSession = String(await start.execute({ repo: 'acme/three', workdir: shared }))
   assert.ok(otherSession.includes('WARN'), 'le workdir partagé entre sessions doit alerter ; réel : ' + otherSession.slice(0, 80))
-  assert.ok(otherSession.includes('同一个目录'), 'l’alerte doit dire clairement la conséquence')
+  assert.ok(otherSession.includes('écritures concurrentes'), 'l’alerte doit dire clairement la conséquence')
   assert.ok(otherSession.includes('isolated'), 'l’alerte doit donner la solution')
 })
 
@@ -4505,7 +4515,7 @@ test('watch_status : quand il n’y a que des gardes PR, il faut renvoyer vers w
   })
   const status = bag.find((t) => t.name === 'watch_status')
   const text = String(await status.execute({}))
-  assert.ok(text.includes('PR 守'), 'quand il n’y a que des gardes PR, il faut le dire ; réel : ' + text.slice(0, 80))
+  assert.ok(text.includes('veilles de PR'), 'quand il n’y a que des gardes PR, il faut le dire ; réel : ' + text.slice(0, 80))
   assert.ok(text.includes('watch_pr_status'), 'il faut renvoyer vers le bon outil')
   const j = JSON.parse(String(await status.execute({ format: 'json' })))
   assert.equal(j.prWatchersOnly, 1, 'le json doit porter le nombre de gardes PR')
@@ -4580,14 +4590,14 @@ test('sat_presets : un nom d’affichage manquant doit être explicitement signa
   assert.ok(typeof j.unnamedNote === 'string' && j.unnamedNote.length > 0, 'une explication lisible pour l’humain doit être fournie')
   // le récépissé texte doit aussi contenir l’explication, pas seulement le json
   const text = String(await t.execute({}))
-  assert.ok(text.includes('没写显示名'), 'le texte doit aussi l’expliquer ; réel : ' + text.slice(0, 100))
+  assert.ok(text.includes('aucun nom d’affichage'), 'le texte doit aussi l’expliquer ; réel : ' + text.slice(0, 100))
 })
 
 test('Le guide du Hub décrit les champs du reçu de décision', async () => {
   const { readFileSync } = await import('node:fs')
   const yml = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   const doc = readFileSync(new URL('../docs/hub.fr.md', import.meta.url), 'utf8')
-  assert.doesNotMatch(yml, /看返回的 `via`|`queued:true` 表示/)
+  assert.match(yml, /Les champs `via` et `queued` sont absents/)
   assert.match(doc, /`droppedByCap`/)
   assert.doesNotMatch(doc, /`(?:via|queued(?::\s*true)?)`/)
 })
@@ -4695,8 +4705,8 @@ test('la restauration depuis la sauvegarde doit laisser .corrupt-* et doctor doi
   const files = readdirSync(dir)
   assert.ok(files.some((f) => f.includes('.corrupt-')),
     '.corrupt-* doit vraiment être créé (doctor a dit qu’il l’est). Répertoire réel : ' + files.join(','))
-  const line = doctor.split('\n').find((l) => l.includes('备份')) || ''
-  assert.ok(/最后一次写入.*丢|丢.*最后一次/.test(line),
+  const line = doctor.split('\n').find((l) => l.includes('sauvegarde')) || ''
+  assert.ok(/dernière écriture a pu être perdue/.test(line),
     'doctor doit dire clairement « la dernière écrite a peut-être été perdue » ; réel : ' + line.slice(0, 90))
 })
 
@@ -4829,7 +4839,7 @@ test('watch_start : restaurer une veille en pause ne doit pas contourner la limi
   for (let i = 0; i < 20; i += 1) await start.execute({ repo: "acme/s" + i })
   assert.equal(running(), 20, 'prémisse : 20 veilles actives déjà pleines')
   const out = String(await start.execute({ repo: 'acme/r0', intervalSec: 60 }))
-  assert.ok(/最多/.test(out), 'la restauration doit aussi être bloquée par la limite ; réel : ' + out.slice(0, 80))
+  assert.ok(/Limite de/.test(out), 'la restauration doit aussi être bloquée par la limite ; réel : ' + out.slice(0, 80))
   assert.equal(running(), 20, 'ne doit pas devenir 21')
 })
 
@@ -4881,7 +4891,7 @@ test('hub_inbox : un drop non-tableau doit clairement lever une erreur, pas êtr
   const inbox = bag.find((t) => t.name === 'hub_inbox')
   const out = JSON.parse(String(await inbox.execute({ drop: 'repo:x/1', confirm: true, format: 'json' })))
   assert.equal(out.ok, false, 'une forme incorrecte doit rapporter ok:false')
-  assert.ok(/数组/.test(out.error || ''), 'il doit être dit que drop attend un tableau ; réel : ' + String(out.error).slice(0, 60))
+  assert.ok(/liste de chaînes/.test(out.error || ''), 'il doit être dit que drop attend un tableau ; réel : ' + String(out.error).slice(0, 60))
 })
 
 // ── l’arrêt automatique doit vraiment atterrir sur le disque et le message ne doit pas mentir (machine réelle, 2026-12-05)──────────
@@ -4905,4 +4915,11 @@ test('mergePollResult : l’arrêt automatique (true→false) doit atterrir sur 
   const polledOn = { id: 'a/b#s1', enabled: true, lastPoll: 'new' }
   const stillOff = mergePollResult(storedOff, polledOn)
   assert.equal(stillOff.enabled, false, 'la reprise ne peut venir que d’un humain ; la fin de tick ne doit pas repasser la pause en marche')
+})
+
+test('Dépôt sans tickets, la veille de CI reste pertinente même sur un fork', () => {
+  const access = { repo: 'o/r', hasIssues: false, fork: true, parent: 'a/r', watchKind: 'repository' }
+  assert.equal(repoStructureNote(access), '')
+  assert.match(repoStructureNote({ ...access, watchKind: 'issue' }), /désactivées/)
+  assert.match(repoStructureNote({ ...access, disabled: true }), /désactivé/)
 })

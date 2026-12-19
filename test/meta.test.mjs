@@ -167,8 +167,8 @@ test('l’initialisation de l’état d’édition doit lister tous les champs �
   const src = read('../client.js')
   const start = src.indexOf('setDraft({', src.indexOf('dt-open'))
   assert.ok(start > 0, 'introuvable de l’initialisation setDraft au clic sur le titre')
-  const block = src.slice(start, src.indexOf('})', start))
-  for (const field of ['intervalSec', 'labels', 'activeHours', 'onlyAssigned', 'onlyNewComments', 'observe', 'isolated', 'workdir', 'batchLimit', 'maxWakesPerHour', 'isolateKeepDays', 'priorityReopened', 'priorityComments', 'priorityLabels', 'priorityUnassigned', 'priorityStale', 'maxIsolated', 'sessionMaxWakes']) {
+  const block = src.slice(start, src.indexOf('\n        })', start))
+  for (const field of ['repositoryRule', 'intervalSec', 'labels', 'activeHours', 'onlyAssigned', 'onlyNewComments', 'observe', 'isolated', 'workdir', 'batchLimit', 'maxWakesPerHour', 'isolateKeepDays', 'priorityReopened', 'priorityComments', 'priorityLabels', 'priorityUnassigned', 'priorityStale', 'maxIsolated', 'sessionMaxWakes']) {
     assert.ok(block.includes(field + ':'), 'l’initialisation de l’état d’édition omet le champ ' + field + ' — ouvrir puis sauvegarder directement réécrit cet article à sa valeur par défaut')
   }
 })
@@ -176,7 +176,7 @@ test('l’initialisation de l’état d’édition doit lister tous les champs �
 test('contrôle de cohérence de version de doctor : la version sur le disque doit égaler la version chargée (sinon c’est « modifié mais pas redémarré »)', () => {
   const src = read('../lib/index.js')
   assert.ok(src.includes('installedVersion'), 'manque l’implémentation installedVersion')
-  assert.ok(src.includes('代码已更新但未生效'), 'manque le texte d’invite « modifié mais pas redémarré »')
+  assert.ok(src.includes('fr.warn_version_installee_version_cours_redemarrez'), 'manque le texte d’invite « modifié mais pas redémarré »')
   // dans l’état actuel du dépôt, les deux doivent concorder (une divergence signifie que quelqu’un a changé la version sans synchroniser)
   const disk = JSON.parse(read('../package.json')).version
   const m = src.match(/export const SERVER_VERSION = '([^']+)'/)
@@ -231,7 +231,7 @@ test('les images et docs référencées dans le README doivent entrer dans le pa
   // références relatives au dépôt (hors http(s))
   const refs = [...readme.matchAll(/(?:src="|]\()([^)"h][^)"]*\.(?:png|md))(?:")?/g)].map((m) => m[1])
   const missing = refs.filter((rel) => {
-    if (!existsSync(new URL('../' + rel, import.meta.url))) return false // 文件本身不存在是另一个问题
+    if (!existsSync(new URL('../' + rel, import.meta.url))) return false // Fichier absent, vérifié séparément.
     return !files.includes(rel)
   })
   assert.deepEqual(missing, [], 'ceux-ci sont référencés par le README mais absents de files : ' + missing.join(', '))
@@ -246,13 +246,13 @@ test('le document du contrat json doit nommer les outils qui ne supportent pas f
   const doc = readFileSync(new URL('../docs/contrat-json.fr.md', import.meta.url), 'utf8')
   const src = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   // trouver tous les noms d’outils enregistrés
-  const names = [...src.matchAll(/name: '((?:watch|hub|sat)_[a-z_]+|github|repo_here)'/g)].map((m) => m[1])
+  const names = [...src.matchAll(/name: '((?:watch|hub|sat)_[a-z_]+|github|gitlab|session_create|repo_here)'/g)].map((m) => m[1])
   const uniq = [...new Set(names)]
   assert.ok(uniq.length >= 15, 'nombre d’outils anormal : ' + uniq.length)
   // si le contrat emploie une formulation absolue comme « tous les outils », il doit nommer les exceptions en même temps
-  if (doc.includes('所有工具')) {
+  if (doc.includes('tous les outils')) {
     assert.ok(doc.includes('repo_here') && doc.includes('github'),
-      'quand le contrat emploie la formulation absolue « 所有工具 », il doit nommer repo_here et github comme exceptions')
+      'quand le contrat emploie la formulation absolue « tous les outils », il doit nommer repo_here et github comme exceptions')
   } else {
     // même reformulé en « les outils sauf X et Y », les exceptions doivent être toutes écrites
     assert.ok(doc.includes('repo_here'), 'le contrat doit mentionner que repo_here ne supporte pas format')

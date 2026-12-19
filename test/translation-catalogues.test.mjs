@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { parse } from 'acorn'
-import { serverCopy } from '../lib/server-copy.js'
+import { MISSING_FRENCH, serverCopy } from '../lib/server-copy.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const han = /\p{Script=Han}/u
@@ -51,21 +51,17 @@ test('chaque message serveur marqué a une traduction française et conserve ses
   let count = 0
   for (const path of [...modules('lib'), ...modules('bin')]) {
     for (const node of syntax(path)) {
-      let parts
-      if (node.type === 'TaggedTemplateExpression' && node.tag.name === 'say') {
-        parts = node.quasi.quasis.map((piece) => piece.value.cooked)
-      } else if (node.type === 'CallExpression' && node.callee.name === 'say' && typeof node.arguments[0]?.value === 'string') {
-        parts = [node.arguments[0].value]
-      } else continue
-      if (!han.test(parts.join(''))) continue
+      if (node.type !== 'CallExpression' || node.callee.name !== 'say') continue
+      const key = node.arguments[0]?.value
+      if (typeof key !== 'string' || !key.startsWith('fr.')) continue
       count++
-      const values = Array.from({ length: parts.length - 1 }, (_, i) => '⟦valeur-' + i + '⟧')
-      const result = translate(parts, ...values)
-      const source = parts.join('…')
-      if (result === serverCopy('zh')(parts, ...values)) {
-        problems.push(path + ':' + node.loc.start.line + ' — texte manquant — ' + source)
-      } else if (values.some((value) => !result.includes(value))) {
-        problems.push(path + ':' + node.loc.start.line + ' — interpolation manquante — ' + source)
+      const values = node.arguments.slice(1).map((_, i) => '⟦valeur-' + i + '⟧')
+      const result = translate(key, ...values)
+      const location = path + ':' + node.loc.start.line + ' — ' + key
+      if (!keys.has(key) || result === MISSING_FRENCH || han.test(result)) {
+        problems.push(location + ' — traduction manquante')
+      } else if (values.some(value => !result.includes(value)) || result.includes('undefined')) {
+        problems.push(location + ' — interpolation incorrecte')
       }
     }
   }
@@ -73,25 +69,17 @@ test('chaque message serveur marqué a une traduction française et conserve ses
   assert.deepEqual(problems, [])
 })
 
-function alternatives(node) {
-  if (node?.type === 'Literal' && typeof node.value === 'string') return [node.value]
-  if (node?.type === 'TemplateLiteral') return [node.quasis.map((piece) => piece.value.cooked).join('…')]
-  if (node?.type === 'ConditionalExpression') return [...alternatives(node.consequent), ...alternatives(node.alternate)]
-  return [null]
-}
-
-test('chaque libellé bilingue des composants comporte un texte français', () => {
+test('les composants emploient leurs textes français dès le premier affichage', () => {
   const problems = []
   let count = 0
   for (const path of ['client.js', 'ui-host-primitives.js', 'ui-orbit-popover.js']) {
     for (const node of syntax(path)) {
-      if (node.type !== 'CallExpression' || !['uiText', 'localize'].includes(node.callee.name)) continue
-      const [source, french] = node.arguments
-      if (typeof source?.value !== 'string' || !han.test(source.value)) continue
-      count++
-      if (alternatives(french).some((value) => !value?.trim() || value === source.value)) {
-        problems.push(path + ':' + node.loc.start.line + ' — ' + source.value)
+      if (node.type === 'Literal' && typeof node.value === 'string') {
+        count++
+        if (han.test(node.value)) problems.push(path + ':' + node.loc.start.line)
       }
+      if (node.type === 'TemplateElement' && han.test(node.value.cooked)) problems.push(path + ':' + node.loc.start.line)
+      if (node.type === 'CallExpression' && ['uiText', 'localize'].includes(node.callee.name)) problems.push(path + ':' + node.loc.start.line)
     }
   }
   assert.ok(count > 500, 'le contrôle doit parcourir le panneau complet')

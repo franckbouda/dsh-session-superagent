@@ -62,10 +62,13 @@ test('modular-outbox-host : commit adapté à true/{ok:true}/merged et false/{ok
   const expected = createOutboxState({ revision: 4 })
   const next = createOutboxState({ revision: 5, outbox: [record('one')] })
   const successes = [true, { ok: true }, { modularVersion: 5 }]
-  const conflicts = [false, { ok: false }, {
-    modularVersion: 6,
-    writeError: { code: 'MODULAR_CAS_CONFLICT', message: 'modular state CAS conflict' },
-  }]
+  const conflicts = [
+    false, { ok: false },
+    { modularVersion: 6, writeError: { code: 'MODULAR_CAS_CONFLICT', message: 'modular state CAS conflict' } },
+    { writeError: { code: 'MODULAR_CAS_CONFLICT' } },
+    { writeError: { message: 'modular state CAS conflict' } },
+    { writeError: { message: 'Conflit CAS dans la boîte d’envoi à la révision 4.' } },
+  ]
 
   for (const receipt of [...successes, ...conflicts]) {
     let expectedVersion = null
@@ -156,7 +159,7 @@ test('modular-outbox-host : le backoff d’échec de flush préserve le FIFO du 
   assert.equal(first.sent, 1)
   assert.equal(first.failed, 1)
   assert.deepEqual(sentCalls, ['a1', 'b1'], 'Le backoff de a1 bloque a2, mais pas b1')
-  assert.match(first.results[0].error, /not acknowledged/)
+  assert.equal(first.results[0].error, 'L’envoi n’a pas été confirmé.')
   assert.equal(first.results[1].receipt.cursor, 'post:b1')
   assert.equal(first.results[1].receipt.executor.receipt, 'executor:b1')
   assert.equal(first.nextAt, later(1000))
@@ -381,4 +384,59 @@ test('#48 : nextAt surface l\'échéance du bail intact (reprise planifiable)', 
   assert.equal(report.queueStatus, 'waiting', 'bail valide : pas de reprise, pas de réclamation')
   assert.equal(report.sent, 0)
   assert.equal(report.nextAt, later(60_000), 'nextAt doit porter l\'échéance du bail (#48)')
+})
+
+for (const outcome of ['success','failure']) {
+  test('Un ancien accusé reste périmé après succès de la tentative suivante · ' + outcome, async () => {
+    const store = modularStore()
+    let release, started
+    const pending = new Promise(resolve => { release = resolve })
+    const begun = new Promise(resolve => { started = resolve })
+    const old = hostFor(store, async () => {
+      started()
+      await pending
+      if (outcome === 'failure') throw new Error('Retour tardif')
+      return { ok: true }
+    })
+    await old.enqueue(draft('fence'), { at: T0 })
+    const p = old.flush({ at: T0, leaseMs: 1 })
+    await begun
+    const current = hostFor(store, async () => ({ ok: true, alreadySent: true }))
+    const n = await current.flush({ at: later(20) })
+    assert.equal(n.sent, 1)
+    assert.equal(n.alreadySent, 1)
+    assert.deepEqual(n.recoveredIds, ['fence'])
+    const before = structuredClone(store.current)
+    release()
+    const result = await p
+    assert.deepEqual(store.current, before)
+    assert.equal(result.stale, 1)
+    assert.equal(result.sent, 0)
+    assert.equal(result.failed, 0)
+  })
+}
+
+test('Un rapport filtré ne contient que les messages autorisés, même après récupération et envoi limité', async () => {
+  const store = modularStore()
+  const host = hostFor(store)
+  await host.enqueue(draft('autre'), { at: T0 })
+  await host.enqueue(draft('visible'), { at: T0 })
+  const select = (_root, message) => message.id === 'visible'
+  const report = await host.flush({ at: T0, limit: 1, select })
+  assert.deepEqual(report.state.outbox.map(message => message.id), ['visible'])
+  assert.deepEqual(report.recovery.state.outbox.map(message => message.id), ['visible'])
+  assert.deepEqual(report.results.map(result => result.id), ['visible'])
+  assert.deepEqual((await host.read()).outbox.map(row => row.status), ['pending', 'sent'])
+})
+
+test('La confirmation durable ne retient que la position de l’acquittement', async () => {
+  const host = hostFor(modularStore(), async () => ({ ok: true, cursor: 'h:123', body: 'Réponse non conservée' }))
+  for (const type of ['ack', 'worker']) {
+    await host.enqueue({ ...draft(type), channel: { type } }, { at: T0 })
+  }
+  await host.flush({ at: T0 })
+  const { outbox } = await host.read()
+  assert.deepEqual(outbox[0].receipt, { cursor: 'h:123' })
+  assert.equal(outbox[1].receipt, undefined)
+  assert.equal(JSON.stringify(outbox).includes('Réponse non conservée'), false)
 })

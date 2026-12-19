@@ -9,7 +9,7 @@ La RFC 9110 définit le statut HTTP `304 Not Modified`. La réponse se termine a
 Le panneau consultait `/state` toutes les cinq secondes. En version 0.8.84, l’état d’une veille bien remplie était passé de 3,8 à 2,2 ko. Il restait néanmoins transmis en entier à chaque appel, alors que les mainteneurs estimaient à 99 % la proportion de lectures sans changement dans leur usage.
 
 1. Le serveur calcule le SHA-1 de l’état pertinent et utilise les seize premiers caractères hexadécimaux comme `ETag`.
-2. Le client transmet le dernier ETag reçu dans `If-None-Match`.
+2. Le client transmet dans `If-None-Match` l’ETag de la réponse acceptée par le panneau. Une nouvelle vue peut utiliser le dernier identifiant connu pour la même route, mais doit redemander les données si elle reçoit une réponse 304 sans copie locale.
 3. Si la représentation est identique, le serveur répond `304`, sans corps. Le client conserve son état affichable et évite un nouvel appel à `setState` ainsi qu’un rendu inutile.
 
 ## Un horodatage à exclure

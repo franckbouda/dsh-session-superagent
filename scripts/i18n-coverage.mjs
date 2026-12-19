@@ -41,35 +41,26 @@ function walkMd(dir, out = []) {
   return out
 }
 
-// The DSH skill loader reads SKILL.md. The fork ships French at that entry
-// point and keeps the original English file beside it for language switching.
+// DSH charge SKILL.md en français. La version anglaise voisine reste accessible depuis ce fichier.
 const publishedTranslations = new Map([
   ['README.zh.md', 'README.md'],
   ['skills/dsh-session-superagent-github/SKILL.en.md', 'skills/dsh-session-superagent-github/SKILL.md'],
 ])
+// Le guide du module est rédigé directement en français. Son ancien lien .fr.md
+// reste livré pour les lecteurs qui avaient enregistré cette adresse.
+const aliasGate = 'packages/dsh-gate/README.fr.md'
+const guideGate = 'packages/dsh-gate/README.md'
 const frenchEntryPoints = new Set([
   ...publishedTranslations.values(),
+  guideGate,
   '.github/PULL_REQUEST_TEMPLATE.md',
   'AGENTS.md', 'CHECKLIST.md', 'CONTRIBUTING.md', 'MAINTENANCE.md',
-  'SECURITY.md', 'SETUP.md', 'UPDATING.md',
+  'SECURITY.md', 'SETUP.md', 'UPDATING.md', 'CHANGELOG.md', 'HANDOFF.md',
 ])
-
-// Issue #197 : arbitrage explicite des sources exclues de la couverture parité français.
-//   CHANGELOG.md : 16 000 lignes d'historique chinois amont ; les utilisateurs francophones
-//     suivent les publications via les releases GitHub (rédigées en français) et les entrées
-//     nouvelles sont rédigées en français dès leur création ; traduire tout l'historique a
-//     été écarté comme coûteux et à faible valeur.
-//   HANDOFF.md : document interne de passation de session hérité de l'amont (431 blocs CJK
-//     pour 147 lignes) ; traduction non planifiée — l'usage francophone est couvert par
-//     README.fr.md et docs/.
-//   Les deux restent suivis en tant que fichiers ; si une cible .fr.md venait à être créée
-//     pour l'un d'eux, basculer la source dans frenchEntryPoints plutôt que d'orpheliner
-//     la cible (contrôle « renommage »). Retirer une ligne rétablit le WARN.
-const excludedFromParity = new Set(['CHANGELOG.md', 'HANDOFF.md'])
 
 // docs/ est la documentation canonique en français. La parité vise les paires encore publiées.
 function isSource(path) {
-  return !path.startsWith('docs/') && !path.endsWith('.fr.md') && !frenchEntryPoints.has(path) && !excludedFromParity.has(path)
+  return !path.startsWith('docs/') && !path.endsWith('.fr.md') && !frenchEntryPoints.has(path)
 }
 
 function listSources(root) {
@@ -77,13 +68,13 @@ function listSources(root) {
     const paths = execFileSync('git', ['ls-files', '-z', '*.md'], { cwd: root, encoding: 'utf8' })
       .split(String.fromCharCode(0)).filter(Boolean)
     if (paths.length) return paths.filter((path) => isSource(path) && existsSync(join(root, path))).sort()
-  } catch { /* outside a Git checkout, use the Markdown files on disk */ }
+  } catch { /* Hors d’un dépôt Git, parcourir les fichiers Markdown présents sur disque. */ }
   return walkMd(root).filter(isSource).sort()
 }
 
 const keysOf = (md) => (md.match(/^#{1,6}\s+.+$/gm) || []).map((l) => l.replace(/^#+\s*/, '').trim()).sort()
 // Placeholders génériques : <…> / {…} sans espace (exclut de facto les tags HTML à attributs).
-// Empty named anchors preserve old incoming links. They are HTML, not placeholders.
+// Les ancres vides conservent les anciens liens entrants sans introduire de variable.
 const varsOf = (md) => (md.replace(/<a\s+(?:name|id)="[^"]+"\s*><\/a>/gi, '').match(/<[^<>\s]+>|\{[^{}\s]+\}/g) || []).sort()
 const linksOf = (md) => (md.match(/\]\(([^)\s]+)[^)]*\)/g) || []).map((l) => l.slice(2, -1).replace(/#.*$/, '').split('#')[0]).filter((u) => u && !u.startsWith('http')).sort()
 const anchorsOf = (md) => (md.match(/^#{1,6}\s+.+$/gm) || []).map((l) => l.replace(/^#+\s*/, '').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')).sort()
@@ -99,10 +90,10 @@ function parity(src, tgt, srcRel, tgtRel) {
   const diffs = []
   const k1 = headingLevels(src); const k2 = headingLevels(tgt)
   if (k1.length !== k2.length || k1.join(',') !== k2.join(',')) diffs.push('clés(structure)')
-  // Les placeholders sont TRADUITS dans les crochets (<版本> -> <version>) : la parité
+  // Les placeholders sont TRADUITS dans les crochets (par exemple <version>) : la parité
   // inter-langue porte sur leur NOMBRE (structure positionnelle), pas sur leur nom.
   if (varsOf(src).length !== varsOf(tgt).length) diffs.push('variables')
-  for (const [lang, md, rel] of [['zh', src, srcRel], ['fr', tgt, tgtRel]]) {
+  for (const [lang, md, rel] of [['source', src, srcRel], ['fr', tgt, tgtRel]]) {
     const dir = dirname(join(ROOT, rel))
     for (const l of linksOf(md)) {
       if (!l) continue
@@ -120,6 +111,12 @@ const sources = listSources(ROOT)
 const entries = {}
 const drift = []
 const warns = []
+if (existsSync(join(ROOT, 'packages/dsh-gate'))) {
+  if (!existsSync(join(ROOT, guideGate)) || !existsSync(join(ROOT, aliasGate))
+    || !linksOf(readFileSync(join(ROOT, aliasGate), 'utf8')).some(link => link === 'README.md' || link === './README.md')) {
+    drift.push('renvoi du guide français absent ou incorrect dans ' + aliasGate)
+  }
+}
 let targets = 0
 for (const src of sources) {
   const content = readFileSync(join(ROOT, src), 'utf8')

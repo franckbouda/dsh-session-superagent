@@ -72,7 +72,7 @@ test('Assignment : les chemins absolus POSIX, Windows et UNC sont acceptés ; le
   for (const path of ['', 'relative/work', './work', '../work', 'C:relative', 'bad\0path', null, undefined]) {
     assert.throws(() => assertAbsoluteWorkdir(path), /workdir/)
   }
-  assert.throws(() => createAssignment({ ticketId: TICKET_ID, sessionId: SESSION, workdir: 'relative' }), /absolute path/)
+  assert.throws(() => createAssignment({ ticketId: TICKET_ID, sessionId: SESSION, workdir: 'relative' }), /workdir doit être un chemin absolu/)
 })
 
 test('Assignment : la réutilisation d’une affectation active conserve l’objet, attempts et le Ticket, sans produire un second historique', () => {
@@ -95,16 +95,16 @@ test('Assignment : une affectation active ne doit pas changer session/workdir en
   const first = planned()
   assert.throws(() => planAssignment({
     ticket: first.ticket, assignment: first.assignment, sessionId: 'other-session', workdir: WORKDIR,
-  }), /cannot change sessionId/)
+  }), /Impossible de modifier sessionId pour une affectation active/)
   assert.throws(() => planAssignment({
     ticket: first.ticket, assignment: first.assignment, sessionId: SESSION, workdir: '/work/other',
-  }), /cannot change workdir/)
+  }), /Impossible de modifier workdir pour une affectation active/)
   assert.throws(() => planAssignment({
     ticket: createTicket({ threadKey: 'github:o/r#2', at: AT }),
     assignment: first.assignment,
     sessionId: SESSION,
     workdir: WORKDIR,
-  }), /must match ticket.id/)
+  }), /assignment\.ticketId doit correspondre à ticket\.id/)
 })
 
 test('Assignment : la réutilisation en attente n’active pas ; seul un retry explicite incrémente attempts et rétablit assigned', () => {
@@ -131,12 +131,12 @@ test('Assignment : la réutilisation en attente n’active pas ; seul un retry e
 test('Assignment : ended ne peut pas être retryé sur place ; après un resume humain, la séquence suivante est générée et attempts réinitialisé', () => {
   const first = planned()
   const endedAssignment = transitionAssignment(first.assignment, 'ended')
-  assert.throws(() => retryAssignment(endedAssignment), /cannot be retried/)
+  assert.throws(() => retryAssignment(endedAssignment), /Impossible de relancer une affectation terminée/)
 
   const endedTicket = endTicket(first.ticket, { at: LATER, reason: 'done' })
   assert.throws(() => planAssignment({
     ticket: endedTicket, assignment: endedAssignment, sessionId: SESSION, workdir: WORKDIR,
-  }), /ended|resume/i)
+  }), /Impossible d’affecter un ticket terminé\. Une reprise manuelle est nécessaire/)
 
   const reopened = resumeTicket(endedTicket, { actor: 'human', at: LATER })
   const next = planAssignment({
@@ -162,13 +162,14 @@ test('Port Executor : l’absence de start/prompt/status/stop échoue explicitem
   for (const missing of methods) {
     const { executor } = executorStub()
     delete executor[missing]
-    assert.throws(() => assertExecutorPort(executor), new RegExp(`missing required method: ${missing}`))
+    const expected = { name: 'TypeError', message: `Il manque la méthode obligatoire ${missing} dans l’interface de l’exécuteur.` }
+    assert.throws(() => assertExecutorPort(executor), expected)
     const byName = operations(executor)
     for (const [name, invoke] of Object.entries(byName)) {
-      await assert.rejects(invoke, new RegExp(`missing required method: ${missing}`), `${name} doit vérifier ${missing}`)
+      await assert.rejects(invoke, expected, `${name} doit vérifier ${missing}`)
     }
   }
-  await assert.rejects(operations(null).start, /executor port is required/)
+  await assert.rejects(operations(null).start, /L’interface de l’exécuteur \(executor\) est obligatoire/)
 })
 
 test('Executor start : n’appelle que le port injecté et transmet Ticket/Assignment ; la même affectation est conservée après succès', async () => {
@@ -196,7 +197,7 @@ test('Executor prompt : transmet un prompt non vide ; ended ou un appel vide ne 
   }), /prompt/)
   await assert.rejects(promptAssignment({
     executor, ticket: current.ticket, assignment: transitionAssignment(current.assignment, 'ended'), prompt: 'x',
-  }), /ended assignment/)
+  }), /Impossible d’exécuter une affectation terminée/)
   assert.equal(calls.length, 1)
 })
 
@@ -217,7 +218,7 @@ test('Executor status : valide l’accusé sans modifier le statut ; un statut i
   const reopenPort = executorStub({ status: async () => ({ status: 'assigned' }) })
   await assert.rejects(statusAssignment({
     executor: reopenPort.executor, ticket: current.ticket, assignment: ended.assignment,
-  }), /cannot transition back/)
+  }), /Une affectation terminée ne peut pas redevenir active/)
 })
 
 test('Executor status : statut inconnu et ok:false sont tous deux des échecs ; on ne devine pas l’état d’exécution', async () => {
@@ -254,7 +255,7 @@ test('Executor : une levée d’erreur ou ok:false ne fabrique pas un statut de 
   const beforeAssignment = structuredClone(current.assignment)
 
   for (const method of ['start', 'prompt', 'status', 'stop']) {
-    for (const failure of [new Error(`${method} failed`), { ok: false, error: `${method} rejected` }]) {
+    for (const failure of [new Error(`${method} failed`), { ok: false, error: `${method} rejected` }, { ok: false }]) {
       const { executor } = executorStub({
         [method]: async () => { if (failure instanceof Error) throw failure; return failure },
       })
@@ -265,7 +266,8 @@ test('Executor : une levée d’erreur ou ok:false ne fabrique pas un statut de 
         status: statusAssignment,
         stop: stopAssignment,
       }[method]
-      await assert.rejects(invoke(args), new RegExp(`${method} (failed|rejected)`))
+      const message = failure.message || failure.error || `L’exécuteur n’a pas confirmé l’opération ${method}.`
+      await assert.rejects(invoke(args), { message })
       assert.deepEqual(current.ticket, beforeTicket)
       assert.deepEqual(current.assignment, beforeAssignment)
     }

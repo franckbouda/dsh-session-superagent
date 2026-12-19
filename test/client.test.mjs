@@ -49,7 +49,7 @@ test('Zéro suivi réserve quand même sa place : anneau vide gris, pas de satel
   assert.equal(circles[0].props.stroke, 'currentColor', 'L’état vide utilise la couleur héritée (gris)')
   assert.equal(circles[0].props.opacity, 0.38, 'État vide atténué')
   assert.equal(nodes.filter((n) => n.type === 'animateTransform' || n.type === 'animate').length, 0, 'L’état vide ne doit pas avoir d’animation')
-  assert.match(String(tree.props.title), /还没有主理鱼/)
+  assert.match(String(tree.props.title), /Aucun suivi/)
 })
 
 test('En état vide, le panneau ouvert affiche le texte d’accompagnement', () => {
@@ -59,9 +59,9 @@ test('En état vide, le panneau ouvert affiche le texte d’accompagnement', () 
   const panel = nodes.find((n) => n.props && n.props.role === 'dialog')
   assert.ok(panel, 'En état vide, le panneau doit aussi pouvoir s’ouvrir')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('0 主理中'), 'L’indicateur en état vide doit indiquer « 0 主理中 » : ' + text.slice(0, 120))
-  assert.ok(text.includes('主理鱼') && text.includes('owner/name'), 'L’état vide doit indiquer où ajouter : ' + text.slice(0, 120))
-  assert.ok(!text.includes('暂停'), 'Sans suivi, la notice pause/suppression ne doit pas apparaître')
+  assert.ok(text.includes('0 en cours'), 'L’indicateur en état vide doit indiquer « 0 en cours » : ' + text.slice(0, 120))
+  assert.ok(text.includes('SuperAgent') && text.includes('organisation/projet'), 'L’état vide doit indiquer où ajouter : ' + text.slice(0, 120))
+  assert.ok(!text.includes('Suspendre'), 'Sans suivi, la notice pause/suppression ne doit pas apparaître')
   assert.equal(panel.props.style.width, 252, 'Le panneau d’état vide doit être plus étroit que le panneau ordinaire')
 })
 
@@ -109,7 +109,7 @@ test('Le panneau déplié au clic liste repo / session / intervalle / interrogat
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [
-    watcher('a/b', { sessionId: 'session-1e82afca-8be2-42f9-8186-2bd274e30342', goal: { objective: '让主理鱼实时同步 goal', phase: null, revision: 3 } }),
+    watcher('a/b', { sessionId: 'session-1e82afca-8be2-42f9-8186-2bd274e30342', goal: { objective: 'Synchroniser l’objectif', phase: null, revision: 3 } }),
     watcher('c/d', { sessionId: 'session-7f7155cf-20f0-4d9a', lastError: 'HttpError: 401 bad credentials' }),
   ]
   const nodes = walk(render(orbit, [list, null, true, { x: 720, y: 860 }]))
@@ -119,14 +119,14 @@ test('Le panneau déplié au clic liste repo / session / intervalle / interrogat
   assert.equal(panel.props.style.width, 368, 'Largeur de la couche : 344 tronquerait des noms de repo comme MYCF711/dsh-go')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   const needles = [
-    '主理鱼', '2 主理中', 'a/b', 'c/d', '主理中', '异常', '每 30s', '401 bad credentials',
+    'SuperAgent', '1 / 2 en cours', 'a/b', 'c/d', 'Suivi actif', 'En erreur', 'Intervalle : 30s', '401 bad credentials',
     // Le nom de session affiche d’abord le titre (celui que l’on reconnaît), tout en gardant le suffixe de 8 caractères pour dédupliquer
     '1e82afca', '7f7155cf',
   ]
   for (const needle of needles) assert.ok(text.includes(needle), 'Le panneau n’a pas « ' + needle + ' » : ' + text.slice(0, 240))
   // Les détails (goal / filtre / attente / historique) vont dans le title, lisibles au survol de la souris, sans encombrer la rangée
   const titles = nodes.filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || ''))
-  assert.ok(titles.some((t) => t.includes('goal · 让主理鱼实时同步 goal')), 'Le goal doit être dans les détails au survol : ' + titles.join(' | '))
+  assert.ok(titles.some((t) => t.includes('goal · Synchroniser l’objectif')), 'Le goal doit être dans les détails au survol : ' + titles.join(' | '))
   assert.ok(!text.includes('[object Object]'), 'Le goal a été concaténé dans le texte comme un objet')
 })
 
@@ -138,9 +138,9 @@ test('Chaque rangée du panneau de la barre d’état a pause/suppression, on pe
   const labels = nodes
     .filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.includes('暂停'), 'La rangée en cours doit avoir le « 暂停 » : ' + labels.join('|'))
-  assert.ok(labels.includes('恢复'), 'La rangée déjà en pause doit avoir le « 恢复 » : ' + labels.join('|'))
-  assert.ok(labels.includes('删除'), 'Chaque rangée doit pouvoir supprimer : ' + labels.join('|'))
+  assert.ok(labels.includes('Suspendre'), 'La rangée en cours doit avoir le « Suspendre » : ' + labels.join('|'))
+  assert.ok(labels.includes('Reprendre'), 'La rangée déjà en pause doit avoir le « Reprendre » : ' + labels.join('|'))
+  assert.ok(labels.includes('Supprimer'), 'Chaque rangée doit pouvoir supprimer : ' + labels.join('|'))
 })
 
 test('Panneau des suivis : la vue d’ensemble a les statistiques et les actions par rangée (après la migration vers la GUI officielle)', () => {
@@ -149,7 +149,7 @@ test('Panneau des suivis : la vue d’ensemble a les statistiques et les actions
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [
         watcher('a/b', { id: 'a/b#s1', enabled: true }),
@@ -158,16 +158,16 @@ test('Panneau des suivis : la vue d’ensemble a les statistiques et les actions
     },
   }
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
-  // Issue #152 : «全部暂停» vit désormais dans l'en-tête de la liste des suivis,
+  // Issue #152 : «Tout suspendre» vit désormais dans l'en-tête de la liste des suivis,
   // côté global uniquement — ce test vérifie la vue globale, pas le volet de session.
   const nodes = walk(render(desk, deskQueue(snapshot), { scope: 'global' }))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  for (const needle of ['主理鱼', '总览', '触发', '设置', '条主理鱼', '主理中', '已暂停', '全部暂停']) {
+  for (const needle of ['SuperAgent', 'Vue d’ensemble', 'Déclencheurs', 'Réglages', 'suivis SuperAgent', 'en cours', 'Suspendu', 'Tout suspendre']) {
     assert.ok(text.includes(needle), 'Le panneau n’a pas « ' + needle + ' » : ' + text.slice(0, 200))
   }
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  for (const want of ['立刻', '暂停', '删除']) {
+  for (const want of ['Vérifier maintenant', 'Suspendre', 'Supprimer']) {
     assert.ok(labels.includes(want), 'Bouton « ' + want + ' » manquant : ' + labels.join('|'))
   }
 })
@@ -178,7 +178,7 @@ test('Panneau des suivis : l’attente en cours et l’état d’isolation appar
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/b', {
         id: 'a/b#s1', enabled: true, consecutiveFailures: 2,
@@ -190,8 +190,8 @@ test('Panneau des suivis : l’attente en cours et l’état d’isolation appar
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(/退避 \d+s/.test(text), 'L’attente doit s’afficher : ' + text.slice(0, 240))
-  assert.ok(text.includes('隔离 · '), 'L’isolation doit s’afficher : ' + text.slice(0, 240))
+  assert.ok(/Délai restant · \d+\s*s/.test(text), 'L’attente doit s’afficher : ' + text.slice(0, 240))
+  assert.ok(text.includes('Exécution isolée · '), 'L’isolation doit s’afficher : ' + text.slice(0, 240))
 })
 
 test('Le panneau affiche le filtre et l’attente en cas d’échec', () => {
@@ -205,9 +205,9 @@ test('Le panneau affiche le filtre et l’attente en cas d’échec', () => {
   const nodes = walk(render(orbit, [list, null, true, { x: 720, y: 860 }]))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   const titles = nodes.filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || '')).join(' | ')
-  assert.ok(titles.includes('标签: ai-fix'), 'Les détails au survol doivent contenir la liste blanche d’étiquettes : ' + titles.slice(0, 200))
-  assert.ok(titles.includes('排除: wontfix'), 'Les détails au survol doivent contenir les étiquettes exclues')
-  assert.ok(/退避 \d+s/.test(titles), 'Les détails au survol doivent contenir les secondes d’attente restantes : ' + titles.slice(0, 200))
+  assert.ok(titles.includes('Étiquettes : ai-fix'), 'Les détails au survol doivent contenir la liste blanche d’étiquettes : ' + titles.slice(0, 200))
+  assert.ok(titles.includes('Étiquettes exclues : wontfix'), 'Les détails au survol doivent contenir les étiquettes exclues')
+  assert.ok(/Délai restant · \d+\s*s/.test(titles), 'Les détails au survol doivent contenir les secondes d’attente restantes : ' + titles.slice(0, 200))
 })
 
 test('Le panneau affiche l’état d’exécution isolée et la plage active', () => {
@@ -221,9 +221,9 @@ test('Le panneau affiche l’état d’exécution isolée et la plage active', (
   })]
   const nodes = walk(render(orbit, [list, null, true, { x: 720, y: 860 }]))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('时段 09:00-23:00'), 'La plage active doit rester dans la sous-rangée en ligne : ' + text.slice(0, 200))
+  assert.ok(text.includes('Plage horaire : 09:00-23:00'), 'La plage active doit rester dans la sous-rangée en ligne : ' + text.slice(0, 200))
   const titles = nodes.filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || '')).join(' | ')
-  assert.ok(titles.includes('隔离'), 'Les détails au survol doivent contenir l’état d’isolation : ' + titles.slice(0, 200))
+  assert.ok(titles.includes('Exécution isolée'), 'Les détails au survol doivent contenir l’état d’isolation : ' + titles.slice(0, 200))
   assert.ok(titles.includes('dsh-zhuli/a-b-123'), 'Les détails au survol doivent contenir le dernier segment du worktree')
 })
 
@@ -231,13 +231,14 @@ test('Le panneau affiche l’état d’exécution isolée et la plage active', (
 // d'outils globale — elle reste visible sur les onglets sans liste de suivis. Les deux
 // actions vivent dans l'en-tête de la liste des suivis, seulement quand cette liste
 // contient des cibles, et n'envoient que les identifiants visibles et éligibles.
-// L'ancien test «值守台有全部暂停/全部恢复按钮» encode l'emplacement toolbar + les deux
+// L'ancien test «Le panneau propose des actions collectives» encode l'emplacement toolbar + les deux
 // boutons avec un seul suivi actif : il est remplacé par la série ci-dessous.
 function bulkButtons(nodes) {
   return nodes.filter((n) => n.type === 'button')
     .filter((b) => {
       const label = (b.props.children || []).filter((c) => typeof c === 'string').join('')
-      return label === '全部暂停' || label === '全部恢复'
+      return label === 'Tout suspendre' || label === 'Tout reprendre'
+        || /^(Suspendre|Reprendre) \d+ suivis?$/.test(label)
     })
 }
 
@@ -245,7 +246,7 @@ function bulkSnapshot(watchers) {
   return {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers,
     },
@@ -296,8 +297,8 @@ test('#152 : chaque action groupée n\'apparaît que si la liste contient sa cib
     const nodes = walk(render(desk, deskQueue(snapshot), { scope: 'global' }))
     return bulkButtons(nodes).map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
   }
-  assert.deepEqual(labelsOf(onlyActive), ['全部暂停'], 'tout actif : seule « Tout suspendre » a une cible')
-  assert.deepEqual(labelsOf(onlyPaused), ['全部恢复'], 'tout suspendu : seule « Tout reprendre » a une cible')
+  assert.deepEqual(labelsOf(onlyActive), ['Tout suspendre'], 'tout actif : seule « Tout suspendre » a une cible')
+  assert.deepEqual(labelsOf(onlyPaused), ['Tout reprendre'], 'tout suspendu : seule « Tout reprendre » a une cible')
 })
 
 test('#152 : le volet de session ne gagne pas d\'actions groupées', () => {
@@ -330,6 +331,16 @@ test('#152 : l\'action groupée n\'envoie que les identifiants visibles et élig
     watcher('c/d', { id: 'c/d#s2', enabled: false }),
     watcher('e/f', { id: 'e/f#s3', enabled: true }),
   ])
+  for (const [i, row] of snapshot.body.watchers.entries()) row.actionRevision = String(i).repeat(64)
+  snapshot.error = 'Lecture interrompue'
+  const stale = bulkButtons(walk(render(desk, deskQueue(snapshot), { scope: 'global' })))
+  assert.equal(stale.length, 2)
+  for (const button of stale) {
+    assert.equal(button.props.disabled, true)
+    assert.equal(await button.props.onClick({ currentTarget: button }), false)
+  }
+  assert.ok(!requests.some(r => r.options.method === 'POST'))
+  snapshot.error = null
   const clickBulk = async (scopeProps, search, label) => {
     requests.length = 0
     const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', search), scopeProps))
@@ -340,14 +351,15 @@ test('#152 : l\'action groupée n\'envoie que les identifiants visibles et élig
       .map((r) => JSON.parse(r.options.body))
   }
   // Tout visible : suspendre n'écrit que sur les actifs ; reprendre que sur les suspendus.
-  const paused = await clickBulk({ scope: 'global' }, '', '全部暂停')
+  const paused = await clickBulk({ scope: 'global' }, '', 'Tout suspendre')
   assert.deepEqual(paused.map((body) => body.id).sort(), ['a/b#s1', 'e/f#s3'], 'pause : uniquement les suivis actifs visibles')
   assert.ok(paused.every((body) => body.action === 'pause'))
-  const resumed = await clickBulk({ scope: 'global' }, '', '全部恢复')
+  assert.deepEqual(paused.map(p => p.expectedActionRevision).sort(), ['0'.repeat(64), '2'.repeat(64)])
+  const resumed = await clickBulk({ scope: 'global' }, '', 'Tout reprendre')
   assert.deepEqual(resumed.map((body) => body.id), ['c/d#s2'], 'reprise : uniquement le suivi suspendu visible')
   assert.ok(resumed.every((body) => body.action === 'resume'))
   // Filtre actif : e/f hors écran ne doit pas être touché même s'il est actif.
-  const filtered = await clickBulk({ scope: 'global' }, 'a/', '全部暂停')
+  const filtered = await clickBulk({ scope: 'global' }, 'a/', 'Suspendre 1 suivi')
   assert.deepEqual(filtered.map((body) => body.id), ['a/b#s1'], 'pause filtrée : e/f hors écran n\'est pas envoyé')
 })
 
@@ -358,7 +370,7 @@ test('#152 : focus rendu au titre de la liste quand le bouton groupé était foc
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = bulkSnapshot([watcher('a/b', { id: 'a/b#s1', enabled: true })])
   const nodes = walk(render(desk, deskQueue(snapshot)))
-  const suspend = bulkButtons(nodes).find((b) => (b.props.children || []).includes('全部暂停'))
+  const suspend = bulkButtons(nodes).find((b) => (b.props.children || []).includes('Tout suspendre'))
   assert.ok(suspend, 'cible unique active : « Tout suspendre » existe')
   const title = nodes.find((n) => n.type === 'h2' && n.props && n.props.id === 'sa-followup-list')
   assert.ok(title, 'le titre de la liste est identifié')
@@ -384,21 +396,29 @@ test('Le panneau affiche le résultat du dernier réveil', () => {
   const nodes = walk(render(orbit, [list, null, true, { x: 720, y: 860 }]))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   const titles = () => nodes.filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || '')).join(' | ')
-  assert.ok(titles().includes('上次唤醒 #12 #13'), titles().slice(0, 220))
-  assert.ok(titles().includes('2 分钟前'), titles().slice(0, 220))
+  assert.ok(titles().includes('Dernier réveil : #12 #13'), titles().slice(0, 220))
+  assert.ok(titles().includes('2 min plus tôt'), titles().slice(0, 220))
 
   const failed = render(orbit, [[watcher('a/b', { history: [{ at, numbers: [7], ok: false, reason: 'session not live' }] })], null, true, { x: 720, y: 860 }])
   const failedTitles = walk(failed).filter((n) => n.props && n.props.className === 'sa-dock-row').map((n) => String(n.props.title || '')).join(' | ')
-  assert.ok(failedTitles.includes('上次唤醒失败 #7'), failedTitles.slice(0, 220))
+  assert.ok(failedTitles.includes('Échec du dernier réveil : #7'), failedTitles.slice(0, 220))
+  const recent = new Date(Date.now() - 15000).toISOString()
+  const older = { at, numbers: [7], ok: false }
+  for (const history of [[older], [{ at: recent, numbers: [12], ok: true }, older]]) {
+    const observed = render(orbit, [[watcher('a/b', { lastWake: recent, history })], null, true, { x: 720, y: 860 }])
+    const title = walk(observed).find(n => n.props?.className === 'sa-dock-row').props.title
+    assert.doesNotMatch(title, /Échec du dernier réveil/)
+    if (history.length > 1) assert.match(title, /Dernier réveil : #12/)
+  }
 })
 
-test('Panneau des suivis : un échec devient un problème lisible dans « 需要关注 »', () => {
+test('Panneau des suivis : un échec devient un problème lisible dans « Points à vérifier »', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/b', { id: 'a/b#s1', enabled: true, lastError: 'gh: Not Found (HTTP 404)' })],
     },
@@ -406,38 +426,38 @@ test('Panneau des suivis : un échec devient un problème lisible dans « 需要
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('需要关注'), 'La zone problems doit exister : ' + text.slice(0, 200))
-  assert.ok(text.includes('轮询失败'), 'lastError doit être traduit en langage humain')
-  assert.ok(text.includes('未配置 token'), 'L’invite d’identifiant compte aussi comme un problème')
+  assert.ok(text.includes('Points à vérifier'), 'La zone problems doit exister : ' + text.slice(0, 200))
+  assert.ok(text.includes('Échec de l’interrogation'), 'lastError doit être traduit en langage humain')
+  assert.ok(text.includes('Aucun jeton configuré'), 'L’invite d’identifiant compte aussi comme un problème')
 })
 
-test('Panneau des suivis : chaque rangée a un bouton « 编辑 » (après ouverture : intervalle/filtre/plage/isolation modifiables)', () => {
+test('Panneau des suivis : chaque rangée a un bouton « Modifier » (après ouverture : intervalle/filtre/plage/isolation modifiables)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'configured', sshKeyPath: 'none' },
       watchers: [watcher('a/b', { id: 'a/b#s1', enabled: true })],
     },
   }
   const form = { repo: '', intervalSec: '60', goal: '', labels: '', onlyAssigned: false, activeHours: '', isolated: false, workdir: '' }
   const nodes = walk(render(desk, deskQueue(snapshot)))
-  // Aligné sur le TicketLine officiel : on déplie en cliquant sur le titre (bouton dt-open), au lieu d’un bouton « 编辑 » séparé
+  // Aligné sur le TicketLine officiel : on déplie en cliquant sur le titre (bouton dt-open), au lieu d’un bouton « Modifier » séparé
   const opens = nodes.filter((n) => n.type === 'button' && String(n.props.className || '').includes('dt-open'))
   assert.equal(opens.length, 1, 'Chaque rangée doit avoir un titre cliquable (dt-open)')
   assert.equal(opens[0].props['aria-expanded'], false, 'Non déplié, aria-expanded=false')
   assert.ok(String(opens[0].props.children).includes('a/b'), 'Le titre est le nom du repo')
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.includes('立刻') && labels.includes('暂停'), 'Les actions en ligne sont toujours là : ' + labels.join('|'))
+  assert.ok(labels.includes('Vérifier maintenant') && labels.includes('Suspendre'), 'Les actions en ligne sont toujours là : ' + labels.join('|'))
   // Ouverture de l’édition : sauvegarder/abandonner apparaissent quand editing === id
-  const editing = walk(render(desk, deskQueue(snapshot, 'a/b#session-a/b', { intervalSec: '60', labels: '', activeHours: '', isolated: false })))
+  const editing = walk(render(desk, deskQueue(snapshot, snapshot.body.watchers[0].id, { intervalSec: '60', labels: '', activeHours: '', isolated: false })))
   const editingLabels = editing.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(editingLabels.includes('保存'), 'En édition, sauvegarder doit être là : ' + editingLabels.join('|'))
-  assert.ok(editingLabels.includes('放弃'), 'En édition, abandonner doit être là')
+  assert.ok(editingLabels.includes('Enregistrer'), 'En édition, sauvegarder doit être là : ' + editingLabels.join('|'))
+  assert.ok(editingLabels.includes('Abandonner'), 'En édition, abandonner doit être là')
 })
 
 test('Panneau des suivis : l’étiquette observation seule + la liste des derniers éléments filtrés', () => {
@@ -446,22 +466,22 @@ test('Panneau des suivis : l’étiquette observation seule + la liste des derni
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'configured', sshKeyPath: 'none' },
       watchers: [watcher('a/b', {
         id: 'a/b#s1', enabled: true, observe: true,
         filteredLog: [
-          { at: '2026-11-01T12:00:00Z', number: 7, title: '机器人提的依赖升级', reason: '机器人' },
-          { at: '2026-11-01T12:00:00Z', number: 8, title: '草稿', reason: '草稿 PR' },
+          { at: '2026-11-01T12:00:00Z', number: 7, title: 'CI', reason: 'Robot' },
+          { at: '2026-11-01T12:00:00Z', number: 8, title: 'Brouillon', reason: 'Brouillon PR' },
         ],
       })],
     },
   }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('仅观察'), 'L’étiquette « 仅观察 » doit exister : ' + text.slice(0, 200))
-  assert.ok(text.includes('最近被过滤'), 'La liste de filtrage doit exister')
-  assert.ok(text.includes('机器人'), 'La cause de filtrage doit s’afficher')
+  assert.ok(text.includes('Observation seule'), 'L’étiquette « Observation seule » doit exister : ' + text.slice(0, 200))
+  assert.ok(text.includes('Éléments filtrés récemment'), 'La liste de filtrage doit exister')
+  assert.ok(text.includes('Robot'), 'La cause de filtrage doit s’afficher')
   assert.ok(text.includes('#7'), 'Le numéro de l’élément filtré doit s’afficher')
 })
 
@@ -471,7 +491,7 @@ test('Panneau des suivis : la recherche filtre, le glossaire s’ouvre, la page 
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       gh: { ok: true, version: 'gh version 2.40.0' },
       watchers: [watcher('a/b', { id: 'a/b#s1' }), watcher('c/d', { id: 'c/d#s2' })],
@@ -481,27 +501,27 @@ test('Panneau des suivis : la recherche filtre, le glossaire s’ouvre, la page 
   const filteredText = filtered.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   assert.ok(filteredText.includes('a/b'), 'L’élément correspondant doit rester')
   assert.ok(!filteredText.includes('c/d'), 'L’élément non correspondant doit être filtré : ' + filteredText.slice(0, 160))
-  assert.ok(filteredText.includes('搜索结果'), 'Pendant la recherche, le titre devient « résultats de recherche »')
+  assert.ok(filteredText.includes('Résultats de recherche'), 'Pendant la recherche, le titre devient « résultats de recherche »')
 
   const settings = walk(render(desk, deskQueue(snapshot, null, {}, 'settings')))
   const settingsText = settings.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(settingsText.includes('来源'), 'La page réglages doit avoir la carte des sources')
+  assert.ok(settingsText.includes('Sources'), 'La page réglages doit avoir la carte des sources')
   assert.ok(settingsText.includes('gh version'), 'La version de la CLI gh doit s’afficher : ' + settingsText.slice(0, 200))
 
   const glossary = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', '', true)))
   const glossaryText = glossary.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(glossaryText.includes('主理鱼术语表'), 'Le glossaire doit pouvoir s’ouvrir')
-  assert.ok(glossaryText.includes('盯') && glossaryText.includes('办'), 'Le glossaire doit avoir les deux entrées « 盯 » et « 办 »')
+  assert.ok(glossaryText.includes('SuperAgent · Glossaire'), 'Le glossaire doit pouvoir s’ouvrir')
+  assert.ok(glossaryText.includes('Surveiller') && glossaryText.includes('Traiter'), 'Le glossaire doit avoir les deux entrées « Surveiller » et « Traiter »')
 })
 
-test('Panneau des suivis : la page « 判定 » liste le résultat et la cause de chaque cycle', () => {
+test('Panneau des suivis : la page « Décisions » liste le résultat et la cause de chaque cycle', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = new Date(Date.now() - 60000).toISOString()
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/b', {
         id: 'a/b#s1',
@@ -515,9 +535,9 @@ test('Panneau des suivis : la page « 判定 » liste le résultat et la cause d
   }
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'judge')))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('判定日志'), text.slice(0, 200))
-  assert.ok(text.includes('已唤醒'), 'Un cycle réussi doit afficher « 已唤醒 »')
-  assert.ok(text.includes('仅观察（未唤醒）'), 'Les observe doivent être signalés')
+  assert.ok(text.includes('Journal des décisions'), text.slice(0, 200))
+  assert.ok(text.includes('Réveil effectué'), 'Un cycle réussi doit afficher « Réveil effectué »')
+  assert.ok(text.includes('Observation seule (sans réveil)'), 'Les observe doivent être signalés')
   assert.ok(text.includes('#13'), 'Le numéro doit s’afficher')
 })
 
@@ -527,7 +547,7 @@ test('Le bouton de suppression doit conserver la classe de base dt-btn (la revue
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'configured', sshKeyPath: 'none' },
       watchers: [watcher('a/b', { id: 'a/b#s1' })],
     },
@@ -535,7 +555,7 @@ test('Le bouton de suppression doit conserver la classe de base dt-btn (la revue
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const buttons = nodes.filter((n) => n.type === 'button')
   const labels = buttons.map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  const deleteIndex = labels.indexOf('删除')
+  const deleteIndex = labels.indexOf('Supprimer')
   assert.ok(deleteIndex >= 0, 'Bouton de suppression introuvable : ' + labels.join('|'))
   const deleteClass = String(buttons[deleteIndex].props.className || '')
   assert.ok(deleteClass.includes('dt-btn '), 'Le bouton de suppression a perdu la classe de base dt-btn : ' + deleteClass)
@@ -548,16 +568,16 @@ test('Le panneau affiche de nouveau le titre de session et le goal de chaque ran
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionTitle: '主理鱼重构',
+      sessionTitle: 'Refonte de SuperAgent',
       sessionGoal: null,
       credentials: { token: 'configured', sshKeyPath: 'none' },
-      watchers: [watcher('a/b', { id: 'a/b#s1', note: '把 widget 的 issue 都处理完' })],
+      watchers: [watcher('a/b', { id: 'a/b#s1', note: 'Traiter tous les tickets du composant' })],
     },
   }
   const nodes = walk(render(desk, deskQueue(snapshot), { sessionId: 's1' }))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('会话：主理鱼重构'), 'L’en-tête doit afficher le titre de session : ' + text.slice(0, 180))
-  assert.ok(text.includes('目标: 把 widget 的 issue'), 'Chaque rangée doit afficher l’objectif/la règle : ' + text.slice(0, 240))
+  assert.ok(text.includes('Session : Refonte de SuperAgent'), 'L’en-tête doit afficher le titre de session : ' + text.slice(0, 180))
+  assert.ok(text.includes('Objectif : Traiter tous les tickets du composant'), 'Chaque rangée doit afficher l’objectif/la règle : ' + text.slice(0, 240))
 })
 
 test('Le bouton de suppression en état armé conserve la classe de base dt-btn (et prend la couleur danger)', () => {
@@ -566,7 +586,7 @@ test('Le bouton de suppression en état armé conserve la classe de base dt-btn 
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'configured', sshKeyPath: 'none' },
       watchers: [watcher('a/b', { id: 'a/b#s1' })],
     },
@@ -575,8 +595,8 @@ test('Le bouton de suppression en état armé conserve la classe de base dt-btn 
   const armed = walk(render(desk, [...deskQueue(snapshot), true]))
   const buttons = armed.filter((n) => n.type === 'button')
   const labels = buttons.map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  const index = labels.indexOf('确认删除')
-  assert.ok(index >= 0, 'En état armé, le texte doit devenir « 确认删除 » : ' + labels.join('|'))
+  const index = labels.indexOf('Confirmer la suppression')
+  assert.ok(index >= 0, 'En état armé, le texte doit devenir « Confirmer la suppression » : ' + labels.join('|'))
   const className = String(buttons[index].props.className || '')
   assert.ok(className.includes('dt-btn '), 'L’état armé a perdu la classe de base dt-btn : ' + className)
   assert.ok(className.includes('dt-danger'), 'L’état armé doit être marqué danger : ' + className)
@@ -587,21 +607,21 @@ test('Quand une nouvelle version existe, le haut du panneau affiche une bannièr
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
     loading: false, error: null,
-    body: { sessionGoal: null, sessionTitle: '会话', credentials: { token: 'configured', sshKeyPath: 'none' }, watchers: [] },
+    body: { sessionGoal: null, sessionTitle: 'Session', credentials: { token: 'configured', sshKeyPath: 'none' }, watchers: [] },
   }
   const update = { current: '0.8.38', latest: '0.9.0', hasUpdate: true, command: 'dsh plugin add dsh-session-superagent@0.9.0' }
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', '', false, update)))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('有新版本 0.9.0'), 'La bannière doit nommer la nouvelle version : ' + text.slice(0, 200))
-  assert.ok(text.includes('去更新'), 'L’entrée doit exister')
+  assert.ok(text.includes('Nouvelle version : 0.9.0'), 'La bannière doit nommer la nouvelle version : ' + text.slice(0, 200))
+  assert.ok(text.includes('Voir la mise à jour'), 'L’entrée doit exister')
 
   // Sans nouvelle version, la bannière ne doit pas apparaître
   const quiet = walk(render(desk, deskQueue(snapshot, null, {}, 'overview', '', false, { current: '0.8.38', latest: '0.8.38', hasUpdate: false })))
   const quietText = quiet.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!quietText.includes('有新版本'), 'Sans nouvelle version, ne pas déranger')
+  assert.ok(!quietText.includes('Nouvelle version :'), 'Sans nouvelle version, ne pas déranger')
 })
 
-test('Un veilleur hors plage active ne signale plus à tort « 主理中 » (affiche « 时段外 » à la place)', () => {
+test('Un veilleur hors plage active ne signale plus à tort « en cours » (affiche « hors plage active » à la place)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   // Créer une plage forcément hors fenêtre : décaler d’une heure le « moment présent » comme départ, sur une heure d’amplitude
@@ -613,15 +633,15 @@ test('Un veilleur hors plage active ne signale plus à tort « 主理中 » (aff
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/window', { activeHours: window })],
     },
   }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('时段外'), 'Hors fenêtre, « 时段外 » doit s’afficher ; obtenu : ' + text.slice(0, 200))
-  assert.ok(text.includes('时段 ' + window), 'La plage elle-même doit quand même être affichée')
+  assert.ok(text.includes('hors plage active'), 'Hors fenêtre, « hors plage active » doit s’afficher ; obtenu : ' + text.slice(0, 200))
+  assert.ok(text.includes('Horaires : ' + window), 'La plage elle-même doit quand même être affichée')
 })
 
 test('La page réglages utilise la navigation officielle du volet gauche (dt-settings + dt-settings-nav)', () => {
@@ -629,7 +649,7 @@ test('La page réglages utilise la navigation officielle du volet gauche (dt-set
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
     loading: false, error: null,
-    body: { sessionGoal: null, sessionTitle: '会话', credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] },
+    body: { sessionGoal: null, sessionTitle: 'Session', credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] },
   }
   const nodes = walk(render(desk, deskQueue(snapshot, null, {}, 'settings')))
   const grid = nodes.filter((n) => String(n.props && n.props.className || '').includes('dt-settings'))
@@ -645,11 +665,11 @@ test('L’état vide n’est pas un écran blanc : guide en trois étapes + une 
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
     loading: false, error: null,
-    body: { sessionGoal: null, sessionTitle: '会话', credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] },
+    body: { sessionGoal: null, sessionTitle: 'Session', credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [] },
   }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('三步'), 'L’état vide doit donner un chemin de démarrage : ' + text.slice(0, 160))
+  assert.ok(text.includes('trois étapes'), 'L’état vide doit donner un chemin de démarrage : ' + text.slice(0, 160))
   // Depuis la 0.9.152, plus de caractère « ① » : la puce de liste doublait le numéro d’étape ; remplacé par un numéro d’étape circulaire + titre + explication
   const steps = nodes.filter((n) => n.props && n.props.className === 'dt-step')
   assert.equal(steps.length, 3, 'Les trois étapes doivent être là, obtenu ' + steps.length)
@@ -657,21 +677,21 @@ test('L’état vide n’est pas un écran blanc : guide en trois étapes + une 
   assert.deepEqual(nums, ['1', '2', '3'], 'Les numéros d’étape doivent être consécutifs : ' + nums.join(','))
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.some((l) => l.includes('去添加第一条')), 'Un bouton pour démarrer directement doit exister : ' + labels.join('|'))
+  assert.ok(labels.some((l) => l.includes('Ajouter mon premier suivi')), 'Un bouton pour démarrer directement doit exister : ' + labels.join('|'))
 })
 
-test('Page 判定 : cliquer une étiquette de cause de saut ne montre que cette catégorie (comble le « pas encore fait » de la base de connaissances)', () => {
+test('Page Décisions : cliquer une étiquette de cause de saut ne montre que cette catégorie (comble le « pas encore fait » de la base de connaissances)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/b', {
         id: 'a/b#s1',
-        filterCounts: { '不在标签白名单: ai-fix': 7, '机器人': 0 },
-        filteredLog: [{ at: '2026-11-02T08:00:00.000Z', number: 42, title: '一个被刷掉的 issue', reason: '不在标签白名单: ai-fix' }],
+        filterCounts: { 'Étiquette non incluse: ai-fix': 7, 'Robot': 0 },
+        filteredLog: [{ at: '2026-11-02T08:00:00.000Z', number: 42, title: 'Ticket filtré', reason: 'Étiquette non incluse: ai-fix' }],
       })],
     },
   }
@@ -679,21 +699,21 @@ test('Page 判定 : cliquer une étiquette de cause de saut ne montre que cette 
   const pills = nodes.filter((n) => String(n.props && n.props.className || '').includes('dt-pill'))
   assert.ok(pills.length >= 1, 'La cause doit être rendue en Pill cliquable')
   const labels = pills.map((p) => (p.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.some((l) => l.includes('不在标签白名单') && l.includes('7')), labels.join('|'))
+  assert.ok(labels.some((l) => l.includes('Étiquette non incluse') && l.includes('7')), labels.join('|'))
 
   // Après sélection d’une cause, les entrées de cette catégorie doivent apparaître dans la liste
-  const filtered = walk(render(desk, deskQueue(snapshot, null, {}, 'judge').map((v, i) => (i === 15 ? '不在标签白名单: ai-fix' : v))))
+  const filtered = walk(render(desk, deskQueue(snapshot, null, {}, 'judge').map((v, i) => (i === 15 ? 'Étiquette non incluse: ai-fix' : v))))
   const text = filtered.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   assert.ok(text.includes('#42'), 'Après filtrage, les entrées de la catégorie doivent être listées : ' + text.slice(0, 200))
 })
 
-test('Les badges de capacité sont cliquables : cliquer « 只读 » ne laisse que les suivis en lecture seule', () => {
+test('Les badges de capacité sont cliquables : cliquer « Lecture seule » ne laisse que les suivis en lecture seule', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [
         watcher('ok/one', { id: 'ok/one#s1', repoAccess: { repo: 'ok/one', push: true, hasIssues: true } }),
@@ -706,12 +726,12 @@ test('Les badges de capacité sont cliquables : cliquer « 只读 » ne laisse q
   const allText = all.filter((n) => typeof n.text === 'string').map((n) => n.text).join('|')
   assert.ok(allText.includes('ok/one') && allText.includes('ro/two'), 'Sans filtre, les deux doivent s’afficher')
 
-  // « 只读 » sélectionné : il ne reste que ro/two
-  const filtered = walk(render(desk, deskQueue(snapshot).map((v, i) => (i === 16 ? '只读' : v))))
+  // « Lecture seule » sélectionné : il ne reste que ro/two
+  const filtered = walk(render(desk, deskQueue(snapshot).map((v, i) => (i === 16 ? 'Lecture seule' : v))))
   const filteredText = filtered.filter((n) => typeof n.text === 'string').map((n) => n.text).join('|')
   assert.ok(filteredText.includes('ro/two'), 'Le filtre lecture seule doit laisser ro/two : ' + filteredText.slice(0, 160))
   assert.ok(!filteredText.includes('ok/one'), 'Le filtre lecture seule ne doit pas laisser ok/one')
-  assert.ok(filteredText.includes('只看 只读 的守'), 'Un invite d’état clair doit exister')
+  assert.ok(filteredText.includes('Filtre : Lecture seule · suivis affichés'), 'Un invite d’état clair doit exister')
 })
 
 test('État intermédiaire : un suivi existe mais jamais réveillé — donner l’invite « en attente » au lieu du silence', () => {
@@ -720,41 +740,78 @@ test('État intermédiaire : un suivi existe mais jamais réveillé — donner l
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/b', { id: 'a/b#s1', lastPoll: '2026-11-02T08:00:00Z', lastWake: null })],
     },
   }
   const nodes = walk(render(desk, deskQueue(snapshot)))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('还没有唤醒过'), 'L’état « en attente » doit être expliqué : ' + text.slice(0, 200))
-  assert.ok(text.includes('立刻'), 'Une action à essayer tout de suite doit être proposée')
+  assert.ok(text.includes('Aucun réveil pour l’instant'), 'L’état « en attente » doit être expliqué : ' + text.slice(0, 200))
+  assert.ok(text.includes('Vérifier maintenant'), 'Une action à essayer tout de suite doit être proposée')
 
   // Un suivi déjà réveillé ne doit plus voir cette phrase
   const woken = {
     loading: false, error: null,
-    body: { sessionGoal: null, sessionTitle: '会话', credentials: { token: 'none', sshKeyPath: 'none' },
+    body: { sessionGoal: null, sessionTitle: 'Session', credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/b', { id: 'a/b#s1', lastWake: '2026-11-02T08:00:00Z' })] },
   }
   const after = walk(render(desk, deskQueue(woken))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!after.includes('还没有唤醒过'), 'Déjà réveillé, l’invite ne doit plus s’afficher')
+  assert.ok(!after.includes('Aucun réveil pour l’instant'), 'Déjà réveillé, l’invite ne doit plus s’afficher')
+})
+
+test('Des suivis homonymes suspendus restent identifiables, sans promesse de réveil ni vérification forcée', async () => {
+  const posts = []
+  const { registrations, render } = loadClient({ fetch: async (url, opts) => { if (opts?.method === 'POST') posts.push({ url, opts }) } })
+  const right = registrations.find(r => r.opts.name === 'sidebar.right.pane.tab')
+  const shared = { enabled: false, title: 'Session', sessionId: 's1', lastErrorKind: 'network', lastError: 'Hors ligne' }
+  const watchers = [
+    watcher('equipe/demo', { ...shared, provider: 'github' }),
+    watcher('equipe/demo', { ...shared, provider: 'gitlab', host: 'git.exemple.fr', kind: 'pr' }),
+  ]
+  const queue = deskQueue({ loading: false, body: { sessionTitle: 'Session', credentials: {}, watchers } })
+  const nodes = walk(render(right, queue, { sessionId: 's1' }))
+  const text = nodes.map(n => n.text || '').join(' ')
+  assert.match(text, /Tous les suivis sont suspendus/)
+  assert.doesNotMatch(text, /Vérification imminente|avant la prochaine vérification|peut réveiller|Aucun réveil pour l’instant/)
+  const rows = nodes.filter(n => n.type === 'li' && n.props.className?.includes('dt-ticket'))
+  assert.equal(rows.length, 2)
+  for (const [index, row] of rows.entries()) {
+    const target = index ? 'git.exemple.fr/equipe/demo · Demandes de fusion' : 'github.com/equipe/demo · Tickets'
+    const subtree = walk(row)
+    const visible = subtree.map(n => n.text || '').join(' ')
+    assert.ok(visible.includes(index ? 'git.exemple.fr · Demandes de fusion' : 'github.com · Tickets'))
+    const controls = subtree.filter(n => n.type === 'button' && n.props['aria-description']?.includes(target))
+    assert.equal(controls.length, 5, 'Dépôt, relance, vérification, reprise, suppression')
+    for (const button of controls) assert.ok(button.props.title.includes(target))
+    const blocked = controls.filter(n => n.props.disabled)
+    assert.equal(blocked.length, 2)
+    for (const button of blocked) {
+      assert.match(button.props['aria-description'], /Reprenez ce suivi/)
+      assert.equal(await button.props.onClick(), false)
+    }
+  }
+  assert.deepEqual(posts, [])
+  const region = nodes.find(n => n.props?.id === 'sa-main-panel-overview')
+  assert.equal(region.props['aria-label'], 'Vue d’ensemble')
+  assert.equal(region.props['aria-labelledby'], undefined)
 })
 
 test('Quand un redémarrage est nécessaire, le haut du panneau doit avoir une bannière (la cause la plus fréquente du « la fonction n’a pas l’air de prendre effet »)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const base = {
-    sessionGoal: null, sessionTitle: '会话',
+    sessionGoal: null, sessionTitle: 'Session',
     credentials: { token: 'none', sshKeyPath: 'none' }, watchers: [],
   }
   const drifted = { loading: false, error: null, body: { ...base, installedVersion: '0.9.0', runningVersion: '0.8.4' } }
   const text = walk(render(desk, deskQueue(drifted))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('需要重启宿主'), 'Il doit être clairement dit qu’il faut redémarrer : ' + text.slice(0, 160))
+  assert.ok(text.includes('Redémarrez DSH'), 'Il doit être clairement dit qu’il faut redémarrer : ' + text.slice(0, 160))
   assert.ok(text.includes('0.9.0') && text.includes('0.8.4'), 'Les deux numéros de version doivent être écrits')
 
   const same = { loading: false, error: null, body: { ...base, installedVersion: '0.9.0', runningVersion: '0.9.0' } }
   const quiet = walk(render(desk, deskQueue(same))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!quiet.includes('需要重启宿主'), 'Quand tout est aligné, la bannière ne doit pas apparaître')
+  assert.ok(!quiet.includes('Redémarrez DSH'), 'Quand tout est aligné, la bannière ne doit pas apparaître')
 })
 
 test('Les erreurs du panneau lui-même doivent parler humain (le client ne comprend pas « Failed to fetch »)', () => {
@@ -766,30 +823,30 @@ test('Les erreurs du panneau lui-même doivent parler humain (le client ne compr
     walk(render(desk, deskQueue(snap, null, {}, tab))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | '))
   const text = texts.join(' || ')
   assert.ok(!text.includes('Failed to fetch'), 'Ne doit pas jeter l’anglais brut au client')
-  assert.ok(text.includes('连不上宿主'), 'Ce qui s’est passé doit être expliqué : ' + text.slice(0, 200))
-  assert.ok(text.includes('诊断'), 'L’action suivante doit être proposée')
+  assert.ok(text.includes('Connexion à DSH impossible'), 'Ce qui s’est passé doit être expliqué : ' + text.slice(0, 200))
+  assert.ok(text.includes('diagnostic'), 'L’action suivante doit être proposée')
 })
 
-test('La page 判定 doit montrer la chronologie (« pourquoi je n’ai pas été réveillé » doit être vérifiable)', () => {
+test('La page Décisions doit montrer la chronologie (« pourquoi je n’ai pas été réveillé » doit être vérifiable)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
     loading: false, error: null,
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, watchers: [
       watcher('a/b', { id: 'a/b#s1', events: [
-        { at: new Date().toISOString(), kind: 'cap-session', text: '这条会话一小时内已被唤醒 12 次（上限 12），已攒 3 条待处理' },
-        { at: new Date().toISOString(), kind: 'wake', text: '唤醒了 2 条：#1 #2' },
+        { at: new Date().toISOString(), kind: 'cap-session', text: 'La session a été réveillée 12 fois (limite de 12), 3 éléments en attente' },
+        { at: new Date().toISOString(), kind: 'wake', text: 'Deux réveils pour #1 et #2' },
       ] }),
     ] },
   }
-  // La chronologie est sur la page « 判定 » : changer d’onglet puis rendre
+  // La chronologie est sur la page « Décisions » : changer d’onglet puis rendre
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   assert.ok(nodes.some((n) => n.type === 'ol' && n.props.className === 'dt-timeline'), 'Les événements d’exécution doivent utiliser l’ol.dt-timeline officiel')
   assert.ok(nodes.filter((n) => n.type === 'li' && n.props.className === 'dt-event').length >= 2, 'Chaque événement d’exécution doit être un li.dt-event indépendant')
-  assert.ok(text.includes('运行时事件'), 'La zone des événements d’exécution doit exister : ' + text.slice(0, 160))
-  assert.ok(text.includes('cap-session'), 'Le type d’événement doit s’afficher')
-  assert.ok(text.includes('已被唤醒 12 次'), 'Le contenu en langage humain doit s’afficher')
+  assert.ok(text.includes('Événements récents'), 'La zone des événements d’exécution doit exister : ' + text.slice(0, 160))
+  assert.ok(text.includes('Limite de session'), 'Le type d’événement doit s’afficher')
+  assert.ok(text.includes('a été réveillée 12 fois'), 'Le contenu en langage humain doit s’afficher')
 })
 
 test('« Réveillé sans retour » doit donner l’action suivante : la règle suggérée est copiable (sans écrire les fichiers du repo à leur place)', () => {
@@ -803,14 +860,14 @@ test('« Réveillé sans retour » doit donner l’action suivante : la règle s
   }
   // 1) Par défaut, le contenu de la couche ne rend pas (il ne doit pas prendre de place)
   const closed = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!closed.includes('主理鱼（dsh-session-superagent）处理规则'), 'Sans ouverture, le texte de la règle ne doit pas être rendu')
-  assert.ok(closed.includes('没有动作'), 'Cet invite doit exister (la formulation est passée de « retour » à « action », plus concrète)')
+  assert.ok(!closed.includes('Règles de traitement de SuperAgent'), 'Sans ouverture, le texte de la règle ne doit pas être rendu')
+  assert.ok(closed.includes('Réveil sans réponse'), 'Cet invite doit exister (la formulation est passée de « retour » à « action », plus concrète)')
 
   // 2) Ouverte, la règle est visible et « n’écrit pas les fichiers à leur place » est explicite
   const opened = walk(render(desk, deskQueue(snap, null, {}, 'overview', '', 'rules:a/b'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(opened.includes('主理鱼（dsh-session-superagent）处理规则'), 'La règle copiable doit être fournie : ' + opened.slice(0, 200))
+  assert.ok(opened.includes('Règles de traitement de SuperAgent'), 'La règle copiable doit être fournie : ' + opened.slice(0, 200))
   assert.ok(opened.includes('watch_ack'), 'La règle doit insister sur ack')
-  assert.ok(opened.includes('复制这段规则'), 'L’action de copie doit exister')
+  assert.ok(opened.includes('Copier la règle'), 'L’action de copie doit exister')
 })
 
 test('Dans le résumé « par repo », le nom du repo est cliquable (un clic ne montre que ce repo)', () => {
@@ -824,13 +881,44 @@ test('Dans le résumé « par repo », le nom du repo est cliquable (un clic ne 
     ] },
   }
   const nodes = walk(render(desk, deskQueue(snap)))
-  const buttons = nodes.filter((n) => n.type === 'button' && n.props && typeof n.props.onClick === 'function' && n.props.title === '点一下只看这个仓库（再点取消）')
+  const buttons = nodes.filter((n) => n.type === 'button' && n.props && typeof n.props.onClick === 'function' && n.props.title === 'Cliquer pour filtrer sur ce dépôt ; cliquer à nouveau pour annuler')
   assert.equal(buttons.length, 2, 'Un nom cliquable par repo')
   // Quand la recherche a déjà trouvé un repo, seuls ses détails doivent être visibles
   const filtered = walk(render(desk, deskQueue(snap, null, {}, 'overview', 'a/b')))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   assert.ok(filtered.includes('a/b'), 'L’élément correspondant doit rester')
   assert.ok(!filtered.includes('c/d'), 'L’élément non correspondant doit être filtré : ' + filtered.slice(0, 200))
+})
+
+test('Par dépôt · le clic et le second clic distinguent deux forges et deux instances GitLab homonymes', () => {
+  const client = loadClient()
+  const panel = client.registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const hosts = ['github.com', 'gitlab.com', 'git.exemple.fr']
+  const watchers = hosts.map((host, i) => watcher('a/b', {
+    provider: i ? 'gitlab' : 'github', host: i === 2 ? host : undefined,
+    title: 'Voir également github.com/a/b',
+  }))
+  const queue = deskQueue({ loading: false, error: null, body: { watchers, credentials: {} } })
+  const render = () => walk(client.render(panel, queue))
+  const select = address => {
+    const button = render().find(n => n.type === 'button' && n.props.className?.includes('dt-row-name')
+      && n.props.children.join('') === address)
+    client.resetStateCalls()
+    button.props.onClick()
+    const call = client.stateCalls().find(c => c.index === 10)
+    queue[call.index] = call.next
+  }
+  for (const host of hosts) {
+    const address = host + '/a/b'
+    select(address)
+    assert.equal(queue[10], address)
+    assert.deepEqual(render().filter(n => n.props?.className === 'dt-watch-target')
+      .map(n => n.props.children.join('')), [host + ' · Tickets'])
+    select(address)
+    assert.equal(queue[10], '')
+  }
+  queue[10] = 'a/b'
+  assert.equal(render().filter(n => n.props?.className === 'dt-watch-target').length, 3)
 })
 
 test('« Ne voir que les problèmes » : un clic écarte les suivis sains, un clic revient à tout', () => {
@@ -845,7 +933,7 @@ test('« Ne voir que les problèmes » : un clic écarte les suivis sains, un cl
     ] },
   }
   const all = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(all.includes('只看有问题的 (2)'), 'L’entrée doit exister avec le nombre : ' + all.slice(0, 200))
+  assert.ok(all.includes('Avec incidents uniquement (2)'), 'L’entrée doit exister avec le nombre : ' + all.slice(0, 200))
 
   // problemsOnly = true (le 18e slot)
   const only = walk(render(desk, deskQueue(snap, null, {}, 'overview', '', '', null, false))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
@@ -854,10 +942,10 @@ test('« Ne voir que les problèmes » : un clic écarte les suivis sains, un cl
   const onlyBad = walk(render(desk, filteredQueue)).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   assert.ok(onlyBad.includes('bad/error') && onlyBad.includes('bad/silent'), 'Les problèmes doivent rester')
   assert.ok(!onlyBad.includes('ok/healthy'), 'Les sains ne doivent pas apparaître : ' + onlyBad.slice(0, 240))
-  assert.ok(onlyBad.includes('全部'), 'Un clic doit pouvoir revenir à tout')
+  assert.ok(onlyBad.includes('Tous'), 'Un clic doit pouvoir revenir à tout')
 })
 
-test('Un repo en lecture seule doit apparaître dans « 需要关注 » (pas seulement un petit badge en ligne)', () => {
+test('Un repo en lecture seule doit apparaître dans « Points à vérifier » (pas seulement un petit badge en ligne)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -868,9 +956,246 @@ test('Un repo en lecture seule doit apparaître dans « 需要关注 » (pas seu
     ] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('只有读权限'), 'Une explication en langage humain doit être là : ' + text.slice(0, 240))
-  assert.ok(text.includes('换有写权限的 token'), 'L’étape suivante doit être donnée')
-  assert.ok(!text.includes('你对 me/writable 只有读权限'), 'Un repo avec droit d’écriture ne doit pas voir cette entrée')
+  assert.ok(text.includes('en lecture seule'), 'Une explication en langage humain doit être là : ' + text.slice(0, 240))
+  assert.ok(text.includes('Utilisez un jeton avec accès en écriture'), 'L’étape suivante doit être donnée')
+  assert.ok(!text.includes('Accès à me/writable en lecture seule'), 'Un repo avec droit d’écriture ne doit pas voir cette entrée')
+})
+
+test('Un suivi de dépôt en lecture seule signale les tickets désactivés uniquement pour les familles concernées', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const forFamilies = families => {
+    const entry = watcher('equipe/demo', {
+      kind: 'repository', provider: 'gitlab', host: 'git.exemple.fr', repoAccess: { push: false, hasIssues: false },
+      repositoryRule: { preset: 'custom', families, delivery: 'observe' },
+    })
+    return walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } }))).map(n => n.text || '').join(' ')
+  }
+  const ci = forFamilies(['ci'])
+  assert.doesNotMatch(ci, /n’accepte pas les tickets|Utilisez un jeton avec accès en écriture/)
+  const mixed = forFamilies(['ci', 'issues'])
+  assert.match(mixed, /git\.exemple\.fr\/equipe\/demo n’accepte pas les tickets/)
+  assert.match(mixed, /Les autres activités restent accessibles/)
+  assert.doesNotMatch(mixed, /Utilisez un jeton avec accès en écriture/)
+})
+
+test('Couverture · le filtre à vérifier réunit les sources partielles et les périodes antérieures', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const item = (name, status, coverageGaps) => watcher('equipe/' + name, {
+    id: 'repo:equipe/' + name + '#s1', provider: 'gitlab', kind: 'repository',
+    repositoryRule: { preset: 'custom', delivery: 'inbox', families: ['issues'] },
+    repositoryStatus: { coverage: { issues: { status } }, coverageGaps },
+  })
+  const gap = { from: null, to: '2026-12-18T10:00:00Z', reason: 'Historique incomplet.' }
+  const watchers = [item('temoin', 'active'), item('reprise', 'active', [gap]), item('limite', 'partial')]
+  const view = rows => {
+    const queue = deskQueue({ body: { watchers: rows, credentials: {} } })
+    queue[18] = 'review'
+    const nodes = walk(render(desk, queue))
+    assert.ok(nodes.some(n => n.type === 'button' && n.props['aria-pressed'] === true && /à vérifier/.test(walk(n).map(c => c.text).join(' '))))
+    return nodes.map(n => n.text || '').join(' ')
+  }
+  const text = view(watchers)
+  assert.match(text, /suivis à vérifier/)
+  assert.match(text, /Couverture à vérifier.*suivis affichés.*2/)
+  assert.match(text, /equipe\/reprise.*Périodes à vérifier.*Début inconnu.*Historique incomplet/s)
+  assert.match(text, /equipe\/limite/)
+  assert.doesNotMatch(text, /equipe\/temoin/)
+  assert.match(view([watchers[0]]), /suivis affichés.*0/)
+})
+
+test('Couverture · montrer les sources refusées avant les réussites sans modifier la règle', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const sources = [
+    { label: 'Tickets', status: 'active', reason: 'Lecture réussie.' },
+    { label: 'Sécurité des dépendances', status: 'forbidden', reason: 'Accès refusé. Vérifiez les droits.', httpStatus: 403 },
+  ]
+  const entry = watcher('equipe/demo', {
+    kind: 'repository', provider: 'github', repositoryRule: { preset: 'custom', families: ['issues', 'activity'], delivery: 'observe' },
+    repositoryStatus: { sources, coverage: { issues: { status: 'active' }, activity: { status: 'partial', reason: 'Lecture incomplète.' } } },
+  })
+  const body = { watchers: [entry], credentials: {} }
+  const text = walk(render(desk, deskQueue({ body }))).map(n => n.text || '').join(' ')
+  assert.match(text, /Sources du dernier sondage.*Sécurité des dépendances.*Accès refusé.*HTTP\s403.*Tickets.*Lecture réussie.*Limites de la surveillance.*Lecture incomplète/s)
+  assert.equal(sources[0].label, 'Tickets')
+  delete entry.repositoryStatus.sources
+  const older = walk(render(desk, deskQueue({ body }))).map(n => n.text || '').join(' ')
+  assert.doesNotMatch(older, /Sources du dernier sondage/)
+  assert.match(older, /Tickets · Actif/)
+})
+
+test('Quota · séparer le délai minimal de la vérification estimée dans la fiche et au survol', t => {
+  const { registrations, render } = loadClient({ clock: { Date } })
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const orbit = registrations.find(r => r.opts.id === 'session-superagent-orbit')
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const at = delta => new Date(now + delta).toISOString()
+  const entry = watcher('equipe/demo', {
+    intervalSec: 3600, lastPoll: at(-2000), nextAt: at(2500), nextPollAt: at(3540000),
+    enabled: true, deferReason: 'ratelimit',
+    lastDeferred: 'Quota de la forge atteint. Nouvelle tentative dans 5 s.',
+  })
+  const panel = () => walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } })))
+    .map(n => n.text || '').join(' ')
+  const tooltip = () => walk(render(orbit, [[entry], null, true, { x: 720, y: 860 }]))
+    .filter(n => n.props?.className === 'sa-dock-row').map(n => n.props.title).join(' ')
+  for (const display of [panel, tooltip]) {
+    const text = display()
+    assert.match(text, /Délai restant · 3\s*s/)
+    assert.match(text, /Prochaine vérification estimée · \d/)
+    assert.match(text, /Quota de la forge atteint\./)
+    assert.match(text, /« Vérifier maintenant » relance la lecture sans attendre/)
+    assert.doesNotMatch(text, /Délai minimal/)
+    assert.doesNotMatch(text, /(?:nouvel essai|nouvelle tentative) dans/i)
+  }
+  entry.nextAt = at(65_000)
+  assert.match(panel(), /Délai restant · 1\s*min 5\s*s/)
+  assert.match(tooltip(), /Délai restant · 1\s*min 5\s*s/)
+  entry.nextAt = at(-1000)
+  assert.match(panel(), /Dernier report · Quota de la forge atteint/)
+  assert.doesNotMatch(panel(), /relance la lecture sans attendre/)
+  assert.doesNotMatch(panel(), /Délai restant/)
+  assert.match(tooltip(), /Prochaine vérification estimée/)
+  entry.enabled = false
+  assert.doesNotMatch(panel(), /Délai restant|Prochaine vérification estimée|Dernier report/)
+  assert.doesNotMatch(tooltip(), /Délai restant|Prochaine vérification estimée|Quota de la forge/)
+  assert.match(entry.lastDeferred, /Nouvelle tentative dans 5 s/, 'la lecture ne modifie pas le journal')
+})
+
+test('Le compteur local expire sans nouvelle lecture et s’arrête à la fermeture', () => {
+  for (const view of ['main', 'orbit']) {
+    let now = Date.now()
+    const active = new Map()
+    const clock = {
+      Date: class extends Date { static now() { return now } },
+      setInterval(fn, ms) { active.set(fn, ms); return fn },
+      clearInterval(fn) { active.delete(fn) },
+    }
+    let requests = 0
+    const client = loadClient({ clock, fetch: () => { requests++; return new Promise(() => {}) } })
+    const element = client.registrations.find(r => view === 'main'
+      ? r.opts.name === 'main' && r.opts.key === 'session-superagent'
+      : r.opts.id === 'session-superagent-orbit')
+    const rows = [1000, 3000, 5000].map((delta, i) => watcher('equipe/demo' + i, {
+      nextAt: new Date(now + delta).toISOString(), enabled: i !== 2,
+    }))
+    const snap = { body: { watchers: rows, credentials: {} } }
+    const show = (open = true) => walk(client.render(element, view === 'main'
+      ? deskQueue(snap) : [rows, null, open, { x: 720, y: 860 }]))
+    const clocks = () => [...active].filter(([, ms]) => ms === 1000).map(([fn]) => fn)
+    show()
+    let cleanup = client.runEffects()
+    assert.equal(clocks().length, 1)
+    cleanup.forEach(fn => fn())
+    assert.equal(clocks().length, 0)
+    show()
+    cleanup = client.runEffects()
+    const before = requests
+    client.resetStateCalls()
+    const [tick] = clocks()
+    for (let second = 1; second <= 3; second++) {
+      now += 1000
+      tick()
+      const change = client.stateCalls().at(-1)
+      assert.equal(change.index, 0)
+      assert.notEqual(change.next, view === 'main' ? snap : rows)
+      assert.equal(view === 'main' ? change.next.body.watchers[0] : change.next[0], rows[0])
+      assert.equal(clocks().length, second < 3 ? 1 : 0)
+    }
+    assert.equal(requests, before)
+    cleanup.forEach(fn => fn())
+    show()
+    client.runEffects().forEach(fn => fn())
+    assert.equal(clocks().length, 0)
+    if (view === 'orbit') {
+      now -= 3000
+      show(false)
+      const close = client.runEffects()
+      assert.equal(clocks().length, 0)
+      close.forEach(fn => fn())
+    }
+  }
+})
+
+test('Deux suivis restent lisibles si un report de notification ne possède aucun code', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  for (const deferReason of [null, '', undefined]) {
+    const watchers = [
+      watcher('equipe/demo', {
+        enabled: true, deferReason, lastDeferred: 'Notification suspendue en attendant le retour des droits de lecture.',
+      }),
+      watcher('equipe/temoin', {
+        enabled: true, deferReason: 'ratelimit', nextAt: new Date(Date.now() + 30000).toISOString(),
+        lastDeferred: 'Quota GitLab atteint. Délai minimal de 60 s.',
+      }),
+    ]
+    const text = walk(render(desk, deskQueue({ body: { watchers, credentials: {} } })))
+      .map(n => n.text || '').join(' ')
+    assert.match(text, /Notification suspendue en attendant le retour des droits/)
+    assert.match(text, /Quota GitLab atteint\./)
+    assert.match(text, /Délai restant/)
+  }
+})
+
+test('Les dates de collecte et de prochaine vérification distinguent une couverture partielle et une pause', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const state = enabled => {
+    const entry = watcher('equipe/demo', {
+      kind: 'repository', enabled, nextPollAt: '2027-01-19T13:42:00Z',
+      repositoryRule: { preset: 'custom', families: ['ci', 'comments'], delivery: 'observe' },
+      repositoryStatus: { lastCompleteAt: new Date(Date.now() - 480_000).toISOString(),
+        coverage: { ci: { status: 'active' } }, requests: 9 },
+    })
+    return walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } }))).map(n => n.text || '').join(' ')
+  }
+  const active = state(true)
+  assert.match(active, /Dernière collecte complète · 8\s*min/)
+  assert.match(active, /Prochaine vérification estimée · \d/)
+  assert.match(active, /Couverture partielle · voir les limites/)
+  assert.match(active, /Requêtes de collecte · 9/)
+  assert.doesNotMatch(state(false), /Prochaine vérification estimée/)
+})
+
+test('Sources · qualifier les homonymes, compter chaque dépôt une fois et distinguer un jeton GitLab absent d’une veille absente', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const body = {
+    credentials: {},
+    gitlab: { ok: null, skipped: 'Aucun jeton GitLab configuré.' },
+    gitlabHosts: { 'git.exemple.fr': { ok: true, login: 'alice' } },
+    watchers: [
+      watcher('equipe/demo', { sessionId: 's1' }),
+      watcher('equipe/demo', { sessionId: 's2' }),
+      watcher('equipe/demo', { sessionId: 's3', enabled: false, provider: 'gitlab' }),
+      watcher('equipe/demo', { sessionId: 's4', enabled: false, provider: 'gitlab', host: 'git.exemple.fr' }),
+    ],
+  }
+  const text = walk(render(desk, deskQueue({ body }, null, {}, 'settings'))).map(n => n.text || '').join('')
+  assert.match(text, /3 · github\.com\/equipe\/demo, gitlab\.com\/equipe\/demo, git\.exemple\.fr\/equipe\/demo/)
+  assert.match(text, /gitlab\.com · Aucun jeton GitLab configuré\./)
+  assert.match(text, /git\.exemple\.fr · Disponible · @alice/)
+  assert.doesNotMatch(text, /aucun(?:e veille| dépôt) GitLab/i)
+})
+
+test('Salles sans ticket · réserver la suggestion d’ajouter un premier suivi aux profils sans veille', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const modular = {
+    locale: 'fr', firstRun: true, records: { records: [], total: 0, outbox: { records: [], counts: { sent: 0 }, total: 0 } },
+  }
+  const view = watchers => walk(render(desk, deskQueue({ body: { watchers, modular, credentials: {} } }, null, {}, 'modular')))
+  const text = nodes => nodes.map(n => n.text || '').join(' ')
+  assert.match(text(view([])), /ajoutez votre premier suivi/)
+  const tracked = view([watcher('equipe/demo', { enabled: false })])
+  assert.match(text(tracked), /Aucun ticket pour l’instant. Vérifiez vos suivis/)
+  assert.doesNotMatch(text(tracked), /premier suivi|Ouvrir les déclencheurs/)
+  const counters = tracked.find(n => n.props?.className?.includes('sa-outbox-counts'))
+  assert.match(text(walk(counters)), /Envoyé 0/)
 })
 
 test('gh indisponible : les conséquences et l’étape suivante doivent être claires (pas seulement l’erreur brute)', () => {
@@ -887,13 +1212,14 @@ test('gh indisponible : les conséquences et l’étape suivante doivent être c
   const text = walk(render(desk, deskQueue(snap, null, {}, 'settings', '', false, null, false, 'source')))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   assert.ok(text.includes('gh auth login'), 'La commande suivante doit être donnée : ' + text.slice(0, 300))
-  assert.ok(text.includes('填 token'), 'Une solution de repli doit être donnée')
+  assert.ok(text.includes('saisir un jeton'), 'Une solution de repli doit être donnée')
 
   const overviewText = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(overviewText.includes('所有轮询都会失败'), 'La vue d’ensemble doit expliquer les conséquences : ' + overviewText.slice(0, 300))
+  assert.match(overviewText, /Les vérifications GitHub sont bloquées\. Installez ou réparez la commande gh/)
+  assert.doesNotMatch(overviewText, /toutes les vérifications échoueront/)
 })
 
-test('L’alerte token et l’guide source pointent tous vers « identifiants », plus vers « sources » par erreur', () => {
+test('L’alerte et le guide de connexion GitHub renvoient à la rubrique Identifiants', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -906,18 +1232,18 @@ test('L’alerte token et l’guide source pointent tous vers « identifiants »
   }
   const overviewText = walk(render(desk, deskQueue(snap)))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(overviewText.includes('设置 → 凭证'), 'L’alerte token doit pointer vers les identifiants : ' + overviewText.slice(0, 400))
-  assert.ok(!overviewText.includes('设置 → 来源'), 'L’alerte token ne doit plus pointer vers les sources : ' + overviewText.slice(0, 400))
+  assert.ok(overviewText.includes('Réglages → Identifiants'), 'L’alerte token doit pointer vers les identifiants : ' + overviewText.slice(0, 400))
+  assert.ok(!overviewText.includes('Réglages → Sources'), 'L’alerte token ne doit plus pointer vers les sources : ' + overviewText.slice(0, 400))
 
   const sourceQueue = deskQueue(snap, null, {}, 'settings')
   sourceQueue[14] = 'source'
   const sourceText = walk(render(desk, sourceQueue))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(sourceText.includes('「凭证」填 token'), 'L’guide token de la page sources doit nommer la section identifiants : ' + sourceText.slice(0, 500))
-  assert.ok(!sourceText.includes('下面填 token'), 'Sous la page sources, il n’y a pas de formulaire token : ne pas induire en erreur sur la position : ' + sourceText.slice(0, 500))
+  assert.ok(sourceText.includes('saisir un jeton dans « Identifiants »'), 'L’guide token de la page sources doit nommer la section identifiants : ' + sourceText.slice(0, 500))
+  assert.ok(!sourceText.includes('saisir un jeton ci-dessous'), 'Sous la page sources, il n’y a pas de formulaire token : ne pas induire en erreur sur la position : ' + sourceText.slice(0, 500))
 })
 
-test('Les repos archivés / désactivés doivent aussi être expliqués dans « 需要关注 » (le client ommitait ces deux cas)', () => {
+test('Les repos archivés / désactivés doivent aussi être expliqués dans « Points à vérifier » (le client ommitait ces deux cas)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -928,9 +1254,9 @@ test('Les repos archivés / désactivés doivent aussi être expliqués dans « 
     ] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('已归档'), 'L’archivage doit être dit : ' + text.slice(0, 240))
-  assert.ok(text.includes('已被禁用'), 'La désactivation doit être dite')
-  assert.ok(text.includes('只能看、不能回写'), 'L’archivage doit expliquer les conséquences')
+  assert.ok(text.includes('Archivé'), 'L’archivage doit être dit : ' + text.slice(0, 240))
+  assert.ok(text.includes('est désactivé'), 'La désactivation doit être dite')
+  assert.ok(text.includes('consultation possible, mais pas de commentaires ni d’étiquettes'), 'L’archivage doit expliquer les conséquences')
 })
 
 test('Le panneau affiche l’usage de cette session et, à la limite, donne un conseil exécutable', () => {
@@ -940,16 +1266,16 @@ test('Le panneau affiche l’usage de cette session et, à la limite, donne un c
 
   const half = walk(render(desk, deskQueue({ loading: false, error: null, body: { ...base, sessionUsage: { used: 3, cap: 12, capped: 0 } } })))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  // Depuis la 0.9.164, l’usage est aussi un Stat (valeur 3 / 12 + unité « 本会话近一小时唤醒 ») ; on vérifie que les deux sont là
+  // Depuis la 0.9.164, l’usage est aussi un Stat (valeur 3 / 12 + unité « Réveils sur la dernière heure ») ; on vérifie que les deux sont là
   assert.ok(half.includes('3 / 12'), 'La valeur d’usage doit être là : ' + half.slice(0, 200))
-  assert.ok(half.includes('本会话近一小时唤醒'), 'L’explication de l’unité doit être là : ' + half.slice(0, 200))
-  assert.ok(!half.includes('已到上限'), 'Sans épuisement, pas d’alerte')
+  assert.ok(half.includes('réveils de cette session sur la dernière heure'), 'L’explication de l’unité doit être là : ' + half.slice(0, 200))
+  assert.ok(!half.includes('Limite atteinte'), 'Sans épuisement, pas d’alerte')
 
   const full = walk(render(desk, deskQueue({ loading: false, error: null, body: { ...base, sessionUsage: { used: 12, cap: 12, capped: 2, suggest: 24 } } })))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(full.includes('已到上限'), 'À la limite, un invite doit s’afficher')
-  assert.ok(full.includes('调到 24'), 'Un chiffre concret doit être donné au lieu de seulement « augmenter » : ' + full.slice(0, 260))
-  assert.ok(full.includes('2 条守正因上限暂停'), 'L’impact doit être clairement dit')
+  assert.ok(full.includes('Limite atteinte'), 'À la limite, un invite doit s’afficher')
+  assert.ok(full.includes('recommandée pour cette session : 24'), 'Un chiffre concret doit être donné au lieu de seulement « augmenter » : ' + full.slice(0, 260))
+  assert.ok(full.includes('2 suivis suspendus par la limite horaire'), 'L’impact doit être clairement dit')
 })
 
 test('Les causes de pause se filtrent par code de cause (un clic sur la Pill ne montre que cette catégorie)', () => {
@@ -958,14 +1284,14 @@ test('Les causes de pause se filtrent par code de cause (un clic sur la Pill ne 
   const snap = {
     loading: false, error: null,
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, watchers: [
-      watcher('a/cap', { id: 'a/cap#s1', deferReason: 'cap-session', lastDeferred: '这条会话一小时内已被唤醒 12 次' }),
-      watcher('b/rate', { id: 'b/rate#s2', sessionId: 's2', deferReason: 'ratelimit', lastDeferred: '被 GitHub 限流' }),
+      watcher('a/cap', { id: 'a/cap#s1', deferReason: 'cap-session', lastDeferred: 'La session a été réveillée 12 fois' }),
+      watcher('b/rate', { id: 'b/rate#s2', sessionId: 's2', deferReason: 'ratelimit', lastDeferred: 'Limite de requêtes GitHub atteinte' }),
     ] },
   }
-  // La page 判定 doit lister les codes de cause et le langage humain
+  // La page Décisions doit lister les codes de cause et le langage humain
   const judge = walk(render(desk, deskQueue(snap, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(judge.includes('撞会话上限'), 'Le code de cause doit être traduit en langage humain : ' + judge.slice(0, 240))
-  assert.ok(judge.includes('被 GitHub 限流'), 'L’autre cause doit aussi être là')
+  assert.ok(judge.includes('Limite de la session atteinte'), 'Le code de cause doit être traduit en langage humain : ' + judge.slice(0, 240))
+  assert.ok(judge.includes('Limite de requêtes GitHub atteinte'), 'L’autre cause doit aussi être là')
 
   // Après sélection de defer:cap-session, les détails ne laissent que cette catégorie
   const filtered = deskQueue(snap, null, {}, 'overview')
@@ -975,7 +1301,7 @@ test('Les causes de pause se filtrent par code de cause (un clic sur la Pill ne 
   assert.ok(!text.includes('b/rate'), 'Les autres causes ne doivent pas apparaître : ' + text.slice(0, 240))
 })
 
-test('Page 判定 : après saisie d’un numéro dans la recherche, on peut remonter (un clic demande la conclusion au serveur)', () => {
+test('Page Décisions : après saisie d’un numéro dans la recherche, on peut remonter (un clic demande la conclusion au serveur)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -983,12 +1309,12 @@ test('Page 判定 : après saisie d’un numéro dans la recherche, on peut remo
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, watchers: [watcher('a/b', { id: 'a/b#s1' })] },
   }
   const empty = walk(render(desk, deskQueue(snap, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(empty.includes('追溯一条'), 'La zone de remontée doit exister')
-  assert.ok(empty.includes('输入编号'), 'Sans saisie, comment utiliser doit être indiqué')
+  assert.ok(empty.includes('Historique d’un élément'), 'La zone de remontée doit exister')
+  assert.ok(empty.includes('saisissez son numéro'), 'Sans saisie, comment utiliser doit être indiqué')
 
   const filled = walk(render(desk, deskQueue(snap, null, {}, 'judge', '42'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(filled.includes('追溯 #42'), 'Après saisie du numéro, le bouton de remontée doit apparaître : ' + filled.slice(0, 200))
-  assert.ok(filled.includes('在 a/b 里查'), 'S’il y a un seul suivi, il doit dire dans quel repo chercher')
+  assert.ok(filled.includes('Suivre le parcours du nº 42'), 'Après saisie du numéro, le bouton de remontée doit apparaître : ' + filled.slice(0, 200))
+  assert.ok(filled.includes('dans a/b'), 'S’il y a un seul suivi, il doit dire dans quel repo chercher')
 })
 
 test('Le panneau affiche le cumulé des derniers jours (depuis le daily de chaque suivi)', () => {
@@ -1000,7 +1326,7 @@ test('Le panneau affiche le cumulé des derniers jours (depuis le daily de chaqu
       watchers: [watcher('a/b', { id: 'a/b#s1', daily: { days: 3, total: 9, avg: 3 } })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('过去 3 天：共 9 次'), 'Le cumulé historique doit s’afficher : ' + text.slice(0, 240))
+  assert.ok(text.includes('Sur 3 jours : 9 réveils'), 'Le cumulé historique doit s’afficher : ' + text.slice(0, 240))
 })
 
 test('« Aujourd’hui nettement plus occupé qu’à l’habitude » ne s’affiche que si busy=true (le seuil est jugé côté serveur)', () => {
@@ -1012,10 +1338,10 @@ test('« Aujourd’hui nettement plus occupé qu’à l’habitude » ne s’aff
       watchers: [watcher('a/b', { id: 'a/b#s1', daily: { days: 4, total: 12, avg: 3, today: 9 }, busy })] },
   })
   const calm = walk(render(desk, deskQueue(mk(false)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!calm.includes('明显比平时忙'), 'Ne doit pas l’afficher : ' + calm.slice(0, 200))
+  assert.ok(!calm.includes('L’activité du jour dépasse la normale'), 'Ne doit pas l’afficher : ' + calm.slice(0, 200))
   const hot = walk(render(desk, deskQueue(mk(true)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(hot.includes('今天明显比平时忙'), 'Quand il faut l’afficher, il l’affiche')
-  assert.ok(hot.includes('上限可能不够用'), 'Pourquoi c’est à surveiller doit être expliqué')
+  assert.ok(hot.includes('L’activité du jour dépasse la normale'), 'Quand il faut l’afficher, il l’affiche')
+  assert.ok(hot.includes('La limite risque d’être insuffisante'), 'Pourquoi c’est à surveiller doit être expliqué')
 })
 
 test('Le panneau et les messages de réveil parlent la même règle (AGENTS.md → réparer/répondre/en attente → ack)', () => {
@@ -1027,20 +1353,20 @@ test('Le panneau et les messages de réveil parlent la même règle (AGENTS.md �
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' ')
   // La règle n’est plus en permanence dans le panneau principal (quatre lignes de texte gris compresseraient le volet droit), mais elle doit rester consultable dans le panneau :
-  // elle est accrochée à l’invite d’interrogation de la page « 判定 », pour répondre quand le client demande « qu’est-ce qui se passe après le réveil ».
+  // elle est accrochée à l’invite d’interrogation de la page « Décisions », pour répondre quand le client demande « qu’est-ce qui se passe après le réveil ».
   assert.ok(!text.includes('AGENTS.md'), 'Le panneau principal n’a plus cette règle en permanence, pour éviter la compression')
   const tips = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
     .filter((n) => typeof n.text === 'string').map((n) => n.text).join(' ')
-  assert.ok(tips.includes('AGENTS.md'), 'L’invite de la page 判定 doit mentionner le juge selon la règle du repo')
-  assert.ok(tips.includes('修 / 回 / 待定'), 'L’invite de la page 判定 doit donner les trois modes de traitement')
-  assert.ok(tips.includes('watch_ack'), 'L’invite de la page 判定 doit dire qu’il faut finir par ack')
-  assert.ok(tips.includes('不会扩大范围'), 'L’invite de la page 判定 doit dire clairement que seules les entrées listées sont traitées')
-  // L’explication de l’exécution isolée est sur la page « 触发 », rendue une fois à part
+  assert.ok(tips.includes('AGENTS.md'), 'L’invite de la page Décisions doit mentionner le juge selon la règle du repo')
+  assert.ok(tips.includes('corriger, répondre ou différer'), 'L’invite de la page Décisions doit donner les trois modes de traitement')
+  assert.ok(tips.includes('watch_ack'), 'L’invite de la page Décisions doit dire qu’il faut finir par ack')
+  assert.ok(tips.includes('sans sortir de la liste'), 'L’invite de la page Décisions doit dire clairement que seules les entrées listées sont traitées')
+  // L’explication de l’exécution isolée est sur la page « Déclencheurs », rendue une fois à part
   const triggerText = walk(render(desk, deskQueue(snap, null, {}, 'trigger'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' ')
-  assert.ok(triggerText.includes('自动回收'), 'L’exécution isolée doit dire qu’elle est recyclée après usage : ' + triggerText.slice(0, 200))
+  assert.ok(triggerText.includes('supprimée automatiquement après utilisation'), 'L’exécution isolée doit dire qu’elle est recyclée après usage : ' + triggerText.slice(0, 200))
 })
 
-test('L’invite lecture seule doit citer le nom du repo (pas le texte générique « 你对 这个仓库 »)', () => {
+test('L’invite lecture seule doit citer le nom du repo (pas le texte générique « Accès à Ce dépôt »)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1049,8 +1375,8 @@ test('L’invite lecture seule doit citer le nom du repo (pas le texte génériq
       watchers: [watcher('acme/widgets', { id: 'acme/widgets#s1', repoAccess: { repo: undefined, push: false } })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('你对 acme/widgets 只有读权限'), 'Le nom du repo doit être inclus : ' + text.slice(0, 240))
-  assert.ok(!text.includes('你对 这个仓库'), 'Le texte générique ne doit pas apparaître')
+  assert.ok(text.includes('Accès à acme/widgets en lecture seule'), 'Le nom du repo doit être inclus : ' + text.slice(0, 240))
+  assert.ok(!text.includes('Accès à Ce dépôt'), 'Le texte générique ne doit pas apparaître')
 })
 
 test('Le glossaire couvre les mots que le client rencontre dans le panneau (y compris les ambigus comme « limite »)', () => {
@@ -1061,25 +1387,25 @@ test('Le glossaire couvre les mots que le client rencontre dans le panneau (y co
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, watchers: [watcher('a/b', { id: 'a/b#s1' })] },
   }
   const text = walk(render(desk, deskQueue(snap, null, {}, 'overview', '', true))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  for (const term of ['主理鱼', '唤醒', '隔离', 'ack', '上限', '没有动作', '临时副本']) {
+  for (const term of ['SuperAgent', 'Réveil', 'Exécution isolée', 'ack', 'Limites', 'Sans action', 'Copie temporaire']) {
     assert.ok(text.includes(term), 'Au glossaire, il manque « ' + term + ' »')
   }
   // « Limite » doit avoir une clarification d’ambigu : limite de session vs limitation de débit GitHub
-  assert.ok(text.includes('GitHub 的限流'), 'Il doit être clair que « limite » et la limitation de débit GitHub ne sont pas la même chose')
+  assert.ok(text.includes('distinctes des limites GitHub'), 'Il doit être clair que « limite » et la limitation de débit GitHub ne sont pas la même chose')
 })
 
 test('Une longue erreur ne doit pas couper le conseil (la troncature coupait justement le passage le plus utile)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
-  const longMain = '轮询失败：' + 'x'.repeat(200)
-  const hint = '（网络抖动：这一轮没连上 GitHub，已按退避自动重试，不需要手动处理）'
+  const longMain = '· échec de la vérification :' + 'x'.repeat(200)
+  const hint = ' (Connexion à GitHub interrompue, nouvel essai automatique après délai, aucune intervention requise)'
   const snap = {
     loading: false, error: null,
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, sessionUsage: { used: 0, cap: 12, capped: 0 },
       watchers: [watcher('a/b', { id: 'a/b#s1', lastError: longMain + hint })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('已按退避自动重试'), 'Le conseil doit apparaître en entier : ' + text.slice(0, 300))
+  assert.ok(text.includes('nouvel essai automatique après délai'), 'Le conseil doit apparaître en entier : ' + text.slice(0, 300))
   assert.ok(!text.includes('x'.repeat(150)), 'La partie phénomène doit être tronquée, pour ne pas remplir la mise en page')
 })
 
@@ -1091,14 +1417,14 @@ test('Première utilisation (état vide) : pas de noms de champs internes, et un
     body: { sessionGoal: null, sessionTitle: null, credentials: {}, sessionUsage: null, watchers: [] },
   }
   const text = walk(render(desk, deskQueue(empty))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('三步让这个会话开始盯办'), 'L’état vide doit avoir le guide : ' + text.slice(0, 200))
+  assert.ok(text.includes('Suivre un dépôt depuis cette session en trois étapes'), 'L’état vide doit avoir le guide : ' + text.slice(0, 200))
   for (const leaked of ['deferReason', 'silentWakes', 'cursor', 'filterCounts', 'watch_ack']) {
     assert.ok(!text.includes(leaked), 'L’état vide a exposé un champ interne : ' + leaked)
   }
-  assert.ok(!text.includes('需要会话上下文'), '« 需要会话上下文 » est un terme interne, le client ne comprend pas')
+  assert.ok(!text.includes('Contexte de session requis'), '« Contexte de session requis » est un terme interne, le client ne comprend pas')
 })
 
-test('Les contrôles cités dans les trois étapes du guide doivent exister réellement sur la page « 触发 » (un renommage casserait le guide)', () => {
+test('Les contrôles cités dans les trois étapes du guide doivent exister réellement sur la page « Déclencheurs » (un renommage casserait le guide)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === 'dsh-session-superagent/session')
   const empty = {
@@ -1110,19 +1436,19 @@ test('Les contrôles cités dans les trois étapes du guide doivent exister rée
   const trigger = text(render(desk, deskQueue(empty, null, {}, 'trigger'), { sessionId: 's1' }))
 
   // Extraire du guide tous les noms de contrôle/libellés entre guillemets « … »
-  const quoted = [...overview.matchAll(/「([^」]{2,12})」/g)].map((m) => m[1])
-  assert.ok(quoted.length >= 3, 'Le guide doit contenir plusieurs noms de contrôle citables : ' + quoted.join('/'))
+  const quoted = [...overview.matchAll(/«\s*([^»]{2,60})»/g)].map((m) => m[1].trim())
+  assert.deepEqual(quoted, ['Ajouter à la session actuelle', 'Observation seule'], 'Le guide doit contenir plusieurs noms de contrôle citables : ' + quoted.join('/'))
   for (const name of quoted) {
-    // Ne vérifier que la page « 触发 » : le texte du guide contient lui-même ce mot, utiliser tout le texte de page ferait passer l’auto-référence (c’est ainsi que la première version a faux-passé)
-    assert.ok(trigger.includes(name), 'Le « ' + name + ' » cité par le guide est introuvable sur la page « 触发 » (peut-être renommé)')
+    // Ne vérifier que la page « Déclencheurs » : le texte du guide contient lui-même ce mot, utiliser tout le texte de page ferait passer l’auto-référence (c’est ainsi que la première version a faux-passé)
+    assert.ok(trigger.includes(name), 'Le « ' + name + ' » cité par le guide est introuvable sur la page « Déclencheurs » (peut-être renommé)')
   }
   // Les mots-clés des trois étapes doivent aussi correspondre aux champs réels
-  for (const word of ['仓库', '间隔']) {
-    assert.ok(trigger.includes(word), 'À la page « 触发 », il manque le champ : ' + word)
+  for (const word of ['Dépôt', 'Intervalle']) {
+    assert.ok(trigger.includes(word), 'À la page « Déclencheurs », il manque le champ : ' + word)
   }
 })
 
-test('« 需要关注 » est trié par gravité : ce qui perd des messages en premier, les invites statiques après', () => {
+test('« Points à vérifier » est trié par gravité : ce qui perd des messages en premier, les invites statiques après', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1131,7 +1457,7 @@ test('« 需要关注 » est trié par gravité : ce qui perd des messages en pr
       sessionGoal: null, sessionTitle: 'x', credentials: { token: 'ok' }, sessionUsage: { used: 0, cap: 12, capped: 0 },
       watchers: [watcher('a/b', {
         id: 'a/b#s1',
-        lastError: 'GitHub API 请求: EOF（网络抖动：这一轮没连上 GitHub，已按退避自动重试，不需要手动处理）',
+        lastError: 'Requête API GitHub: EOF (Connexion à GitHub interrompue, nouvel essai automatique après délai, aucune intervention requise)',
         repoAccess: { push: false, archived: true, hasIssues: true },
         silentWakes: 3,
       })],
@@ -1139,17 +1465,17 @@ test('« 需要关注 » est trié par gravité : ce qui perd des messages en pr
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   const at = (needle) => text.indexOf(needle)
-  const errPos = at('轮询失败')
-  const silentPos = at('没有动作')
-  const structurePos = at('已归档')
-  const readonlyPos = at('只有读权限')
+  const errPos = at('a/b · échec de la vérification')
+  const silentPos = at('réveils consécutifs sans action')
+  const structurePos = at('est archivé et en lecture seule sur GitHub')
+  const readonlyPos = at('Utilisez un jeton avec accès en écriture')
   assert.ok(errPos >= 0 && silentPos >= 0 && structurePos >= 0 && readonlyPos >= 0, 'Les quatre catégories d’invites doivent être là : ' + text.slice(0, 300))
-  assert.ok(errPos < structurePos, 'L’échec de sondage doit précéder « 已归档 » (archivé)')
+  assert.ok(errPos < structurePos, 'L’échec de sondage doit précéder « Archivé » (archivé)')
   assert.ok(errPos < readonlyPos, 'L’échec de sondage doit précéder « lecture seule »')
-  assert.ok(silentPos < structurePos, '« Sans retour » doit précéder « 已归档 »')
+  assert.ok(silentPos < structurePos, '« Sans retour » doit précéder « Archivé »')
 })
 
-test('Le titre du journal de la page 判定 doit dire clairement « les 5 derniers réveils » (la donnée existait déjà, le nom ne le disait pas)', () => {
+test('Le titre du journal de la page Décisions doit dire clairement « les 5 derniers réveils » (la donnée existait déjà, le nom ne le disait pas)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1163,7 +1489,7 @@ test('Le titre du journal de la page 判定 doit dire clairement « les 5 dernie
       ] })] },
   }
   const text = walk(render(desk, deskQueue(snap, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('最近 5 次唤醒'), 'Le titre doit montrer qu’il s’agit des derniers cycles : ' + text.slice(0, 240))
+  assert.ok(text.includes('5 derniers réveils'), 'Le titre doit montrer qu’il s’agit des derniers cycles : ' + text.slice(0, 240))
   assert.ok(text.includes('#3 #4'), 'Les entrées du dernier réveil doivent être visibles')
   assert.ok(text.includes('agent busy'), 'La cause de l’échec doit s’afficher')
 })
@@ -1177,13 +1503,13 @@ test('Quand plusieurs session gardent le même repo, le panneau doit dire « qui
       watchers: [watcher('a/b', { id: 'a/b#s1', lastWake: '2026-11-02T09:00:00.000Z', otherSessions: ['session-2', 'session-3'] })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('还有 2 个会话也在守这个仓库'), 'La ligne de vue d’ensemble doit dire qui d’autre : ' + text.slice(0, 300))
-  assert.ok(text.includes('ack 标签是仓库级的'), 'Il doit être clair que l’étiquette ack est partagée : ' + text.slice(0, 400))
+  assert.ok(text.includes('Ce dépôt est aussi suivi par 2 autres sessions'), 'La ligne de vue d’ensemble doit dire qui d’autre : ' + text.slice(0, 300))
+  assert.ok(text.includes('l’étiquette d’acquittement est commune au dépôt'), 'Il doit être clair que l’étiquette ack est partagée : ' + text.slice(0, 400))
 
   // Sans autre session, ne pas afficher
   const solo = { ...snap, body: { ...snap.body, watchers: [watcher('a/b', { id: 'a/b#s1', lastWake: '2026-11-02T09:00:00.000Z', otherSessions: [] })] } }
   const soloText = walk(render(desk, deskQueue(solo, null, {}, 'judge'))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(!soloText.includes('也在守这个仓库'), 'En exclusivité, ne pas afficher')
+  assert.ok(!soloText.includes('Ce dépôt est aussi suivi par'), 'En exclusivité, ne pas afficher')
 })
 
 test('À côté d’une erreur, un bouton « étape suivante » doit exister (connexion expirée → saisir le token ; renommage → changer l’adresse du repo)', () => {
@@ -1200,17 +1526,17 @@ test('À côté d’une erreur, un bouton « étape suivante » doit exister (co
   })
   const text = (snap) => walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
 
-  const auth = text(base('auth', 'GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）'))
-  assert.ok(auth.includes('去填 token'), 'Si la connexion a expiré, « saisir le token » doit être proposé : ' + auth.slice(0, 300))
+  const auth = text(base('auth', 'Requête API GitHub: 401 (Identifiants expirés, lancez gh auth login ou saisissez un jeton)'))
+  assert.ok(auth.includes('Renseigner un jeton'), 'Si la connexion a expiré, « saisir le token » doit être proposé : ' + auth.slice(0, 300))
 
-  const moved = text(base('moved', 'GitHub API 请求: 301（仓库改名或转移了：用新地址重新添加）'))
-  assert.ok(moved.includes('改仓库地址'), 'En cas de renommage, « changer l’adresse du repo » doit être proposé')
+  const moved = text(base('moved', 'Requête API GitHub: 301 (Dépôt renommé ou déplacé, utilisez sa nouvelle adresse)'))
+  assert.ok(moved.includes('Modifier l’adresse du dépôt'), 'En cas de renommage, « changer l’adresse du repo » doit être proposé')
 
-  const net = text(base('network', 'GitHub API 请求: EOF（网络抖动：已按退避自动重试）'))
-  assert.ok(net.includes('立刻重试'), 'En cas de problème réseau, « réessayer maintenant » doit être proposé')
+  const net = text(base('network', 'Requête API GitHub: EOF (Connexion instable, nouvel essai automatique après délai)'))
+  assert.ok(net.includes('Réessayer maintenant'), 'En cas de problème réseau, « réessayer maintenant » doit être proposé')
 
-  const other = text(base('other', 'GitHub API 请求: 418 我是茶壶'))
-  assert.ok(!other.includes('去填 token') && !other.includes('改仓库地址') && !other.includes('立刻重试'), 'Aux erreurs non classées, ne pas donner de boutons qui orientent mal')
+  const other = text(base('other', 'Requête API GitHub: 418 Je suis une théière'))
+  assert.ok(!other.includes('Renseigner un jeton') && !other.includes('Modifier l’adresse du dépôt') && !other.includes('Réessayer maintenant'), 'Aux erreurs non classées, ne pas donner de boutons qui orientent mal')
 })
 
 // Créer une plage « forcément hors fenêtre à cet instant » : à partir de l’heure courante +6, sur 1 heure (le passage minuit se calcule aussi)
@@ -1228,10 +1554,10 @@ test('Les quatre compteurs du haut doivent additionner le total (mutuellement ex
   const list = [
     watcher('a/active', { id: 'a/active#s1', lastWake: at(10) }),
     watcher('a/paused', { id: 'a/paused#s1', enabled: false, lastWake: at(10) }),
-    watcher('a/error', { id: 'a/error#s1', lastError: 'GitHub API 请求: EOF（网络抖动）', lastWake: at(10) }),
+    watcher('a/error', { id: 'a/error#s1', lastError: 'Requête API GitHub: EOF (Connexion instable)', lastWake: at(10) }),
     // La plage doit « forcément être hors fenêtre à cet instant » — écrire 03:00-04:00 en dur devient inside quand on lance les tests à l’aube (vécu)
     watcher('a/dormant', { id: 'a/dormant#s1', activeHours: outsideWindow(), lastWake: at(10) }),
-    watcher('a/both', { id: 'a/both#s1', enabled: false, lastError: 'GitHub API 请求: EOF（网络抖动）', lastWake: at(10) }),
+    watcher('a/both', { id: 'a/both#s1', enabled: false, lastError: 'Requête API GitHub: EOF (Connexion instable)', lastWake: at(10) }),
   ]
   const snap = { loading: false, error: null,
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, sessionUsage: { used: 1, cap: 12, capped: 0 }, watchers: list } }
@@ -1241,8 +1567,8 @@ test('Les quatre compteurs du haut doivent additionner le total (mutuellement ex
     const before = text.slice(0, idx).split(' | ')
     return Number(before[before.length - 1])
   }
-  const total = value('条主理鱼')
-  const sum = value('主理中') + value('已暂停') + value('异常') + value('时段外')
+  const total = value('suivis SuperAgent')
+  const sum = value('en cours') + value('suspendu') + value('en erreur') + value('hors plage active')
   assert.equal(total, 5, 'Total : 5 entrées : ' + text.slice(0, 200))
   assert.equal(sum, total, 'La somme des sous-totaux doit égaler le total (obtenu ' + sum + ' vs ' + total + ')')
 })
@@ -1254,14 +1580,14 @@ test('Un 304 résiduel dans les données historiques ne doit pas être compté c
   const snap = {
     loading: false, error: null,
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, sessionUsage: { used: 1, cap: 12, capped: 0 },
-      watchers: [watcher('a/b', { id: 'a/b#s1', lastWake: at(10), lastError: 'gh: HTTP 304（没有变化 —— 条件请求命中 304，这不是错误）' })] },
+      watchers: [watcher('a/b', { id: 'a/b#s1', lastWake: at(10), lastError: 'gh: HTTP 304 (Aucun changement, lecture conditionnelle 304)' })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  const counters = text.match(/(\d+)\s*\|\s*异常/) || []
-  assert.ok(!/\|\s*1\s*\|\s*异常/.test(text), 'Un 304 ne doit pas compter dans les anomalies : ' + text.slice(0, 200))
+  const counters = text.match(/(\d+)\s*\|\s*en erreur/) || []
+  assert.ok(!/\|\s*1\s*\|\s*en erreur/.test(text), 'Un 304 ne doit pas compter dans les anomalies : ' + text.slice(0, 200))
 })
 
-test('Les erreurs datent « il y a … » ; au-delà d’une heure, l’étiquette « 旧记录 » apparaît', () => {
+test('Les erreurs datent « il y a … » ; au-delà d’une heure, l’étiquette « Ancien incident » apparaît', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = (mins) => new Date(Date.now() - mins * 60000).toISOString()
@@ -1269,18 +1595,18 @@ test('Les erreurs datent « il y a … » ; au-delà d’une heure, l’étiquet
     loading: false, error: null,
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, sessionUsage: { used: 1, cap: 12, capped: 0 },
       watchers: [watcher('a/b', {
-        id: 'a/b#s1', lastWake: at(5), lastError: 'GitHub API 请求: EOF（网络抖动）', lastErrorKind: 'network',
+        id: 'a/b#s1', lastWake: at(5), lastError: 'Requête API GitHub: EOF (Connexion instable)', lastErrorKind: 'network',
         lastErrorAt: at(mins),
       })] },
   })
   const text = (mins) => walk(render(desk, deskQueue(snap(mins)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
 
   const fresh = text(3)
-  assert.ok(/\d+ 分钟前/.test(fresh), 'Une erreur récente doit porter l’heure : ' + fresh.slice(0, 200))
-  assert.ok(!fresh.includes('旧记录'), 'Une erreur survenant à l’instant ne doit pas porter « 旧记录 »')
+  assert.ok(/\d+ min plus tôt/.test(fresh), 'Une erreur récente doit porter l’heure : ' + fresh.slice(0, 200))
+  assert.ok(!fresh.includes('Ancien incident'), 'Une erreur survenant à l’instant ne doit pas porter « Ancien incident »')
 
   const old = text(150)
-  assert.ok(old.includes('旧记录'), 'Une erreur d’il y a 150 minutes doit porter « 旧记录 » : ' + old.slice(0, 200))
+  assert.ok(old.includes('Ancien incident'), 'Une erreur d’il y a 150 minutes doit porter « Ancien incident » : ' + old.slice(0, 200))
 })
 
 test('Identifiants expirés : le panneau affiche un invite visible disant que ça ne se rétablit pas tout seul', () => {
@@ -1292,14 +1618,21 @@ test('Identifiants expirés : le panneau affiche un invite visible disant que ç
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, sessionUsage: { used: 1, cap: 12, capped: 0 },
       watchers: [watcher('a/b', {
         id: 'a/b#s1', lastWake: at(10), needsReauth: true,
-        lastError: 'GitHub API 请求: 401（gh 登录失效：跑 gh auth login，或在面板填 token）',
+        lastError: 'Requête API GitHub: 401 (Identifiants expirés, lancez gh auth login ou saisissez un jeton)',
         lastErrorKind: 'auth', lastErrorAt: at(5),
       })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('凭证失效'), 'L’invite d’identifiants expirés doit exister : ' + text.slice(0, 300))
-  assert.ok(text.includes('不会自己恢复'), 'Il doit être clair que ça ne s’auto-guérit pas')
+  assert.ok(text.includes('Identifiants expirés'), 'L’invite d’identifiants expirés doit exister : ' + text.slice(0, 300))
+  assert.ok(text.includes('restera en échec tant que la connexion ne sera pas rétablie'), 'Il doit être clair que ça ne s’auto-guérit pas')
   assert.ok(text.includes('gh auth login'), 'La commande concrète doit être donnée')
+  snap.body.watchers[0] = watcher('a/b', {
+    id: 'gitlab:git.exemple.fr/a/b#s1', provider: 'gitlab', host: 'git.exemple.fr', needsReauth: true,
+    lastError: 'Autorisation requise', lastErrorKind: 'auth', lastErrorAt: at(5),
+  })
+  const gitlab = walk(render(desk, deskQueue(snap))).map(n => n.text || '').join(' | ')
+  assert.match(gitlab, /Identifiants expirés pour git.exemple.fr/)
+  assert.doesNotMatch(gitlab, /gh auth login/)
 })
 
 test('En cas d’échecs consécutifs, le panneau affiche « quel nième échec + prochaine reprise »', () => {
@@ -1312,13 +1645,14 @@ test('En cas d’échecs consécutifs, le panneau affiche « quel nième échec 
     body: { sessionGoal: null, sessionTitle: 'x', credentials: {}, sessionUsage: { used: 1, cap: 12, capped: 0 },
       watchers: [watcher('a/b', {
         id: 'a/b#s1', lastWake: at(10), consecutiveFailures: 7, nextAt: soon(90),
-        lastError: 'GitHub API 请求: 401（gh 登录失效）', lastErrorKind: 'auth', lastErrorAt: at(30),
+        lastError: 'Requête API GitHub: 401 (Identifiants expirés)', lastErrorKind: 'auth', lastErrorAt: at(30),
       })] },
   }
   const text = walk(render(desk, deskQueue(snap))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('已连续失败 7 次'), 'Le nombre d’échecs doit être annoncé : ' + text.slice(0, 300))
-  assert.ok(/下次重试约 \d+ 分钟后/.test(text), 'La prochaine reprise doit être horodatée : ' + text.slice(0, 300))
-  assert.ok(text.includes('2 小时档'), 'Au-delà du budget, il doit être dit que le rythme a été ralenti')
+  assert.ok(text.includes('Échecs consécutifs : 7'), 'Le nombre d’échecs doit être annoncé : ' + text.slice(0, 300))
+  assert.match(text, /Délai restant · 90\s*min/)
+  assert.doesNotMatch(text, /nouvel essai dans/i)
+  assert.ok(text.includes('intervalle porté à 2 h'), 'Au-delà du budget, il doit être dit que le rythme a été ralenti')
 })
 
 test('« Ralenti au palier de X heures » est calculé depuis le retryPolicy du back-end, pas en dur', () => {
@@ -1334,10 +1668,10 @@ test('« Ralenti au palier de X heures » est calculé depuis le retryPolicy du 
   })
   const text = (policy) => walk(render(desk, deskQueue(snap(policy)))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
 
-  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 120 }).includes('2 小时档'), 'Le palier par défaut doit être 2 heures')
-  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 90 }).includes('1.5 小时档'), 'Passer à 90 minutes doit se répercuter : ' + text({ budgetAttempts: 6, slowCapMinutes: 90 }).slice(0, 200))
+  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 120 }).includes('intervalle porté à 2 h'), 'Le palier par défaut doit être 2 heures')
+  assert.ok(text({ budgetAttempts: 6, slowCapMinutes: 90 }).includes('intervalle porté à 1 h 30 min'), 'Passer à 90 minutes doit se répercuter : ' + text({ budgetAttempts: 6, slowCapMinutes: 90 }).slice(0, 200))
   // Budget élargi, 8 essais ne dépassent pas le budget : il ne faut pas dire « ralenti »
-  assert.ok(!text({ budgetAttempts: 20, slowCapMinutes: 120 }).includes('已放慢'), 'Sans dépassement de budget, ne pas parler de ralentissement')
+  assert.ok(!text({ budgetAttempts: 20, slowCapMinutes: 120 }).includes('intervalle porté à'), 'Sans dépassement de budget, ne pas parler de ralentissement')
 })
 
 test('Les invites de valeurs par défaut se lisent dans les defaults de /state, pas en dur 12/3/6', () => {
@@ -1357,8 +1691,8 @@ test('Les invites de valeurs par défaut se lisent dans les defaults de /state, 
     .filter(Boolean).join(' | ')
   const customPlaceholders = attrs({ sessionMaxWakes: 30, maxWakesPerHour: 4, isolateKeepDays: 7 }, 'trigger')
   const defaultPlaceholders = attrs({}, 'trigger')
-  assert.ok(customPlaceholders.includes('4（1-60）'), 'Le placeholder de la limite horaire doit suivre les defaults ; obtenu : ' + customPlaceholders)
-  assert.ok(defaultPlaceholders.includes('6（1-60）'), 'Sans defaults, seul le repli sur 6 s’applique ; obtenu : ' + defaultPlaceholders)
+  assert.ok(customPlaceholders.includes('4 (1–60)'), 'Le placeholder de la limite horaire doit suivre les defaults ; obtenu : ' + customPlaceholders)
+  assert.ok(defaultPlaceholders.includes('6 (1–60)'), 'Sans defaults, seul le repli sur 6 s’applique ; obtenu : ' + defaultPlaceholders)
   assert.ok(!/undefined/.test(customPlaceholders + defaultPlaceholders), 'Les placeholders ne doivent pas se rendre en undefined')
 })
 
@@ -1376,7 +1710,7 @@ test('La barre de proportion ne trace un segment que pour les catégories non nu
   const mixed = [
     watcher('a/b', { id: 'a/b#s1', enabled: true }),
     watcher('c/d', { id: 'c/d#s2', enabled: false }),
-    watcher('e/f', { id: 'e/f#s3', enabled: true, lastError: 'gh: HTTP 502（网关）', lastErrorKind: 'gateway' }),
+    watcher('e/f', { id: 'e/f#s3', enabled: true, lastError: 'gh: HTTP 502 (passerelle)', lastErrorKind: 'gateway' }),
   ]
   const segs2 = walk(render(orbit, [mixed, null, true, { x: 500, y: 700 }]))
     .find((n) => n.props && n.props.className === 'sa-dock-bar').props.children
@@ -1390,15 +1724,15 @@ test('La plage active utilise deux sélecteurs d’heure natifs (début / fin), 
   const snap = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话', credentials: { token: 'none', sshKeyPath: 'none' },
+      sessionGoal: null, sessionTitle: 'Session', credentials: { token: 'none', sshKeyPath: 'none' },
       watchers: [watcher('a/b', { id: 'a/b#s1', activeHours: '09:00-23:00' })],
     },
   }
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'trigger')))
   const times = nodes.filter((n) => n.type === 'input' && n.props && n.props.type === 'time')
   assert.ok(times.length >= 2, 'Les deux sélecteurs d’heure début/fin doivent exister (obtenu ' + times.length + ')')
-  assert.ok(times.some((n) => n.props['aria-label'] === '起始时间'), 'Le « 起始时间 » (heure de début) doit exister')
-  assert.ok(times.some((n) => n.props['aria-label'] === '结束时间'), 'Le « 结束时间 » (heure de fin) doit exister')
+  assert.ok(times.some((n) => n.props['aria-label'] === 'Heure de début'), 'Le « Heure de début » (heure de début) doit exister')
+  assert.ok(times.some((n) => n.props['aria-label'] === 'Heure de fin'), 'Le « Terminé le » (heure de fin) doit exister')
 
   // Le passage minuit doit être écrit (22:00-06:00)
   const night = walk(render(desk, deskQueue({
@@ -1424,20 +1758,20 @@ test('issue #58 : HoursField multi-segments rend 4 time input ; édition/ajout/s
   assert.equal(times[0].props.id, 'watcher-new-activeHours', 'L’id de début de la première rangée garde l’ancien contrat')
   assert.equal(times[1].props.id, 'watcher-new-activeHours-end', 'L’id de fin de la première rangée garde l’ancien contrat')
   assert.equal(new Set(times.map((n) => n.props.id)).size, 4, 'Les ids des rangées supplémentaires doivent être uniques')
-  assert.ok(times.slice(2).every((n) => String(n.props['aria-label']).includes('第 2 段')), 'L’aria-label des rangées supplémentaires doit indiquer le numéro de segment')
+  assert.ok(times.slice(2).every((n) => String(n.props['aria-label']).includes('Plage horaire 2')), 'L’aria-label des rangées supplémentaires doit indiquer le numéro de segment')
 
   resetStateCalls()
   times[2].props.onChange({ target: { value: '15:00' } })
   assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '09:00-12:00,15:00-23:00')
 
-  const remove = nodes.find((n) => n.type === 'button' && n.props['aria-label'] === '删除第 2 段')
+  const remove = nodes.find((n) => n.type === 'button' && n.props['aria-label'] === 'Supprimer la plage horaire 2 de la liste')
   assert.ok(remove, 'Le deuxième segment doit avoir un bouton de suppression accessible')
   remove.props.onClick()
   assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '09:00-12:00', 'Après suppression, les segments restants doivent être recollés, sans virgule superflue en fin')
 
   const blankQueue = deskQueue(snap, null, {}, 'trigger')
   const blankNodes = walk(render(desk, blankQueue, { sessionId: 's1' }))
-  const add = blankNodes.find((n) => n.type === 'button' && n.props['aria-label'] === '添加时段')
+  const add = blankNodes.find((n) => n.type === 'button' && n.props['aria-label'] === 'Ajouter une plage horaire')
   assert.ok(add, 'L’état vide « toute la journée » doit aussi avoir une entrée d’ajout, pas seulement un contrôle vide')
   add.props.onClick()
   assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '09:00-10:00')
@@ -1452,19 +1786,19 @@ test('HoursField : segments unique début/fin, toute la journée, passage minuit
   const nodes = walk(render(desk, queue, { sessionId: 's1' }))
   const times = nodes.filter((n) => n.type === 'input' && n.props.type === 'time')
   assert.equal(times.length, 2)
-  assert.ok(nodes.some((n) => n.type === '#text' && n.text === '跨夜窗口'))
+  assert.ok(nodes.some((n) => n.type === '#text' && n.text === 'Fin le lendemain'))
   times[0].props.onChange({ target: { value: '21:30' } })
   assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '21:30-06:00')
   times[1].props.onChange({ target: { value: '05:30' } })
   assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '22:00-05:30')
-  const allDay = nodes.find((n) => n.type === 'button' && (n.props.children || []).join('') === '全天')
+  const allDay = nodes.find((n) => n.type === 'button' && (n.props.children || []).join('') === 'Toute la journée')
   assert.ok(allDay)
   allDay.props.onClick()
   assert.equal(stateCalls().filter((call) => call.index === 3).at(-1).next.activeHours, '')
 
   resetStateCalls()
   const blank = walk(render(desk, deskQueue(snap, null, {}, 'trigger'), { sessionId: 's1' }))
-  assert.ok(blank.some((n) => n.type === '#text' && n.text === '留空 = 全天'))
+  assert.ok(blank.some((n) => n.type === '#text' && n.text === 'Laissez vide pour couvrir toute la journée.'))
   assert.deepEqual(blank.filter((n) => n.type === 'input' && n.props.type === 'time').map((n) => n.props.value), ['', ''])
 })
 
@@ -1488,10 +1822,10 @@ test('inWindowNow multi-segments some : hors fenêtre seulement si tout est deho
       .filter((n) => n.props && n.props.className === 'dt-stage')
       .map((n) => (n.props.children || []).join(''))
   }
-  assert.deepEqual(statesFor(windowAt(6) + ',' + windowAt(9)), ['时段外'])
-  assert.deepEqual(statesFor(windowAt(6) + ',' + inside), ['主理中'], 'Si le deuxième segment correspond, actif est obligatoire')
-  assert.deepEqual(statesFor(windowAt(6) + ',bad'), ['主理中'], 'Un multi-segments invalide renvoie null, sans marquer à tort « hors plage »')
-  assert.deepEqual(statesFor('23:60-24:00'), ['主理中'], 'Des minutes invalides renvoient aussi null')
+  assert.deepEqual(statesFor(windowAt(6) + ',' + windowAt(9)), ['Hors plage horaire'])
+  assert.deepEqual(statesFor(windowAt(6) + ',' + inside), ['Suivi actif'], 'Si le deuxième segment correspond, actif est obligatoire')
+  assert.deepEqual(statesFor(windowAt(6) + ',bad'), ['Suivi actif'], 'Un multi-segments invalide renvoie null, sans marquer à tort « hors plage »')
+  assert.deepEqual(statesFor('23:60-24:00'), ['Suivi actif'], 'Des minutes invalides renvoient aussi null')
 })
 
 test('Couche accessible au clavier : tabIndex=-1 et role=dialog (une fois ouverte, le focus peut y entrer)', () => {
@@ -1521,7 +1855,7 @@ test('Fenêtre très étroite : la couche ne doit pas déborder de l’écran (3
   }
 })
 
-test('Ligne d’événement de la page 判定 plafonnée à deux rangées : repo + heure alignée à droite, deuxième rangée avec le résultat et le numéro', () => {
+test('Ligne d’événement de la page Décisions plafonnée à deux rangées : repo + heure alignée à droite, deuxième rangée avec le résultat et le numéro', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const at = new Date(Date.now() - 600000).toISOString()
@@ -1538,14 +1872,14 @@ test('Ligne d’événement de la page 判定 plafonnée à deux rangées : repo
   assert.ok(head, 'La ligne d’événement doit avoir dt-event-head (repo + heure sur la même rangée)')
   const texts = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   assert.ok(texts.includes('#12 #13'), 'La deuxième rangée doit porter le numéro : ' + texts.slice(0, 240))
-  assert.ok(texts.includes('10 分钟前'), 'L’heure doit être dans la rangée (alignée à droite) : ' + texts.slice(0, 240))
+  assert.ok(texts.includes('10 min plus tôt'), 'L’heure doit être dans la rangée (alignée à droite) : ' + texts.slice(0, 240))
 })
 
-test('Chronologie de la page 判定 groupée par jour : titres de section « 今天 » (aujourd’hui) / « 昨天 » (hier)', () => {
+test('Chronologie de la page Décisions groupée par jour : titres de section « Aujourd’hui » (aujourd’hui) / « Hier » (hier)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const hours = (n) => new Date(Date.now() - n * 3600000).toISOString()
-  // Un moment d’aujourd’hui (sinon il y a une minute), pour que le groupage « 今天 » ne dépende pas du fuseau d’exécution
+  // Un moment d’aujourd’hui (sinon il y a une minute), pour que le groupage « Aujourd’hui » ne dépende pas du fuseau d’exécution
   const todayAt = (h, m) => {
     const d = new Date(); d.setHours(h, m, 0, 0)
     return (d.getTime() > Date.now() ? new Date(Date.now() - 60000) : d).toISOString()
@@ -1557,7 +1891,7 @@ test('Chronologie de la page 判定 groupée par jour : titres de section « 今
         watcher('a/b', {
           id: 'a/b#s1',
           history: [
-            // L’entrée « 今天 » ne doit pas être figée sur « il y a une demi-heure » : à 00:18 du matin, elle tombe la veille (cela s’est produit)
+            // L’entrée « Aujourd’hui » ne doit pas être figée sur « il y a une demi-heure » : à 00:18 du matin, elle tombe la veille (cela s’est produit)
             { at: todayAt(0, 30), numbers: [12], ok: true, reason: null },
             { at: hours(26), numbers: [10], ok: true, reason: null },
             { at: hours(50), numbers: [9], ok: false, reason: 'cap-session' },
@@ -1568,8 +1902,8 @@ test('Chronologie de la page 判定 groupée par jour : titres de section « 今
   }
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const days = nodes.filter((n) => n.props && n.props.className === 'dt-timeline-day').map((n) => String((n.props.children || []).join('')))
-  assert.ok(days.includes('今天'), 'Le groupage « 今天 » doit exister : ' + days.join('|'))
-  assert.ok(days.some((d) => d === '昨天' || /月/.test(d)), 'Les plus anciens doivent être groupés à part : ' + days.join('|'))
+  assert.ok(days.includes('Aujourd’hui'), 'Le groupage « Aujourd’hui » doit exister : ' + days.join('|'))
+  assert.ok(days.some((d) => d === 'Hier' || /^\d{1,2} [a-zéû]+$/.test(d)), 'Les plus anciens doivent être groupés à part : ' + days.join('|'))
 })
 
 test('Chaque suivi de la vue d’ensemble a trois boutons d’action (maintenant / pause ou reprise / supprimer)', () => {
@@ -1595,7 +1929,7 @@ test('Chaque suivi de la vue d’ensemble a trois boutons d’action (maintenant
   }
 })
 
-test('L’état vide de la page 判定 donne aussi un chemin : explication + bouton « aller ajouter » (pas seulement « 还没有主理鱼 »)', () => {
+test('L’état vide de la page Décisions donne aussi un chemin : explication + bouton « aller ajouter » (pas seulement « Aucun suivi »)', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
@@ -1604,35 +1938,35 @@ test('L’état vide de la page 判定 donne aussi un chemin : explication + bou
   }
   const nodes = walk(render(desk, deskQueue(snap, null, {}, 'judge')))
   const empty = nodes.find((n) => n.props && n.props.className === 'dt-empty')
-  assert.ok(empty, 'L’état vide de la page 判定 doit avoir un bloc d’accompagnement')
+  assert.ok(empty, 'L’état vide de la page Décisions doit avoir un bloc d’accompagnement')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  assert.ok(text.includes('还没有可判定的记录'), text.slice(0, 200))
-  assert.ok(text.includes('每轮判定都会记在这里'), 'Il doit être clair ce qui se passera après l’ajout d’une entrée : ' + text.slice(0, 240))
+  assert.ok(text.includes('Aucune décision enregistrée'), text.slice(0, 200))
+  assert.ok(text.includes('pour voir ici chaque décision'), 'Il doit être clair ce qui se passera après l’ajout d’une entrée : ' + text.slice(0, 240))
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.some((l) => l.includes('去添加第一条')), 'Un clic doit pouvoir ajouter : ' + labels.join('|'))
+  assert.ok(labels.some((l) => l.includes('Ajouter le premier suivi')), 'Un clic doit pouvoir ajouter : ' + labels.join('|'))
 })
 
 test('La sous-rangée de la couche affiche le titre de session (pas seulement l’ID à 8 caractères)', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
-  const list = [watcher('a/b', { title: '修复登录过期', intervalSec: 60 })]
+  const list = [watcher('a/b', { title: 'Réparer la session expirée', intervalSec: 60 })]
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const subs = nodes.filter((n) => n.props && n.props.className === 'sa-dock-sub').map((n) => (n.props.children || []).join(''))
   assert.ok(subs.length === 1, 'Une rangée de sous-titre doit exister')
-  assert.ok(subs[0].includes('修复登录过期'), 'D’abord le nom de session reconnaissable par le client : ' + subs[0])
+  assert.ok(subs[0].includes('Réparer la session expirée'), 'D’abord le nom de session reconnaissable par le client : ' + subs[0])
   assert.ok(subs[0].includes('#'), 'Le court ID est conservé en même temps pour dédupliquer : ' + subs[0])
 })
 
 test('La couche affiche « quelle entrée a été réveillée en dernier » (numéro + titre + heure ; le nombre vient des nouveaux du cycle)', () => {
-  // Le client demande « quelle entrée de quel repo est en traitement » : « 主理中 » seul ne montre pas à qui c’est le tour.
+  // Le client demande « quelle entrée de quel repo est en traitement » : « Suivi actif » seul ne montre pas à qui c’est le tour.
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', {
     id: 'a/b#s1',
     lastWake: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
     lastWakeCount: 2,
-    lastWakeItem: { number: '12', title: '登录页 500', kind: 'issue' },
+    lastWakeItem: { number: '12', title: 'Erreur 500', kind: 'issue' },
   })]
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const lines = nodes.filter((n) => n.props && n.props.className === 'sa-dock-wake')
@@ -1641,7 +1975,7 @@ test('La couche affiche « quelle entrée a été réveillée en dernier » (num
   assert.ok(!lines[0].includes('a/b'), 'Le nom du repo est donné par la rangée sa-dock-name, pas ici en double : ' + lines[0])
   // Égalité stricte : « et N autres » doit venir de lastWakeCount (nouveaux du cycle), pas de la longueur du tableau d’entrées.
   // Avec includes, une régression écrivant « et 1 autre » au lieu de « et 2 autres » resterait verte (piège 7 d’AGENTS).
-  assert.equal(lines[0], '最近唤醒 issue #12 登录页 500 等 2 条 · 5 分钟前')
+  assert.equal(lines[0], 'Dernier réveil : issue #12 Erreur 500 (2 éléments au total) · 5 min plus tôt')
 })
 
 test('Sans enregistrement de réveil, la couche ne prend pas de rangée (vieille entrée / jamais réveillé)', () => {
@@ -1658,20 +1992,20 @@ test('En cas d’échec de réveil, les entrées du lot précédent sont conserv
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', {
     id: 'a/b#s1',
-    lastWake: 'failed: gh: HTTP 502（网关）',
+    lastWake: 'failed: gh: HTTP 502 (passerelle)',
     lastWakeCount: 2,
-    lastWakeItem: { number: '12', title: '登录页 500', kind: 'issue' },
+    lastWakeItem: { number: '12', title: 'Erreur 500', kind: 'issue' },
   })]
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const lines = nodes.filter((n) => n.props && n.props.className === 'sa-dock-wake')
     .map((n) => (n.props.children || []).join(''))
   assert.equal(lines.length, 1, 'Les entrées du lot précédent doivent rester, pour que le client sache à qui c’est le tour')
   // Égalité stricte : le préfixe « dernier réveil réussi » est le seul signal distinguant « le lot précédent » en état d’échec ;
-  // il ne doit pas non plus porter l’heure — ageText('failed: …') renvoie « — », includes('前') ne l’attraperait pas.
-  assert.equal(lines[0], '上次成功唤醒 issue #12 登录页 500 等 2 条')
+  // il ne doit pas non plus porter l’heure — ageText('failed: …') renvoie « — », includes('plus tôt') ne l’attraperait pas.
+  assert.equal(lines[0], 'Dernier réveil réussi : issue #12 Erreur 500 (2 éléments au total)')
 })
 
-test('Les métriques de la couche utilisent les deux segments officiels « valeur forte + unité faible » (pas une seule phrase 1 / 2 主理中)', () => {
+test('Les métriques de la couche utilisent les deux segments officiels « valeur forte + unité faible » (pas une seule phrase 1 / 2 en cours)', () => {
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', { id: 'a/b#s1', enabled: true }), watcher('c/d', { id: 'c/d#s2', enabled: false })]
@@ -1715,7 +2049,7 @@ test('Cliquer un chiffre de statistique filtre : avec stateFilter=error, il ne r
     body: {
       sessionGoal: null, sessionTitle: 's', credentials: {}, watchers: [
         watcher('ok/one', { id: 'ok/one#s1', enabled: true }),
-        watcher('bad/one', { id: 'bad/one#s2', enabled: true, lastError: 'gh: HTTP 502（网关）', lastErrorKind: 'gateway' }),
+        watcher('bad/one', { id: 'bad/one#s2', enabled: true, lastError: 'gh: HTTP 502 (passerelle)', lastErrorKind: 'gateway' }),
       ],
     },
   }
@@ -1724,18 +2058,18 @@ test('Cliquer un chiffre de statistique filtre : avec stateFilter=error, il ne r
   const nodes = walk(render(desk, queue))
   const pressed = nodes.filter((n) => n.type === 'button' && n.props && n.props['aria-pressed'] === true)
   const pressedText = pressed.map((b) => (b.props.children || []).map((c) => (c && c.props && c.props.children) || c).flat(2).join(''))
-  assert.ok(pressedText.some((t) => String(t).includes('异常')), 'La statistique « anomalie » doit s’afficher pressée : ' + pressedText.join('|'))
+  assert.ok(pressedText.some((t) => String(t).includes('en erreur')), 'La statistique « anomalie » doit s’afficher pressée : ' + pressedText.join('|'))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
   assert.ok(text.includes('bad/one'), 'L’entrée en anomalie doit rester')
   assert.ok(!text.includes('ok/one'), 'L’entrée saine doit être filtrée : ' + text.slice(0, 200))
   // Le filtrage doit avoir un invite visible et pouvoir s’effacer en un clic
   // Le texte de l’invite est affirmé par « concaténation de blocs de texte » (normaliser les espaces avant de comparer quand ça traverse plusieurs nœuds de texte)
   const flat = text.replace(/\s+/g, '')
-  assert.ok(flat.includes('只看异常'), 'L’invite de filtrage doit exister : ' + text.slice(0, 200))
-  assert.ok(flat.includes('的守（1条）'), 'L’invite doit dire combien il en reste : ' + text.slice(0, 200))
+  assert.ok(flat.includes('Filtre:Enerreur'), 'L’invite de filtrage doit exister : ' + text.slice(0, 200))
+  assert.ok(flat.includes('suivisaffichés:1.'), 'L’invite doit dire combien il en reste : ' + text.slice(0, 200))
   const labels = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(labels.some((l) => l.includes('异常')), 'L’étiquette de filtre doit pouvoir s’effacer seule : ' + labels.join('|'))
+  assert.ok(labels.some((l) => l.includes('En erreur ✕')), 'L’étiquette de filtre doit pouvoir s’effacer seule : ' + labels.join('|'))
 })
 
 test('L’anneau de la barre d’état monté seul doit aussi injecter la feuille de style (sinon la couche est du texte nu sans style)', () => {
@@ -1758,14 +2092,14 @@ test('La sous-rangée de la couche n’a pas le suffixe répété « secondes av
   const { registrations, render } = loadClient()
   const orbit = registrations.find((r) => r.opts.id === 'session-superagent-orbit')
   const list = [watcher('a/b', {
-    id: 'a/b#s1', title: '修个 bug', intervalSec: 60,
+    id: 'a/b#s1', title: 'Corriger un bug', intervalSec: 60,
     lastPoll: new Date(Date.now() - 76000).toISOString(), activeHours: '09:00-23:00',
   })]
   const nodes = walk(render(orbit, [list, null, true, { x: 700, y: 800 }]))
   const subs = nodes.filter((n) => n.props && n.props.className === 'sa-dock-sub').map((n) => (n.props.children || []).join(''))
   assert.equal(subs.length, 1)
-  assert.ok(!subs[0].includes('前前'), 'Suffixe répété : ' + subs[0])
-  assert.ok(subs[0].includes('76 秒前') || subs[0].includes('秒前'), 'Un temps relatif doit exister : ' + subs[0])
+  assert.ok(!subs[0].includes('plus tôt plus tôt'), 'Suffixe répété : ' + subs[0])
+  assert.ok(subs[0].includes('76 s plus tôt') || subs[0].includes('s plus tôt'), 'Un temps relatif doit exister : ' + subs[0])
 })
 
 test('Un 304 au premier image ne doit pas bloquer le panneau sur « lecture en cours » : sans body local, un rechargement complet est obligatoire', async () => {
@@ -1774,7 +2108,7 @@ test('Un 304 au premier image ne doit pas bloquer le panneau sur « lecture en c
   // L’ancien code faisait un return sec dans la branche 304, sans jamais setSnap : le panneau restait éternellement
   // sur {loading:true, body:null} : statistiques toutes à 0, liste à l’état vide, et « lecture en cours… » accroché en dessous.
   const stateBody = { routeBase: '/session-superagent', serverVersion: '0.9.167', watchers: [watcher('a/b'), watcher('c/d')] }
-  const sessionId = 'session /?&=# 中文'
+  const sessionId = 'session /?&=# français éè'
   const expectedStateUrl = '/session-superagent/state?sessionId=' + encodeURIComponent(sessionId)
   const calls = []
   const fakeFetch = (url, init) => {
@@ -1790,11 +2124,11 @@ test('Un 304 au premier image ne doit pas bloquer le panneau sur « lecture en c
   const { registrations, render } = loadClient({ fetch: fakeFetch })
   const desk = registrations.find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === 'dsh-session-superagent/session')
   const findRefresh = (tree) => walk(tree).find((n) => n.props && typeof n.props.onClick === 'function'
-    && walk(n).some((x) => x.type === '#text' && x.text === '刷新'))
+    && walk(n).some((x) => x.type === '#text' && x.text === 'Actualiser'))
 
   // 1) Le tirage complet ordinaire de l’anneau de la barre d’état : écrire l’etag au niveau module
   const first = findRefresh(render(desk, deskQueue({ loading: true, error: null, body: null }), { sessionId }))
-  assert.ok(first, 'Bouton « 刷新 » introuvable dans le panneau')
+  assert.ok(first, 'Bouton « Actualiser » introuvable dans le panneau')
   await first.props.onClick()
   assert.equal(stateCalls().length, 1, 'Un seul /state au premier tirage')
   assert.equal(stateCalls()[0].url, expectedStateUrl, 'Le panneau principal doit porter le sessionId courant encodé')
@@ -1824,8 +2158,8 @@ test('Le panneau principal global demande explicitement scope=global, sans ajout
     const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
     const tree = render(desk, deskQueue({ loading: true, error: null, body: null }), props)
     const refresh = walk(tree).find((n) => n.props && typeof n.props.onClick === 'function'
-      && walk(n).some((x) => x.type === '#text' && x.text === '刷新'))
-    assert.ok(refresh, 'Bouton « 刷新 » introuvable dans le panneau')
+      && walk(n).some((x) => x.type === '#text' && x.text === 'Actualiser'))
+    assert.ok(refresh, 'Bouton « Actualiser » introuvable dans le panneau')
     await refresh.props.onClick()
     assert.deepEqual(calls.filter((url) => new URL(url, 'http://fixture.local').pathname === '/session-superagent/state'),
       ['/session-superagent/state?scope=global'], 'La lecture globale doit être explicitement scope=global et ne doit pas ajouter de sessionId vide')
@@ -1869,7 +2203,7 @@ test('Éditer un suivi Gitee : la sauvegarde doit remettre le préfixe `gitee:` 
   const queue = deskQueue(snap, 'gitee:' + repo + '#' + sessionId, { intervalSec: '600' })
   const nodes = walk(render(desk, queue))
   const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
-  const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
+  const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('Enregistrer'))
   assert.ok(save, 'L’éditeur doit avoir un bouton de sauvegarde')
   const interval = nodes.find((n) => n.type === 'input' && String(n.props.value) === '600')
   assert.ok(interval, 'L’éditeur doit avoir un champ de saisie d’intervalle')
@@ -1922,7 +2256,7 @@ test('#116 : l\'édition n\'envoie que les sous-champs touchés — ni le groupe
   const queue = deskQueue(snap, id, {})
   let nodes = walk(client.render(desk, queue))
   const saveButton = (tree) => {
-    const found = tree.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
+    const found = tree.find((n) => n.type === 'button' && labelOf(n).includes('Enregistrer'))
     assert.ok(found, 'éditeur : bouton de sauvegarde introuvable')
     return found
   }
@@ -2004,7 +2338,7 @@ test('Le repo du corps de sauvegarde doit être résolu tel quel par parseRepoSp
     // le brouillon doit être sale pour que SaveBar rende « sauvegarder ».
     const nodes = walk(render(desk, deskQueue(snap, id, { intervalSec: '600' })))
     const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
-    const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
+    const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('Enregistrer'))
     assert.ok(save, provider + ' : l’éditeur doit avoir un bouton de sauvegarde')
     const interval = nodes.find((n) => n.type === 'input' && String(n.props.value) === '600')
     assert.ok(interval, provider + ' : l’éditeur doit avoir un champ de saisie d’intervalle')
@@ -2020,7 +2354,8 @@ test('Le repo du corps de sauvegarde doit être résolu tel quel par parseRepoSp
     // watchKind fait partie des clés de localisation — il décide du préfixe id côté serveur (`pr:`) et, comme repo/sessionId,
     // doit être envoyé inconditionnellement ; or il ne se rend pas en état d’édition, touchedRef ne le contient jamais.
     assert.deepEqual(body, {
-      repo: (provider === 'github' ? '' : provider + ':') + repo,
+      id,
+      repo: (provider === 'github' ? '' : provider === 'gitlab' ? 'gitlab://gitlab.com/' : 'gitee:') + repo,
       sessionId,
       watchKind: 'issue',
       intervalSec: 600,
@@ -2066,7 +2401,7 @@ test('Éditer un suivi de PR : le corps de sauvegarde doit porter watchKind=pr, 
   }
   const nodes = walk(render(desk, deskQueue(snap, id, { intervalSec: '600' })))
   const labelOf = (node) => walk(node).filter((n) => typeof n.text === 'string').map((n) => n.text).join('')
-  const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('保存'))
+  const save = nodes.find((n) => n.type === 'button' && labelOf(n).includes('Enregistrer'))
   assert.ok(save, 'L’éditeur de suivi de PR doit avoir un bouton de sauvegarde')
   await save.props.onClick()
 
@@ -2128,10 +2463,10 @@ test('Après rendu de données sales (la vraie forme de /state), undefined / NaN
   }
   // Quelques valeurs réellement présentes sur la vraie machine doivent vraiment s’afficher (pas être silencieusement omises faute d’accès)
   assert.ok(text.includes('acme/dirty-one'), 'Le nom du repo doit s’afficher')
-  assert.ok(/不需要|没有 GitHub/.test(text) || text.includes('gh'), 'Les trois états de gh doivent être correctement traités')
+  assert.ok(/inutile|sans GitHub/.test(text) || text.includes('gh'), 'Les trois états de gh doivent être correctement traités')
 })
 
-test('Quand deux session gardent le même repo, « 需要关注 » ne doit pas contenir deux entrées identiques (T34 : la règle de la base de connaissances n’avait jamais atterri)', async () => {
+test('Quand deux session gardent le même repo, « Points à vérifier » ne doit pas contenir deux entrées identiques (T34 : la règle de la base de connaissances n’avait jamais atterri)', async () => {
   const { loadClient, walk, deskQueue, watcher } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
@@ -2150,12 +2485,12 @@ test('Quand deux session gardent le même repo, « 需要关注 » ne doit pas c
   const text = walk(render(desk, deskQueue(snap)))
     .filter((n) => typeof n.text === 'string')
     .map((n) => n.text).join(' | ')
-  // La longue phrase dans « 需要关注 » ne doit apparaître qu’une fois (le badge « 已归档 » en ligne est une autre chose, un par suivi)
-  const hits = (text.match(/已归档：GitHub 上归档仓库是只读的/g) || []).length
+  // La longue phrase dans « Points à vérifier » ne doit apparaître qu’une fois (le badge « Archivé » en ligne est une autre chose, un par suivi)
+  const hits = (text.match(/archivé et en lecture seule sur GitHub/g) || []).length
   assert.equal(hits, 1, 'Le même problème ne doit apparaître qu’une fois, obtenu ' + hits + ' fois')
 })
 
-test('Dans la page réglages, cliquer une entrée du volet gauche change le bloc à droite (constat client : bloqué sur « 来源 »)', async () => {
+test('Dans la page réglages, cliquer une entrée du volet gauche change le bloc à droite (constat client : bloqué sur « Sources »)', async () => {
   const { loadClient, walk, watcher, deskForm } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render } = loadClient()
   const snap = {
@@ -2173,8 +2508,8 @@ test('Dans la page réglages, cliquer une entrée du volet gauche change le bloc
     const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
     const text = walk(render(desk, queue(section))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
     // Sauter les boutons de navigation en trop : se positionner sur le **dernier** élément de navigation, puis ajouter la longueur littérale pour l’offset.
-    // Écrire indexOf('会话 goal |') + 10 en dur casse avec l’ajout/retrait d’éléments de navigation (la 2.0.59 a ajouté « 术语表 » et tout s’est décalé).
-    const NAV_LAST = '术语表 |'
+    // Écrire indexOf('Objectif de la session |') + 10 en dur casse avec l’ajout/retrait d’éléments de navigation (la 2.0.59 a ajouté « Glossaire » et tout s’est décalé).
+    const NAV_LAST = '· Glossaire |'
     const at = text.lastIndexOf(NAV_LAST)
     // Couper les séparateurs et espaces suivants : entre les éléments de navigation c’est «  |  », après la coupe il reste un espace au début.
     const BSEP = String.fromCharCode(92)
@@ -2182,9 +2517,9 @@ test('Dans la page réglages, cliquer une entrée du volet gauche change le bloc
     return at >= 0 ? text.slice(at + NAV_LAST.length).replace(trimSep, '') : text
   }
   // Cause racine : React retire `key` des props ; chercher un enfant via `props.key` donne undefined sur la vraie machine.
-  assert.match(bodyOf('source'), /^来源/, 'source doit afficher « 来源 » (sources)')
-  assert.match(bodyOf('creds'), /^凭证/, 'creds doit afficher « 凭证 » (identifiants) ; c’était « 来源 » avant')
-  assert.match(bodyOf('goal'), /^会话 goal|^目标/, 'goal doit afficher le goal de session')
+  assert.match(bodyOf('source'), /^Sources/, 'source doit afficher « Sources » (sources)')
+  assert.match(bodyOf('creds'), /^Identifiants/, 'creds doit afficher « Identifiants » (identifiants) ; c’était « Sources » avant')
+  assert.match(bodyOf('goal'), /^Objectif de la session/, 'goal doit afficher le goal de session')
   assert.notEqual(bodyOf('creds').slice(0, 6), bodyOf('source').slice(0, 6), 'Les deux blocs ne doivent pas être identiques')
 })
 
@@ -2203,8 +2538,8 @@ test('Dans la page réglages, cliquer une entrée du volet gauche appelle le bon
   const queue = (section) => [snap, 'settings', null, deskForm, '', '', false, [], null, {}, '', false, null, false, section, null, null, false, null, '', '']
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const tree = walk(render(desk, queue('source')))
-  const navBtn = tree.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '凭证')
-  assert.equal(navBtn.length, 1, 'La page réglages doit avoir l’entrée « 凭证 » (identifiants) dans le volet gauche')
+  const navBtn = tree.filter((n) => n.type === 'button' && (n.props.children || []).join('') === 'Identifiants')
+  assert.equal(navBtn.length, 1, 'La page réglages doit avoir l’entrée « Identifiants » (identifiants) dans le volet gauche')
   resetStateCalls()
   navBtn[0].props.onClick()
   const calls = stateCalls()
@@ -2226,13 +2561,19 @@ test('Un onglet cliqué amène à l’onglet (T38 M6 : avec onChange vidé en fo
   }
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const tree = walk(render(desk, deskQueue(snap, null, {}, 'overview')))
-  const tab = tree.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '判定')
-  assert.equal(tab.length, 1, 'L’onglet « 判定 » doit exister')
+  const tab = tree.filter((n) => n.type === 'button' && (n.props.children || []).join('') === 'Décisions')
+  assert.equal(tab.length, 1, 'L’onglet « Décisions » doit exister')
   resetStateCalls()
   tab[0].props.onClick()
   const calls = stateCalls()
   assert.equal(calls.length, 1, 'Le clic sur l’onglet doit déclencher un setter une fois')
   assert.ok(['queue', 'judge', 'trace', 'trigger', 'settings'].includes(calls[0].next), 'Le nom d’onglet doit être écrit, obtenu ' + JSON.stringify(calls[0].next))
+  const queue = deskQueue(snap, null, {}, 'overview')
+  queue[7] = { id: 'ancien', text: 'Conflit en cours', tone: 'error' }
+  const withToast = walk(render(desk, queue))
+  resetStateCalls()
+  withToast.find(n => n.type === 'button' && (n.props.children || []).join('') === 'Décisions').props.onClick()
+  assert.deepEqual(stateCalls().map(({ index, next }) => [index, next]), [[7, null], [1, 'judge']])
 })
 
 test('La couche se positionne selon l’anchor et reste clampée aux bords de la fenêtre (T38 : ces 5 if n’avaient jamais tourné, anchor étant toujours null)', async () => {
@@ -2256,7 +2597,7 @@ test('La couche se positionne selon l’anchor et reste clampée aux bords de la
   assert.ok(leftEdge >= 8, 'Collé à gauche, left ne peut pas descendre sous 8, obtenu ' + leftEdge)
 })
 
-test('Le panneau peut régler « 只理这些人提的 » (ne traiter que les ouvertures de ces personnes) sans vider la liste existante (T : version minimale de la Policy officielle)', async () => {
+test('Le panneau peut régler « Limiter le suivi à ces auteurs » (ne traiter que les ouvertures de ces personnes) sans vider la liste existante (T : version minimale de la Policy officielle)', async () => {
   const { loadClient, walk, watcher } = await import('./fixtures/panel-harness.mjs')
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
@@ -2273,7 +2614,7 @@ test('Le panneau peut régler « 只理这些人提的 » (ne traiter que les ou
   const filled = { repo: '', intervalSec: '60', goal: '', labels: 'bug', onlyAssigned: false, activeHours: '', isolated: false, workdir: '', allowAuthors: 'alice' }
   const nodes = walk(render(desk, queue(filled)))
   const texts = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(texts.includes('只理这些人提的'), 'Le formulaire doit avoir ce champ')
+  assert.ok(texts.includes('Limiter le suivi à ces auteurs'), 'Le formulaire doit avoir ce champ')
   assert.ok(nodes.some((n) => n.type === 'input' && String(n.props.value) === 'alice'), 'La liste existante doit s’afficher dans le champ')
 })
 
@@ -2290,11 +2631,11 @@ test('La vue d’ensemble doit afficher le « taux d’action » (Pourquoi ce pr
       watchers: [watcher('a/b', { quality: { itemsWoken: 10, itemsAcked: 7, actionRate: 0.7 } })],
     },
   }
-  // Depuis la 2.0.59, cette métrique a quitté la carte de statistiques du premier écran pour la page « 判定 » (le premier écran ne garde que : combien sont surveillés / y a-t-il des anomalies / y a-t-il quoi traiter).
+  // Depuis la 2.0.59, cette métrique a quitté la carte de statistiques du premier écran pour la page « Décisions » (le premier écran ne garde que : combien sont surveillés / y a-t-il des anomalies / y a-t-il quoi traiter).
   // mais elle **doit rester visible** — sans ce chiffre, « ne pas interrompre » n’est qu’une croyance. Les deux pages la rendent, l’affirmation vérifie la visibilité au total.
   const textOf = (tab) => walk(render(desk, deskQueue(snap, null, {}, tab))).filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   const text = textOf('overview') + ' | ' + textOf('judge')
-  assert.match(text, /有动作/, 'Le taux d’action doit être visible (premier écran ou page 判定)')
+  assert.match(text, /suivis d’une action/, 'Le taux d’action doit être visible (premier écran ou page Décisions)')
   assert.match(text, /7 \/ 10/, 'Le nombre d’ack / de réveils doit s’afficher : ' + text.slice(0, 200))
 })
 
@@ -2326,10 +2667,10 @@ test('Le formulaire de création règle d’un coup la liste d’auteurs, la lim
   queue[3] = form
   const nodes = walk(render(desk, queue, { sessionId: 's1' }))
   const labels = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  for (const title of ['只理这些人提的', '这条会话每小时最多被唤醒', '隔离区保留天数', '最多保留几个隔离区']) {
+  for (const title of ['Limiter le suivi à ces auteurs', 'Réveils par heure pour cette session (maximum)', 'Conservation des espaces isolés (jours)', 'Nombre maximal d’espaces isolés à conserver']) {
     assert.ok(labels.includes(title), 'Au formulaire de création, il manque le champ : ' + title)
   }
-  const add = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('添加到当前会话'))
+  const add = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('Ajouter à la session actuelle'))
   assert.ok(add, 'Le bouton d’ajout doit exister')
   await add.props.onClick()
   const created = requests.find((r) => String(r.url).endsWith('/watch'))
@@ -2370,7 +2711,7 @@ test('Éditer un champ de filtre ne doit pas vider au passage la liste d’auteu
   const ignore = nodes.find((n) => n.type === 'input' && n.props.value === 'old')
   assert.ok(ignore, 'Les étiquettes exclues existantes doivent s’afficher dans le champ')
   ignore.props.onChange({ target: { value: 'skip' } })
-  const save = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')) === '保存')
+  const save = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')) === 'Enregistrer')
   assert.ok(save, 'L’éditeur doit avoir un bouton de sauvegarde')
   await save.props.onClick()
   const saved = requests.find((r) => String(r.url).endsWith('/watch'))
@@ -2391,12 +2732,12 @@ test('Éditer un champ de filtre ne doit pas vider au passage la liste d’auteu
 test('Le Switch « ne voir que les nouveaux commentaires » : visibilité par type, relecture à la vraie ouverture, sauvegarde d’édition et siblings préservés', async () => {
   const changes = []
   const issueFields = renderPrFormFields({ intervalSec: '60', watchKind: 'issue', onlyNewComments: false }, (key, next) => changes.push([key, next]))
-  const issueSwitch = toggleOf(issueFields, '只看新评论')
+  const issueSwitch = toggleOf(issueFields, 'Nouveaux commentaires uniquement')
   assert.ok(issueSwitch, 'Un suivi Issue/PR ordinaire doit afficher le Switch')
   assert.equal(issueSwitch.props['aria-checked'], false)
   issueSwitch.props.onClick()
   assert.deepEqual(changes, [['onlyNewComments', true]])
-  assert.equal(toggleOf(renderPrFormFields({ intervalSec: '60', watchKind: 'pr' }), '只看新评论'), undefined,
+  assert.equal(toggleOf(renderPrFormFields({ intervalSec: '60', watchKind: 'pr' }), 'Nouveaux commentaires uniquement'), undefined,
     'Un suivi de réponse de PR externe ne suit déjà que les commentaires, il ne rend pas un interrupteur inutile')
 
   const requests = []
@@ -2419,13 +2760,13 @@ test('Le Switch « ne voir que les nouveaux commentaires » : visibilité par ty
   const draftCall = client.stateCalls().find((call) => call.index === 9 && call.next && call.next.onlyNewComments === true)
   assert.ok(draftCall, 'applyWatcherEditor doit relire true depuis watcher.filters')
   const opened = walk(client.render(desk, deskQueue(snap, 'a/b#session-a/b', draftCall.next)))
-  assert.equal(toggleOf(opened, '只看新评论').props['aria-checked'], true)
+  assert.equal(toggleOf(opened, 'Nouveaux commentaires uniquement').props['aria-checked'], true)
 
   // Simule un brouillon contrôlé déjà basculé à false par l’utilisateur ; dans le même render, noter touched et sauvegarder.
   const editedDraft = { ...draftCall.next, onlyNewComments: false }
   const editing = walk(client.render(desk, deskQueue(snap, 'a/b#session-a/b', editedDraft)))
-  toggleOf(editing, '只看新评论').props.onClick()
-  const save = editing.find((node) => node.type === 'button' && String((node.props.children || []).join('')) === '保存')
+  toggleOf(editing, 'Nouveaux commentaires uniquement').props.onClick()
+  const save = editing.find((node) => node.type === 'button' && String((node.props.children || []).join('')) === 'Enregistrer')
   assert.ok(save, 'Après modification, le bouton de sauvegarde doit exister')
   await save.props.onClick()
   const saved = requests.find((request) => String(request.url).endsWith('/watch'))
@@ -2455,27 +2796,27 @@ test('La liste affiche la liste blanche d’auteurs et l’étiquette ack, l’�
   }
   const textOf = (nodes) => nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   const overview = textOf(walk(render(desk, deskQueue(snap))))
-  assert.match(overview, /作者: alice,bob/, 'La liste doit afficher la liste blanche d’auteurs, sinon le réglage est invisible')
-  assert.match(overview, /回执 team:done/, 'La liste doit afficher l’étiquette ack réelle')
-  assert.match(overview, /排队 2/, 'Le nombre en attente quand la session est occupée doit être visible, pas seulement dans la Map interne')
+  assert.match(overview, /Auteurs : alice,bob/, 'La liste doit afficher la liste blanche d’auteurs, sinon le réglage est invisible')
+  assert.match(overview, /Étiquette de traitement : team:done/, 'La liste doit afficher l’étiquette ack réelle')
+  assert.match(overview, /En attente : 2/, 'Le nombre en attente quand la session est occupée doit être visible, pas seulement dans la Map interne')
 
   const draft = {
     intervalSec: '60', labels: '', ignoreLabels: '', onlyAssigned: false,
     assignee: '', allowAuthors: 'alice,bob', ackLabel: 'team:done', activeHours: '', goal: '', isolated: false, workdir: '',
   }
   const editor = walk(render(desk, deskQueue(snap, 'a/b#session-a/b', draft)))
-  assert.ok(textOf(editor).includes('已处理标签'), 'L’éditeur doit avoir un champ d’étiquette ack')
+  assert.ok(textOf(editor).includes('Étiquette des éléments traités'), 'L’éditeur doit avoir un champ d’étiquette ack')
   assert.ok(editor.some((n) => n.type === 'input' && n.props.value === 'team:done'), 'L’éditeur doit afficher l’étiquette personnalisée courante')
 })
 
-test('Les résultats de remontée entrent dans la chronologie en ligne de la page 判定, plus un seul Toast (absorption minimale des détails de Thread officiel)', async () => {
+test('Les résultats de remontée entrent dans la chronologie en ligne de la page Décisions, plus un seul Toast (absorption minimale des détails de Thread officiel)', async () => {
   const payload = {
     ok: true,
-    text: '#42 @ a/b：被过滤',
+    text: '#42 @ a/b : Filtré',
     traces: [{
-      number: '42', repo: 'a/b', verdict: '被过滤',
+      number: '42', repo: 'a/b', verdict: 'Filtré',
       seen: '2026-11-05T10:00:00Z', reported: null,
-      filtered: [{ at: '2026-11-05T10:01:00Z', reason: '机器人' }],
+      filtered: [{ at: '2026-11-05T10:01:00Z', reason: 'Robot' }],
       absorbed: [{ at: '2026-11-05T10:02:00Z' }],
       wakes: [{ at: '2026-11-05T10:03:00Z', ok: true }],
     }],
@@ -2493,7 +2834,7 @@ test('Les résultats de remontée entrent dans la chronologie en ligne de la pag
   }
   const queue = deskQueue(snap, null, {}, 'judge', '42')
   const nodes = walk(render(desk, queue))
-  const button = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('追溯 #42'))
+  const button = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('Suivre le parcours du nº 42'))
   assert.ok(button, 'Après saisie du numéro, le bouton de remontée doit exister')
   await button.props.onClick()
   assert.ok(stateCalls().some((call) => call.next && Array.isArray(call.next.traces)), 'Après le clic, le payload structuré doit être écrit dans l’état')
@@ -2503,7 +2844,7 @@ test('Les résultats de remontée entrent dans la chronologie en ligne de la pag
   const text = traced.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
   assert.equal(traced.filter((n) => n.type === 'li' && n.props.className === 'dt-event').length, 5, '1 titre + 4 événements, chacun doit être un li.dt-event indépendant')
   assert.equal(traced.filter((n) => n.props && n.props.className === 'dt-event-text').length, 4, 'Le corps des événements utilise le dt-event-text officiel')
-  for (const expected of ['#42 @ a/b：被过滤', '被过滤：机器人', '被冷却期吸收', '唤醒成功']) {
+  for (const expected of ['#42 @ a/b : Filtré', 'Écarté par le filtre : Robot', 'Aucun réveil : délai minimal entre deux réveils non écoulé', 'Réveil réussi']) {
     assert.ok(text.includes(expected), 'À la chronologie en ligne, il manque : ' + expected)
   }
 })
@@ -2530,7 +2871,7 @@ test('La bannière de mise à niveau va directement à la section « versions et
   const snap = { loading: false, error: null, body: { credentials: {}, gh: { ok: true }, defaults: {}, watchers: [watcher('a/b')] } }
   const queue = deskQueue(snap, null, {}, 'overview', '', false, { current: '1.0.0', latest: '1.0.1', hasUpdate: true, command: 'dsh plugin update' })
   const nodes = walk(render(desk, queue))
-  const button = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('去更新'))
+  const button = nodes.find((n) => n.type === 'button' && String((n.props.children || []).join('')).includes('Voir la mise à jour'))
   assert.ok(button, 'S’il y a une mise à jour, l’entrée de mise à niveau doit apparaître')
   await button.props.onClick()
   assert.ok(stateCalls().some((call) => call.next === 'update'), 'settingsSection=update doit être positionné')
@@ -2544,8 +2885,8 @@ test('Un échec de vérification de mise à jour affiche « échec de la vérifi
   const queue = deskQueue(snap, null, {}, 'settings', '', false, { current: '1.0.0', latest: null, hasUpdate: false, error: 'network down' })
   queue[14] = 'update'
   const text = walk(render(desk, queue)).filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('检查失败'), text)
-  assert.ok(!text.includes('已是最新'), 'Un échec ne doit pas s’afficher comme « à jour » : ' + text)
+  assert.ok(text.includes('Échec de la vérification'), text)
+  assert.ok(!text.includes('Déjà à jour'), 'Un échec ne doit pas s’afficher comme « à jour » : ' + text)
 })
 
 test('Le premier loading/error d’Orbit n’affiche ni statistiques à zéro ni état vide ; en cas d’échec, l’ancienne liste est conservée et signalée', () => {
@@ -2555,26 +2896,26 @@ test('Le premier loading/error d’Orbit n’affiche ni statistiques à zéro ni
   const textOf = (queue) => walk(render(orbit, queue)).filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
 
   const loading = textOf([null, null, true, anchor])
-  assert.ok(loading.includes('正在读取…'), 'La première lecture doit afficher l’état de chargement : ' + loading)
+  assert.ok(loading.includes('Chargement…'), 'La première lecture doit afficher l’état de chargement : ' + loading)
   assert.ok(!loading.includes('0 / 0'), 'Un état inconnu ne doit pas afficher de statistiques à zéro : ' + loading)
-  assert.ok(!loading.includes('还没有。在「主理鱼」标签页'), 'Un état inconnu ne doit pas afficher l’guide de liste vide : ' + loading)
+  assert.ok(!loading.includes('Aucun suivi. Dans l’onglet « SuperAgent »'), 'Un état inconnu ne doit pas afficher l’guide de liste vide : ' + loading)
 
-  const failed = textOf([null, '读取失败：offline', true, anchor])
-  assert.ok(failed.includes('读取失败：offline'), 'Le premier échec doit afficher la vraie erreur : ' + failed)
+  const failed = textOf([null, 'Échec de la lecture : offline', true, anchor])
+  assert.ok(failed.includes('Échec de la lecture : offline'), 'Le premier échec doit afficher la vraie erreur : ' + failed)
   assert.ok(!failed.includes('0 / 0'), 'Le premier échec ne doit pas afficher de statistiques à zéro : ' + failed)
-  assert.ok(!failed.includes('还没有。在「主理鱼」标签页'), 'Le premier échec ne doit pas feindre l’état vide : ' + failed)
+  assert.ok(!failed.includes('Aucun suivi. Dans l’onglet « SuperAgent »'), 'Le premier échec ne doit pas feindre l’état vide : ' + failed)
 
-  const stale = textOf([[watcher('a/b')], '读取失败：offline', true, anchor])
+  const stale = textOf([[watcher('a/b')], 'Échec de la lecture : offline', true, anchor])
   assert.ok(stale.includes('a/b'), 'Un échec de rafraîchissement doit conserver l’ancien watcher : ' + stale)
-  assert.ok(stale.includes('读取失败：offline'), 'L’erreur de rafraîchissement doit s’afficher à côté de l’ancien watcher : ' + stale)
-  assert.ok(!stale.includes('操作失败：读取失败'), 'Un échec de lecture ne doit pas être marqué à tort comme échec d’écriture : ' + stale)
+  assert.ok(stale.includes('Échec de la lecture : offline'), 'L’erreur de rafraîchissement doit s’afficher à côté de l’ancien watcher : ' + stale)
+  assert.ok(!stale.includes('Échec de l’action : Échec de la lecture'), 'Un échec de lecture ne doit pas être marqué à tort comme échec d’écriture : ' + stale)
 
   const empty = textOf([[], null, true, anchor])
-  assert.ok(empty.includes('0 / 0') && empty.includes('还没有。在「主理鱼」标签页'), 'Ce n’est qu’un vrai vide renvoyé avec succès que les statistiques à zéro et l’état vide s’affichent')
+  assert.ok(empty.includes('0 / 0') && empty.includes('Aucun suivi. Dans l’onglet « SuperAgent »'), 'Ce n’est qu’un vrai vide renvoyé avec succès que les statistiques à zéro et l’état vide s’affichent')
 })
 
 test('N2 : l’échec de suppression précédent ne doit pas traîner dans la prochaine boîte de confirmation de suppression ; l’échec courant reste visible dans la boîte', async () => {
-  // Revue finale N2 : échec de suppression de A → annuler → clic sur « 删除 » de B, la nouvelle boîte de confirmation s’ouvrait déjà avec « 删除失败：A … »,
+  // Revue finale N2 : échec de suppression de A → annuler → clic sur « Supprimer » de B, la nouvelle boîte de confirmation s’ouvrait déjà avec « Échec de la suppression : A … »,
   // alors que B n’avait encore émis aucune requête. La correction : « effacer l’échec de suppression à l’ouverture de la confirmation (en gardant l’erreur de lecture) ».
   const writes = []
   const { registrations, render, stateCalls } = loadClient({
@@ -2611,41 +2952,41 @@ test('N2 : l’échec de suppression précédent ne doit pas traîner dans la pr
 
   let queue = [list, null, true, { x: 700, y: 800 }]
   let nodes = walk(render(orbit, queue))
-  assert.equal(buttons(nodes, '删除').length, 2, 'Un bouton de suppression par suivi (deux au total)')
+  assert.equal(buttons(nodes, 'Supprimer').length, 2, 'Un bouton de suppression par suivi (deux au total)')
 
   // 1) Échec de suppression de A : l’erreur doit rester dans la boîte de confirmation courante (l’échec courant est visible)
   let mark = stateCalls().length
-  buttons(nodes, '删除')[0].props.onClick()
+  buttons(nodes, 'Supprimer')[0].props.onClick()
   queue = applyCallsTo(queue, take(mark))
   let opened = walk(render(orbit, queue))
   assert.equal(modals(opened).length, 1, 'Le clic sur supprimer doit ouvrir la boîte de confirmation')
   mark = stateCalls().length
-  await buttons(opened, '确认删除')[0].props.onClick()
+  await buttons(opened, 'Confirmer la suppression')[0].props.onClick()
   queue = applyCallsTo(queue, take(mark))
   nodes = walk(render(orbit, queue))
   assert.equal(modals(nodes).length, 1, 'Après un échec de suppression, la boîte de confirmation doit rester pour réessayer')
-  assert.ok(modalText(nodes).includes('删除失败：A denied'), 'L’échec courant doit être visible dans la boîte : ' + modalText(nodes))
+  assert.ok(modalText(nodes).includes('Échec de la suppression : A denied'), 'L’échec courant doit être visible dans la boîte : ' + modalText(nodes))
 
   // 2) Après annulation, rouvrir avec la suppression de B : l’ancien échec doit d’abord être effacé
   mark = stateCalls().length
-  buttons(nodes, '取消')[0].props.onClick()
+  buttons(nodes, 'Annuler')[0].props.onClick()
   queue = applyCallsTo(queue, take(mark))
   assert.equal(modals(walk(render(orbit, queue))).length, 0, 'L’annulation doit fermer la boîte de confirmation')
-  assert.equal(queue[1], '删除失败：A denied', 'Précondition : l’ancienne erreur doit encore être dans l’état pour mesurer si elle est effacée à l’ouverture')
+  assert.equal(queue[1], 'Échec de la suppression : A denied', 'Précondition : l’ancienne erreur doit encore être dans l’état pour mesurer si elle est effacée à l’ouverture')
 
   mark = stateCalls().length
-  buttons(walk(render(orbit, queue)), '删除')[1].props.onClick()
+  buttons(walk(render(orbit, queue)), 'Supprimer')[1].props.onClick()
   const opening = take(mark)
   assert.ok(opening.some((call) => call.index === 1 && call.next === null),
     'À l’ouverture de la confirmation de suppression, l’échec de suppression précédent doit être effacé : ' + JSON.stringify(opening))
   queue = applyCallsTo(queue, opening)
   nodes = walk(render(orbit, queue))
   assert.equal(modals(nodes).length, 1, 'La boîte de confirmation de B doit être ouverte')
-  assert.ok(!modalText(nodes).includes('删除失败'), 'B n’a encore rien émis, l’échec de suppression de A ne doit pas s’afficher : ' + modalText(nodes))
+  assert.ok(!modalText(nodes).includes('Échec de la suppression'), 'B n’a encore rien émis, l’échec de suppression de A ne doit pas s’afficher : ' + modalText(nodes))
 
   // 3) Suppression de B réussie : l’erreur et la boîte de confirmation disparaissent ensemble
   mark = stateCalls().length
-  assert.equal(await buttons(nodes, '确认删除')[0].props.onClick(), true, 'La suppression réussie de B doit renvoyer true')
+  assert.equal(await buttons(nodes, 'Confirmer la suppression')[0].props.onClick(), true, 'La suppression réussie de B doit renvoyer true')
   queue = applyCallsTo(queue, take(mark))
   nodes = walk(render(orbit, queue))
   assert.equal(modals(nodes).length, 0, 'Après succès, la boîte de confirmation se ferme')
@@ -2657,17 +2998,17 @@ test('Le premier loading/error ne rend ni statistiques à zéro, ni Onboarding, 
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const scenarios = [
-    { snap: { loading: true, error: null, body: null }, expected: '正在读取…' },
-    { snap: { loading: false, error: 'Failed to fetch', body: null }, expected: '读不到面板数据' },
+    { snap: { loading: true, error: null, body: null }, expected: 'Chargement…' },
+    { snap: { loading: false, error: 'Failed to fetch', body: null }, expected: 'Impossible de lire les données du panneau' },
   ]
   for (const { snap, expected } of scenarios) {
     const nodes = walk(render(desk, deskQueue(snap)))
     const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
     assert.ok(text.includes(expected), 'Le texte d’état manque : ' + expected)
-    assert.ok(!text.includes('三步让这个会话开始盯办'), 'Sans premier succès, l’Onboarding ne doit pas s’afficher : ' + text)
-    assert.ok(!text.includes('条主理鱼'), 'Sans premier succès, les statistiques à zéro ne doivent pas s’afficher : ' + text)
+    assert.ok(!text.includes('Suivre un dépôt depuis cette session en trois étapes'), 'Sans premier succès, l’Onboarding ne doit pas s’afficher : ' + text)
+    assert.ok(!text.includes('suivis SuperAgent'), 'Sans premier succès, les statistiques à zéro ne doivent pas s’afficher : ' + text)
     if (snap.error) {
-      assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('连不上宿主')), 'Même en cas de premier échec sans body, il doit y avoir un alert')
+      assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('Connexion à DSH impossible')), 'Même en cas de premier échec sans body, il doit y avoir un alert')
     } else {
       assert.equal(nodes.filter((node) => node.props && node.props.role === 'alert').length, 0, 'Pendant le chargement, ne pas prématurément diffuser d’erreur')
     }
@@ -2677,13 +3018,13 @@ test('Le premier loading/error ne rend ni statistiques à zéro, ni Onboarding, 
 
   const stale = {
     loading: false, error: 'Failed to fetch',
-    body: { sessionGoal: null, sessionTitle: '旧快照', credentials: {}, watchers: [watcher('a/b')] },
+    body: { sessionGoal: null, sessionTitle: 'Ancien instantané', credentials: {}, watchers: [watcher('a/b')] },
   }
   const nodes = walk(render(desk, deskQueue(stale)))
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('读不到面板数据'), 'L’ancien snapshot doit aussi afficher l’échec de rafraîchissement')
-  assert.ok(text.includes('a/b') && text.includes('条主理鱼'), 'Un échec de rafraîchissement ne doit pas effacer les anciennes données : ' + text)
-  assert.ok(!text.includes('三步让这个会话开始盯办'), 'S’il y a d’anciens watchers, l’état vide ne doit pas s’afficher')
+  assert.ok(text.includes('Impossible de lire les données du panneau'), 'L’ancien snapshot doit aussi afficher l’échec de rafraîchissement')
+  assert.ok(text.includes('a/b') && text.includes('suivi SuperAgent'), 'Un échec de rafraîchissement ne doit pas effacer les anciennes données : ' + text)
+  assert.ok(!text.includes('Suivre un dépôt depuis cette session en trois étapes'), 'S’il y a d’anciens watchers, l’état vide ne doit pas s’afficher')
 })
 
 // La régression de course doit conserver useRef à travers les renders ; le panel-harness générique recrée un ref à chaque render,
@@ -2788,7 +3129,7 @@ function loadStatefulPanel({ fetch, queue }) {
     snap: () => states[0],
     trace: () => states[traceIndex],
     search(value) {
-      const input = nodes().find((node) => node.type === 'input' && node.props['aria-label'] === '搜索')
+      const input = nodes().find((node) => node.type === 'input' && node.props['aria-label'] === 'Rechercher par dépôt, numéro ou titre')
       assert.ok(input, 'Champ de recherche introuvable')
       input.props.onChange({ target: { value } })
     },
@@ -2817,7 +3158,7 @@ function raceSnapshot() {
     error: null,
     body: {
       sessionGoal: null,
-      sessionTitle: '竞态回归',
+      sessionTitle: 'Régression des requêtes concurrentes',
       credentials: { token: 'none', sshKeyPath: 'none', ghConfigDir: 'none', giteeToken: 'none' },
       gh: { ok: true, version: '2.0' },
       defaults: {},
@@ -2841,24 +3182,24 @@ test('trace A lente, B rapide : le nouveau numéro passe immédiatement en loadi
     },
   })
 
-  const first = panel.button('追溯 #1').props.onClick()
+  const first = panel.button('Suivre le parcours du nº 1').props.onClick()
   assert.equal(panel.trace().loading, true)
   assert.equal(panel.trace().number, '1')
   panel.search('2')
-  const second = panel.button('追溯 #2').props.onClick()
+  const second = panel.button('Suivre le parcours du nº 2').props.onClick()
   assert.equal(panel.trace().loading, true, 'Le nouveau numéro doit immédiatement invalider l’ancien résultat et entrer dans son propre loading')
   assert.equal(panel.trace().number, '2')
 
-  const payloadB = { text: '#2 新结果', traces: [{ number: '2', repo: 'a/b', verdict: '新结果' }] }
+  const payloadB = { text: '#2 Nouveau résultat', traces: [{ number: '2', repo: 'a/b', verdict: 'Nouveau résultat' }] }
   fastB.resolve(raceResponse(payloadB))
   await second
-  assert.equal(panel.trace().text, '#2 新结果')
+  assert.equal(panel.trace().text, '#2 Nouveau résultat')
   assert.equal(panel.trace().loading, undefined)
 
-  slowA.resolve(raceResponse({ text: '#1 旧结果', traces: [{ number: '1', repo: 'a/b', verdict: '旧结果' }] }))
+  slowA.resolve(raceResponse({ text: '#1 Ancien résultat', traces: [{ number: '1', repo: 'a/b', verdict: 'Ancien résultat' }] }))
   await first
   assert.deepEqual(requests, ['1', '2'])
-  assert.equal(panel.trace().text, '#2 新结果', 'Même arrivée en retard, A ne doit pas remettre le résultat de B à #1')
+  assert.equal(panel.trace().text, '#2 Nouveau résultat', 'Même arrivée en retard, A ne doit pas remettre le résultat de B à #1')
   assert.equal(panel.trace().traces[0].number, '2')
 })
 
@@ -2876,7 +3217,7 @@ test('Après une erreur de trace, il est possible de réessayer ; une ancienne e
     },
   })
 
-  const button = panel.button('追溯 #9')
+  const button = panel.button('Suivre le parcours du nº 9')
   await button.props.onClick()
   assert.equal(panel.trace().error, 'first failed')
   assert.equal(panel.trace().number, '9')
@@ -2886,16 +3227,43 @@ test('Après une erreur de trace, il est possible de réessayer ; une ancienne e
   const stale = button.props.onClick()
   assert.equal(panel.trace().loading, true, 'La nouvelle tentative après échec doit effacer l’ancienne erreur et afficher le loading')
   const latest = button.props.onClick()
-  latestRetry.resolve(raceResponse({ text: '#9 重试成功', traces: [{ number: '9', repo: 'a/b', verdict: '成功' }] }))
+  latestRetry.resolve(raceResponse({ text: '#9 Nouvel essai réussi', traces: [{ number: '9', repo: 'a/b', verdict: 'Réussite' }] }))
   await latest
-  assert.equal(panel.trace().text, '#9 重试成功')
+  assert.equal(panel.trace().text, '#9 Nouvel essai réussi')
 
   staleRetry.resolve(raceResponse({ error: 'stale failed' }, 500))
   await stale
-  assert.equal(panel.trace().text, '#9 重试成功', 'L’ancienne erreur ne doit pas réécraser le succès le plus récent')
+  assert.equal(panel.trace().text, '#9 Nouvel essai réussi', 'L’ancienne erreur ne doit pas réécraser le succès le plus récent')
   assert.equal(panel.trace().error, undefined)
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && /first failed|stale failed/.test(a11yText(node))).length, 0,
     'Après rétablissement de la trace, l’ancien alert doit être retiré')
+})
+
+test('Panneau · une liste ancienne reste consultable, les actions attendent le retour du serveur', async () => {
+  const posts = []
+  const row = watcher('ancien/depot', { actionRevision: 'a'.repeat(64), createdAt: '2026-12-01T10:00:00Z' })
+  const values = [raceResponse({ watchers: [row] }, 200, '"bon"'), raceResponse({}, 500),
+    raceResponse(null, 304, '"bon"'), raceResponse({ watchers: [row] })]
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') posts.push(JSON.parse(init.body))
+      return new URL(url, 'http://fixture.local').pathname.endsWith('/state') ? values.shift() : raceResponse({ ok: true })
+    },
+  })
+  await panel.button('Actualiser').props.onClick()
+  const old = panel.button('Suspendre')
+  await panel.button('Actualiser').props.onClick()
+  assert.equal(await old.props.onClick(), false)
+  assert.equal(panel.snap().body.watchers[0].repo, 'ancien/depot')
+  assert.ok(panel.nodes().some(n => n.props?.['aria-label'] === 'Voir les réglages · ancien/depot'))
+  assert.ok(!panel.nodes().some(n => n.type === '#text' && n.text.includes('Pour essayer, cliquez sur')))
+  for (const name of ['Suspendre', 'Supprimer', 'Vérifier maintenant']) assert.equal(panel.button(name).props.disabled, true, name)
+  assert.deepEqual(posts, [])
+  await panel.button('Réessayer').props.onClick()
+  assert.ok(!panel.button('Suspendre').props.disabled)
+  assert.equal(await panel.button('Suspendre').props.onClick(), true)
+  assert.deepEqual(posts.map(p => [p.action, p.expectedActionRevision]), [['pause', row.actionRevision]])
 })
 
 test('/state 200→500→304 : avec un snapshot déjà présent, le 304 le plus récent est un succès, l’ancienne erreur de lecture doit être effacée', async () => {
@@ -2913,7 +3281,7 @@ test('/state 200→500→304 : avec un snapshot déjà présent, le 304 le plus 
     },
   })
 
-  const refresh = panel.button('刷新')
+  const refresh = panel.button('Actualiser')
   await refresh.props.onClick()
   assert.equal(panel.snap().body.marker, 'fresh')
   assert.equal(panel.snap().error, null)
@@ -2923,16 +3291,130 @@ test('/state 200→500→304 : avec un snapshot déjà présent, le 304 le plus 
   assert.equal(panel.snap().error, 'temporary failure')
   assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('temporary failure')),
     'stale+500 doit avoir un alert indépendant')
+  assert.ok(panel.nodes().some(node => node.props?.role === 'alert' && a11yText(node).includes('dernière lecture réussie')))
 
-  // Re-rendre pour que hasBodyRef voie le snapshot laissé par le 200 ; le troisième coup porte sur la branche de sortie anticipée 304.
-  const retry = panel.button('重试')
+  // Re-rendre après la mise en cache de la réponse 200 ; le troisième coup porte sur la branche de sortie anticipée 304.
+  const retry = panel.button('Réessayer')
   await retry.props.onClick()
   assert.equal(panel.snap().body.marker, 'fresh')
   assert.equal(panel.snap().error, null, 'Un 304 avec snapshot est la relecture réussie la plus récente, l’ancienne erreur du 500 ne doit pas rester')
   assert.equal(panel.snap().loading, false)
+  assert.ok(!panel.nodes().some(node => node.type === '#text' && node.text.includes('dernière lecture réussie')))
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('temporary failure')).length, 0,
     'Après rétablissement par 304, l’alert de lecture doit être retiré')
   assert.deepEqual(requests.map((request) => request.etag), [null, 'W/"v1"', 'W/"v1"'])
+})
+
+test('Deux panneaux de la même session gardent chacun la version de leur propre affichage', async () => {
+  const calls = []
+  let current = '"a"'
+  const client = loadClient({ fetch: async (url, init) => {
+    if (!url.includes('/state')) return raceResponse({ ok: true })
+    const tag = init.headers['if-none-match'] || null
+    calls.push(tag)
+    if (tag === current) return raceResponse(null, 304, current)
+    return raceResponse({ watchers: [], version: current }, 200, current)
+  } })
+  const desk = client.registrations.find(r => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === 'dsh-session-superagent/session')
+  const refresh = () => {
+    const tree = client.render(desk, deskQueue({ loading: true, error: null, body: null }), { sessionId: 'session' })
+    return walk(tree).find(n => typeof n.props?.onClick === 'function'
+      && walk(n).some(t => t.type === '#text' && t.text === 'Actualiser')).props.onClick
+  }
+  const first = refresh()
+  assert.equal((await first()).version, '"a"')
+  current = '"b"'
+  const second = refresh()
+  assert.equal((await second()).version, '"b"')
+  assert.equal((await first()).version, '"b"')
+  assert.equal((await second()).notModified, true)
+  assert.deepEqual(calls, [null, '"a"', '"a"', '"b"'])
+})
+
+test('Deux réponses croisées ne séparent pas le contenu affiché de son ETag', async () => {
+  const slow = raceDeferred()
+  const requests = []
+  const visible = raceSnapshot().body
+  const hidden = { ...visible, watchers: [] }
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: async (url, init) => {
+      if (!url.includes('/state')) return raceResponse({ ok: true })
+      const tag = init.headers['if-none-match'] || null
+      requests.push(tag)
+      if (requests.length === 1) return slow.promise
+      if (requests.length === 2) return raceResponse(visible, 200, '"ancien"')
+      return tag === '"actuel"' ? raceResponse(null, 304, tag) : raceResponse(hidden, 200, '"actuel"')
+    },
+  })
+  const refresh = () => panel.button('Actualiser').props.onClick()
+  const first = refresh()
+  await refresh()
+  slow.resolve(raceResponse(hidden, 200, '"actuel"'))
+  await first
+  assert.equal(panel.snap().body.watchers.length, 1)
+  await refresh()
+  assert.equal(requests.at(-1), '"ancien"')
+  assert.equal(panel.snap().body.watchers.length, 0)
+  await refresh()
+  assert.equal(requests.at(-1), '"actuel"')
+  assert.equal(panel.snap().body.watchers.length, 0)
+})
+
+for (const status of [401, 403]) {
+  test('Un refus HTTP ' + status + ' retire les données et le cache du panneau jusqu’à la prochaine lecture valide', async () => {
+    const requests = []
+    const visible = raceSnapshot().body
+    const panel = loadStatefulPanel({
+      queue: deskQueue({ loading: true, error: null, body: null }),
+      fetch: async (url, init) => {
+        if (!url.includes('/state')) return raceResponse({ ok: true })
+        requests.push(init.headers['if-none-match'] || null)
+        if (requests.length === 1) return raceResponse(visible, 200, '"ancien"')
+        if (requests.length === 2) return { status, text: async () => { throw new Error('Détail privé') } }
+        if (requests.length === 3) return raceResponse({}, 500)
+        return raceResponse({ ...visible, watchers: [] }, 200, '"nouveau"')
+      },
+    })
+    await panel.button('Actualiser').props.onClick()
+    const mentionsRepo = () => panel.nodes().some(n => n.type === '#text' && n.text.includes('a/b'))
+    assert.ok(mentionsRepo())
+    await panel.button('Actualiser').props.onClick()
+    assert.equal(panel.snap().body, null)
+    assert.equal(mentionsRepo(), false)
+    assert.match(panel.snap().error, /DSH/)
+    assert.doesNotMatch(panel.snap().error, /Détail privé/)
+    await panel.button('Réessayer').props.onClick()
+    assert.equal(panel.snap().body, null)
+    await panel.button('Réessayer').props.onClick()
+    assert.deepEqual(requests, [null, '"ancien"', null, null])
+    assert.equal(panel.snap().error, null)
+    assert.equal(panel.snap().body.watchers.length, 0)
+  })
+}
+
+test('Une réponse sans ETag efface le précédent et deux réponses 304 sans corps arrêtent la relance', async () => {
+  const requests = []
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: async (url, init) => {
+      if (!url.includes('/state')) return raceResponse({ ok: true })
+      requests.push(init.headers['if-none-match'] || null)
+      if (requests.length === 1) return raceResponse(raceSnapshot().body, 200, '"ancien"')
+      if (requests.length === 2) return raceResponse(null)
+      if (requests.length < 5) return raceResponse(null, 304, '"absent"')
+      return raceResponse(raceSnapshot().body)
+    },
+  })
+  const refresh = () => panel.button('Actualiser').props.onClick()
+  await refresh()
+  await refresh()
+  await refresh()
+  assert.deepEqual(requests, [null, '"ancien"', null, null])
+  assert.match(panel.snap().error, /DSH/)
+  assert.equal(panel.snap().body, null)
+  await refresh()
+  assert.equal(panel.snap().error, null)
 })
 
 test('#107 : une lecture de /state interrompue conserve le dernier corps valide et ne fait pas avancer l’ETag', async () => {
@@ -2965,7 +3447,7 @@ test('#107 : une lecture de /state interrompue conserve le dernier corps valide 
       return Promise.resolve(raceResponse(bodyB, 200, 'W/"b"'))
     },
   })
-  const refresh = () => panel.button('刷新').props.onClick()
+  const refresh = () => panel.button('Actualiser').props.onClick()
 
   await refresh()
   assert.equal(panel.snap().body.marker, 'A')
@@ -3011,7 +3493,7 @@ test('#107 : un JSON invalide sur /state est une lecture échouée, pas un état
       return Promise.resolve(raceResponse(bodyA, 200, 'W/"a"'))
     },
   })
-  const refresh = () => panel.button('刷新').props.onClick()
+  const refresh = () => panel.button('Actualiser').props.onClick()
   await refresh()
   assert.equal(panel.snap().body.marker, 'A')
 
@@ -3039,7 +3521,7 @@ test('/state en concurrence : un ancien échec ne doit pas écraser le succès 2
       : Promise.resolve(raceResponse({ ok: true })),
   })
   const panelRequests = [older, newer]
-  const refresh = panel.button('刷新')
+  const refresh = panel.button('Actualiser')
   const oldRequest = refresh.props.onClick()
   const newRequest = refresh.props.onClick()
 
@@ -3055,12 +3537,12 @@ test('/state en concurrence : un ancien échec ne doit pas écraser le succès 2
 })
 
 test('N1 : quand la relecture de sauvegarde est doublée par une nouvelle requête de rafraîchissement, attendre le snapshot le plus récent, sans faux rapport d’échec de relecture', async () => {
-  // Séquence réelle de la revue finale N1 : POST réussi → run() émet la relecture GET#1 → l’utilisateur clique « 刷新 » (rafraîchir) → GET#2 (nouveau numéro)
+  // Séquence réelle de la revue finale N1 : POST réussi → run() émet la relecture GET#1 → l’utilisateur clique « Actualiser » (rafraîchir) → GET#2 (nouveau numéro)
   // → GET#1 revient le premier, jugé ancien par loadSeqRef et jeté → run() reçoit null et rapporte à tort « échec de relecture, réessayez ».
   // Sémantique correcte : être doublé n’est pas un échec, attendre le résultat du plus récent ; POST200+GET500 doit toujours faire une erreur (voir le cas suivant).
   for (const scenario of [
-    { label: '保存 goal', success: 'goal 已保存', section: 'goal', setup: (queue) => { queue[5] = '新 goal'; queue[6] = true } },
-    { label: '保存凭证', success: '凭证已保存', section: 'creds', setup: (queue) => { queue[4] = 'github-secret' } },
+    { label: 'Enregistrer l’objectif', success: 'Objectif de la session enregistré', section: 'goal', setup: (queue) => { queue[5] = 'Nouvel objectif'; queue[6] = true } },
+    { label: 'Enregistrer les identifiants', success: 'Identifiants enregistrés', section: 'creds', setup: (queue) => { queue[4] = 'github-secret' } },
   ]) {
     const post = raceDeferred()
     const reads = []
@@ -3086,7 +3568,7 @@ test('N1 : quand la relecture de sauvegarde est doublée par une nouvelle requê
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(reads.length, 1, scenario.label + ' : après succès du POST, une relecture est obligatoire')
 
-    const refreshed = panel.button('刷新').props.onClick()
+    const refreshed = panel.button('Actualiser').props.onClick()
     assert.equal(reads.length, 2, scenario.label + ' : la relecture de sauvegarde et le rafraîchissement doivent être concurrents')
 
     // La sauvegarde (ancien numéro) revient la première : les données ont en réalité réussi, mais elle tombe dans la branche « doublée »
@@ -3099,7 +3581,7 @@ test('N1 : quand la relecture de sauvegarde est doublée par une nouvelle requê
 
     const text = panel.nodes().filter((node) => node.type === '#text').map((node) => node.text).join(' | ')
     assert.ok(text.includes(scenario.success), scenario.label + ' : le Toast de succès doit passer : ' + text.slice(0, 300))
-    assert.ok(!text.includes('回读失败'), scenario.label + ' : l’invite rouge d’échec de relecture ne doit pas apparaître : ' + text.slice(0, 300))
+    assert.ok(!text.includes('relecture a échoué'), scenario.label + ' : l’invite rouge d’échec de relecture ne doit pas apparaître : ' + text.slice(0, 300))
   }
 })
 
@@ -3108,14 +3590,14 @@ test('#29 : le champ GitLab des identifiants existe et sa ligne d\'état suit cr
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const snap = {
     loading: false, error: null,
-    body: { sessionGoal: null, sessionTitle: '会话', credentials: { token: 'none', sshKeyPath: 'none', gitlabToken: 'configured' }, watchers: [] },
+    body: { sessionGoal: null, sessionTitle: 'Session', credentials: { token: 'none', sshKeyPath: 'none', gitlabToken: 'configured' }, watchers: [] },
   }
   const queue = deskQueue(snap, null, {}, 'settings')
   queue[14] = 'creds'
   const nodes = walk(render(desk, queue))
   const text = nodes.filter((n) => typeof n.text === 'string').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('GitLab 令牌'), 'la ligne d\'état GitLab doit exister : ' + text.slice(0, 300))
-  assert.ok(text.includes('已配置'), 'jeton configuré → « 已配置 »')
+  assert.ok(text.includes('Jeton GitLab'), 'la ligne d\'état GitLab doit exister : ' + text.slice(0, 300))
+  assert.ok(text.includes('En place'), 'jeton configuré → « En place »')
   const gitlabInput = nodes.find((n) => n.type === 'input' && String(n.props.placeholder || '').includes('glpat'))
   assert.ok(gitlabInput, 'un champ de saisie GitLab (placeholder glpat-…) doit exister')
 })
@@ -3135,7 +3617,7 @@ test('#29 : la sauvegarde envoie gitlabToken ; un champ vide n\'efface rien (T24
   const gitlabInput = panel.nodes().find((n) => n.type === 'input' && String(n.props.placeholder || '').includes('glpat'))
   assert.ok(gitlabInput, 'champ GitLab présent')
   gitlabInput.props.onChange({ target: { value: 'glpat-testtesttesttest1234' } })
-  await panel.button('保存凭证').props.onClick()
+  await panel.button('Enregistrer les identifiants').props.onClick()
   assert.equal(posts.length, 1, 'un POST /credentials')
   assert.equal(posts[0].gitlabToken, 'glpat-testtesttesttest1234', 'gitlabToken porte la valeur saisie')
   assert.equal(posts[0].token, undefined, 'les autres champs vides ne partent pas')
@@ -3155,7 +3637,7 @@ test('#29 : la sauvegarde envoie gitlabToken ; un champ vide n\'efface rien (T24
   const tokenInput = panel2.nodes().find((n) => n.type === 'input' && String(n.props.placeholder || '').includes('ghp_'))
   assert.ok(tokenInput, 'champ token GitHub présent')
   tokenInput.props.onChange({ target: { value: 'ghp_testtesttesttest1234' } })
-  await panel2.button('保存凭证').props.onClick()
+  await panel2.button('Enregistrer les identifiants').props.onClick()
   assert.equal(posts2.length, 1, 'un POST /credentials')
   assert.equal(posts2[0].token, 'ghp_testtesttesttest1234')
   assert.equal(posts2[0].gitlabToken, undefined, 'champ GitLab vide → pas de gitlabToken (pas d\'effacement accidentel)')
@@ -3195,7 +3677,7 @@ test('N3 : les ETag des requêtes conditionnelles sont séparés par portée, le
     const desk = props && props.sessionId ? sessionDesk : globalDesk
     const nodes = walk(client.render(desk, deskQueue(snapshot), props))
     const found = nodes.find((node) => node.props && typeof node.props.onClick === 'function'
-      && walk(node).some((child) => child.type === '#text' && child.text === '刷新'))
+      && walk(node).some((child) => child.type === '#text' && child.text === 'Actualiser'))
     assert.ok(found, 'Le bouton de rafraîchissement est introuvable dans le panneau')
     return found.props.onClick
   }
@@ -3255,9 +3737,9 @@ test('W2 : « rouvert seulement » et « rouvert + erreur » comptent tous deux 
   }
   const textOf = (nodes) => nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
   const allText = textOf(walk(render(desk, deskQueue(snap))))
-  assert.ok(allText.includes('共 3 条问题，涉及 2 条守'), 'La construction des problèmes et le nombre de suivis concernés doivent être à la même échelle : ' + allText.slice(0, 500))
-  assert.ok(allText.includes('只看有问题的 (2)'), 'Le compteur du filtre de problèmes doit inclure les suivis seulement rouverts')
-  assert.ok(allText.includes('a/reopened #42 被重新打开过'), 'Un suivi rouvert doit quand même être affiché dans la zone de problèmes')
+  assert.ok(allText.includes('3 incidents · 2 suivis concernés'), 'La construction des problèmes et le nombre de suivis concernés doivent être à la même échelle : ' + allText.slice(0, 500))
+  assert.ok(allText.includes('Avec incidents uniquement (2)'), 'Le compteur du filtre de problèmes doit inclure les suivis seulement rouverts')
+  assert.ok(allText.includes('a/reopened #42 a été rouvert'), 'Un suivi rouvert doit quand même être affiché dans la zone de problèmes')
 
   const queue = deskQueue(snap)
   queue[17] = true
@@ -3304,7 +3786,7 @@ test('W5 : les événements d’exécution, tous suivis confondus, sont en ordre
   const emptyNodes = walk(render(desk, deskQueue(empty, null, {}, 'judge')))
   assert.equal(emptyNodes.filter((n) => n.type === 'ol' && n.props.className === 'dt-timeline').length, 0,
     'Avec des suivis mais zéro événement, l’ol vide ne doit pas être rendu')
-  assert.ok(emptyNodes.some((n) => n.type === '#text' && n.text.includes('还没有运行时事件')), 'Zéro événement doit avoir un état vide clair')
+  assert.ok(emptyNodes.some((n) => n.type === '#text' && n.text.includes('Aucun événement pour l’instant')), 'Zéro événement doit avoir un état vide clair')
 })
 
 function watcherIndexFor(target, watchers) {
@@ -3352,7 +3834,7 @@ test('W6 : les derniers éléments filtrés sont triés par heure globale ; le r
     id: repo + '#' + sessionId, sessionId,
     filteredLog: offsets.map((offset) => ({
       at: new Date(base + offset * 1000).toISOString(), number: 7,
-      title: 'filtered-' + offset, reason: offset % 2 ? '机器人' : '草稿 PR',
+      title: 'filtered-' + offset, reason: offset % 2 ? 'Robot' : 'Brouillon PR',
     })),
   }))
   const expected = watchers.flatMap((w) => w.filteredLog.map((entry) => ({ watcher: w, entry })))
@@ -3383,7 +3865,7 @@ test('W6 : les derniers éléments filtrés sont triés par heure globale ; le r
   })
   const closed = walk(render(desk, deskQueue(snap)))
   const closedText = closed.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
-  assert.ok(closedText.includes('same/repo · 会话 alpha'), 'Le résumé replié doit aussi prendre le plus récent globalement avec la source')
+  assert.ok(closedText.includes('same/repo · session alpha'), 'Le résumé replié doit aussi prendre le plus récent globalement avec la source')
   assert.ok(!closedText.includes('[object Object]'), 'Les enregistrements structurés ne doivent pas fuir en [object Object]')
 })
 
@@ -3401,15 +3883,15 @@ test('W8 : recherche / filtre sans recherche / état vide zéro suivi — voies 
   }
   const textOf = (nodes) => nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
   const clear = (nodes) => nodes.find((n) => n.type === 'button'
-    && (n.props.children || []).filter((child) => typeof child === 'string').join('') === '清除全部筛选')
-  for (const [name, index, value] of [['badge', 16, '只读'], ['état', 18, 'error'], ['problème', 17, true]]) {
+    && (n.props.children || []).filter((child) => typeof child === 'string').join('') === 'Effacer tous les filtres')
+  for (const [name, index, value] of [['badge', 16, 'Lecture seule'], ['état', 18, 'error'], ['problème', 17, true]]) {
     const queue = deskQueue(snap)
     queue[index] = value
     const nodes = walk(render(desk, queue))
     const text = textOf(nodes)
-    assert.ok(text.includes('没有符合当前筛选条件的主理鱼。'), name + ' : le filtre doit dire l’état vide du filtre : ' + text.slice(-500))
-    assert.ok(!text.includes('没有匹配「」'), name + ' : le filtre ne doit pas feindre un terme de recherche vide')
-    assert.ok(!text.includes('点上面「全部」'), name + ' : le filtre ne doit pas pointer vers un « tout » inexistant')
+    assert.ok(text.includes('Aucun suivi ne correspond aux filtres dans SuperAgent.'), name + ' : le filtre doit dire l’état vide du filtre : ' + text.slice(-500))
+    assert.ok(!text.includes('Aucun résultat pour «  »'), name + ' : le filtre ne doit pas feindre un terme de recherche vide')
+    assert.ok(!text.includes('cliquez sur « Tous » ci-dessus'), name + ' : le filtre ne doit pas pointer vers un « tout » inexistant')
     const button = clear(nodes)
     assert.ok(button, name + ' : l’état vide du filtre doit avoir un vrai bouton de rétablissement')
     resetStateCalls()
@@ -3421,17 +3903,17 @@ test('W8 : recherche / filtre sans recherche / état vide zéro suivi — voies 
 
   for (const withBadge of [false, true]) {
     const queue = deskQueue(snap, null, {}, 'overview', 'not-found')
-    if (withBadge) queue[16] = '只读'
+    if (withBadge) queue[16] = 'Lecture seule'
     const nodes = walk(render(desk, queue))
     const text = textOf(nodes)
-    assert.ok(text.includes('没有匹配「not-found」的主理鱼。'), 'L’état vide de recherche doit conserver le vrai terme de recherche')
+    assert.ok(text.includes('Aucun résultat pour « not-found » dans SuperAgent.'), 'L’état vide de recherche doit conserver le vrai terme de recherche')
     assert.ok(clear(nodes), (withBadge ? 'L’état vide recherche+filtre doit pouvoir se rétablir' : 'L’état vide recherche doit pouvoir se rétablir'))
   }
 
   const empty = { ...snap, body: { ...snap.body, watchers: [] } }
   const zeroText = textOf(walk(render(desk, deskQueue(empty))))
-  assert.ok(zeroText.includes('三步让这个会话开始盯办'), 'Un vrai zéro suivi suit quand même le guide de démarrage')
-  assert.ok(!zeroText.includes('没有匹配「」') && !zeroText.includes('清除全部筛选'), 'Un zéro suivi sans filtre ne doit pas feindre un « aucun résultat de filtre »')
+  assert.ok(zeroText.includes('Suivre un dépôt depuis cette session en trois étapes'), 'Un vrai zéro suivi suit quand même le guide de démarrage')
+  assert.ok(!zeroText.includes('Aucun résultat pour «  »') && !zeroText.includes('Effacer tous les filtres'), 'Un zéro suivi sans filtre ne doit pas feindre un « aucun résultat de filtre »')
 })
 
 // W11–W14 : exécuter directement les composants partagés internes de client.js, éviter de juger l’accessibilité rien qu’aux chaînes du source.
@@ -3541,13 +4023,13 @@ function watcherFocusScenario(mode, onSave, onDiscard = () => {}) {
     mode, idPrefix: 'watcher-focus-' + mode,
     value: { intervalSec: '90', repo: mode === 'create' ? 'acme/new' : undefined },
     snapshot: { intervalSec: '60', repo: mode === 'create' ? '' : undefined },
-    sessionId: 'session-focus', submitLabel: mode === 'create' ? '添加' : '保存',
+    sessionId: 'session-focus', submitLabel: mode === 'create' ? 'Ajouter' : 'Enregistrer',
     onChange() {}, onSave, onDiscard,
   })
   const nodes = walk(tree)
   const formView = nodes.find((node) => node.type === 'form')
-  const saveView = nodes.find((node) => node.type === 'button' && a11yText(node) === (mode === 'create' ? '添加' : '保存'))
-  const discardView = nodes.find((node) => node.type === 'button' && a11yText(node) === '放弃')
+  const saveView = nodes.find((node) => node.type === 'button' && a11yText(node) === (mode === 'create' ? 'Ajouter' : 'Enregistrer'))
+  const discardView = nodes.find((node) => node.type === 'button' && a11yText(node) === 'Abandonner')
   const { document } = context
   document.body = { name: 'body', isConnected: true }
   const input = { name: mode + '-input', isConnected: true, focus() { document.activeElement = this } }
@@ -3606,6 +4088,24 @@ test('W11 : le vrai WatcherForm ne rend le focus qu’après un câblage sauvega
   assert.ok(failure.stateCalls.some((call) => call.index === 2 && call.next === 'save failed'), 'En cas d’échec, doit rester au SaveBar')
 })
 
+test('Après un ajout, seul le champ qui reprend le focus est centré sous la confirmation', async () => {
+  for (const action of ['create', 'edit', 'discard', 'moved', 'refused']) {
+    const scenario = watcherFocusScenario(action === 'edit' ? 'edit' : 'create', async () => true)
+    const calls = []
+    scenario.input.scrollIntoView = scenario.opener.scrollIntoView = options => calls.push({ ...options })
+    if (action === 'refused') scenario.input.focus = () => {}
+    scenario.document.activeElement = action === 'discard' ? scenario.discard : scenario.save
+    if (action === 'discard') scenario.discardView.props.onClick()
+    else assert.equal(await scenario.saveView.props.onClick({ preventDefault() {}, currentTarget: { form: null } }), true)
+    const outside = { isConnected: true }
+    scenario.document.activeElement = action === 'moved' ? outside : scenario.document.body
+    scenario.flushFocus()
+    if (action === 'moved') assert.equal(scenario.document.activeElement, outside)
+    if (action === 'create') assert.equal(scenario.document.activeElement, scenario.input)
+    assert.deepEqual(calls, action === 'create' ? [{ block: 'center', inline: 'nearest', behavior: 'instant' }] : [], action)
+  }
+})
+
 test('W12 : le Disclosure busy n’est pas focusable et a la sémantique disabled/busy ; click/Enter/Space ne basculent pas', () => {
   const { internals, stateCalls } = loadA11yInternals([false, true, null])
   const tree = internals.WatcherForm({
@@ -3625,7 +4125,7 @@ test('W12 : le Disclosure busy n’est pas focusable et a la sémantique disable
 
   let toggles = 0
   const direct = walk(internals.DisclosureRow({
-    title: '高级设置', open: false, busy: true, onToggle: () => { toggles += 1 },
+    title: 'Réglages avancés', open: false, busy: true, onToggle: () => { toggles += 1 },
   })).find((node) => node.props && node.props.className === 'dt-disclosure-row')
   direct.props.onClick()
   direct.props.onKeyDown({ key: 'Enter', repeat: false, preventDefault() {} })
@@ -3637,7 +4137,7 @@ test('W12 : un Disclosure ordinaire ne bascule qu’une fois par touche ; les ke
   const { internals } = loadA11yInternals()
   let toggles = 0
   const row = walk(internals.DisclosureRow({
-    title: '高级设置', open: false, onToggle: () => { toggles += 1 },
+    title: 'Réglages avancés', open: false, onToggle: () => { toggles += 1 },
   })).find((node) => node.props && node.props.className === 'dt-disclosure-row')
   const key = (key, repeat) => row.props.onKeyDown({ key, repeat, preventDefault() {} })
   key('Enter', true)
@@ -3674,56 +4174,56 @@ const toggleOf = (nodes, label) => nodes.find((node) => node.type === 'button'
   && node.props.role === 'switch' && node.props['aria-label'] === label)
 
 test('Panneau PR : le type de surveillance est un contrôle segmenté natif, la valeur sélectionnée suit watchKind', () => {
-  const segments = segmentButtons(segmented(renderPrFormFields({ intervalSec: '60', watchKind: 'pr' }), '监控类型'))
-  assert.deepEqual(segments.map((node) => a11yText(node)), ['收到的 Issue/PR', '对外发出的 PR'])
-  assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], 'watchKind=pr doit sélectionner « 对外发出的 PR » (PR émises vers l’extérieur)')
+  const segments = segmentButtons(segmented(renderPrFormFields({ intervalSec: '60', watchKind: 'pr' }), 'Type de suivi'))
+  assert.deepEqual(segments.map((node) => a11yText(node)), ['Tickets et demandes de fusion reçus', 'Mes demandes de fusion'])
+  assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], 'watchKind=pr doit sélectionner « Mes demandes de fusion » (PR émises vers l’extérieur)')
   assert.deepEqual(segments.map((node) => node.props.tabIndex), [-1, 0], 'Le roving tab stop ne peut se poser que sur l’élément sélectionné')
 
-  const issue = segmentButtons(segmented(renderPrFormFields({ intervalSec: '60', watchKind: 'issue' }), '监控类型'))
-  assert.deepEqual(issue.map((node) => node.props['aria-checked']), [true, false], 'watchKind=issue doit sélectionner « 收到的 Issue/PR » (Issue/PR reçues)')
+  const issue = segmentButtons(segmented(renderPrFormFields({ intervalSec: '60', watchKind: 'issue' }), 'Type de suivi'))
+  assert.deepEqual(issue.map((node) => node.props['aria-checked']), [true, false], 'watchKind=issue doit sélectionner « Tickets et demandes de fusion reçus » (Issue/PR reçues)')
 })
 
 test('Panneau PR : le type PR affiche les interrupteurs d’audit et d’audit adversarial (éteints par défaut, hint lisible)', () => {
   const nodes = renderPrFormFields({ intervalSec: '60', watchKind: 'pr' })
-  for (const label of ['审计', '对抗性审计']) {
+  for (const label of ['Audit', 'Audit contradictoire']) {
     const toggle = toggleOf(nodes, label)
     assert.ok(toggle, 'Le type PR doit afficher l’interrupteur « ' + label + ' »')
     assert.equal(toggle.props['aria-checked'], false, label + ' doit être éteint par défaut')
   }
   const tip = (text) => nodes.some((node) => node.type === 'button' && node.props['aria-label'] === text)
-  assert.ok(tip('修改后先自审一遍再提交'), 'Le hint de « 审计 » (audit) doit être lisible par le lecteur d’écran')
-  assert.ok(tip('专门挑刺：假设这段代码一定有 bug'), 'Le hint de « 对抗性审计 » (audit adversarial) doit être lisible par le lecteur d’écran')
+  assert.ok(tip('Relire les modifications avant de les soumettre.'), 'Le hint de « Audit » (audit) doit être lisible par le lecteur d’écran')
+  assert.ok(tip('Chercher les défauts en partant du principe que le code contient un bug.'), 'Le hint de « Audit contradictoire » (audit adversarial) doit être lisible par le lecteur d’écran')
 })
 
 test('Panneau PR : le type Issue n’affiche pas les trois éléments d’audit, le type de surveillance reste', () => {
   const nodes = renderPrFormFields({ intervalSec: '60', watchKind: 'issue' })
-  assert.equal(toggleOf(nodes, '审计'), undefined)
-  assert.equal(toggleOf(nodes, '对抗性审计'), undefined)
-  assert.equal(segmented(nodes, '执行方式'), undefined)
-  assert.ok(segmented(nodes, '监控类型'), 'Le type de surveillance lui-même ne dépend pas du type, il doit toujours être visible')
+  assert.equal(toggleOf(nodes, 'Audit'), undefined)
+  assert.equal(toggleOf(nodes, 'Audit contradictoire'), undefined)
+  assert.equal(segmented(nodes, 'Mode d’exécution'), undefined)
+  assert.ok(segmented(nodes, 'Type de suivi'), 'Le type de surveillance lui-même ne dépend pas du type, il doit toujours être visible')
 })
 
 test('Panneau PR : quand les deux audits sont éteints, le mode d’exécution est grisé, la valeur reste lisible', () => {
   const nodes = renderPrFormFields({
     intervalSec: '60', watchKind: 'pr', audit: false, adversarialAudit: false, auditMode: 'subagent',
   })
-  const segments = segmentButtons(segmented(nodes, '执行方式'))
-  assert.deepEqual(segments.map((node) => a11yText(node)), ['当前会话', '子代理'])
+  const segments = segmentButtons(segmented(nodes, 'Mode d’exécution'))
+  assert.deepEqual(segments.map((node) => a11yText(node)), ['Session actuelle', 'Sous-agent'])
   assert.ok(segments.every((node) => node.props.disabled === true), 'Quand les deux audits sont éteints, le mode d’exécution doit être non cliquable')
   assert.deepEqual(segments.map((node) => node.props['aria-checked']), [false, true], 'Griser n’est pas masquer : la valeur sélectionnée est rendue normalement')
 })
 
 test('Panneau PR : dès qu’un audit est activé, le mode d’exécution est cliquable, le clic réécrit auditMode', () => {
-  for (const [name, flags] of [['审计开', { audit: true }], ['对抗性审计开', { adversarialAudit: true }]]) {
+  for (const [name, flags] of [['Audit activé', { audit: true }], ['Audit contradictoire activé', { adversarialAudit: true }]]) {
     const changes = []
     const nodes = renderPrFormFields(
       { intervalSec: '60', watchKind: 'pr', auditMode: 'subagent', ...flags },
       (key, next) => changes.push([key, next]),
     )
-    const segments = segmentButtons(segmented(nodes, '执行方式'))
+    const segments = segmentButtons(segmented(nodes, 'Mode d’exécution'))
     assert.ok(segments.every((node) => node.props.disabled === false), name + ' : le mode d’exécution doit être cliquable')
     segments[0].props.onClick()
-    assert.deepEqual(changes, [['auditMode', 'inline']], name + ' : le clic sur « 当前会话 » (session courante) doit passer auditMode à inline')
+    assert.deepEqual(changes, [['auditMode', 'inline']], name + ' : le clic sur « Session actuelle » (session courante) doit passer auditMode à inline')
   }
 })
 
@@ -3731,29 +4231,29 @@ test('Panneau PR : formulaire entier disabled (sans session), le type de surveil
   const nodes = renderPrFormFields(
     { intervalSec: '60', watchKind: 'pr', audit: true, auditMode: 'inline' }, undefined, true,
   )
-  assert.ok(segmentButtons(segmented(nodes, '监控类型')).every((node) => node.props.disabled === true),
+  assert.ok(segmentButtons(segmented(nodes, 'Type de suivi')).every((node) => node.props.disabled === true),
     'disabledWhen ne doit pas contourner le disabled de tout le formulaire — les deux doivent être unifiés')
-  assert.ok(segmentButtons(segmented(nodes, '执行方式')).every((node) => node.props.disabled === true))
+  assert.ok(segmentButtons(segmented(nodes, 'Mode d’exécution')).every((node) => node.props.disabled === true))
 })
 
 test('Panneau PR : à l’ouverture d’un watcher de type PR existant, les quatre valeurs viennent du snapshot serveur', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
   const item = watcher('a/b', {
-    id: 'a/b#session-a/b', kind: 'pr', audit: true, adversarialAudit: false, auditMode: 'inline',
+    id: 'pr:a/b#session-a/b', kind: 'pr', audit: true, adversarialAudit: false, auditMode: 'inline',
   })
   const snapshot = {
     loading: false, error: null,
-    body: { sessionGoal: null, sessionTitle: '会话', credentials: {}, watchers: [item] },
+    body: { sessionGoal: null, sessionTitle: 'Session', credentials: {}, watchers: [item] },
   }
   const nodes = walk(render(desk, deskQueue(snapshot, 'pr:a/b#session-a/b'), { sessionId: 'session-a/b' }))
   // L’initialisation des valeurs est dans watcherValuesFrom : kind/audit/auditMode doivent être mappés tels quels sur les quatre champs.
-  assert.deepEqual(segmentButtons(segmented(nodes, '监控类型'), '监控类型').map((node) => node.props['aria-checked']),
-    [false, true], 'watcher.kind=pr doit sélectionner « 对外发出的 PR »')
-  assert.equal(toggleOf(nodes, '审计').props['aria-checked'], true, 'audit:true doit allumer « 审计 » (audit)')
-  assert.equal(toggleOf(nodes, '对抗性审计').props['aria-checked'], false, 'adversarialAudit par défaut doit être éteint')
-  const mode = segmentButtons(segmented(nodes, '执行方式'), '执行方式')
-  assert.deepEqual(mode.map((node) => node.props['aria-checked']), [true, false], 'auditMode:inline doit sélectionner « 当前会话 » (session courante)')
+  assert.deepEqual(segmentButtons(segmented(nodes, 'Type de suivi'), 'Type de suivi').map((node) => node.props['aria-checked']),
+    [false, true], 'watcher.kind=pr doit sélectionner « Mes demandes de fusion »')
+  assert.equal(toggleOf(nodes, 'Audit').props['aria-checked'], true, 'audit:true doit allumer « Audit » (audit)')
+  assert.equal(toggleOf(nodes, 'Audit contradictoire').props['aria-checked'], false, 'adversarialAudit par défaut doit être éteint')
+  const mode = segmentButtons(segmented(nodes, 'Mode d’exécution'), 'Mode d’exécution')
+  assert.deepEqual(mode.map((node) => node.props['aria-checked']), [true, false], 'auditMode:inline doit sélectionner « Session actuelle » (session courante)')
   assert.ok(mode.every((node) => node.props.disabled === false), 'Quand l’audit est allumé, le mode d’exécution doit être cliquable')
 })
 
@@ -3767,7 +4267,7 @@ test('W13 : chaque titre de Section de la vue d’ensemble/jugement/déclencheme
     if (section) queue[14] = section
     const nodes = walk(render(desk, queue))
     const headings = nodes.filter((node) => node.props && node.props.className === 'dt-section-title')
-    assert.ok(headings.length > 0, tab + '/' + (section || '') + ' 至少有一个 Section')
+    assert.ok(headings.length > 0, tab + '/' + (section || '') + ' au moins une section')
     assert.ok(headings.every((node) => node.type === 'h2'), tab + '/' + (section || '') + ' : il existe un titre de Section non h2')
     assert.ok(nodes.some((node) => node.type === 'h1'), 'La page doit conserver la hiérarchie h1→h2')
   }
@@ -3784,7 +4284,7 @@ test('W14 : la remontée, le premier échec/stale, les actions persistantes et l
   const queue = deskQueue({ ...raceSnapshot(), error: 'Failed to fetch' })
   queue[2] = { ok: false, text: 'save failed' }
   let nodes = walk(render(desk, queue))
-  for (const message of ['连不上宿主', 'save failed']) {
+  for (const message of ['Connexion à DSH impossible', 'save failed']) {
     const alert = nodes.find((node) => node.props && node.props && node.props.role === 'alert' && a11yText(node).includes(message))
     assert.ok(alert, 'L’alert d’erreur persistante manque : ' + message)
     assert.equal(alert.props['aria-atomic'], 'true')
@@ -4050,7 +4550,7 @@ test('W15 : le Tooltip du fallback a un id stable et aria-describedby ; Escape f
   const HOST_WITHOUT_TOOLTIP = { Modal: 'm', Toast: 't', IconWarningOutlineMedium: 'w' }
   for (const primitives of [undefined, HOST_WITHOUT_TOOLTIP]) {
     const client = loadFallbackA11y({ primitives })
-    const text = '回退说明原文'
+    const text = 'Aide initiale'
     const tip = client.mount(client.internals.FallbackInfoTip, { text, icon: 'alert', warn: true })
     let nodes = tip.render()
     let trigger = infoTrigger(nodes, text)[0]
@@ -4098,13 +4598,13 @@ test('W15 : le Tooltip du fallback a un id stable et aria-describedby ; Escape f
 
 test('W16 : la Modal de confirmation du fallback occupe Escape seule ; l’Orbit en dessous ne se ferme pas en même temps et le focus revient à l’opener', () => {
   const client = loadFallbackA11y()
-  const list = [watcher('a/b', { id: 'a/b#s1', title: '会话 a/b', intervalSec: 30 })]
-  // StatusOrbit hooks：watchers / orbitError / open / anchor（再往后是 refs 和 effects）。
+  const list = [watcher('a/b', { id: 'a/b#s1', title: 'Session a/b', intervalSec: 30 })]
+  // Hooks StatusOrbit pour watchers / orbitError / open / anchor puis références et effets.
   const orbit = client.mount(client.internals.StatusOrbit, {}, [list, null, true, { x: 700, y: 800 }])
   let nodes = orbit.render()
   const opener = { name: 'delete-opener', isConnected: true, focus() { client.document.activeElement = this } }
   client.document.activeElement = opener
-  const deleteButton = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '删除')
+  const deleteButton = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === 'Supprimer')
   assert.ok(deleteButton, 'La couche du fallback n’a pas de bouton de suppression')
   deleteButton.props.onClick()
   nodes = orbit.render()
@@ -4142,7 +4642,7 @@ test('W16 : la Modal de confirmation du fallback occupe Escape seule ; l’Orbit
 })
 
 test('Issue #35 : la couche de confirmation de suppression dans le dock doit être portalée vers document.body (annuler/confirmer/Escape/Tab/anti-réentrance)', async () => {
-  const row = watcher('a/b', { id: 'a/b#s1', sessionId: 'session-a/b', title: '会话 a/b' })
+  const row = watcher('a/b', { id: 'a/b#s1', sessionId: 'session-a/b', title: 'Session a/b' })
   const primitives = {
     MenuSurface: 'dsh-menu-surface',
     DisclosureRow: HOST_ORBIT_ROW,
@@ -4176,14 +4676,14 @@ test('Issue #35 : la couche de confirmation de suppression dans le dock doit êt
   // Ouvrir une fois la couche de confirmation : clic sur « supprimer » → fermer d’abord l’orbit → puis StatusOrbit détient le ConfirmDialog.
   const openConfirm = () => {
     // Après annuler/confirmer, l’orbit est déjà fermé ; pour supprimer à nouveau, rouvrir la couche comme le ferait l’utilisateur.
-    if (!nodes.some((node) => node.type === 'button' && node.props['aria-label'] === '删除')) {
+    if (!nodes.some((node) => node.type === 'button' && node.props['aria-label'] === 'Supprimer')) {
       const trigger = nodes.find((node) => node.type === 'button'
         && String(node.props.className || '').includes('sa-orbit-trigger'))
       assert.ok(trigger, 'Le trigger d’anneau de l’orbit manque')
       trigger.props.onClick()
       nodes = orbit.render()
     }
-    const deleteButton = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === '删除')
+    const deleteButton = nodes.find((node) => node.type === 'button' && node.props['aria-label'] === 'Supprimer')
     assert.ok(deleteButton, 'La couche DSH n’a pas de bouton de suppression')
     client.document.activeElement = opener
     deleteButton.props.onClick()
@@ -4202,8 +4702,8 @@ test('Issue #35 : la couche de confirmation de suppression dans le dock doit êt
   assert.equal(modalRoots(expandHostTree(created[0].children)).length, 1, 'Le dt-modal-root doit être dans le sous-arbre du portal body')
 
   // ② Annuler : fermer la couche de confirmation, aucune requête d’écriture, le focus revient à l’opener.
-  const cancel = nodes.find((node) => node.type === 'button' && labelOf(node) === '取消')
-  assert.ok(cancel, 'La couche de confirmation n’a pas « 取消 » (annuler)')
+  const cancel = nodes.find((node) => node.type === 'button' && labelOf(node) === 'Annuler')
+  assert.ok(cancel, 'La couche de confirmation n’a pas « Annuler » (annuler)')
   cancel.props.onClick()
   nodes = orbit.render()
   assert.equal(modalRoots(nodes).length, 0, 'Après annulation, la couche de confirmation doit être démontée')
@@ -4250,12 +4750,12 @@ test('Issue #35 : la couche de confirmation de suppression dans le dock doit êt
   client.document.activeElement = dialogCancel
 
   // ⑤ Confirmer : pendant le busy, le bouton affiche l’état en cours, le second clic est bloqué, un seul delete émis.
-  const confirmButton = byLabel(nodes, '确认删除')
-  assert.ok(confirmButton, 'La couche de confirmation n’a pas « 确认删除 » (confirmer la suppression)')
+  const confirmButton = byLabel(nodes, 'Confirmer la suppression')
+  assert.ok(confirmButton, 'La couche de confirmation n’a pas « Confirmer la suppression » (confirmer la suppression)')
   const firstClick = confirmButton.props.onClick()
   const midNodes = orbit.render()
-  const busyButton = byLabel(midNodes, '确认删除')
-  assert.equal(labelOf(busyButton), '删除中…', 'Pendant le busy, le bouton doit afficher le texte d’état en cours')
+  const busyButton = byLabel(midNodes, 'Confirmer la suppression')
+  assert.equal(labelOf(busyButton), 'Suppression…', 'Pendant le busy, le bouton doit afficher le texte d’état en cours')
   assert.equal(busyButton.props['aria-busy'], 'true', 'Pendant le busy, aria-busy doit être marqué')
   const secondClick = confirmButton.props.onClick()
   assert.equal(await secondClick, false, 'Pendant le busy, la seconde confirmation doit être bloquée (anti-réentrance)')
@@ -4303,12 +4803,12 @@ test('W17 : le Toast du fallback utilise item.id comme clé ; les notifications 
     assert.ok(toast, 'Le Toast du fallback manque : ' + JSON.stringify(item))
     return toast
   }
-  const first = toastOf({ id: 'toast-a', text: '第一条', tone: 'success' })
+  const first = toastOf({ id: 'toast-a', text: 'Premier message', tone: 'success' })
   assert.equal(first.key, 'toast-a', 'Le Toast du fallback doit utiliser item.id comme clé React')
   assert.equal(first.props.key, undefined, 'La clé React ne doit pas rester dans les props')
   assert.equal(first.props.style['--dt-toast-hold'], '3000ms', 'Le hold CSS doit s’aligner sur le timer 4000 ms (3000 + 1000 de fade)')
 
-  const second = toastOf({ id: 'toast-b', text: '第二条', tone: 'error' })
+  const second = toastOf({ id: 'toast-b', text: 'Deuxième message', tone: 'error' })
   assert.equal(second.key, 'toast-b')
   assert.notEqual(first.key, second.key, 'Deux notifications successives doivent changer de clé pour relancer l’animation')
 })
@@ -4323,7 +4823,7 @@ test('W14 : un échec de sondage au texte identique réutilise le snap, sans rec
       return Promise.resolve(raceResponse({ error: attempt < 3 ? 'same failure' : 'changed failure' }, 500))
     },
   })
-  const refresh = panel.button('刷新')
+  const refresh = panel.button('Actualiser')
   await refresh.props.onClick()
   const first = panel.snap()
   assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('same failure')))
@@ -4348,7 +4848,7 @@ test('W14 : l’échec de vérification de mise à jour a un alert, retiré apr�
         : raceResponse({ current: '0.9.286', latest: '0.9.286', hasUpdate: false }))
     },
   })
-  const retry = panel.button('重新检查')
+  const retry = panel.button('Relancer la vérification')
   assert.equal(await retry.props.onClick(), false)
   assert.equal(panel.nodes().filter((node) => node.props && node.props.role === 'alert' && a11yText(node).includes('npm failed')).length, 1)
   assert.equal(await retry.props.onClick(), true)
@@ -4357,27 +4857,8 @@ test('W14 : l’échec de vérification de mise à jour a un alert, retiré apr�
 
 // ── G3 : réglages → gate ──────────────────────────────────────────────────────
 // La forme de GET /gates copie les quatre routes de lib/index.js : { ok, repo, sources, config, scopes }.
-// Les règles sont les deux véritables règles de packages/dsh-gate/gates/default.json — on affirme le texte que le client verra réellement.
-const GATE_SECRET_RULE = {
-  id: 'secret',
-  label: '禁止凭证与密钥',
-  description: '回复里不能出现 token、私钥、Authorization 或 password 赋值。',
-  severity: 'error',
-  triggers: ['issue.reply', 'pr.reply', 'merge', 'release'],
-  type: 'regex',
-  pattern: 'ghp_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----',
-  message: '删掉凭证；需要引用时写 <redacted>。',
-}
-const GATE_PATH_RULE = {
-  id: 'abs-path',
-  label: '禁止本机绝对路径',
-  description: '不要贴 D: 盘或 /Users/ 这类本机路径。',
-  severity: 'warn',
-  triggers: ['issue.reply', 'pr.reply'],
-  type: 'regex',
-  pattern: '(?<![A-Za-z0-9])[A-Za-z]:[\\\\/]',
-  message: '改成仓库相对路径，或只描述文件位置。',
-}
+// Le panneau doit rendre les deux règles réelles du module fourni.
+const [GATE_SECRET_RULE, GATE_PATH_RULE] = gatePayload('E:/work/demo').config.rules
 
 const gateApiPayload = () => ({
   ok: true,
@@ -4390,7 +4871,7 @@ const gateApiPayload = () => ({
     semantic: {
       enabled: false,
       model: 'group/deepseek-v4.1-flash-1017',
-      prompt: '你是代码仓库回复审核员。',
+      prompt: 'Vérifiez les réponses concernant le dépôt.',
       baseURL: 'http://127.0.0.1:3425/v1',
     },
   },
@@ -4451,18 +4932,18 @@ const gateText = (nodes) => nodes.filter((node) => node.type === '#text').map((n
 
 const gateDraft = (rules, semantic) => ({
   rules: rules || [GATE_SECRET_RULE, GATE_PATH_RULE].map((rule) => ({ ...rule, enabled: true })),
-  semantic: semantic || { enabled: true, model: 'group/deepseek-v4.1-flash-1017', prompt: '审核提示词', off: false },
+  semantic: semantic || { enabled: true, model: 'group/deepseek-v4.1-flash-1017', prompt: 'Consigne de relecture', off: false },
 })
 
-test('La page réglages a une entrée « 门禁 » (gate) en plus ; cliquer bascule vers la section gate', () => {
+test('La page réglages a une entrée « Règles de validation » (gate) en plus ; cliquer bascule vers la section gate', () => {
   const { registrations, render, stateCalls, resetStateCalls } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, deskQueue(gateSnapshot(), null, {}, 'settings')))
-  const nav = nodes.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '门禁')
-  assert.equal(nav.length, 1, 'La page réglages doit avoir « 门禁 » (gate) dans le volet gauche')
+  const nav = nodes.filter((n) => n.type === 'button' && (n.props.children || []).join('') === 'Règles de validation')
+  assert.equal(nav.length, 1, 'La page réglages doit avoir « Règles de validation » (gate) dans le volet gauche')
   resetStateCalls()
   nav[0].props.onClick()
-  assert.deepEqual(stateCalls().map((call) => call.next), ['gate'], 'Cliquer sur « 门禁 » doit écrire la clé de section')
+  assert.deepEqual(stateCalls().map((call) => call.next), ['gate'], 'Cliquer sur « Règles de validation » doit écrire la clé de section')
 })
 
 test('Portées de gate : par défaut lecture seule, « mienne » et « projet » modifiables', () => {
@@ -4476,17 +4957,17 @@ test('Portées de gate : par défaut lecture seule, « mienne » et « projet »
   const readOnlySemantic = readOnlyNodes.filter((n) => n.type === 'button' && n.props.id === 'gate-semantic-enabled')
   assert.equal(readOnlySemantic.length, 1, 'La portée par défaut doit aussi montrer l’interrupteur de revue sémantique')
   assert.equal(readOnlySemantic[0].props.disabled, true, 'Portée par défaut lecture seule : l’interrupteur de revue sémantique est aussi désactivé')
-  assert.equal(readOnlyNodes.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '保存').length, 0,
+  assert.equal(readOnlyNodes.filter((n) => n.type === 'button' && (n.props.children || []).join('') === 'Enregistrer').length, 0,
     'La portée par défaut ne peut pas sauvegarder')
-  assert.ok(gateText(readOnlyNodes).includes('默认规则随包发布'), 'La portée par défaut doit dire clairement que c’est lecture seule')
+  assert.ok(gateText(readOnlyNodes).includes('Les règles par défaut sont fournies avec le plugin'), 'La portée par défaut doit dire clairement que c’est lecture seule')
 
   const editable = walk(render(desk, gateQueue({ scope: 'user' })))
   const toggles = editable.filter((n) => n.type === 'button' && n.props.role === 'switch'
     && String(n.props.id || '').startsWith('gate-rule-'))
   assert.ok(toggles.length === 2 && toggles.every((node) => node.props.disabled === false), 'À la portée « mienne », les interrupteurs de règles sont cliquables')
-  assert.equal(editable.filter((n) => n.type === 'button' && (n.props.children || []).join('') === '保存').length, 1,
+  assert.equal(editable.filter((n) => n.type === 'button' && (n.props.children || []).join('') === 'Enregistrer').length, 1,
     'La portée « mienne » doit avoir sauvegarder')
-  assert.ok(gateText(editable).includes('用户全局配置'), 'La portée « mienne » doit dire clairement où elle écrit')
+  assert.ok(gateText(editable).includes('votre configuration globale'), 'La portée « mienne » doit dire clairement où elle écrit')
   assert.ok(gateText(editable).includes('/home/u/.dsh/state/session-superagent/gates.json'), 'Le chemin du fichier de configuration doit s’afficher')
 })
 
@@ -4495,33 +4976,33 @@ test('Changement de portée de gate : cliquer « projet » écrit scope=project'
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, gateQueue({ scope: 'user' })))
   const radios = nodes.filter((n) => n.type === 'button' && n.props.role === 'radio')
-  assert.deepEqual(radios.map((n) => (n.props.children || []).join('')), ['默认（只读）', '我的', '项目'],
+  assert.deepEqual(radios.map((n) => (n.props.children || []).join('')), ['Par défaut (lecture seule)', 'Mes règles', 'Projet'],
     'Les trois portées doivent être là')
   resetStateCalls()
   radios[2].props.onClick()
   assert.ok(stateCalls().some((call) => call.next === 'project'), 'Cliquer « projet » doit écrire scope=project')
   const project = walk(render(desk, gateQueue({ scope: 'project' })))
-  assert.ok(gateText(project).includes('跟着仓库走'), 'La portée projet doit dire clairement où elle écrit')
-  assert.ok(gateText(project).includes('项目层只能关闭语义复审'), 'La portée projet ne peut pas changer de modèle : il faut l’expliquer')
+  assert.ok(gateText(project).includes('suivent ainsi'), 'La portée projet doit dire clairement où elle écrit')
+  assert.ok(gateText(project).includes('vous pouvez seulement désactiver la relecture par le modèle'), 'La portée projet ne peut pas changer de modèle : il faut l’expliquer')
 })
 
-test('Carte de règle de gate : label / description en chinois, la regex est rangée par défaut dans « 高级 » (avancé)', () => {
+test('La carte présente le libellé et la description en français et réserve le motif aux options avancées', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const closed = walk(render(desk, gateQueue({ scope: 'user' })))
   const closedText = gateText(closed)
-  assert.ok(closedText.includes('禁止凭证与密钥'), 'Le label de la règle doit être lisible en chinois : ' + closedText.slice(0, 200))
-  assert.ok(closedText.includes('回复里不能出现 token'), 'La description de la règle doit être lisible en chinois')
-  assert.ok(!closedText.includes('ghp_[A-Za-z0-9]{20,}'), 'La regex ne se déplie pas par défaut : ' + closedText.slice(0, 240))
+  assert.ok(closedText.includes('Protéger les identifiants et les clés'), 'Libellé attendu dans la carte de règle')
+  assert.ok(closedText.includes('Évitez les jetons'), 'Description attendue dans la carte de règle')
+  assert.ok(!closedText.includes(GATE_SECRET_RULE.pattern), 'Le motif reste masqué par défaut')
   const disclosure = closed.filter((n) => n.props && n.props.role === 'button' && n.props['aria-controls'] === 'gate-rule-secret-body')
-  assert.equal(disclosure.length, 1, 'Chaque règle doit avoir une ligne repliable « 高级 » (avancé)')
+  assert.equal(disclosure.length, 1, 'Chaque règle doit avoir une ligne repliable « Options avancées » (avancé)')
   assert.equal(disclosure[0].props['aria-expanded'], false, 'Repliée par défaut')
-  assert.ok(a11yText(disclosure[0]).includes('高级'), 'La ligne repliable doit écrire « 高级 »')
+  assert.ok(a11yText(disclosure[0]).includes('Options avancées'), 'La ligne repliable doit écrire « Options avancées »')
 
   const opened = walk(render(desk, gateQueue({ scope: 'user', advanced: 'secret' })))
   const openedText = gateText(opened)
-  assert.ok(openedText.includes('ghp_[A-Za-z0-9]{20,}'), 'La regex ne s’affiche qu’après le déploiement de « 高级 »')
-  assert.ok(openedText.includes('删掉凭证；需要引用时写 <redacted>。'), 'Dans « 高级 », l’invite après correspondance doit être là')
+  assert.ok(openedText.includes(GATE_SECRET_RULE.pattern), 'Le motif doit être accessible dans les options avancées')
+  assert.ok(openedText.includes(GATE_SECRET_RULE.message), 'Le conseil de correction doit être accessible')
 })
 
 // Forme de GET /gates avec le contenu déjà écrit à une portée : désactivation à la portée / remplacement à la portée doivent tous deux être constructibles.
@@ -4538,7 +5019,7 @@ const gateApiWithLayer = (scope, layerRules, mergedRules = null) => {
 }
 
 // La valeur de revue sémantique après fusion correspond à la configuration par défaut de gateApiPayload (éviter que « la sémantique n’a pas changé » s’écrive comme un changement).
-const GATE_SEMANTIC_DERIVED = { enabled: false, model: 'group/deepseek-v4.1-flash-1017', prompt: '你是代码仓库回复审核员。', off: false }
+const GATE_SEMANTIC_DERIVED = { enabled: false, model: 'group/deepseek-v4.1-flash-1017', prompt: 'Vérifiez les réponses concernant le dépôt.', off: false }
 
 test('Sauvegarde de gate : les règles éteintes sont écrites enabled:false, les règles modifiées sont écrites ensemble, le succès doit avoir un reçu', async () => {
   const requests = []
@@ -4547,7 +5028,7 @@ test('Sauvegarde de gate : les règles éteintes sont écrites enabled:false, le
       scope: 'user',
       draft: gateDraft([
         { ...GATE_SECRET_RULE, enabled: false },
-        { ...GATE_PATH_RULE, enabled: true, message: '改成仓库相对路径。' },
+        { ...GATE_PATH_RULE, enabled: true, message: 'Utilisez un chemin relatif au dépôt.' },
       ]),
     }),
     fetch: (url, init = {}) => {
@@ -4559,7 +5040,7 @@ test('Sauvegarde de gate : les règles éteintes sont écrites enabled:false, le
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates') && item.init.method === 'POST')
   assert.ok(post, 'Le POST /gates doit vraiment partir')
   const payload = JSON.parse(post.init.body)
@@ -4572,9 +5053,9 @@ test('Sauvegarde de gate : les règles éteintes sont écrites enabled:false, le
   assert.equal(secret.pattern, GATE_SECRET_RULE.pattern, 'Désactiver doit conserver le contenu complet de la règle')
   const path = payload.config.rules[1]
   assert.equal(path.enabled, true, 'Les règles non éteintes doivent aussi s’écrire enabled:true')
-  assert.equal(path.message, '改成仓库相对路径。')
-  assert.deepEqual(payload.config.semantic, { enabled: true, model: 'group/deepseek-v4.1-flash-1017', prompt: '审核提示词' })
-  assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'status' && /已保存/.test(String(node.props.children))),
+  assert.equal(path.message, 'Utilisez un chemin relatif au dépôt.')
+  assert.deepEqual(payload.config.semantic, { enabled: true, model: 'group/deepseek-v4.1-flash-1017', prompt: 'Consigne de relecture' })
+  assert.ok(panel.nodes().some((node) => node.props && node.props.role === 'status' && /Configuration enregistrée/.test(String(node.props.children))),
     'Le succès de sauvegarde doit avoir un reçu')
   const reloads = requests.filter((item) => item.url.includes('/gates') && (!item.init.method || item.init.method === 'GET'))
   assert.equal(reloads.length, 1, 'Après une sauvegarde réussie, la configuration doit être relue (la carte revient au résultat de fusion des quatre portées)')
@@ -4591,17 +5072,17 @@ test('Interrupteur de gate : l’état de la carte vient de la fusion des quatre
   assert.equal(switchOf('secret', user).props['aria-checked'], false, 'Après fusion, une règle désactivée doit avoir l’interrupteur éteint')
   assert.equal(switchOf('abs-path', user).props['aria-checked'], true, 'Une règle non désactivée reste normalement allumée')
   const text = gateText(user)
-  assert.ok(text.includes('本层已停用'), 'Il doit être dit que cette règle est désactivée à cette portée : ' + text.slice(0, 240))
-  assert.ok(!text.includes('关掉只是本层不覆盖'), 'Ne plus dire « éteindre fait seulement que cette portée ne remplace pas »')
-  assert.ok(!text.includes('关掉一条只表示本层不覆盖'), 'L’explication du bas non plus ne doit pas dire « éteindre veut seulement dire ne pas remplacer »')
-  assert.ok(!text.includes('上层同名规则照旧生效'), 'Ne plus dire que la règle homonyme de la portée supérieure continue de s’appliquer')
-  assert.ok(text.includes('规则 1 / 2'), 'Le comptage des règles se calcule d’après les interrupteurs après fusion : ' + text.slice(0, 240))
+  assert.ok(text.includes('Désactivée à ce niveau'), 'Il doit être dit que cette règle est désactivée à cette portée : ' + text.slice(0, 240))
+  assert.ok(!text.includes('Désactiver annule seulement la surcharge'), 'Ne plus dire « éteindre fait seulement que cette portée ne remplace pas »')
+  assert.ok(!text.includes('Une désactivation n’agit que sur la surcharge'), 'L’explication du bas non plus ne doit pas dire « éteindre veut seulement dire ne pas remplacer »')
+  assert.ok(!text.includes('La règle du même nom reste en vigueur'), 'Ne plus dire que la règle homonyme de la portée supérieure continue de s’appliquer')
+  assert.ok(text.includes('Règles actives : 1 / 2'), 'Le comptage des règles se calcule d’après les interrupteurs après fusion : ' + text.slice(0, 240))
 
   const readOnly = walk(render(desk, gateQueue({ scope: 'default', data: payload })))
   const readOnlySecret = switchOf('secret', readOnly)
   assert.equal(readOnlySecret.props['aria-checked'], false, 'La portée par défaut est lecture seule, mais l’état s’affiche d’après la fusion')
   assert.equal(readOnlySecret.props.disabled, true, 'La portée par défaut reste non cliquable')
-  assert.ok(gateText(readOnly).includes('已停用：这条规则不参与检查。'), 'La portée lecture seule doit dire honnêtement la désactivation')
+  assert.ok(gateText(readOnly).includes('Règle désactivée : elle ne participe pas aux vérifications.'), 'La portée lecture seule doit dire honnêtement la désactivation')
 })
 
 test('Interrupteur de gate : basculer seulement l’interrupteur compte comme changement, la sauvegarde n’écrit que cette enabled:false', async () => {
@@ -4612,8 +5093,8 @@ test('Interrupteur de gate : basculer seulement l’interrupteur compte comme ch
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, queue))
-  assert.ok(gateText(nodes).includes('未保存'), 'Basculer seulement l’interrupteur doit compter comme « non sauvegardé » : ' + gateText(nodes).slice(0, 240))
-  const save = nodes.find((n) => n.type === 'button' && (n.props.children || []).join('') === '保存')
+  assert.ok(gateText(nodes).includes('Modifications non enregistrées'), 'Basculer seulement l’interrupteur doit compter comme « non sauvegardé » : ' + gateText(nodes).slice(0, 240))
+  const save = nodes.find((n) => n.type === 'button' && (n.props.children || []).join('') === 'Enregistrer')
   assert.equal(save.props.disabled, false, 'Basculer seulement l’interrupteur doit aussi permettre de cliquer sur sauvegarder')
 
   const requests = []
@@ -4625,7 +5106,7 @@ test('Interrupteur de gate : basculer seulement l’interrupteur compte comme ch
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const payload = JSON.parse(post.init.body)
   assert.deepEqual(payload.config.rules.map((rule) => rule.id), ['secret'], 'N’écrire que cette règle modifiée')
@@ -4648,7 +5129,7 @@ test('Interrupteur de gate : rouvrir écrit la règle complète + enabled:true',
   assert.equal(switchOf().props['aria-checked'], false)
   switchOf().props.onClick()
   assert.equal(switchOf().props['aria-checked'], true, 'Un clic sur l’interrupteur doit vraiment l’allumer')
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config.rules
   const secret = sent.find((rule) => rule.id === 'secret')
@@ -4661,7 +5142,7 @@ test('Interrupteur de gate : rouvrir écrit la règle complète + enabled:true',
 
 test('Sauvegarde de gate : le remplacement déjà présent à cette portée n’est pas supprimé par une autre action de sauvegarde', async () => {
   const base = gateApiPayload()
-  const ownPath = { ...GATE_PATH_RULE, message: '本层自定义的提示' }
+  const ownPath = { ...GATE_PATH_RULE, message: 'Consigne de ce niveau' }
   const data = {
     ...base,
     config: { ...base.config, rules: [GATE_SECRET_RULE, ownPath] },
@@ -4677,12 +5158,12 @@ test('Sauvegarde de gate : le remplacement déjà présent à cette portée n’
     },
   })
   panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-rule-secret-switch').props.onClick()
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config.rules
   assert.deepEqual(sent.map((rule) => rule.id), ['abs-path', 'secret'], 'Les règles existantes de cette portée + la règle nouvellement désactivée doivent toutes être là')
   const kept = sent.find((rule) => rule.id === 'abs-path')
-  assert.equal(kept.message, '本层自定义的提示', 'Le remplacement de cette portée qui n’a pas été touché ne doit pas être supprimé en catimini par la sauvegarde')
+  assert.equal(kept.message, 'Consigne de ce niveau', 'Le remplacement de cette portée qui n’a pas été touché ne doit pas être supprimé en catimini par la sauvegarde')
   assert.equal(kept.enabled, true)
   assert.equal(sent.find((rule) => rule.id === 'secret').enabled, false)
 })
@@ -4691,21 +5172,21 @@ test('Échec de sauvegarde de gate : la cause doit être claire, pas de rapport 
   const panel = loadStatefulPanel({
     queue: gateQueue({
       scope: 'user',
-      draft: gateDraft([{ ...GATE_PATH_RULE, enabled: true, message: '改过的文案' }]),
+      draft: gateDraft([{ ...GATE_PATH_RULE, enabled: true, message: 'Consigne modifiée' }]),
     }),
     fetch: (url, init = {}) => {
       const parsed = new URL(String(url), 'http://fixture.local')
       if (parsed.pathname.endsWith('/gates') && init.method === 'POST') {
-        return Promise.resolve(raceResponse({ ok: false, error: '规则 id 重复：secret' }, 400))
+        return Promise.resolve(raceResponse({ ok: false, error: 'Règles actives : id en double · secret' }, 400))
       }
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const nodes = panel.nodes()
-  assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && /保存失败：规则 id 重复/.test(a11yText(node))),
-    'L’échec de sauvegarde doit avoir un alert, texte commençant par « 保存失败 » (échec de sauvegarde) et expliquant la cause')
-  assert.ok(!nodes.some((node) => node.props && node.props.role === 'status' && /已保存/.test(String(node.props.children))),
+  assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && /Échec de l’enregistrement : Règles actives : id en double/.test(a11yText(node))),
+    'L’échec de sauvegarde doit avoir un alert, texte commençant par « Échec de l’enregistrement » (échec de sauvegarde) et expliquant la cause')
+  assert.ok(!nodes.some((node) => node.props && node.props.role === 'status' && /Configuration enregistrée/.test(String(node.props.children))),
     'Un échec ne doit pas rapporter le succès')
 })
 
@@ -4714,7 +5195,7 @@ test('Aperçu de gate : la requête porte déclencheur/corps/interrupteur séman
   const panel = loadStatefulPanel({
     queue: gateQueue({
       scope: 'user',
-      sample: '这里有 ghp_abcdefghijklmnopqrstuvwxyz0123',
+      sample: 'Exemple ghp_abcdefghijklmnopqrstuvwxyz0123',
       trigger: 'merge',
       draft: gateDraft(),
     }),
@@ -4725,67 +5206,67 @@ test('Aperçu de gate : la requête porte déclencheur/corps/interrupteur séman
         return Promise.resolve(raceResponse({
           ok: false,
           trigger: 'merge',
-          hits: [{ id: 'secret', label: '禁止凭证与密钥', severity: 'error', message: '删掉凭证；需要引用时写 <redacted>。' }],
+          hits: [{ id: 'secret', label: GATE_SECRET_RULE.label, severity: 'error', message: GATE_SECRET_RULE.message }],
           semantic: { skipped: true },
         }))
       }
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  await panel.button('预览').props.onClick()
+  await panel.button('Lancer l’aperçu').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates/preview'))
   assert.ok(post, 'L’appel à /gates/preview doit vraiment partir')
   const payload = JSON.parse(post.init.body)
   assert.equal(payload.trigger, 'merge')
-  assert.equal(payload.body, '这里有 ghp_abcdefghijklmnopqrstuvwxyz0123', 'Le corps doit être emporté tel quel')
+  assert.equal(payload.body, 'Exemple ghp_abcdefghijklmnopqrstuvwxyz0123', 'Le corps doit être emporté tel quel')
   assert.equal(payload.semantic, true, 'Fusion + revue sémantique allumée : l’interrupteur doit être emporté')
-  assert.ok(gateText(panel.nodes()).includes('命中 1 条'), 'La correspondance doit donner le nombre : ' + gateText(panel.nodes()).slice(0, 200))
+  assert.ok(gateText(panel.nodes()).includes('Règles déclenchées : 1 au total'), 'La correspondance doit donner le nombre : ' + gateText(panel.nodes()).slice(0, 200))
 
   const passed = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', preview: { ok: true, hits: [], semantic: { skipped: true } } }),
     fetch: () => Promise.resolve(raceResponse(gateApiPayload())),
   })
-  assert.ok(gateText(passed.nodes()).includes('通过：没有阻断项'), 'Sans correspondance, il doit dire « passage »')
+  assert.ok(gateText(passed.nodes()).includes('Validation réussie : aucun blocage'), 'Sans correspondance, il doit dire « passage »')
 
   const failed = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', preview: { ok: false, hits: [], failed: 'HTTP 500' } }),
     fetch: () => Promise.resolve(raceResponse(gateApiPayload())),
   })
-  assert.ok(failed.nodes().some((node) => node.props && node.props.role === 'alert' && /预览失败/.test(a11yText(node))),
+  assert.ok(failed.nodes().some((node) => node.props && node.props.role === 'alert' && /Échec de l’aperçu/.test(a11yText(node))),
     'L’échec de l’aperçu doit avoir un alert')
 })
 
 test('« Optimiser l’invite » de gate : en cas de succès, réécriture dans le champ ; en cas d’échec, l’erreur', async () => {
   const requests = []
   const okPanel = loadStatefulPanel({
-    queue: gateQueue({ scope: 'user', draft: gateDraft(null, { enabled: true, model: 'm-1', prompt: '旧提示词', off: false }) }),
+    queue: gateQueue({ scope: 'user', draft: gateDraft(null, { enabled: true, model: 'm-1', prompt: 'Ancienne consigne', off: false }) }),
     fetch: (url, init = {}) => {
       requests.push({ url: String(url), init })
       const parsed = new URL(String(url), 'http://fixture.local')
-      if (parsed.pathname.endsWith('/gates/optimize')) return Promise.resolve(raceResponse({ ok: true, text: '更清楚的提示词' }))
+      if (parsed.pathname.endsWith('/gates/optimize')) return Promise.resolve(raceResponse({ ok: true, text: 'Consigne plus claire' }))
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  await okPanel.button('优化提示词').props.onClick()
+  await okPanel.button('Optimiser la consigne avec le modèle').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates/optimize'))
   assert.ok(post, 'L’appel à /gates/optimize doit vraiment partir')
-  assert.deepEqual(JSON.parse(post.init.body), { repo: 'E:/work/demo', prompt: '旧提示词', model: 'm-1' })
+  assert.deepEqual(JSON.parse(post.init.body), { repo: 'E:/work/demo', prompt: 'Ancienne consigne', model: 'm-1' })
   const area = okPanel.nodes().find((node) => node.type === 'textarea' && node.props.id === 'gate-semantic-prompt')
-  assert.equal(area.props.value, '更清楚的提示词', 'En cas de succès, la nouvelle invite doit être réécrite dans le champ')
-  assert.ok(gateText(okPanel.nodes()).includes('提示词已更新'), 'Le succès doit avoir un reçu')
+  assert.equal(area.props.value, 'Consigne plus claire', 'En cas de succès, la nouvelle invite doit être réécrite dans le champ')
+  assert.ok(gateText(okPanel.nodes()).includes('La consigne a été mise à jour'), 'Le succès doit avoir un reçu')
 
   const badPanel = loadStatefulPanel({
     queue: gateQueue({ scope: 'user', draft: gateDraft() }),
     fetch: (url) => {
       const parsed = new URL(String(url), 'http://fixture.local')
       if (parsed.pathname.endsWith('/gates/optimize')) {
-        return Promise.resolve(raceResponse({ ok: false, error: '提示词润色失败：HTTP 502' }, 502))
+        return Promise.resolve(raceResponse({ ok: false, error: 'Échec de la révision · HTTP 502' }, 502))
       }
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  await badPanel.button('优化提示词').props.onClick()
-  assert.ok(badPanel.nodes().some((node) => node.props && node.props.role === 'alert' && /提示词润色失败/.test(a11yText(node))),
+  await badPanel.button('Optimiser la consigne avec le modèle').props.onClick()
+  assert.ok(badPanel.nodes().some((node) => node.props && node.props.role === 'alert' && /Échec de la révision/.test(a11yText(node))),
     'L’échec de l’optimisation doit avoir un alert')
 })
 
@@ -4807,7 +5288,7 @@ test('Liste déroulante des modèles de gate : la liste vient de /gates/models, 
   const emptySelect = empty.find((n) => n.type === 'select' && n.props.id === 'gate-semantic-model')
   assert.deepEqual((emptySelect.props.children || []).map((option) => option.props.value), [''],
     'Même sans modèle récupérable, il doit y avoir un élément affichable')
-  assert.ok(gateText(empty).includes('读取模型列表'), 'Une entrée de relecture doit exister')
+  assert.ok(gateText(empty).includes('Charger la liste des modèles'), 'Une entrée de relecture doit exister')
 })
 
 // ── U2 (correctifs Q1-F2 / F3 / F7) ───────────────────────────────────────────
@@ -4839,7 +5320,7 @@ test('Sauvegarde de gate : le semantic de cette portée est réécrit tel quel, 
       mode: 'block',
       timeoutMs: 30000,
       maxInputChars: 20000,
-      prompt: '我的审核提示词',
+      prompt: 'Ma consigne de relecture',
     },
     rules: [],
   }, { repo, env })
@@ -4857,7 +5338,7 @@ test('Sauvegarde de gate : le semantic de cette portée est réécrit tel quel, 
   })
   // Bascule une seule règle, sans toucher à la revue sémantique
   panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-rule-secret-switch').props.onClick()
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config
   assert.deepEqual(sent.semantic, rawUserSemantic, 'Le semantic existant de cette portée doit être réécrit tel quel (y compris le mode non affiché par le panneau)')
@@ -4879,7 +5360,7 @@ test('Sauvegarde de gate : le semantic de cette portée est réécrit tel quel, 
     config: reread.config,
     semanticOptions: { fetchImpl: () => { calls.push(1); throw new Error('stub') } },
   })
-  const result = await gate.check({ trigger: 'merge', text: '这次修复已完成并通过测试。' })
+  const result = await gate.check({ trigger: 'merge', text: 'La correction est terminée et testée.' })
   assert.equal(calls.length, 1, 'Revue sémantique allumée : merge demande le modèle')
   assert.equal(result.semantic.skipped, false)
 })
@@ -4896,7 +5377,7 @@ test('Sauvegarde de gate : en ne changeant que l’interrupteur sémantique, les
       mode: 'block',
       timeoutMs: 30000,
       maxInputChars: 20000,
-      prompt: '我的提示词',
+      prompt: 'Ma consigne',
     },
     rules: [],
   }, { repo, env })
@@ -4914,7 +5395,7 @@ test('Sauvegarde de gate : en ne changeant que l’interrupteur sémantique, les
   const toggle = panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-semantic-enabled')
   assert.equal(toggle.props['aria-checked'], false, 'Préalable : la revue sémantique de cette portée est éteinte')
   toggle.props.onClick()
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config
   assert.equal(sent.semantic.enabled, true, 'Le panneau a changé l’interrupteur')
@@ -4937,7 +5418,7 @@ test('Sauvegarde de gate : le semantic:false de la portée projet ne redemande p
   writeFileSync(projectFile, JSON.stringify({
     name: 'project',
     semantic: false,
-    rules: [{ ...GATE_PATH_RULE, message: '项目层自己的提示' }],
+    rules: [{ ...GATE_PATH_RULE, message: 'Consigne du projet' }],
   }))
   const data = realGateData(repo, env)
   assert.equal(data.scopes.user.config.semantic.enabled, true, 'Préalable : la portée « mienne » a la revue sémantique allumée')
@@ -4953,7 +5434,7 @@ test('Sauvegarde de gate : le semantic:false de la portée projet ne redemande p
     },
   })
   panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-rule-secret-switch').props.onClick()
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   const sent = JSON.parse(post.init.body).config
   assert.equal(sent.semantic, false, 'Le semantic:false existant de la portée projet doit être réécrit tel quel, ne pas se perdre parce qu’on n’a changé qu’une règle')
@@ -4967,16 +5448,16 @@ test('Sauvegarde de gate : le semantic:false de la portée projet ne redemande p
   const calls = []
   const gate = createGate({
     config: reread.config,
-    semanticOptions: { fetchImpl: () => { calls.push(1); throw new Error('不应请求模型') } },
+    semanticOptions: { fetchImpl: () => { calls.push(1); throw new Error('Appel au modèle inattendu') } },
   })
-  const result = await gate.check({ trigger: 'merge', text: '这次修复已完成并通过测试。' })
+  const result = await gate.check({ trigger: 'merge', text: 'La correction est terminée et testée.' })
   assert.equal(calls.length, 0, 'Revue sémantique éteinte au niveau projet : merge ne doit pas demander le modèle')
   assert.equal(result.semantic.skipped, true)
   const positive = createGate({
     config: { rules: [], semantic: { enabled: true, baseURL: 'http://stub.local', model: 'm' } },
     semanticOptions: { fetchImpl: () => { calls.push(1); throw new Error('stub') } },
   })
-  await positive.check({ trigger: 'merge', text: '这次修复已完成并通过测试。' })
+  await positive.check({ trigger: 'merge', text: 'La correction est terminée et testée.' })
   assert.equal(calls.length, 1, 'Contre-exemple positif : sémantique allumée, le modèle est bien demandé')
 })
 
@@ -4990,8 +5471,8 @@ test('Sauvegarde de gate : quand cette portée a extends, la sauvegarde est refu
     rules: [GATE_SECRET_RULE, GATE_PATH_RULE],
   }))
   const projOnly = {
-    id: 'proj-only', label: '项目独有规则', description: '只在这个仓库生效。', severity: 'warn',
-    triggers: ['issue.reply'], type: 'contains', value: '发布', message: '先别发布。',
+    id: 'proj-only', label: 'Règle propre au projet', description: 'Uniquement dans ce dépôt.', severity: 'warn',
+    triggers: ['issue.reply'], type: 'contains', value: 'Publication', message: 'Attendez avant de publier.',
   }
   const projectFile = join(repo, '.superagent', 'gates.json')
   writeFileSync(projectFile, JSON.stringify({ name: 'project', extends: './shared.json', rules: [projOnly] }))
@@ -5008,14 +5489,14 @@ test('Sauvegarde de gate : quand cette portée a extends, la sauvegarde est refu
     },
   })
   panel.nodes().find((n) => n.type === 'button' && n.props.id === 'gate-rule-secret-switch').props.onClick()
-  const save = panel.button('保存')
+  const save = panel.button('Enregistrer')
   assert.equal(save.props.disabled, true, 'Quand cette portée a extends, la sauvegarde doit être désactivée')
   await save.props.onClick()
   assert.ok(!requests.some((item) => item.init.method === 'POST'), 'Ne doit pas POST /gates pour écraser extends')
   const nodes = panel.nodes()
   assert.ok(nodes.some((node) => node.props && node.props.role === 'alert' && /extends/.test(a11yText(node))),
     'Un alert doit expliquer pourquoi la sauvegarde est impossible')
-  assert.ok(/手改|直接改配置文件/.test(gateText(nodes)), 'L’étape suivante doit être donnée : modifier le fichier de configuration à la main')
+  assert.ok(/Modifiez directement le fichier de configuration/.test(gateText(nodes)), 'L’étape suivante doit être donnée : modifier le fichier de configuration à la main')
 
   // Le vrai fichier n’a pas été touché : extends et les règles partagées sont toujours là
   const reread = loadGateConfig({ repo, env })
@@ -5043,17 +5524,17 @@ test('Désactivation de gate : quand la désactivation vient de la portée local
   assert.equal(secretSwitch.props['aria-checked'], false, 'Après fusion, c’est désactivé')
   assert.equal(secretSwitch.props.disabled, true, 'La portée locale a la priorité : l’interrupteur du panneau ne doit pas feindre qu’il peut changer')
   const text = gateText(nodes)
-  assert.ok(text.includes('本地层'), 'Il doit être dit que c’est la portée locale qui a désactivé : ' + text.slice(0, 260))
-  assert.ok(text.includes('手改'), 'L’étape suivante doit être donnée : modifier le fichier de configuration local à la main')
-  assert.ok(!text.includes('把它恢复'), 'Ne pas promettre de restauration en un clic (la portée locale a la priorité maximale)')
-  assert.ok(!text.includes('打开会写一条完整规则到本层'), 'Ne plus dire « écrire à cette portée suffit à restaurer »')
+  assert.ok(text.includes('niveau local'), 'Il doit être dit que c’est la portée locale qui a désactivé : ' + text.slice(0, 260))
+  assert.ok(text.includes('modifiez directement ce fichier'), 'L’étape suivante doit être donnée : modifier le fichier de configuration local à la main')
+  assert.ok(!text.includes('la restaurer en un clic'), 'Ne pas promettre de restauration en un clic (la portée locale a la priorité maximale)')
+  assert.ok(!text.includes('activez pour remplacer la règle complète à ce niveau'), 'Ne plus dire « écrire à cette portée suffit à restaurer »')
   const localTag = nodes.find((node) => node.type === 'span'
     && String(node.props && node.props.className || '').includes('dt-tag')
-    && (node.props.children || []).join('') === '本地')
-  assert.ok(localTag, 'La carte doit avoir l’étiquette de source « 本地 » (locale), sinon on ne voit pas qui a désactivé')
+    && (node.props.children || []).join('') === 'Local')
+  assert.ok(localTag, 'La carte doit avoir l’étiquette de source « Local » (locale), sinon on ne voit pas qui a désactivé')
 })
 
-test('Portée projet de gate : quand semantic:false, le texte du bas et l’aperçu utilisent tous deux « 当前关闭 » (actuel : éteint) (Q2-F3)', async () => {
+test('Portée projet de gate : quand semantic:false, le texte du bas et l’aperçu utilisent tous deux « actuellement désactivée » (actuel : éteint) (Q2-F3)', async () => {
   const base = gateApiPayload()
   const data = {
     ...base,
@@ -5066,7 +5547,7 @@ test('Portée projet de gate : quand semantic:false, le texte du bas et l’aper
   }
   const requests = []
   const panel = loadStatefulPanel({
-    queue: gateQueue({ scope: 'project', data, trigger: 'merge', sample: '这次修复已完成并通过测试。' }),
+    queue: gateQueue({ scope: 'project', data, trigger: 'merge', sample: 'La correction est terminée et testée.' }),
     fetch: (url, init = {}) => {
       requests.push({ url: String(url), init })
       if (init.method === 'POST' && String(url).includes('/gates/preview')) {
@@ -5077,23 +5558,23 @@ test('Portée projet de gate : quand semantic:false, le texte du bas et l’aper
   })
   const nodes = panel.nodes()
   const offToggle = nodes.find((n) => n.type === 'button' && n.props.id === 'gate-semantic-off')
-  assert.equal(offToggle.props['aria-checked'], true, 'L’interrupteur « 在本项目关闭语义复审 » (éteindre la revue sémantique dans ce projet) est allumé')
+  assert.equal(offToggle.props['aria-checked'], true, 'L’interrupteur « Désactiver la relecture par le modèle pour ce projet » (éteindre la revue sémantique dans ce projet) est allumé')
   const text = gateText(nodes)
-  assert.ok(text.includes('当前关闭'), 'Le bas doit dire « 当前关闭 » (actuel : éteint) : ' + text.slice(-320))
-  assert.ok(!text.includes('当前开启'), '« 当前开启 » (actuel : allumé) ne doit pas apparaître sur le même écran')
-  await panel.button('预览').props.onClick()
+  assert.ok(text.includes('actuellement désactivée'), 'Le bas doit dire « actuellement désactivée » (actuel : éteint) : ' + text.slice(-320))
+  assert.ok(!text.includes('Actuellement activée'), '« Actuellement activée » (actuel : allumé) ne doit pas apparaître sur le même écran')
+  await panel.button('Lancer l’aperçu').props.onClick()
   const post = requests.find((item) => item.url.includes('/gates/preview'))
   assert.ok(post, 'L’appel à l’aperçu doit vraiment partir')
   assert.equal(JSON.parse(post.init.body).semantic, false, 'Portée projet éteinte : l’aperçu ne doit pas porter semantic:true')
   const previewText = gateText(panel.nodes())
-  assert.ok(previewText.includes('这类触发支持语义复审（当前关闭）'), 'La zone d’aperçu doit aussi dire clairement « actuel : éteint » : ' + previewText.slice(-240))
-  assert.ok(!previewText.includes('这类触发会追加语义复审'), 'Éteinte, ne doit pas dire « la revue sémantique sera ajoutée »')
+  assert.ok(previewText.includes('Cet événement permet une relecture par le modèle (actuellement désactivée)'), 'La zone d’aperçu doit aussi dire clairement « actuel : éteint » : ' + previewText.slice(-240))
+  assert.ok(!previewText.includes('Cet événement prévoit aussi une relecture par le modèle'), 'Éteinte, ne doit pas dire « la revue sémantique sera ajoutée »')
 
   // Contre-exemple positif : sémantique allumée, la zone d’aperçu dit honnêtement « sera ajoutée ».
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const enabledNodes = walk(render(desk, gateQueue({ scope: 'user', trigger: 'merge', draft: gateDraft() })))
-  assert.ok(gateText(enabledNodes).includes('这类触发会追加语义复审'), 'Sémantique allumée : la zone d’aperçu doit dire qu’elle sera ajoutée')
+  assert.ok(gateText(enabledNodes).includes('Cet événement prévoit aussi une relecture par le modèle'), 'Sémantique allumée : la zone d’aperçu doit dire qu’elle sera ajoutée')
 })
 
 // ── U1 (v3) : sémantique du panneau / extends false / bascule dirty ───────────────
@@ -5113,7 +5594,7 @@ test('Portée utilisateur de gate semantic:false : interrupteur / bas / aperçu 
   }
   const requests = []
   const panel = loadStatefulPanel({
-    queue: gateQueue({ scope: 'user', data, trigger: 'merge', sample: '这次修复已完成并通过测试。' }),
+    queue: gateQueue({ scope: 'user', data, trigger: 'merge', sample: 'La correction est terminée et testée.' }),
     fetch: (url, init = {}) => {
       requests.push({ url: String(url), init })
       if (init.method === 'POST' && String(url).includes('/gates/preview')) {
@@ -5125,13 +5606,13 @@ test('Portée utilisateur de gate semantic:false : interrupteur / bas / aperçu 
   const toggle = panel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-semantic-enabled')
   assert.equal(toggle.props['aria-checked'], false, 'Cette portée a écrit semantic:false : l’interrupteur doit être éteint')
   const text = gateText(panel.nodes())
-  assert.ok(text.includes('当前关闭'), 'Le bas doit dire « 当前关闭 » (actuel : éteint) : ' + text.slice(-320))
-  assert.ok(!text.includes('当前开启'), '« 当前开启 » ne doit pas apparaître sur le même écran')
-  await panel.button('预览').props.onClick()
+  assert.ok(text.includes('actuellement désactivée'), 'Le bas doit dire « actuellement désactivée » (actuel : éteint) : ' + text.slice(-320))
+  assert.ok(!text.includes('Actuellement activée'), '« Actuellement activée » ne doit pas apparaître sur le même écran')
+  await panel.button('Lancer l’aperçu').props.onClick()
   const previewPost = requests.find((item) => item.url.includes('/gates/preview'))
   assert.ok(previewPost, 'L’appel à l’aperçu doit vraiment partir')
   assert.equal(JSON.parse(previewPost.init.body).semantic, false, 'Cette portée éteinte : l’aperçu ne doit pas demander la revue sémantique')
-  assert.ok(gateText(panel.nodes()).includes('这类触发支持语义复审（当前关闭）'),
+  assert.ok(gateText(panel.nodes()).includes('Cet événement permet une relecture par le modèle (actuellement désactivée)'),
     'La zone d’aperçu doit aussi dire clairement « actuel : éteint » : ' + gateText(panel.nodes()).slice(-240))
 
   // Contre-exemple positif inversé : après avoir allumé l’interrupteur, semantic:false doit vraiment être écrivable (pas « consultation seule »).
@@ -5147,7 +5628,7 @@ test('Portée utilisateur de gate semantic:false : interrupteur / bas / aperçu 
   savePanel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-semantic-enabled').props.onClick()
   assert.equal(savePanel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-semantic-enabled').props['aria-checked'],
     true, 'Après avoir allumé l’interrupteur, il doit s’afficher allumé')
-  await savePanel.button('保存').props.onClick()
+  await savePanel.button('Enregistrer').props.onClick()
   const savePost = saved.find((item) => item.init.method === 'POST')
   assert.ok(savePost, 'Après avoir allumé l’interrupteur, la sauvegarde doit être possible')
   const sentSemantic = JSON.parse(savePost.init.body).config.semantic
@@ -5158,8 +5639,8 @@ test('Portée utilisateur de gate semantic:false : interrupteur / bas / aperçu 
 
 test('Gate extends:false / "none" peuvent être sauvegardés, réécriture telle quelle sur disque (U1-B)', async () => {
   const projOnly = {
-    id: 'proj-only', label: '项目独有规则', description: '只在这个仓库生效。', severity: 'warn',
-    triggers: ['issue.reply'], type: 'contains', value: '发布', message: '先别发布。',
+    id: 'proj-only', label: 'Règle propre au projet', description: 'Uniquement dans ce dépôt.', severity: 'warn',
+    triggers: ['issue.reply'], type: 'contains', value: 'Publication', message: 'Attendez avant de publier.',
   }
   const payloadFor = (extendsValue) => {
     const base = gateApiPayload()
@@ -5191,11 +5672,11 @@ test('Gate extends:false / "none" peuvent être sauvegardés, réécriture telle
     })
     // D’abord modifier une règle pour créer dirty : ainsi « sauvegarde désactivée » ne peut venir que du verdict extends, pas de « aucun changement ».
     panel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-rule-secret-switch').props.onClick()
-    const save = panel.button('保存')
+    const save = panel.button('Enregistrer')
     assert.equal(save.props.disabled, false, 'extends:' + String(value) + ' n’est pas une règle partagée : la sauvegarde doit être possible')
     const text = gateText(panel.nodes())
-    assert.ok(!text.includes('共享规则'), 'Ne pas dire de extends:' + String(value) + ' que c’est une règle partagée : ' + text.slice(-320))
-    assert.ok(text.includes('原样写回'), 'Il doit être dit que cet élément est conservé tel quel : ' + text.slice(-320))
+    assert.ok(!text.includes('Règles partagées'), 'Ne pas dire de extends:' + String(value) + ' que c’est une règle partagée : ' + text.slice(-320))
+    assert.ok(text.includes('conserve ce réglage'), 'Il doit être dit que cet élément est conservé tel quel : ' + text.slice(-320))
     await save.props.onClick()
     const post = requests.find((item) => item.init.method === 'POST')
     assert.ok(post, 'extends:' + String(value) + ' : le POST /gates doit vraiment partir')
@@ -5219,7 +5700,7 @@ test('Gate extends:false / "none" peuvent être sauvegardés, réécriture telle
 test('Gate extends sous forme partagée (chaîne / objet / true) toujours refusé explicitement, l’erreur nomme la forme et le chemin (U1-C)', async () => {
   const cases = [
     { value: './shared.json', text: 'extends:./shared.json' },
-    { value: { rules: [GATE_SECRET_RULE] }, text: 'extends 内联对象' },
+    { value: { rules: [GATE_SECRET_RULE] }, text: 'extends (objet défini directement)' },
     { value: true, text: 'extends:true' },
   ]
   for (const item of cases) {
@@ -5240,15 +5721,15 @@ test('Gate extends sous forme partagée (chaîne / objet / true) toujours refus�
       },
     })
     panel.nodes().find((node) => node.type === 'button' && node.props.id === 'gate-rule-secret-switch').props.onClick()
-    assert.equal(panel.button('保存').props.disabled, true, 'Un extends partagé doit désactiver la sauvegarde : ' + item.text)
-    await panel.button('保存').props.onClick()
+    assert.equal(panel.button('Enregistrer').props.disabled, true, 'Un extends partagé doit désactiver la sauvegarde : ' + item.text)
+    await panel.button('Enregistrer').props.onClick()
     assert.equal(requests.some((request) => request.init.method === 'POST'), false, 'Ne doit pas POST pour écraser un extends partagé : ' + item.text)
     const alert = panel.nodes().find((node) => node.props && node.props.role === 'alert' && /extends/.test(a11yText(node)))
     assert.ok(alert, 'Un alert doit expliquer pourquoi la sauvegarde est impossible : ' + item.text)
     const alertText = a11yText(alert)
     assert.ok(alertText.includes(item.text), 'L’erreur doit nommer la forme d’extends (' + item.text + ') ; obtenu : ' + alertText)
     assert.ok(alertText.includes('E:/work/demo/.superagent/gates.json'), 'Le chemin du fichier de configuration doit être donné : ' + alertText)
-    assert.ok(/直接改配置文件|手改/.test(alertText), 'L’étape suivante doit être donnée : ' + alertText)
+    assert.ok(/Modifiez directement le fichier de configuration/.test(alertText), 'L’étape suivante doit être donnée : ' + alertText)
   }
 })
 
@@ -5281,17 +5762,17 @@ test('Gate dirty changement de portée : confirmation d’abord ; annuler conser
   // Couche de confirmation : dit clairement ce qui sera perdu, et les deux actions sont là.
   const pendingNodes = walk(render(desk, gateQueue({ scope: 'user', draft: dirtyDraft, pending: { type: 'scope', next: 'project' } })))
   const pendingText = gateText(pendingNodes)
-  assert.ok(pendingText.includes('切到「项目」会丢掉这份草稿'), 'La cible et la conséquence doivent être claires : ' + pendingText.slice(0, 320))
-  const cancel = pendingNodes.find((node) => node.type === 'button' && (node.props.children || []).join('') === '取消')
-  assert.ok(cancel, 'La couche de confirmation doit avoir « 取消 » (annuler)')
+  assert.ok(pendingText.includes('passez à « Projet », ce brouillon sera perdu'), 'La cible et la conséquence doivent être claires : ' + pendingText.slice(0, 320))
+  const cancel = pendingNodes.find((node) => node.type === 'button' && (node.props.children || []).join('') === 'Annuler')
+  assert.ok(cancel, 'La couche de confirmation doit avoir « Annuler » (annuler)')
   resetStateCalls()
   cancel.props.onClick()
   assert.equal(stateCalls().some((call) => call.index === GATE_SLOT.draft), false, 'L’annulation ne doit pas vider le brouillon')
   assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.pendingSwitch && call.next === null),
     'L’annulation ferme seulement la couche de confirmation')
 
-  const discard = pendingNodes.find((node) => node.type === 'button' && (node.props.children || []).join('') === '放弃草稿并切换')
-  assert.ok(discard, 'La couche de confirmation doit avoir « 放弃草稿并切换 » (abandonner le brouillon et basculer)')
+  const discard = pendingNodes.find((node) => node.type === 'button' && (node.props.children || []).join('') === 'Abandonner le brouillon et changer de portée')
+  assert.ok(discard, 'La couche de confirmation doit avoir « Abandonner le brouillon et changer de portée » (abandonner le brouillon et basculer)')
   resetStateCalls()
   discard.props.onClick()
   assert.ok(stateCalls().some((call) => call.index === GATE_SLOT.scope && call.next === 'project'), 'Ce n’est qu’après confirmation que la bascule vers la portée projet a lieu')
@@ -5326,7 +5807,7 @@ test('Gate dirty changement de repo : le brouillon n’est pas perdu silencieuse
   assert.ok(text.includes('E:/work/other'), 'Il doit être dit que le repo a changé : ' + text.slice(0, 320))
   assert.ok(text.includes('E:/work/demo'), 'Il doit être dit quel repo le panneau affiche encore : ' + text.slice(0, 320))
   // Le brouillon appartient encore à l’ancien repo : la sauvegarde doit écrire à l’ancien repo, pas écraser avec le chemin du nouveau
-  await panel.button('保存').props.onClick()
+  await panel.button('Enregistrer').props.onClick()
   const post = requests.find((item) => item.init.method === 'POST')
   assert.ok(post, 'Avec un brouillon, la sauvegarde doit vraiment POSTer')
   assert.equal(JSON.parse(post.init.body).repo, 'E:/work/demo',
@@ -5341,15 +5822,15 @@ test('Gate dirty changement de repo : le brouillon n’est pas perdu silencieuse
       return Promise.resolve(raceResponse(gateApiPayload()))
     },
   })
-  const cancel = panel2.nodes().find((node) => node.type === 'button' && (node.props.children || []).join('') === '取消')
+  const cancel = panel2.nodes().find((node) => node.type === 'button' && (node.props.children || []).join('') === 'Annuler')
   assert.ok(cancel, 'Le changement de repo doit aussi être confirmé d’abord')
   cancel.props.onClick()
   const kept = panel2.nodes()
-  assert.ok(gateText(kept).includes('已保留草稿'), 'Après annulation, il doit être dit que le brouillon est toujours là : ' + gateText(kept).slice(0, 360))
+  assert.ok(gateText(kept).includes('Brouillon conservé'), 'Après annulation, il doit être dit que le brouillon est toujours là : ' + gateText(kept).slice(0, 360))
   assert.equal(kept.find((node) => node.type === 'button' && node.props.id === 'gate-rule-secret-switch').props['aria-checked'],
     false, 'Après annulation, le brouillon est conservé tel quel (cette règle est toujours éteinte)')
   assert.equal(requests2.some((item) => item.url.includes('other')), false, 'L’annulation ne doit pas aller lire le nouveau repo (le lire équivaudrait à jeter le brouillon)')
-  const discard = kept.find((node) => node.type === 'button' && (node.props.children || []).join('') === '放弃草稿并切换')
+  const discard = kept.find((node) => node.type === 'button' && (node.props.children || []).join('') === 'Abandonner le brouillon et changer de dépôt')
   assert.ok(discard, 'Après avoir conservé le brouillon, on doit toujours pouvoir choisir de basculer')
   await discard.props.onClick()
   assert.ok(requests2.some((item) => item.url.includes('/gates') && item.url.includes('other')),
@@ -5363,9 +5844,9 @@ test('Gate dirty changement de repo : le brouillon n’est pas perdu silencieuse
     pending: { type: 'scope', next: 'project', repoHeld: true },
   })))
   const bothText = gateText(both)
-  assert.ok(bothText.includes('已保留草稿'), 'La décision de conserver le brouillon au changement de repo est toujours là : ' + bothText.slice(0, 360))
-  assert.ok(bothText.includes('切到「项目」会丢掉这份草稿'), 'La confirmation de portée doit aussi être là')
-  assert.equal(bothText.includes('仓库已切换到'), false, 'Ayant choisi de conserver le brouillon, une autre confirmation de repo ne doit plus être accrochée')
+  assert.ok(bothText.includes('Brouillon conservé'), 'La décision de conserver le brouillon au changement de repo est toujours là : ' + bothText.slice(0, 360))
+  assert.ok(bothText.includes('passez à « Projet », ce brouillon sera perdu'), 'La confirmation de portée doit aussi être là')
+  assert.equal(bothText.includes('Le dépôt actif est maintenant «'), false, 'Ayant choisi de conserver le brouillon, une autre confirmation de repo ne doit plus être accrochée')
 })
 
 test('Gate : l’état reste dans GateSettings (panneau principal 25 + gate 12 = 37 slots, un de trop doit lever une erreur) (U1-F)', () => {
@@ -5373,11 +5854,11 @@ test('Gate : l’état reste dans GateSettings (panneau principal 25 + gate 12 =
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   assert.equal(deskQueue(gateSnapshot()).length, 25, 'Le panneau principal a toujours 25 slots d’état (#29 ajoute gitlabToken à la fin)')
   assert.equal(gateQueue().length, 37, 'Le fixture de la page gate = panneau principal 25 + GateSettings 12')
-  // Un slot de trop doit être attrapé : ce test transforme aussi « le composant utilise exactement 36 hooks » en affirmation
-  assert.throws(() => walk(render(desk, [...gateQueue({ scope: 'user' }), null])), /组件用了 37 个/,
+  // Un slot de trop doit être attrapé : ce test transforme aussi « le composant utilise exactement 37 hooks » en affirmation
+  assert.throws(() => walk(render(desk, [...gateQueue({ scope: 'user' }), null])), /le composant utilise 37 appels useState/,
     'Un slot de trop doit lever : la file positionnelle doit être strictement alignée (le panneau principal ne doit pas ajouter de slots en catimini)')
   const nodes = walk(render(desk, gateQueue({ scope: 'user' })))
-  assert.ok(gateText(nodes).includes('禁止凭证与密钥'), 'Avec les slots alignés, la page gate doit être rendue entièrement')
+  assert.ok(gateText(nodes).includes(GATE_SECRET_RULE.label), 'Les emplacements doivent permettre le rendu complet de la page des contrôles')
 })
 
 // ── U1 : concurrence asynchrone du load de gate ───────────────────────────────
@@ -5403,7 +5884,7 @@ const gateRaceFetch = (options = {}) => {
       return Promise.resolve(gateResponse({ ok: true, models: [] }))
     }
     if (text.includes('/gates/preview')) return Promise.resolve(gateResponse({ ok: true, hits: [], semantic: { skipped: true } }))
-    if (text.includes('/gates/optimize')) return Promise.resolve(gateResponse({ ok: true, text: '优化后的提示词' }))
+    if (text.includes('/gates/optimize')) return Promise.resolve(gateResponse({ ok: true, text: 'Consigne améliorée' }))
     if (String(init.method || 'GET').toUpperCase() === 'POST') {
       return Promise.resolve(gateResponse({ ok: true, scope: 'user', path: '/home/u/.dsh/state/session-superagent/gates.json', config: {} }))
     }
@@ -5439,133 +5920,133 @@ test('Load de gate en désordre : une réponse ancienne en retard ne doit pas é
   assert.equal(gateUrlRepo(api.pending[1].url), 'E:/work/other')
 
   // Le nouveau repo revient le premier.
-  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other consigne')
 
   // L’ancien repo revient après : il appartient à la requête doublée, il ne doit pas réécraser les données du nouveau repo.
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词', 'L’ancienne réponse ne doit pas écraser les données du nouveau repo')
-  assert.equal(panel.text().includes('demo 提示词'), false, 'La config de l’ancien repo ne doit plus réapparaître dans le panneau')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other consigne', 'L’ancienne réponse ne doit pas écraser les données du nouveau repo')
+  assert.equal(panel.text().includes('demo consigne'), false, 'La config de l’ancien repo ne doit plus réapparaître dans le panneau')
 })
 
 test('Load de gate en vol avec dirty : la réponse du changement de repo ne doit pas vider le nouveau brouillon (U1-G2)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
 
   // Pendant que la requête vers other est en vol, l’utilisateur modifie ce brouillon.
   panel.setRepo('E:/work/other')
   assert.equal(api.pending.length, 2, 'Un brouillon propre ne bloque pas le changement de repo (lire d’abord le nouveau repo)')
-  panel.control('gate-semantic-prompt').props.onChange({ target: { value: '手工改的提示词' } })
+  panel.control('gate-semantic-prompt').props.onChange({ target: { value: 'Consigne modifiée à la main' } })
   panel.flush()
-  assert.ok(panel.text().includes('未保存'), 'Après avoir modifié le brouillon, doit afficher non sauvegardé')
+  assert.ok(panel.text().includes('Modifications non enregistrées'), 'Après avoir modifié le brouillon, doit afficher non sauvegardé')
 
-  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, '手工改的提示词', 'Le dirty en vol ne doit pas être vidé par la réponse')
-  assert.ok(panel.text().includes('未保存'), 'Le brouillon reste à l’état non sauvegardé')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'Consigne modifiée à la main', 'Le dirty en vol ne doit pas être vidé par la réponse')
+  assert.ok(panel.text().includes('Modifications non enregistrées'), 'Le brouillon reste à l’état non sauvegardé')
 })
 
 test('Numérotation du load de gate : deux lectures du même repo en désordre, la première partie mais arrivée en retard ne doit pas écraser (U1-G3)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  api.pending[0].deferred.resolve(gateResponse({ error: '第一次读取失败' }, 500))
+  api.pending[0].deferred.resolve(gateResponse({ error: 'Échec de la première lecture' }, 500))
   await panel.settle()
-  assert.ok(panel.text().includes('第一次读取失败'), 'Le premier échec de lecture doit être visible')
+  assert.ok(panel.text().includes('Échec de la première lecture'), 'Le premier échec de lecture doit être visible')
 
   // Deux clics sur « relire » dans le même frame : deux requêtes en vol, le repo n’a pas changé, seule la numérotation départage l’ancien du nouveau.
-  const retry = panel.button('重新读取')
+  const retry = panel.button('Recharger')
   retry.props.onClick()
   retry.props.onClick()
   panel.flush()
   assert.equal(api.pending.length, 3, 'Deux nouvelles tentatives = deux nouvelles requêtes')
 
-  api.pending[2].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: '第二次读取' })))
+  api.pending[2].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'Deuxième lecture' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, '第二次读取')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'Deuxième lecture')
 
-  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: '第一次读取' })))
+  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'Première lecture' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, '第二次读取', 'Une ancienne requête arrivée en retard ne doit pas écraser le nouveau résultat')
-  assert.equal(panel.text().includes('第一次读取'), false)
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'Deuxième lecture', 'Une ancienne requête arrivée en retard ne doit pas écraser le nouveau résultat')
+  assert.equal(panel.text().includes('Première lecture'), false)
 })
 
 test('Changement de repo de gate : l’annulation n’émet pas de requête et conserve le brouillon, ce n’est qu’après confirmation que le nouveau repo est lu (U1-G4)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
-  panel.control('gate-semantic-prompt').props.onChange({ target: { value: '草稿提示词' } })
+  panel.control('gate-semantic-prompt').props.onChange({ target: { value: 'Brouillon de consigne' } })
   panel.flush()
 
   panel.setRepo('E:/work/other')
   assert.equal(api.pending.length, 1, 'Avec un brouillon, ne doit pas aller lire le nouveau repo en catimini')
-  panel.button('取消').props.onClick()
+  panel.button('Annuler').props.onClick()
   panel.flush()
-  assert.ok(panel.text().includes('已保留草稿'), 'Après annulation, il doit être dit que le brouillon est toujours là')
+  assert.ok(panel.text().includes('Brouillon conservé'), 'Après annulation, il doit être dit que le brouillon est toujours là')
   assert.equal(api.pending.length, 1, 'L’annulation ne doit pas émettre de requête')
-  assert.equal(panel.control('gate-semantic-prompt').props.value, '草稿提示词')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'Brouillon de consigne')
 
-  panel.button('放弃草稿并切换').props.onClick()
+  panel.button('Abandonner le brouillon et changer de dépôt').props.onClick()
   panel.flush()
   const switched = api.pending.slice(1)
-  assert.ok(switched.length >= 1, '确认后才去读新仓库')
+  assert.ok(switched.length >= 1, 'Attendre la confirmation avant de lire le dépôt cible')
   assert.deepEqual(switched.map((item) => gateUrlRepo(item.url)), switched.map(() => 'E:/work/other'))
   // Après la confirmation d’abandon, le brouillon est vidé, l’effet [dirty] relit une fois de plus (ancien comportement : les deux lisent le nouveau repo), les deux reviennent avec la même donnée.
-  for (const item of switched) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+  for (const item of switched) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词')
-  assert.equal(panel.text().includes('已保留草稿'), false, 'Après la confirmation de bascule, l’invite de conservation du brouillon ne doit plus être accrochée')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other consigne')
+  assert.equal(panel.text().includes('Brouillon conservé'), false, 'Après la confirmation de bascule, l’invite de conservation du brouillon ne doit plus être accrochée')
 })
 
 test('Annulation du changement de repo de gate : même une réponse du nouveau repo déjà en vol ne doit pas dérouter les données (U1-G4b)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
 
-  // Changement de repo à propre → la lecture du nouveau repo est déjà partie ; ensuite l’utilisateur crée un brouillon et clique « 取消 » (annuler).
+  // Changement de repo à propre → la lecture du nouveau repo est déjà partie ; ensuite l’utilisateur crée un brouillon et clique « Annuler » (annuler).
   panel.setRepo('E:/work/other')
   assert.equal(api.pending.length, 2, 'Un changement de repo propre lit d’abord le nouveau repo')
-  panel.control('gate-semantic-prompt').props.onChange({ target: { value: '草稿提示词' } })
+  panel.control('gate-semantic-prompt').props.onChange({ target: { value: 'Brouillon de consigne' } })
   panel.flush()
-  panel.button('取消').props.onClick()
+  panel.button('Annuler').props.onClick()
   panel.flush()
 
   // La requête est déjà en vol : une réponse en retard ne doit pas dérouter les données vers le nouveau repo (sinon la promesse « brouillon conservé » est fausse).
-  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, '草稿提示词')
-  assert.ok(panel.text().includes('已保留草稿'), 'Après annulation, l’invite de conservation du brouillon doit toujours s’afficher')
-  assert.equal(panel.text().includes('other 提示词'), false, 'Après annulation, ne plus dérouter les données vers le nouveau repo')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'Brouillon de consigne')
+  assert.ok(panel.text().includes('Brouillon conservé'), 'Après annulation, l’invite de conservation du brouillon doit toujours s’afficher')
+  assert.equal(panel.text().includes('other consigne'), false, 'Après annulation, ne plus dérouter les données vers le nouveau repo')
 })
 
 test('Sauvegarde/aperçu/optimisation de gate : le repo cible est data.repo renvoyé en écho par le GET (U1-G5)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
 
   // /state bascule vers other, mais le brouillon est encore là : la donnée du panneau appartient toujours à demo, les trois écritures doivent toutes aller à demo.
-  panel.control('gate-semantic-prompt').props.onChange({ target: { value: '草稿提示词' } })
+  panel.control('gate-semantic-prompt').props.onChange({ target: { value: 'Brouillon de consigne' } })
   panel.flush()
   panel.setRepo('E:/work/other')
   assert.equal(api.pending.length, 1, 'Avec un brouillon, ne pas changer la donnée d’abord')
 
-  await panel.button('预览').props.onClick()
+  await panel.button('Lancer l’aperçu').props.onClick()
   panel.flush()
   const preview = api.requests.find((item) => item.url.includes('/gates/preview'))
   assert.equal(JSON.parse(preview.init.body).repo, 'E:/work/demo', 'L’aperçu doit utiliser le repo auquel appartient la donnée du panneau')
 
-  await panel.button('优化提示词').props.onClick()
+  await panel.button('Optimiser la consigne avec le modèle').props.onClick()
   panel.flush()
   const optimize = api.requests.find((item) => item.url.includes('/gates/optimize'))
   assert.equal(JSON.parse(optimize.init.body).repo, 'E:/work/demo', 'L’optimisation de l’invite doit utiliser le repo auquel appartient la donnée du panneau')
 
-  const saving = panel.button('保存').props.onClick()
+  const saving = panel.button('Enregistrer').props.onClick()
   panel.flush()
   assert.equal(gatePostBody(api).repo, 'E:/work/demo', 'La sauvegarde doit écrire au repo auquel appartient la donnée du panneau')
 
@@ -5574,10 +6055,10 @@ test('Sauvegarde/aperçu/optimisation de gate : le repo cible est data.repo renv
   await panel.settle(2)
   const reloads = api.pending.filter((item) => gateUrlRepo(item.url) === 'E:/work/other')
   assert.ok(reloads.length >= 1, 'Après une sauvegarde réussie, relire avec le repo courant')
-  for (const item of reloads) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+  for (const item of reloads) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
   await panel.settle()
   await saving
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other consigne')
 })
 
 test('Load de gate : après le démontage, les réponses ne changent plus l’état (U1-G6)', async () => {
@@ -5585,7 +6066,7 @@ test('Load de gate : après le démontage, les réponses ne changent plus l’é
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   assert.equal(api.pending.length, 1, 'Au montage, la lecture est en vol')
   panel.unmount()
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: '迟到的响应' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'Réponse tardive' })))
   await panel.settle()
   assert.deepEqual(panel.violations(), [], 'Après démontage, ne plus setState (l’annulation/la numérotation doivent bloquer)')
 })
@@ -5629,22 +6110,22 @@ test('Gate contam2 (user) : brouillon modifié en vol pendant le changement de r
   assert.equal(api.pending.length, 2, 'Un changement de repo propre lit d’abord le nouveau repo')
   panel.control('gate-rule-abs-path-switch').props.onChange(false)
   panel.flush()
-  assert.ok(panel.text().includes('未保存'), 'Après modification, c’est non sauvegardé')
+  assert.ok(panel.text().includes('Modifications non enregistrées'), 'Après modification, c’est non sauvegardé')
 
   api.pending[1].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), 'La barre de confirmation doit toujours être là : ' + panel.text().slice(0, 320))
+  assert.ok(panel.text().includes('Le dépôt actif est maintenant « E:/work/other'), 'La barre de confirmation doit toujours être là : ' + panel.text().slice(0, 320))
   assert.ok(panel.text().includes('E:/work/demo'), 'Il doit être dit que le panneau/le brouillon sont toujours ceux de demo')
-  assert.ok(panel.text().includes('未保存'))
+  assert.ok(panel.text().includes('Modifications non enregistrées'))
 
   // L’aperçu reste fixé au repo d’origine du brouillon (ne pas basculer vers other parce que les données du nouveau repo sont arrivées).
-  await panel.button('预览').props.onClick()
+  await panel.button('Lancer l’aperçu').props.onClick()
   panel.flush()
   const preview = api.requests.find((item) => item.url.includes('/gates/preview'))
   assert.equal(JSON.parse(preview.init.body).repo, 'E:/work/demo', 'L’aperçu doit utiliser le repo d’origine du brouillon')
 
   const pendingBeforeSave = api.pending.length
-  const saving = panel.button('保存').props.onClick()
+  const saving = panel.button('Enregistrer').props.onClick()
   panel.flush()
   const body = gatePostBody(api)
   assert.equal(body.repo, 'E:/work/demo', 'La sauvegarde doit écrire au repo d’origine du brouillon, pas à other vers lequel on vient de basculer')
@@ -5680,12 +6161,12 @@ test('Gate contam2 (project) : brouillon modifié en vol pendant le changement d
 
   api.pending[1].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), 'La barre de confirmation doit toujours être là')
+  assert.ok(panel.text().includes('Le dépôt actif est maintenant « E:/work/other'), 'La barre de confirmation doit toujours être là')
   assert.ok(panel.text().includes('E:/work/demo/.superagent/gates.json'), 'Le panneau affiche toujours le chemin de la portée project de demo')
   assert.equal(panel.text().includes('E:/work/other/.superagent/gates.json'), false, 'Le chemin de la portée project de other ne doit pas s’afficher')
 
   const pendingBeforeSave = api.pending.length
-  const saving = panel.button('保存').props.onClick()
+  const saving = panel.button('Enregistrer').props.onClick()
   panel.flush()
   const body = gatePostBody(api)
   assert.equal(body.repo, 'E:/work/demo', 'La sauvegarde de la portée project doit réécrire à demo')
@@ -5714,22 +6195,22 @@ test('Gate contam2 : l’annulation conserve le brouillon, ce n’est qu’aprè
   panel.flush()
   api.pending[1].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), 'Préalable : la barre de confirmation est là')
+  assert.ok(panel.text().includes('Le dépôt actif est maintenant « E:/work/other'), 'Préalable : la barre de confirmation est là')
 
-  panel.button('取消').props.onClick()
+  panel.button('Annuler').props.onClick()
   panel.flush()
-  assert.ok(panel.text().includes('已保留草稿'), 'Après annulation, le brouillon est toujours là, les données sont toujours celles de demo')
+  assert.ok(panel.text().includes('Brouillon conservé'), 'Après annulation, le brouillon est toujours là, les données sont toujours celles de demo')
   assert.equal(panel.control('gate-rule-abs-path-switch').props.checked, false, 'Le brouillon est conservé tel quel')
   assert.equal(api.pending.length, 2, 'L’annulation n’émet pas de requête')
 
-  panel.button('放弃草稿并切换').props.onClick()
+  panel.button('Abandonner le brouillon et changer de dépôt').props.onClick()
   panel.flush()
   const switched = api.pending.slice(2)
-  assert.ok(switched.length >= 1, '确认后才去读新仓库')
+  assert.ok(switched.length >= 1, 'Attendre la confirmation avant de lire le dépôt cible')
   assert.deepEqual(switched.map((item) => gateUrlRepo(item.url)), switched.map(() => 'E:/work/other'))
   for (const item of switched) item.deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.equal(panel.text().includes('已保留草稿'), false, 'Ayant confirmé la bascule, l’invite de conservation du brouillon ne doit plus être accrochée')
+  assert.equal(panel.text().includes('Brouillon conservé'), false, 'Ayant confirmé la bascule, l’invite de conservation du brouillon ne doit plus être accrochée')
   assert.equal(panel.control('gate-rule-secret-switch').props.checked, true, 'Other n’a pas de remplacement project : secret revient allumé')
 })
 
@@ -5750,11 +6231,11 @@ test('Gate contam2 : dans les réponses en désordre, seul le « repo d’origin
   await panel.settle()
   api.pending[1].deferred.resolve(gateResponse(gateLayeredPayload('E:/work/other')))
   await panel.settle()
-  assert.ok(panel.text().includes('仓库已切换到 E:/work/third'), 'La barre de confirmation doit pointer vers le repo courant : ' + panel.text().slice(0, 320))
-  assert.ok(panel.text().includes('未保存'))
+  assert.ok(panel.text().includes('Le dépôt actif est maintenant « E:/work/third'), 'La barre de confirmation doit pointer vers le repo courant : ' + panel.text().slice(0, 320))
+  assert.ok(panel.text().includes('Modifications non enregistrées'))
 
   const pendingBeforeSave = api.pending.length
-  const saving = panel.button('保存').props.onClick()
+  const saving = panel.button('Enregistrer').props.onClick()
   panel.flush()
   assert.equal(gatePostBody(api).repo, 'E:/work/demo', 'Après le désordre, la sauvegarde écrit toujours au repo d’origine du brouillon')
   await panel.settle(1)
@@ -5768,7 +6249,7 @@ test('Gate contam2 : dans les réponses en désordre, seul le « repo d’origin
 test('Gate contam2 : un brouillon propre remis à l’identique ne doit pas bloquer les données du nouveau repo (U2-C5)', async () => {
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
 
   // Modifier puis remettre à l’identique : le brouillon existe, mais n’est pas dirty (aucun changement utilisateur à préserver).
@@ -5776,31 +6257,31 @@ test('Gate contam2 : un brouillon propre remis à l’identique ne doit pas bloq
   panel.flush()
   panel.control('gate-rule-abs-path-switch').props.onChange(true)
   panel.flush()
-  assert.equal(panel.text().includes('未保存'), false, 'Préalable : après remise à l’identique, pas dirty')
+  assert.equal(panel.text().includes('Modifications non enregistrées'), false, 'Préalable : après remise à l’identique, pas dirty')
 
   panel.setRepo('E:/work/other')
   assert.equal(api.pending.length, 2, 'Sans dirty, le changement de repo lit directement le nouveau repo')
-  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词', 'Le brouillon propre doit être lâché, les données du nouveau repo s’appliquent directement')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other consigne', 'Le brouillon propre doit être lâché, les données du nouveau repo s’appliquent directement')
 })
 
 /** Les ids réellement sélectionnables dans la liste déroulante des modèles (valeur courante + liste des modèles du repo courant). */
 const gateModelValues = (panel) => (panel.control('gate-semantic-model').props.children || [])
   .map((node) => node.props && node.props.value).filter(Boolean)
 
-/** Le bouton « 读取模型列表 » (lire la liste des modèles) : le texte change pendant la lecture ; le chercher par les deux textes + onClick, pour que le changement d’étiquette ne masque pas la vraie affirmation. */
+/** Le bouton « Charger la liste des modèles » (lire la liste des modèles) : le texte change pendant la lecture ; le chercher par les deux textes + onClick, pour que le changement d’étiquette ne masque pas la vraie affirmation. */
 const gateModelsButton = (panel) => {
   const found = panel.nodes().find((node) => node.props && typeof node.props.onClick === 'function'
-    && (node.props.children || []).some((child) => child === '读取模型列表' || child === '读取中…'))
-  assert.ok(found, 'Le bouton « 读取模型列表 » (lire la liste des modèles) est introuvable')
+    && (node.props.children || []).some((child) => child === 'Charger la liste des modèles' || child === 'Chargement…'))
+  assert.ok(found, 'Le bouton « Charger la liste des modèles » (lire la liste des modèles) est introuvable')
   return found
 }
 
 /** Met la portée courante en état « le brouillon vient du repo du panneau » : user change l’invite ; project ne peut basculer que les règles (modèle/invite verrouillés). */
 const gateMarkDirty = (panel, scope) => {
   if (scope === 'project') panel.control('gate-rule-abs-path-switch').props.onChange(false)
-  else panel.control('gate-semantic-prompt').props.onChange({ target: { value: '草稿提示词' } })
+  else panel.control('gate-semantic-prompt').props.onChange({ target: { value: 'Brouillon de consigne' } })
   panel.flush()
 }
 
@@ -5809,13 +6290,13 @@ test('Liste déroulante des modèles de gate : la liste des modèles d’un autr
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
   const nodes = walk(render(desk, gateQueue({
     scope: 'user',
-    models: { repo: 'E:/work/other', list: [{ id: 'm-other', label: 'other 模型' }], loading: false, error: '' },
+    models: { repo: 'E:/work/other', list: [{ id: 'm-other', label: 'other Modèle' }], loading: false, error: '' },
     draft: gateDraft(null, { enabled: true, model: 'old-model', prompt: 'p', off: false }),
   })))
   const select = nodes.find((n) => n.type === 'select' && n.props.id === 'gate-semantic-model')
   assert.deepEqual((select.props.children || []).map((option) => option.props.value), ['old-model'],
     'Les modèles d’un autre repo ne doivent pas apparaître dans la liste déroulante (les choisir et sauvegarder, c’est une contamination d’ids de modèles inter-repos)')
-  assert.ok(gateText(nodes).includes('重新读取'), 'Il doit être dit que la liste est ignorée et qu’on peut la relire')
+  assert.ok(gateText(nodes).includes('La liste a été ignorée. Rechargez-la.'), 'Il doit être dit que la liste est ignorée et qu’on peut la relire')
 })
 
 test('Gate : après l’annulation du changement de repo, models ne bascule pas vers le nouveau repo (U2-F2, v5 : ne lit plus le repo de la prop)', async () => {
@@ -5824,7 +6305,7 @@ test('Gate : après l’annulation du changement de repo, models ne bascule pas 
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo')))
   assert.equal(api.models.length, 1, 'Au montage, lire la liste des modèles')
   assert.equal(api.models[0].repo, 'E:/work/demo')
-  api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+  api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
   await panel.settle()
   assert.ok(gateModelValues(panel).includes('m-demo'), 'Préalable : le modèle de demo est dans la liste')
 
@@ -5832,22 +6313,22 @@ test('Gate : après l’annulation du changement de repo, models ne bascule pas 
   panel.flush()
   assert.equal(api.models.some((item) => item.repo === 'E:/work/other'), false,
     'Les données du panneau sont toujours celles de demo : le changement de repo ne doit pas lire les modèles du nouveau repo d’abord (R1)')
-  panel.control('gate-semantic-prompt').props.onChange({ target: { value: '在途手改' } })
+  panel.control('gate-semantic-prompt').props.onChange({ target: { value: 'Saisie en cours' } })
   panel.flush()
   const beforeCancel = api.models.length
-  panel.button('取消').props.onClick()
+  panel.button('Annuler').props.onClick()
   panel.flush()
-  assert.ok(panel.text().includes('已保留草稿'))
+  assert.ok(panel.text().includes('Brouillon conservé'))
 
   // Après l’annulation : la liste des modèles du repo du panneau (demo) est relue une fois ; les modèles du nouveau repo n’ont aucune chance d’atterrir.
   const refetch = api.models.slice(beforeCancel)
   assert.equal(refetch.length, 1, 'Après l’annulation, la liste des modèles du repo du panneau (demo) doit être relue une fois')
   assert.equal(refetch[0].repo, 'E:/work/demo')
-  refetch[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+  refetch[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
   await panel.settle()
   assert.equal(gateModelValues(panel).includes('m-other'), false, 'Après l’annulation, les modèles du nouveau repo ne doivent pas apparaître dans la liste déroulante')
   assert.ok(gateModelValues(panel).includes('m-demo'), 'La liste des modèles de l’ancien repo doit rester')
-  assert.equal(panel.text().includes('读取中…'), false, 'Après l’annulation, ne pas rester éternellement en lecture')
+  assert.equal(panel.text().includes('Chargement…'), false, 'Après l’annulation, ne pas rester éternellement en lecture')
 })
 
 // ── U5 (reste R1 de la v5) : la liste des modèles suit uniformément panelRepo (repo d’origine du brouillon) ──────
@@ -5858,16 +6339,16 @@ test('Gate models : en cas de conservation du brouillon, « lire la liste des mo
   for (const scope of ['user', 'project']) {
     const api = gateRaceFetch({ deferModels: true })
     const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-    api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+    api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
     await panel.settle()
-    api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+    api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
     await panel.settle()
     if (scope === 'project') {
       panel.control('gate-scope').props.onChange('project')
       panel.flush()
     }
     gateMarkDirty(panel, scope)
-    assert.ok(panel.text().includes('未保存'), scope + ' : le brouillon préalable doit être dirty')
+    assert.ok(panel.text().includes('Modifications non enregistrées'), scope + ' : le brouillon préalable doit être dirty')
 
     panel.setRepo('E:/work/other')
     panel.flush()
@@ -5879,7 +6360,7 @@ test('Gate models : en cas de conservation du brouillon, « lire la liste des mo
     const fresh = api.models.slice(before)
     assert.equal(fresh.length, 1, scope + ' : le bouton n’émet qu’une seule requête models')
     assert.equal(fresh[0].repo, 'E:/work/demo', scope + ' : le bouton doit lire le repo du panneau (origine du brouillon), pas le repo de la prop')
-    fresh[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+    fresh[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
     await panel.settle()
     assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-demo'],
       scope + ' : la liste déroulante n’a que les modèles du repo du panneau')
@@ -5891,9 +6372,9 @@ test('Gate models : quand le verrou bloque /gates, invalider les models en vol e
   for (const scope of ['user', 'project']) {
     const api = gateRaceFetch({ deferModels: true })
     const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-    api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+    api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
     await panel.settle()
-    api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+    api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
     await panel.settle()
     if (scope === 'project') {
       panel.control('gate-scope').props.onChange('project')
@@ -5910,36 +6391,36 @@ test('Gate models : quand le verrou bloque /gates, invalider les models en vol e
     // Créer un brouillon dans la fenêtre d’aller-retour : le repo d’origine est demo, le verrou bloquera le /gates du nouveau repo.
     gateMarkDirty(panel, scope)
     const beforeGate = api.models.length
-    api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+    api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
     await panel.settle()
-    assert.ok(panel.text().includes('仓库已切换到 E:/work/other'), scope + ' : la barre de confirmation doit toujours être là')
-    assert.ok(panel.text().includes('未保存'))
-    assert.equal(panel.text().includes('other 提示词'), false, scope + ' : les données du nouveau repo ne doivent pas s’afficher')
+    assert.ok(panel.text().includes('Le dépôt actif est maintenant « E:/work/other'), scope + ' : la barre de confirmation doit toujours être là')
+    assert.ok(panel.text().includes('Modifications non enregistrées'))
+    assert.equal(panel.text().includes('other consigne'), false, scope + ' : les données du nouveau repo ne doivent pas s’afficher')
 
     // Chemin du verrou : invalider les models en vol, ramener la liste au repo d’origine du brouillon (demo).
     const restored = api.models.slice(beforeGate)
     assert.equal(restored.length, 1, scope + ' : après le blocage du verrou, la liste des modèles du repo du panneau doit être relue')
     assert.equal(restored[0].repo, 'E:/work/demo', scope + ' : la relecture porte sur le repo d’origine du brouillon')
-    restored[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+    restored[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
     await panel.settle()
     assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-demo'],
       scope + ' : la liste déroulante des modèles revient au repo du panneau')
-    assert.equal(panel.text().includes('读取中…'), false, scope + ' : l’état de lecture doit se terminer')
+    assert.equal(panel.text().includes('Chargement…'), false, scope + ' : l’état de lecture doit se terminer')
   }
 })
 
 test('Gate models : la liste des modèles de l’ancien repo arrivée en retard ne doit pas écraser celle du repo du panneau (U5-M3)', async () => {
   const api = gateRaceFetch({ deferModels: true })
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
-  api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+  api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
   await panel.settle()
 
   // demo → other : après la réponse du /gates d’other, la liste des modèles bascule vers celle d’other (en vol).
   panel.setRepo('E:/work/other')
   panel.flush()
-  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+  api.pending[1].deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
   await panel.settle()
   const otherModels = api.models[api.models.length - 1]
   assert.equal(otherModels.repo, 'E:/work/other', 'Après la bascule vers other, les modèles d’other doivent être lus')
@@ -5947,15 +6428,15 @@ test('Gate models : la liste des modèles de l’ancien repo arrivée en retard 
   // Retour vers demo : après la réponse du /gates de demo, la requête de modèles passe à celle de demo ; c’est à ce moment que les modèles d’other reviennent.
   panel.setRepo('E:/work/demo')
   panel.flush()
-  api.pending[2].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[2].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
   const demoModels = api.models[api.models.length - 1]
   assert.equal(demoModels.repo, 'E:/work/demo', 'Après le retour vers demo, les modèles de demo doivent être lus')
-  otherModels.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-other', label: 'other 模型' }] }))
+  otherModels.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-other', label: 'other Modèle' }] }))
   await panel.settle()
   assert.equal(gateModelValues(panel).includes('m-other'), false, 'Les modèles d’other arrivés en retard ne doivent pas s’afficher')
 
-  demoModels.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+  demoModels.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
   await panel.settle()
   assert.ok(gateModelValues(panel).includes('m-demo'), 'Les modèles du repo du panneau doivent pouvoir atterrir')
 })
@@ -5965,15 +6446,15 @@ test('Gate models : après la confirmation d’abandon du brouillon et la bascul
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
   api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo')))
   await panel.settle()
-  api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo 模型' }] }))
+  api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-demo', label: 'demo Modèle' }] }))
   await panel.settle()
 
-  panel.control('gate-semantic-prompt').props.onChange({ target: { value: '草稿提示词' } })
+  panel.control('gate-semantic-prompt').props.onChange({ target: { value: 'Brouillon de consigne' } })
   panel.flush()
   panel.setRepo('E:/work/other')
   panel.flush()
   assert.equal(api.pending.length, 1, 'Avec un brouillon, ne pas lire le nouveau repo d’abord')
-  panel.button('放弃草稿并切换').props.onClick()
+  panel.button('Abandonner le brouillon et changer de dépôt').props.onClick()
   panel.flush()
   // Après confirmation : au moins deux lectures du /gates du nouveau repo (une vient du chemin de confirmation qui load directement ; l’implémentation actuelle en ajoute une après le
   // vidage du brouillon, complétée par l’effet [dirty]). Ici, seulement la borne sémantique >= 2, sans fixer le nombre exact de loads redondants de l’implémentation actuelle :
@@ -5982,13 +6463,13 @@ test('Gate models : après la confirmation d’abandon du brouillon et la bascul
   assert.equal(api.models.some((item) => item.repo === 'E:/work/other'), false, 'Avant confirmation, ne pas lire les modèles du nouveau repo')
 
   const before = api.models.length
-  for (const item of api.pending.slice(1)) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other 提示词' })))
+  for (const item of api.pending.slice(1)) item.deferred.resolve(gateResponse(gatePayload('E:/work/other', { prompt: 'other consigne' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other 提示词')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'other consigne')
   const switched = api.models.slice(before)
   assert.ok(switched.length >= 1, 'Après la bascule vers le nouveau repo, sa liste des modèles doit être lue')
   assert.deepEqual(switched.map((item) => item.repo), switched.map(() => 'E:/work/other'))
-  for (const item of switched) item.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-other', label: 'other 模型' }] }))
+  for (const item of switched) item.deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-other', label: 'other Modèle' }] }))
   await panel.settle()
   assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-other'], 'La liste des modèles bascule vers le nouveau repo, celle de l’ancien ne doit pas rester')
 })
@@ -6002,17 +6483,18 @@ test('Gate models : après la confirmation d’abandon du brouillon et la bascul
 test('Numérotation des models de gate : deux lectures du même repo en désordre, la première partie mais arrivée en retard ne doit pas écraser la liste la plus récente (Q2-1)', async () => {
   const api = gateRaceFetch({ deferModels: true })
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
-  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo 提示词' })))
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'demo consigne' })))
   await panel.settle()
-  api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-first', label: '第一次' }] }))
+  api.models[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-first', label: 'Première' }] }))
   await panel.settle()
   assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-first'], 'Préalable : la première liste a atterri')
 
   // Deux clics consécutifs sur « lire la liste des modèles » pour le même repo : deux requêtes en vol, le repo n’a pas changé, seule modelsSeqRef départage l’ancien du nouveau.
   const before = api.models.length
-  gateModelsButton(panel).props.onClick()
-  panel.flush()
-  gateModelsButton(panel).props.onClick()
+  // Deux appels avant le rendu du bouton en attente pour forcer la course.
+  const launch = gateModelsButton(panel).props.onClick
+  launch()
+  launch()
   panel.flush()
   const inFlight = api.models.slice(before)
   assert.equal(inFlight.length, 2, 'Deux clics = deux requêtes models')
@@ -6020,16 +6502,16 @@ test('Numérotation des models de gate : deux lectures du même repo en désordr
     'Les deux portent sur le même repo (sinon c’est le verrou « inter-repos » qui agit, la numérotation ne serait pas testée)')
 
   // La partie en dernier revient la première : c’est la lecture la plus récente, elle doit atterrir.
-  inFlight[1].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-second', label: '第二次' }] }))
+  inFlight[1].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-second', label: 'Deuxième' }] }))
   await panel.settle()
   assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-second'], 'La lecture la plus récente doit atterrir')
 
   // La partie en premier revient après : sa numérotation est expirée, elle **doit être entièrement jetée** — la liste ne doit pas être remplacée par l’ancienne.
-  inFlight[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-first-late', label: '第一次迟到' }] }))
+  inFlight[0].deferred.resolve(gateResponse({ ok: true, models: [{ id: 'm-first-late', label: 'Première lecture tardive' }] }))
   await panel.settle()
   assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'm-second'],
     'Une ancienne réponse models du même repo arrivée en retard ne doit pas écraser la liste la plus récente (retirer le verrou modelsSeqRef fait rougir ce test)')
-  assert.equal(panel.text().includes('读取中…'), false, 'Les deux sont revenues, ne pas rester éternellement en lecture')
+  assert.equal(panel.text().includes('Chargement…'), false, 'Les deux sont revenues, ne pas rester éternellement en lecture')
 })
 
 // ── Correctif Q2 (v6) : invariant d’**inaccessibilité** du deuxième verrou (requestedRepo !== panelRepoOf()) ──
@@ -6069,17 +6551,17 @@ test('Gate StrictMode double montage : après cleanup, la rejouaison de l’effe
   const api = gateRaceFetch()
   const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch, strictEffects: true })
   assert.ok(api.pending.length >= 1, 'Le double montage doit aussi émettre la lecture')
-  for (const item of api.pending) item.deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'strict 提示词' })))
+  for (const item of api.pending) item.deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'strict consigne' })))
   await panel.settle()
-  assert.equal(panel.control('gate-semantic-prompt').props.value, 'strict 提示词', 'Sous StrictMode, la réponse ne doit pas être bloquée définitivement par le verrou alive')
+  assert.equal(panel.control('gate-semantic-prompt').props.value, 'strict consigne', 'Sous StrictMode, la réponse ne doit pas être bloquée définitivement par le verrou alive')
   assert.deepEqual(panel.violations(), [])
 })
 
 test('Portée des règles de validation : un segment à choix unique reste un groupe radio local (issue 157) ; flèches/Home/End et saut des éléments disabled conservés', () => {
   const options = [
-    { value: 'default', label: '默认（只读）' },
-    { value: 'user', label: '我的', disabled: true },
-    { value: 'project', label: '项目' },
+    { value: 'default', label: 'Par défaut (lecture seule)' },
+    { value: 'user', label: 'Mes règles', disabled: true },
+    { value: 'project', label: 'Projet' },
   ]
 
   // issue 157 : le SegmentedControl de l'hôte expose des onglets (role=tab) avec aria-controls
@@ -6089,7 +6571,7 @@ test('Portée des règles de validation : un segment à choix unique reste un gr
   // (radiogroup/radio, arrêt Tab roving, focus suivant la sélection) s'applique.
   const host = loadFallbackA11y({ primitives: { SegmentedControl: 'host-segmented' } })
   const hostMounted = host.mount(host.internals.SegmentedControl, {
-    id: 'gate-scope', options, value: 'default', label: '门禁作用域', disabled: true, onChange() {},
+    id: 'gate-scope', options, value: 'default', label: 'Portée des règles de validation', disabled: true, onChange() {},
   })
   const hostNodes = hostMounted.render()
   assert.ok(hostNodes.every((node) => node.type !== 'host-segmented'),
@@ -6097,7 +6579,7 @@ test('Portée des règles de validation : un segment à choix unique reste un gr
   const hostGroup = hostNodes.find((node) => node.props && node.props.role === 'radiogroup')
   assert.ok(hostGroup, 'issue 157 : un choix unique de formulaire reste un groupe radio nommé')
   assert.equal(hostGroup.props.id, 'gate-scope')
-  assert.equal(hostGroup.props['aria-label'], '门禁作用域')
+  assert.equal(hostGroup.props['aria-label'], 'Portée des règles de validation')
   const hostRadios = hostNodes.filter((node) => node.props && node.props.role === 'radio')
   assert.deepEqual(hostRadios.map((node) => node.props['aria-checked']), [true, false, false])
   assert.deepEqual(hostRadios.map((node) => node.props.tabIndex), [0, -1, -1],
@@ -6109,7 +6591,7 @@ test('Portée des règles de validation : un segment à choix unique reste un gr
     const changes = []
     const focused = []
     const mounted = fallback.mount(fallback.internals.SegmentedControl, {
-      id: 'gate-scope', options, value, label: '门禁作用域', onChange: (next) => changes.push(next), ...extra,
+      id: 'gate-scope', options, value, label: 'Portée des règles de validation', onChange: (next) => changes.push(next), ...extra,
     })
     const nodes = mounted.render()
     const group = nodes.find((n) => n.props && n.props.role === 'radiogroup')
@@ -6162,8 +6644,8 @@ test('Portée des règles de validation : un segment à choix unique reste un gr
 // adaptable et la règle 430 px).
 test('Issue 145 : le repli SegmentedControl gère haut/bas sans faire défiler la page (délégation hôte supprimée par l’issue 157)', () => {
   const options = [
-    { value: 'issue', label: 'Tickets et pull requests reçus' },
-    { value: 'pr', label: 'Pull requests envoyées' },
+    { value: 'issue', label: 'Tickets et demandes de fusion reçus' },
+    { value: 'pr', label: 'Mes demandes de fusion' },
   ]
   // Repli : haut/bas naviguent comme gauche/droite ; le focus suit sans faire défiler la page.
   const fallback = loadFallbackA11y()
@@ -6201,7 +6683,7 @@ test('Issue 145 : le repli SegmentedControl gère haut/bas sans faire défiler l
 
 // ── Garde-fous d’entrée des preuves navigateur (v6 B1 ; réécriture structurée v6 Q2-2 ; finalisation v6 Q2R R1/R2) ──────
 // Les scénarios gate/modèles de la v5 ne vivaient que dans un harness temporaire /tmp : les supprimer, les déplacer, ou revenir à « fixer le nombre exact de requêtes »,
-// ne faisaient pas rougir la porte (voir docs/报告-gate-v5面板审查.md, Q2-L2/L3).
+// ne faisaient pas rougir la porte (voir rapport de revue du panneau v5, Q2-L2/L3).
 // La première version du garde-fou v6 B1 ne faisait que `source.includes(nom du scénario)` ; la revue Q2 a mesuré que les trois modifications restaient vertes :
 //   ① vider l’affirmation `check('<nom>', true)` ; ② envelopper le scénario dans `if (false)` ; ③ supprimer le bloc entier (seulement 8 des 17 nommés).
 // Désormais, trois verrous **structurés** :
@@ -6324,7 +6806,7 @@ test('Auto-contrôle du garde-fou : stripComments ne retire que les commentaires
   assert.equal(stripComments('a /* b */ c').includes('b'), false, 'Le commentaire bloc doit disparaître')
   assert.equal(stripComments('a /* b\nc */ d').includes('b'), false, 'Le commentaire bloc sur plusieurs lignes doit disparaître')
   assert.equal(stripComments('a /* b\nc */ d').includes('c'), false, 'Le commentaire bloc sur plusieurs lignes doit disparaître')
-  assert.equal(stripComments('/**\n * 带 /tmp/ 与 // 的注释\n */\nreal()').includes('/tmp/'), false,
+  assert.equal(stripComments('/**\n * Commentaire avec /tmp/ et //\n */\nreal()').includes('/tmp/'), false,
     'Le /tmp/ dans un JSDoc n’est pas du code')
   assert.ok(stripComments('/** doc */\nreal()').includes('real()'), 'Le code après le bloc doit rester')
 
@@ -6421,12 +6903,12 @@ test('Entrée des preuves navigateur : les scénarios gate/modèles restent dans
     'L’emballage window.fetch du harness doit porter cache:no-store (sinon les requêtes de même URL sont regroupées, les scénarios en désordre tournent à vide)')
   // Les chemins de sonde ne sont vérifiés que dans le code : le commentaire d’en-tête du fichier dit « ne dépend pas des sondes /tmp » — c’est justement l’explication à conserver.
   assert.equal(/\/tmp\//.test(code), false, 'Le code de la suite officielle ne doit pas dépendre des sondes /tmp')
-  assert.ok(source.includes('不是真实 WebView'), 'Il doit être écrit que le fixture loopback n’est pas un vrai WebView')
+  assert.ok(source.includes('hors de la WebView réelle de DSH'), 'Il doit être écrit que le fixture loopback n’est pas un vrai WebView')
 })
 
 // ── Nom des points d’entrée (titre du hub global à gauche / du volet droit de session) ─────────────
 // Le renommage passe par subscribeTabName : libération puis réenregistrement du point d’entrée vivant. La source du nom a une seule sémantique de marque :
-//   remplacement d’affichage local (localStorage de ce navigateur) > /state.brandName > défaut « 主理鱼 ».
+//   remplacement d’affichage local (localStorage de ce navigateur) > /state.brandName > défaut « SuperAgent ».
 // Le remplacement ne change que le titre du volet gauche/droit, sans toucher à l’en-tête de réveil / à l’étiquette ack.
 
 const TAB_NAME_KEY = 'dsh-session-superagent.tab-name'
@@ -6464,7 +6946,7 @@ const nodeTextOf = (node) => (node && node.props
   ? (node.props.children || []).filter((child) => typeof child === 'string').join('')
   : '')
 const buttonByText = (nodes, label) => nodes.find((n) => n.type === 'button' && nodeTextOf(n) === label)
-const tabNameInput = (nodes) => nodes.find((n) => n.type === 'input' && n.props['aria-label'] === '页签名称')
+const tabNameInput = (nodes) => nodes.find((n) => n.type === 'input' && n.props['aria-label'] === 'Nom de l’onglet')
 
 const brandSnapshot = (brandName) => ({
   loading: false, error: null,
@@ -6482,22 +6964,22 @@ const stateResponse = (body) => ({
   ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(body),
 })
 
-test('Le nom du point d’entrée reste par défaut « 主理鱼 » : pas de remplacement local, pas de nom de marque dans /state', () => {
+test('Le nom du point d’entrée reste par défaut « SuperAgent » : pas de remplacement local, pas de nom de marque dans /state', () => {
   const client = loadClient()
   const sidebar = liveSidebar(client)
   assert.ok(sidebar, 'sidebar.panellist doit avoir un enregistrement')
-  assert.equal(sidebar.opts.label(), '主理鱼', 'La valeur par défaut doit être « 主理鱼 »')
+  assert.equal(sidebar.opts.label(), 'SuperAgent', 'La valeur par défaut doit être « SuperAgent »')
   assert.equal(sidebar.opts.order, 20, 'Le renommage ne doit pas toucher à l’order en passant')
 })
 
 test('L’onglet suit /state.brandName : redessiné dès que la réponse arrive, sans laisser un deuxième enregistrement', async () => {
-  const client = loadClient({ fetch: async () => stateResponse({ brandName: '夜莺' }) })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Au premier image, seule la valeur par défaut (/state n’est pas encore revenue)')
-  const nodes = walk(client.render(globalPanel(client), deskQueue(brandSnapshot('夜莺'))))
-  const refresh = buttonByText(nodes, '刷新')
+  const client = loadClient({ fetch: async () => stateResponse({ brandName: 'Rossignol' }) })
+  assert.equal(liveSidebar(client).opts.label(), 'SuperAgent', 'Au premier image, seule la valeur par défaut (/state n’est pas encore revenue)')
+  const nodes = walk(client.render(globalPanel(client), deskQueue(brandSnapshot('Rossignol'))))
+  const refresh = buttonByText(nodes, 'Actualiser')
   assert.ok(refresh, 'Le panneau doit pouvoir déclencher une lecture /state')
   await refresh.props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜莺', 'Quand /state arrive, l’onglet doit suivre')
+  assert.equal(liveSidebar(client).opts.label(), 'Rossignol', 'Quand /state arrive, l’onglet doit suivre')
   assert.equal(
     client.liveRegistrations().filter((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'session-superagent').length,
     1, 'La réenregistrement ne doit pas laisser un deuxième enregistrement de même id',
@@ -6506,78 +6988,78 @@ test('L’onglet suit /state.brandName : redessiné dès que la réponse arrive,
 
 test('Le remplacement local prime sur /state.brandName (priorité : remplacement local > brandName > défaut)', async () => {
   const client = loadClient({
-    localStorage: memoryStorage({ [TAB_NAME_KEY]: '夜猫' }),
-    fetch: async () => stateResponse({ brandName: '夜莺' }),
+    localStorage: memoryStorage({ [TAB_NAME_KEY]: 'Nocturne' }),
+    fetch: async () => stateResponse({ brandName: 'Rossignol' }),
   })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Après rafraîchissement, le remplacement local doit être relu')
-  const nodes = walk(client.render(globalPanel(client), deskQueue(brandSnapshot('夜莺'))))
-  await buttonByText(nodes, '刷新').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Même arrivée du nom de marque, le remplacement local ne doit pas être écrasé')
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'Après rafraîchissement, le remplacement local doit être relu')
+  const nodes = walk(client.render(globalPanel(client), deskQueue(brandSnapshot('Rossignol'))))
+  await buttonByText(nodes, 'Actualiser').props.onClick()
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'Même arrivée du nom de marque, le remplacement local ne doit pas être écrasé')
 })
 
 test('Réglages→sources change le nom de l’onglet : après sauvegarde, l’onglet se met à jour immédiatement et écrit dans ce stockage local', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
-  const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
+  const queue = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
-  assert.ok(input, 'Réglages→sources doit avoir le champ « 页签名称 » (nom de l’onglet)')
-  assert.equal(input.props.value, '主理鱼', 'Le champ doit porter le nom courant (pas vide)')
-  input.props.onChange({ target: { value: '夜猫' } })
-  queue[queue.length - 2] = '夜猫'
-  const save = buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称')
+  assert.ok(input, 'Réglages→sources doit avoir le champ « Nom de l’onglet » (nom de l’onglet)')
+  assert.equal(input.props.value, 'SuperAgent', 'Le champ doit porter le nom courant (pas vide)')
+  input.props.onChange({ target: { value: 'Nocturne' } })
+  queue[queue.length - 2] = 'Nocturne'
+  const save = buttonByText(walk(client.render(globalPanel(client), queue)), 'Enregistrer le nom')
   assert.ok(save, 'Le bouton de sauvegarde doit exister')
   save.props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Après sauvegarde, l’onglet de la GUI courante doit changer immédiatement')
-  assert.deepEqual(storage.calls.set.at(-1), [TAB_NAME_KEY, '夜猫'], 'Doit écrire dans le localStorage')
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'Après sauvegarde, l’onglet de la GUI courante doit changer immédiatement')
+  assert.deepEqual(storage.calls.set.at(-1), [TAB_NAME_KEY, 'Nocturne'], 'Doit écrire dans le localStorage')
 })
 
 test('Sauvegarder le nom de l’onglet vide = restaurer le défaut : effacer le remplacement local (retour à brandName)', () => {
-  const storage = memoryStorage({ [TAB_NAME_KEY]: '夜猫' })
+  const storage = memoryStorage({ [TAB_NAME_KEY]: 'Nocturne' })
   const client = loadClient({ localStorage: storage })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫')
-  const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne')
+  const queue = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
   input.props.onChange({ target: { value: '   ' } })
   queue[queue.length - 2] = '   '
-  buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Une valeur vide (y compris que des espaces) doit restaurer le défaut')
+  buttonByText(walk(client.render(globalPanel(client), queue)), 'Enregistrer le nom').props.onClick()
+  assert.equal(liveSidebar(client).opts.label(), 'SuperAgent', 'Une valeur vide (y compris que des espaces) doit restaurer le défaut')
   assert.deepEqual(storage.calls.remove, [TAB_NAME_KEY], 'Doit vraiment supprimer ce remplacement, pas écrire une chaîne vide')
   assert.equal(storage.map.size, 0)
 })
 
 test('Quand la lecture localStorage lève une erreur, repli sûr sur le défaut (sans casser l’apply du plugin)', () => {
   const client = loadClient({
-    localStorage: memoryStorage({ [TAB_NAME_KEY]: '夜猫' }, { readError: new Error('SecurityError: 禁止访问') }),
+    localStorage: memoryStorage({ [TAB_NAME_KEY]: 'Nocturne' }, { readError: new Error('SecurityError: Accès refusé') }),
   })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Sans lecture, repli sur le défaut, ne doit pas lever')
+  assert.equal(liveSidebar(client).opts.label(), 'SuperAgent', 'Sans lecture, repli sur le défaut, ne doit pas lever')
 })
 
 test('Quand l’écriture localStorage échoue : effective quand même dans cette session, mais dire honnêtement « retour au défaut après rafraîchissement »', () => {
   const storage = memoryStorage({}, { writeError: new Error('QuotaExceededError') })
   const client = loadClient({ localStorage: storage })
-  const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
+  const queue = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
-  input.props.onChange({ target: { value: '夜猫' } })
-  queue[queue.length - 2] = '夜猫'
-  buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Même en cas d’échec d’écriture, doit être effective dans cette session')
+  input.props.onChange({ target: { value: 'Nocturne' } })
+  queue[queue.length - 2] = 'Nocturne'
+  buttonByText(walk(client.render(globalPanel(client), queue)), 'Enregistrer le nom').props.onClick()
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'Même en cas d’échec d’écriture, doit être effective dans cette session')
   const toast = client.stateCalls().map((call) => call.next)
     .filter((next) => next && typeof next === 'object' && typeof next.text === 'string').pop()
   assert.ok(toast, 'La sauvegarde doit avoir un retour Toast')
   assert.equal(toast.tone, 'error', 'Ne pas réussir à conserver est un état d’erreur, ne pas rapporter le succès')
-  assert.ok(toast.text.includes('刷新后会回到默认'), 'La portée doit être claire : ' + toast.text)
+  assert.ok(toast.text.includes('Le nom par défaut sera rétabli après actualisation'), 'La portée doit être claire : ' + toast.text)
 })
 
 test('Le nom de l’onglet est tronqué par points de code, sans casser les paires d’agents (les emojis ne sont pas coupés en deux)', () => {
   const client = loadClient({ localStorage: memoryStorage() })
-  const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
+  const queue = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
   input.props.onChange({ target: { value: '😀'.repeat(30) } })
   const clamped = client.stateCalls().map((call) => call.next).filter((next) => typeof next === 'string').pop()
   assert.equal([...clamped].length, TAB_NAME_MAX_POINTS, 'La troncature par points de code doit se faire dès la saisie : ' + JSON.stringify(clamped))
   assert.ok([...clamped].every((ch) => ch === '😀'), 'Après troncature, chaque point de code doit être un emoji complet')
   queue[queue.length - 2] = '😀'.repeat(30)
-  buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
+  buttonByText(walk(client.render(globalPanel(client), queue)), 'Enregistrer le nom').props.onClick()
   const label = liveSidebar(client).opts.label()
   assert.equal([...label].length, TAB_NAME_MAX_POINTS, 'La sauvegarde doit aussi tronquer par points de code')
   assert.equal(label, '😀'.repeat(TAB_NAME_MAX_POINTS))
@@ -6585,10 +7067,10 @@ test('Le nom de l’onglet est tronqué par points de code, sans casser les pair
 
 test('Le nom de l’onglet réutilise les règles de normalizeBrandName (trim / aplatissement des sauts de ligne / repli des valeurs vides)', async () => {
   const { normalizeBrandName } = await import('../lib/watch.js')
-  for (const raw of ['', '   ', '夜莺', ' a\nb ', '\n', 'x'.repeat(40)]) {
+  for (const raw of ['', '   ', 'Rossignol', ' a\nb ', '\n', 'x'.repeat(40)]) {
     const client = loadClient({ fetch: async () => stateResponse({ brandName: raw }) })
     const nodes = walk(client.render(globalPanel(client), deskQueue(brandSnapshot(raw))))
-    await buttonByText(nodes, '刷新').props.onClick()
+    await buttonByText(nodes, 'Actualiser').props.onClick()
     const expected = [...normalizeBrandName(raw)].slice(0, TAB_NAME_MAX_POINTS).join('')
     assert.equal(liveSidebar(client).opts.label(), expected, 'Même source que les règles de lib/watch.js : ' + JSON.stringify(raw))
   }
@@ -6597,10 +7079,10 @@ test('Le nom de l’onglet réutilise les règles de normalizeBrandName (trim / 
 test('Le renommage ne réenregistre qu’une seule rangée gauche : même id / même order / même component, sans doublon ni changement de composant', () => {
   const client = loadClient({ localStorage: memoryStorage() })
   const first = liveSidebar(client)
-  const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
-  tabNameInput(walk(client.render(globalPanel(client), queue))).props.onChange({ target: { value: '夜猫' } })
-  queue[queue.length - 2] = '夜猫'
-  buttonByText(walk(client.render(globalPanel(client), queue)), '保存名称').props.onClick()
+  const queue = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
+  tabNameInput(walk(client.render(globalPanel(client), queue))).props.onChange({ target: { value: 'Nocturne' } })
+  queue[queue.length - 2] = 'Nocturne'
+  buttonByText(walk(client.render(globalPanel(client), queue)), 'Enregistrer le nom').props.onClick()
   const second = liveSidebar(client)
   assert.equal(second.opts.id, 'session-superagent')
   assert.equal(second.opts.order, 20, 'L’order doit rester tel quel')
@@ -6611,55 +7093,55 @@ test('Le renommage ne réenregistre qu’une seule rangée gauche : même id / m
 
 test('Quand la restauration du défaut ne parvient pas à supprimer le remplacement : l’onglet revient au défaut immédiatement, sans feindre la persistance (après rafraîchissement, l’ancien nom peut revenir)', async () => {
   const storage = memoryStorage(
-    { [TAB_NAME_KEY]: '夜猫' },
-    { removeError: new Error('SecurityError: 禁止删除') },
+    { [TAB_NAME_KEY]: 'Nocturne' },
+    { removeError: new Error('SecurityError: Suppression refusée') },
   )
-  const client = loadClient({ localStorage: storage, fetch: async () => stateResponse({ brandName: '夜莺' }) })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'D’abord relire l’ancien remplacement')
-  const queue = deskQueue(brandSnapshot('夜莺'), null, {}, 'settings')
+  const client = loadClient({ localStorage: storage, fetch: async () => stateResponse({ brandName: 'Rossignol' }) })
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'D’abord relire l’ancien remplacement')
+  const queue = deskQueue(brandSnapshot('Rossignol'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
   input.props.onChange({ target: { value: '' } })
   queue[queue.length - 2] = ''
-  buttonByText(walk(client.render(globalPanel(client), queue)), '恢复默认').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Même sans suppression, retour immédiat au défaut dans cette session')
+  buttonByText(walk(client.render(globalPanel(client), queue)), 'Rétablir le nom par défaut').props.onClick()
+  assert.equal(liveSidebar(client).opts.label(), 'SuperAgent', 'Même sans suppression, retour immédiat au défaut dans cette session')
   assert.deepEqual(storage.calls.remove, [TAB_NAME_KEY], 'Doit vraiment tenter la suppression, pas seulement changer la mémoire')
-  assert.equal(storage.map.get(TAB_NAME_KEY), '夜猫', 'Dans le stub, la suppression échoue : l’ancienne valeur est toujours là (simulation d’une relecture après rafraîchissement)')
+  assert.equal(storage.map.get(TAB_NAME_KEY), 'Nocturne', 'Dans le stub, la suppression échoue : l’ancienne valeur est toujours là (simulation d’une relecture après rafraîchissement)')
   const toast = client.stateCalls().map((call) => call.next)
     .filter((next) => next && typeof next === 'object' && typeof next.text === 'string').pop()
   assert.ok(toast, 'La restauration du défaut doit aussi avoir un retour')
   assert.equal(toast.tone, 'error', 'L’échec de suppression est un état d’erreur, ne pas rapporter le succès')
-  assert.ok(toast.text.includes('刷新后可能又回到'), 'Il doit être dit que l’ancien nom peut revenir : ' + toast.text)
-  assert.ok(!toast.text.includes('已恢复默认：'), 'Ne pas utiliser la formulation persistante « 已恢复默认：X » (défaut restauré : X)')
+  assert.ok(toast.text.includes('il pourrait redevenir'), 'Il doit être dit que l’ancien nom peut revenir : ' + toast.text)
+  assert.ok(!toast.text.includes('Le nom par défaut a été rétabli définitivement'), 'Ne pas utiliser la formulation persistante « Le nom par défaut a été rétabli définitivementX » (défaut restauré : X)')
 
-  // Le remplacement en mémoire a bien été vidé : le nom de marque arrive, l’onglet suit brandName (si le remplacement était encore là, ce serait toujours « 夜猫 »)
-  await buttonByText(walk(client.render(globalPanel(client), queue)), '刷新').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜莺', 'Remplacement vidé : le nom de marque doit pouvoir reprendre la main sur l’onglet')
+  // Le remplacement en mémoire a bien été vidé : le nom de marque arrive, l’onglet suit brandName (si le remplacement était encore là, ce serait toujours « Nocturne »)
+  await buttonByText(walk(client.render(globalPanel(client), queue)), 'Actualiser').props.onClick()
+  assert.equal(liveSidebar(client).opts.label(), 'Rossignol', 'Remplacement vidé : le nom de marque doit pouvoir reprendre la main sur l’onglet')
 })
 
 test('Une autre page change le nom de l’onglet : l’événement storage suit le nouveau nom, la suppression revient au défaut (toujours un seul enregistrement)', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Enregistrement par défaut')
+  assert.equal(liveSidebar(client).opts.label(), 'SuperAgent', 'Enregistrement par défaut')
   const deskCount = () => client.liveRegistrations().filter((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'session-superagent').length
   assert.equal(client.windowListenerCount('storage'), 1, 'apply doit accrocher un écouteur storage')
 
   // Un autre onglet a écrit un **nouveau nom personnalisé** : ne pas effacer le remplacement pour revenir au nom de marque, synchroniser sur le nouveau nom
-  storage.setItem(TAB_NAME_KEY, '夜猫')
+  storage.setItem(TAB_NAME_KEY, 'Nocturne')
   assert.equal(
-    client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: '夜猫' }),
+    client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: 'Nocturne' }),
     1, 'L’événement storage doit vraiment être appelé',
   )
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Un nouveau nom défini par une autre page doit être suivi, pas de retour au nom de marque')
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'Un nouveau nom défini par une autre page doit être suivi, pas de retour au nom de marque')
   assert.equal(deskCount(), 1, 'Réenregistrement de même id, un seul')
 
   // Une écriture sans rapport avec cette clé ne doit pas toucher à l’onglet
-  client.dispatchWindowEvent('storage', { key: 'dsh-session-superagent.other', newValue: '别的东西' })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'Une clé sans rapport ne doit pas changer l’onglet')
+  client.dispatchWindowEvent('storage', { key: 'dsh-session-superagent.other', newValue: 'Autre chose' })
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'Une clé sans rapport ne doit pas changer l’onglet')
 
   // Une autre page restaure le défaut (suppression du remplacement) → retour au nom de marque / défaut
   storage.removeItem(TAB_NAME_KEY)
   client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: null })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'L’événement de suppression revient au défaut')
+  assert.equal(liveSidebar(client).opts.label(), 'SuperAgent', 'L’événement de suppression revient au défaut')
   assert.equal(deskCount(), 1, 'La suppression est aussi un réenregistrement, toujours un seul')
 })
 
@@ -6667,7 +7149,7 @@ test('Une autre page change le nom de l’onglet : l’événement storage suit 
 // `tabNameDraft` est le dernier slot de la file positionnelle ; le setter du stub de test évalue les mises à jour fonctionnelles selon le **brouillon courant** et les note,
 // on peut donc affirmer directement « ce qu’a valu le brouillon après cette synchronisation ».
 
-const draftSlot = () => deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings').length - 2
+const draftSlot = () => deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings').length - 2
 const lastDraftValue = (client) => {
   const calls = client.stateCalls().filter((call) => call.index === draftSlot())
   assert.ok(calls.length > 0, 'Après un renommage externe, le slot de brouillon doit recevoir une synchronisation')
@@ -6677,65 +7159,65 @@ const lastDraftValue = (client) => {
 test('M1 : après un renommage externe, un brouillon propre suit le nouveau nom (ne réécrit pas l’ancien)', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
-  const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
+  const queue = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
   const input = tabNameInput(walk(client.render(globalPanel(client), queue)))
-  assert.equal(input.props.value, '主理鱼', 'Au premier image, le brouillon = le nom courant')
+  assert.equal(input.props.value, 'SuperAgent', 'Au premier image, le brouillon = le nom courant')
   client.runEffects()
 
-  storage.setItem(TAB_NAME_KEY, '夜猫')
-  client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: '夜猫' })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'L’onglet doit suivre le nouveau nom défini par une autre page')
-  assert.equal(lastDraftValue(client), '夜猫', 'Le brouillon propre doit aussi devenir le nouveau nom')
+  storage.setItem(TAB_NAME_KEY, 'Nocturne')
+  client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: 'Nocturne' })
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'L’onglet doit suivre le nouveau nom défini par une autre page')
+  assert.equal(lastDraftValue(client), 'Nocturne', 'Le brouillon propre doit aussi devenir le nouveau nom')
 
   // Au clic sur sauvegarder, le brouillon est déjà le nouveau nom : ne pas réécrire l’ancien
-  const rerendered = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
+  const rerendered = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
   rerendered[draftSlot()] = lastDraftValue(client)
-  buttonByText(walk(client.render(globalPanel(client), rerendered)), '保存名称').props.onClick()
-  assert.equal(storage.map.get(TAB_NAME_KEY), '夜猫', 'La sauvegarde ne doit pas écraser le nouveau nom d’une autre page avec un ancien brouillon')
+  buttonByText(walk(client.render(globalPanel(client), rerendered)), 'Enregistrer le nom').props.onClick()
+  assert.equal(storage.map.get(TAB_NAME_KEY), 'Nocturne', 'La sauvegarde ne doit pas écraser le nouveau nom d’une autre page avec un ancien brouillon')
 })
 
 test('M1 : un brouillon sale n’est pas écrasé par un renommage externe (le choix de l’utilisateur prime)', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
-  const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
-  queue[draftSlot()] = '我自己在输'
+  const queue = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
+  queue[draftSlot()] = 'Je suis en train de saisir'
   walk(client.render(globalPanel(client), queue))
   client.runEffects()
-  storage.setItem(TAB_NAME_KEY, '夜猫')
-  client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: '夜猫' })
-  assert.equal(liveSidebar(client).opts.label(), '夜猫', 'L’onglet suit toujours')
-  assert.equal(lastDraftValue(client), '我自己在输', 'Un brouillon sale ne doit pas être écrasé par un événement externe')
+  storage.setItem(TAB_NAME_KEY, 'Nocturne')
+  client.dispatchWindowEvent('storage', { key: TAB_NAME_KEY, newValue: 'Nocturne' })
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne', 'L’onglet suit toujours')
+  assert.equal(lastDraftValue(client), 'Je suis en train de saisir', 'Un brouillon sale ne doit pas être écrasé par un événement externe')
 })
 
 test('M1 : un brandName qui arrive en retard synchronise aussi le brouillon propre', async () => {
-  const client = loadClient({ fetch: async () => stateResponse({ brandName: '夜莺' }) })
-  const queue = deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')
+  const client = loadClient({ fetch: async () => stateResponse({ brandName: 'Rossignol' }) })
+  const queue = deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')
   walk(client.render(globalPanel(client), queue))
   client.runEffects()
-  await buttonByText(walk(client.render(globalPanel(client), queue)), '刷新').props.onClick()
-  assert.equal(liveSidebar(client).opts.label(), '夜莺')
-  assert.equal(lastDraftValue(client), '夜莺', 'brandName en retard : le brouillon propre suit')
+  await buttonByText(walk(client.render(globalPanel(client), queue)), 'Actualiser').props.onClick()
+  assert.equal(liveSidebar(client).opts.label(), 'Rossignol')
+  assert.equal(lastDraftValue(client), 'Rossignol', 'brandName en retard : le brouillon propre suit')
 })
 
 test('M1 : localStorage.clear() (event.key === null) est traité comme une suppression du remplacement', () => {
-  const storage = memoryStorage({ [TAB_NAME_KEY]: '夜猫' })
+  const storage = memoryStorage({ [TAB_NAME_KEY]: 'Nocturne' })
   const client = loadClient({ localStorage: storage })
-  walk(client.render(globalPanel(client), deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')))
+  walk(client.render(globalPanel(client), deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')))
   client.runEffects()
-  assert.equal(liveSidebar(client).opts.label(), '夜猫')
+  assert.equal(liveSidebar(client).opts.label(), 'Nocturne')
   storage.map.clear()
   assert.equal(client.dispatchWindowEvent('storage', { key: null, newValue: null }), 1, 'L’événement clear doit aussi être traité')
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Après clear, retour au défaut')
-  assert.equal(lastDraftValue(client), '主理鱼', 'Le brouillon propre revient au défaut avec')
+  assert.equal(liveSidebar(client).opts.label(), 'SuperAgent', 'Après clear, retour au défaut')
+  assert.equal(lastDraftValue(client), 'SuperAgent', 'Le brouillon propre revient au défaut avec')
 })
 
 test('M1 : les événements storage d’une clé sans rapport sont toujours ignorés', () => {
   const storage = memoryStorage()
   const client = loadClient({ localStorage: storage })
-  walk(client.render(globalPanel(client), deskQueue(brandSnapshot('主理鱼'), null, {}, 'settings')))
+  walk(client.render(globalPanel(client), deskQueue(brandSnapshot('SuperAgent'), null, {}, 'settings')))
   client.runEffects()
-  client.dispatchWindowEvent('storage', { key: 'dsh-session-superagent.other', newValue: '别的东西' })
-  assert.equal(liveSidebar(client).opts.label(), '主理鱼', 'Une clé sans rapport ne change pas l’onglet')
+  client.dispatchWindowEvent('storage', { key: 'dsh-session-superagent.other', newValue: 'Autre chose' })
+  assert.equal(liveSidebar(client).opts.label(), 'SuperAgent', 'Une clé sans rapport ne change pas l’onglet')
   assert.equal(client.stateCalls().filter((call) => call.index === draftSlot()).length, 0, 'Et ne touche pas au brouillon')
 })
 
@@ -6745,7 +7227,7 @@ test('B5 : suivi issue et suivi PR cohabitant sur le même repo et la même sess
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'configured', sshKeyPath: 'none' },
       watchers: [
         watcher('o/r', { id: 'o/r#session-o/r', kind: 'issue', enabled: true }),
@@ -6758,7 +7240,7 @@ test('B5 : suivi issue et suivi PR cohabitant sur le même repo et la même sess
   const nodes = walk(render(desk, deskQueue(snapshot, 'pr:o/r#session-o/r', { audit: true, adversarialAudit: true })))
   const buttons = nodes.filter((n) => n.type === 'button')
     .map((b) => (b.props.children || []).filter((c) => typeof c === 'string').join(''))
-  assert.ok(buttons.includes('保存'), 'Le clic sur la rangée PR doit déplier l’éditeur PR (avec bouton de sauvegarde) : ' + buttons.join('|'))
+  assert.ok(buttons.includes('Enregistrer'), 'Le clic sur la rangée PR doit déplier l’éditeur PR (avec bouton de sauvegarde) : ' + buttons.join('|'))
 })
 
 test('B7 : le formulaire du suivi PR n’a pas d’exécution isolée / répertoire de travail isolé, le suivi issue les a toujours', () => {
@@ -6767,7 +7249,7 @@ test('B7 : le formulaire du suivi PR n’a pas d’exécution isolée / réperto
   const snapshot = (kind, id) => ({
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'configured', sshKeyPath: 'none' },
       watchers: [watcher('o/r', { id, kind, enabled: true })],
     },
@@ -6776,25 +7258,25 @@ test('B7 : le formulaire du suivi PR n’a pas d’exécution isolée / réperto
   const labelsOf = (nodes) => nodes.filter((n) => n.type === '#text').map((n) => n.text)
   const prNodes = walk(render(desk, deskQueue(snapshot('pr', 'pr:o/r#session-o/r'), 'pr:o/r#session-o/r')))
   const prLabels = labelsOf(prNodes)
-  assert.ok(!prLabels.includes('隔离执行'), 'Le suivi PR ne doit pas avoir « 隔离执行 » (exécution isolée) : ' + prLabels.join('|'))
-  assert.ok(!prLabels.includes('隔离工作目录'), 'Le suivi PR ne doit pas avoir « 隔离工作目录 » (répertoire de travail isolé)')
+  assert.ok(!prLabels.includes('Exécution isolée'), 'Le suivi PR ne doit pas avoir « Exécution isolée » (exécution isolée) : ' + prLabels.join('|'))
+  assert.ok(!prLabels.includes('Répertoire de travail isolé'), 'Le suivi PR ne doit pas avoir « Répertoire de travail isolé » (répertoire de travail isolé)')
   // Le résumé quand les réglages avancés sont repliés ne passe qu’une fois par le filtre advanced+number, `when` n’est pas appliqué —
   // les inputs isolés sont masqués, mais le résumé imprime quand même ces deux nombres (revérifié sur le vrai Chromium le 2026-11-13).
   const prSummary = prLabels.join('\n')
-  assert.ok(!prSummary.includes('隔离区保留天数'), 'Le résumé replié du suivi PR ne doit pas contenir « 隔离区保留天数 » (jours de rétention) : ' + prSummary)
-  assert.ok(!prSummary.includes('最多保留几个隔离区'), 'Le résumé replié du suivi PR ne doit pas contenir « 最多保留几个隔离区 » (nombre maximal)')
-  // Le titre replié lui-même doit être aiguillé par type — le corps du résumé est propre, le titre écrivait encore « 隔离保留策略 » (stratégie de rétention),
+  assert.ok(!prSummary.includes('Conservation des espaces isolés (jours)'), 'Le résumé replié du suivi PR ne doit pas contenir « Conservation des espaces isolés (jours) » (jours de rétention) : ' + prSummary)
+  assert.ok(!prSummary.includes('Nombre maximal d’espaces isolés à conserver'), 'Le résumé replié du suivi PR ne doit pas contenir « Nombre maximal d’espaces isolés à conserver » (nombre maximal)')
+  // Le titre replié lui-même doit être aiguillé par type — le corps du résumé est propre, le titre écrivait encore « Rétention des espaces isolés » (stratégie de rétention),
   // ce qui induit en erreur un suivi PR sans configuration d’isolation (deuxième point de la même review).
-  assert.ok(!prSummary.includes('隔离'), 'Le titre replié du suivi PR ne doit pas contenir « 隔离 » (isolation) : ' + prSummary)
-  assert.ok(prSummary.includes('限额与优先级'), 'Le titre replié du suivi PR doit être « 限额与优先级 » (limites et priorités) : ' + prSummary)
+  assert.ok(!prSummary.includes('Exécution isolée'), 'Le titre replié du suivi PR ne doit pas contenir « Exécution isolée » (isolation) : ' + prSummary)
+  assert.ok(prSummary.includes('Limites et priorités'), 'Le titre replié du suivi PR doit être « Limites et priorités » (limites et priorités) : ' + prSummary)
   // Le suivi issue doit être conservé tel quel : la stratégie de rétention dans le résumé n’apparaît que quand isolated est ouvert (les quatre specs ont cette condition).
   const issueLabels = labelsOf(walk(render(desk, deskQueue(
     snapshot('issue', 'o/r#session-o/r'), 'o/r#session-o/r', { isolated: true }),
   )))
-  assert.ok(issueLabels.includes('隔离执行'), 'Les capacités d’isolation du suivi issue ne sont pas affectées')
+  assert.ok(issueLabels.includes('Exécution isolée'), 'Les capacités d’isolation du suivi issue ne sont pas affectées')
   const issueSummary = issueLabels.join('\n')
-  assert.ok(issueSummary.includes('隔离区保留天数'), 'Le résumé replié du suivi issue a toujours la stratégie de rétention')
-  assert.ok(issueSummary.includes('限额、优先级与隔离保留策略'), 'Le titre replié du suivi issue garde le texte d’origine : ' + issueSummary)
+  assert.ok(issueSummary.includes('Conservation des espaces isolés (jours)'), 'Le résumé replié du suivi issue a toujours la stratégie de rétention')
+  assert.ok(issueSummary.includes('Limites, priorités et conservation des espaces isolés'), 'Le titre replié du suivi issue garde le texte d’origine : ' + issueSummary)
 })
 
 // ── Hub trois colonnes ──────────────────────────────────────────────────────
@@ -6808,7 +7290,7 @@ test('Hub trois colonnes : apparaît dans le hub global sans filtre, avec les tr
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       gh: { ok: true, version: 'gh version 2.40.0' },
       unrouted: { count: 3, recent: [] },
@@ -6823,13 +7305,13 @@ test('Hub trois colonnes : apparaît dans le hub global sans filtre, avec les tr
   const cls = nodes.map((n) => (n.props && n.props.className) || '').join(' ')
   assert.ok(cls.includes('dt-hub3'), 'Le hub global doit afficher le conteneur trois colonnes')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' ')
-  for (const label of ['会话', 'Hub · 分派', '信息源']) {
+  for (const label of ['Session', 'Centre de distribution', 'Sources']) {
     assert.ok(text.includes(label), 'Aux trois colonnes, il manque la colonne « ' + label + ' » : ' + text.slice(0, 200))
   }
   // Affectation : s1 est affectée à s2 (celle où ownerSessionId !== sessionId)
-  assert.ok(text.includes('绑定'), 'L’affectation inter-sessions doit être marquée')
+  assert.ok(text.includes('Associer'), 'L’affectation inter-sessions doit être marquée')
   // Le compteur non routé doit entrer dans la meta
-  assert.ok(/未路由\s*3/.test(text.replace(/\s+/g, ' ')), 'Le nombre non routé doit s’afficher : ' + text.slice(0, 200))
+  assert.ok(/Sans destination :\s*3/.test(text.replace(/\s+/g, ' ')), 'Le nombre non routé doit s’afficher : ' + text.slice(0, 200))
 })
 
 test('Hub trois colonnes : masqué en cas de recherche ou de filtre d’état (sinon le filtre semble sans effet)', () => {
@@ -6838,7 +7320,7 @@ test('Hub trois colonnes : masqué en cas de recherche ou de filtre d’état (s
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       gh: { ok: true, version: 'gh version 2.40.0' },
       unrouted: { count: 0, recent: [] },
@@ -6858,7 +7340,7 @@ test('Hub trois colonnes : pas dans le volet droit de session (314 px ne suffise
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       gh: { ok: true, version: 'gh version 2.40.0' },
       unrouted: { count: 1, recent: [] },
@@ -6876,9 +7358,9 @@ test('Hub trois colonnes : pas dans le volet droit de session (314 px ne suffise
 // Affirmation directement sur le texte CSS dans le source, sans dépendre du rendu.
 test('Hub trois colonnes : trois colonnes par défaut, deux à 900 px, une à 560 px (container query, pas de JS)', () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'client.js'), 'utf8')
-  const start = src.indexOf('/* Hub three-column layout')
+  const start = src.indexOf('/* Hub à trois colonnes')
   assert.ok(start > 0, 'Le segment CSS des trois colonnes est introuvable')
-  const end = src.indexOf('/* Panel layout and local UI controls', start)
+  const end = src.indexOf('/* Mise en page du panneau et commandes locales', start)
   const css = src.slice(start, end === -1 ? src.length : end)
 
   // Trois colonnes par défaut
@@ -6910,7 +7392,7 @@ test('La colonne sessions du Hub affiche le nom du repo, pas le sessionId tronqu
   const snapshot = {
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'none', sshKeyPath: 'none' },
       gh: { ok: true, version: 'gh version 2.40.0' },
       unrouted: { count: 0, recent: [] },
@@ -6936,7 +7418,7 @@ test('Hub trois colonnes : ne pas rendre quand tout est sain (l’état sain n�
   const healthy = (count) => ({
     loading: false, error: null,
     body: {
-      sessionGoal: null, sessionTitle: '会话',
+      sessionGoal: null, sessionTitle: 'Session',
       credentials: { token: 'configured', sshKeyPath: 'none' },
       gh: { ok: true, version: 'gh version 2.40.0' },
       unrouted: { count, recent: [] },
@@ -6958,4 +7440,96 @@ test('Hub trois colonnes : ne pas rendre quand tout est sain (l’état sain n�
 
   // Le non routé n’est pas sain : c’est « quelqu’un a parlé, mais aucune règle ne l’a revendiqué », ce qui demande le plus d’attention humaine.
   assert.equal(hasHub(healthy(2)), true, 'S’il y a des événements non routés, cela doit apparaître (ce n’est pas un état sain)')
+})
+
+// Adaptation française de la contribution amont nº 221 de MYCF711, avec cas GitLab et identité dédiée.
+test('Un gh disponible évite une alerte de jeton, seul un suivi GitHub signale une CLI indisponible', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const textOf = (gh, provider = 'github', token = 'none') => {
+    const snapshot = { loading: false, error: null, body: {
+      sessionGoal: null, sessionTitle: 'Session', gh,
+      credentials: { token, sshKeyPath: 'none' },
+      watchers: [watcher('a/b', { provider, id: (provider === 'github' ? '' : provider + ':') + 'a/b#s1', enabled: true })],
+    } }
+    return walk(render(desk, deskQueue(snapshot))).filter(n => n.type === '#text').map(n => n.text).join(' ')
+  }
+  assert.doesNotMatch(textOf({ ok: true, version: 'gh version 2.101.0' }), /Aucun jeton configuré/)
+  assert.match(textOf({ ok: false }), /Commande gh indisponible/)
+  assert.doesNotMatch(textOf({ ok: true }, 'github', 'configured'), /Aucun jeton configuré/)
+  for (const provider of ['gitlab', 'gitee']) {
+    assert.doesNotMatch(textOf({ ok: false }, provider), /Aucun jeton configuré|Commande gh indisponible/)
+    assert.doesNotMatch(textOf({ ok: null }, provider), /Aucun jeton configuré|Commande gh indisponible/)
+  }
+})
+
+test('Relecture et aperçu ont des libellés associés et expliquent quand le modèle intervient', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const nodes = walk(render(desk, gateQueue({ scope: 'user' })))
+  for (const id of ['gate-preview-trigger', 'gate-preview-text', 'gate-semantic-model', 'gate-semantic-prompt']) {
+    assert.equal(nodes.filter(n => n.props?.id === id).length, 1)
+    assert.equal(nodes.filter(n => n.type === 'label' && n.props.htmlFor === id && a11yText(n).trim()).length, 1, id)
+  }
+  assert.match(gateText(nodes), /uniquement les textes de fusion et de publication/)
+  assert.match(gateText(nodes), /sans les envoyer au modèle/)
+})
+
+test('Le catalogue inaccessible explique la reprise et ne reproduit jamais une erreur brute', async () => {
+  const api = gateRaceFetch({ deferModels: true })
+  const panel = loadGatePanel({ repo: 'E:/work/demo', fetch: api.fetch })
+  api.pending[0].deferred.resolve(gateResponse(gatePayload('E:/work/demo', { prompt: 'Ma consigne' })))
+  await panel.settle()
+  for (const mode of ['ancien serveur', 'réseau']) {
+    const { deferred } = api.models.at(-1)
+    if (mode === 'réseau') {
+      deferred.reject(new Error('fetch failed sondage-confidentiel'))
+      await panel.settle()
+      // Après une coupure, le client redécouvre l’hôte et réessaie une fois.
+      assert.notEqual(api.models.at(-1).deferred, deferred)
+      api.models.at(-1).deferred.reject(new Error('fetch failed sondage-confidentiel'))
+    } else deferred.resolve(gateResponse({ ok: false, models: [{ id: 'fantôme' }], error: 'fetch failed sondage-confidentiel' }))
+    await panel.settle()
+    const select = panel.nodes().find(n => n.props?.id === 'gate-semantic-model')
+    assert.equal(select.props['aria-describedby'], 'gate-models-error')
+    assert.ok(panel.nodes().some(n => n.props?.id === 'gate-models-error' && n.props.role === 'status'))
+    assert.match(gateText(panel.nodes()), /Liste des modèles indisponible.*rechargez la liste/)
+    assert.doesNotMatch(gateText(panel.nodes()), /fetch failed|sondage-confidentiel/)
+    assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017'])
+    gateModelsButton(panel).props.onClick()
+    panel.flush()
+    const busy = gateModelsButton(panel)
+    assert.equal(busy.props['aria-disabled'], true)
+    assert.equal(busy.props['aria-busy'], true)
+    assert.ok(!busy.props.disabled)
+    const count = api.models.length
+    busy.props.onClick()
+    assert.equal(api.models.length, count)
+  }
+  api.models.at(-1).deferred.resolve(gateResponse({ ok: true, models: [{ id: 'nouveau' }] }))
+  await panel.settle()
+  assert.deepEqual(gateModelValues(panel), ['group/deepseek-v4.1-flash-1017', 'nouveau'])
+  assert.ok(!panel.nodes().some(n => n.props?.id === 'gate-models-error'))
+  assert.equal(panel.nodes().find(n => n.props?.id === 'gate-semantic-model').props['aria-describedby'], undefined)
+})
+
+test('Le panneau distingue relecture automatique, optimisation manuelle et mode bloquant', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  for (const [enabled, mode, description] of [
+    [false, 'block', /Relecture automatique désactivée/],
+    [true, 'block', /un refus du modèle bloque/],
+    [true, 'warn', /un refus du modèle déclenche un avertissement/],
+  ]) {
+    const data = gateApiPayload()
+    Object.assign(data.config.semantic, { enabled, mode })
+    const nodes = walk(render(desk, gateQueue({ scope: 'user', data })))
+    assert.match(gateText(nodes), description)
+    assert.match(gateText(nodes), /L’optimisation envoie la consigne au modèle/)
+    const button = nodes.find(n => n.type === 'button' && a11yText(n) === 'Optimiser la consigne avec le modèle')
+    assert.equal(button.props['aria-describedby'], 'gate-optimize-help')
+    assert.equal(nodes.find(n => n.props?.id === 'gate-semantic-prompt').props.spellCheck, false)
+    const retry = nodes.find(n => n.type === 'button' && a11yText(n) === 'Charger la liste des modèles')
+    assert.match(retry.props.className, /dt-btn-outline/)
+  }
 })

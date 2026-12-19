@@ -7,7 +7,54 @@ Ce parcours distingue ce que vous voyez dans la session, ce que le serveur décl
 1. Dans la déclaration de `session-superagent`, réglez `config.locale` sur `fr`. Rechargez le profil lorsque cela convient à ses utilisateurs.
 2. Ouvrez la page du plugin et son panneau de session. Vérifiez les onglets, les infobulles et les réglages. Le titre peut conserver un nom de marque personnalisé.
 3. Depuis le paquet installé, lancez `node bin/check.mjs --locale fr --port 65466` en remplaçant le port si nécessaire. Comparez les versions installée et chargée. Une instance headless peut exécuter des veilles même si elle ne sert aucune page Web.
-4. Si vous avez le checkout du projet, `node scripts/verify-live.mjs http://127.0.0.1:65466` contrôle les routes du profil Web. Le premier accès peut retourner HTTP 200. Une requête ultérieure avec le même ETag peut retourner 304.
+4. Depuis le dépôt, comparez le profil sur disque et le serveur actif avec les contrôles ci-dessous. Le profil Desktop peut fonctionner sans port HTTP accessible.
+
+### Comparer les profils installés
+
+Lancez `npm ci` dans le dépôt si les dépendances de développement manquent. Remplacez la version de DSH ci-dessous par celle de l’hôte à qualifier. Si les deux hôtes utilisent des versions différentes, lancez le contrôle séparément avec `--profile desktop` puis `--profile web`.
+
+```sh
+node scripts/check-profile-version.mjs --dsh-version 0.3.0-rc.3 --require-current
+```
+
+Le script examine `$DSH_HOME/profiles`, par défaut `~/.dsh/profiles` puis l’ancien emplacement `~/DeepSeek Harness/home/profiles`. Il contrôle la déclaration npm de chaque profil, les dépendances du plugin, la version de Node utilisée pour le diagnostic et la plage de compatibilité DSH du paquet installé. Sans `--dsh-version` ou `DSH_VERSION`, il indique que cette dernière vérification reste à faire. Pour une dépendance résolue au niveau du profil, l’absence d’une seconde copie dans le plugin est normale.
+
+Une installation `0.0.3` satisfait `^0.0.3` mais peut être incompatible avec l’hôte. L’écart par rapport au dépôt est informatif pour les versions npm, sauf avec `--require-current`. Une déclaration `file:` vers ce dépôt exige toujours une version identique. Le code de sortie vaut 0 si les contrôles exécutés réussissent, 1 si un écart bloquant subsiste, 2 si aucun profil n’est comparable. L’option `--fix`, réservée à l’opérateur, modifie uniquement les déclarations de version exacte en désaccord avec l’installation et dont les autres contrôles passent. Elle conserve les plages et les liens.
+
+### Contrôler le serveur Web et le client chargé
+
+Sur un profil de recette isolé, ouvrez le lien de démarrage généré par DSH et affichez le panneau. Le banc de test peut réutiliser sa page Playwright connectée et conserver les identifiants dans le navigateur.
+
+```js
+import { verifyLive, liveOptions } from './scripts/verify-live.mjs'
+const result = await page.evaluate(verifyLive, liveOptions)
+console.table(result.rows)
+if (!result.ok) throw new Error('Contrôle Web incomplet ou en échec')
+```
+
+Pour la même vérification manuelle, `node scripts/verify-live.mjs --browser` imprime l’expression autonome à examiner et à exécuter dans la console de la page DSH connectée. Le contrôle vérifie la feuille de style active et la dernière annonce de version du client dans les mesures de chargement du navigateur. Si cette annonce n’est plus disponible, recommencez juste après le chargement de la page de recette.
+
+Pour un serveur accessible sans session, `node scripts/verify-live.mjs http://127.0.0.1:65466` vérifie uniquement la partie HTTP. Utilisez l’adresse réelle sans lien de connexion ni identifiants. Le diagnostic effectue des lectures de `state`, `diagnose`, `update`, `tickets`, `outbox` et `draft`, puis compare le nombre de routes annoncé au contrat. Le contrôle de `state` attend 200 puis 304 avec le même ETag à état stable. Le rapport distingue versions sur disque et en mémoire. Les routes d’écriture et les outils nécessitent une recette séparée.
+
+| Résultat | Prochaine vérification |
+|---|---|
+| 401 | Rouvrir le profil par le lien de démarrage et contrôler depuis la page connectée. |
+| 403 | Vérifier les droits de la session et l’origine Web. |
+| 404 | Contrôler le chemin, le profil, les routes montées et la compatibilité du paquet avec DSH. |
+| Serveur inaccessible | Vérifier l’adresse, le port et le mode de l’hôte. |
+| Versions différentes | Identifier le profil et l’installation réellement chargée. Si seul le serveur conserve une ancienne version, organiser le rechargement avec l’opérateur. |
+
+## Contrôler la confidentialité du panneau
+
+Sur un profil de test, ouvrez le panneau et la liste de la barre d’état. Simulez un refus de lecture de la route `/state` par DSH. Avec une réponse 401 ou 403, les noms et compteurs disparaissent. La confirmation de suppression se ferme. Une réponse 500 isolée conserve le dernier affichage valide avec un avertissement. Après un refus, même une panne temporaire ne doit pas faire revenir l’ancien contenu. Rétablissez les droits et cliquez sur **Réessayer**.
+
+Ouvrez deux vues de la même session, puis actualisez-les dans un ordre différent de celui des réponses. Chaque vue conserve l’ETag de sa propre réponse acceptée. Une réponse 304 ne peut réutiliser que le contenu correspondant. En son absence, le panneau tente une seule lecture sans condition avant de proposer un nouvel essai. Les réponses aux requêtes obsolètes ne modifient pas la version de la vue.
+
+### Vérifier la cible d’une commande
+
+1. Dans le panneau et la barre d’état, ouvrez la confirmation de suppression d’un suivi de test. Faites échouer la prochaine lecture avec HTTP 500. Vérifiez que la suppression est indisponible et que vous pouvez annuler. Vérifiez aussi les commandes individuelles et groupées. Aucune commande ne doit partir pendant la panne.
+2. Conservez une saisie en cours. Cliquez sur **Réessayer** et vérifiez que le focus reste dans le panneau. Une nouvelle lecture valide ou une réponse 304 correspondant à la copie affichée permet à nouveau l’enregistrement.
+3. Depuis une autre fenêtre, modifiez la règle avant de confirmer la suppression. La confirmation ouverte sur l’ancienne règle doit être bloquée. Si le changement n’est pas encore visible, le serveur doit refuser la commande avec HTTP 409. Relisez la liste et vérifiez que la nouvelle règle existe toujours.
 
 ## Exercer la session en français
 
@@ -17,6 +64,16 @@ Ce parcours distingue ce que vous voyez dans la session, ce que le serveur décl
 - Lancez `watch_status()` et `watch_doctor()`. Comparez leurs résultats à `watch_status({format:"json"})`. Les explications se lisent en français et les clés du contrat restent exploitables.
 - Vérifiez un réveil depuis une issue, puis depuis une PR GitHub ou une MR GitLab. Une approbation GitLab représente l’état exposé par la forge. Le titre, les commentaires et les étiquettes affichés sont les données du dépôt.
 - Avec un compte de test autorisé, confirmez un élément et relisez son étiquette et son éventuel commentaire directement sur la forge. Relevez séparément le résultat de chaque service essayé.
+
+### Vérifier la lecture sur plusieurs pages
+
+Sur les profils de recette Desktop et Web, utilisez des veilles de test dont vous connaissez le nombre, les droits et les derniers événements. Répétez les contrôles avec `watch_status` et `watch_pr_status`.
+
+1. Vérifiez qu’une réponse courte conserve son format, sans objet `page`. Pour une réponse longue en texte, lancez la commande de suite indiquée. Chaque page rendue par DSH doit respecter la limite par défaut de 8 192 caractères Unicode, y compris avec des accents et des emoji.
+2. Appelez l’outil avec `{format:"json"}`. Vérifiez que chaque réponse se décode. Reprenez avec `{format:"json", cursor:page.nextCursor}` tant que le curseur est une chaîne. La dernière page indique `null`. Comparez les résultats à `page.totalWatchers` et `page.totalShared`. Suivez `page.offset` dans les veilles puis dans les vues partagées.
+3. Pour une veille répartie sur plusieurs pages, repérez `page.detailOffset`. Comptez `watchers[0]` une seule fois. Contrôlez l’ordre et l’unicité des notifications puis des décisions, dans la limite de 12 de chaque par veille. Pour les demandes de fusion, réunissez les clés de `seenComments` et comparez leur nombre à `tracked`. Si une entrée donne des fragments, concaténez ses valeurs `page.fragment` dans l’ordre avant de décoder son JSON.
+4. Essayez le curseur dans une autre session, avec l’autre outil ou dans l’autre format. Vérifiez le refus après retrait d’un droit ou changement de liste. Recommencez sans curseur et vérifiez que seules les veilles encore accessibles apparaissent. Un appel sans session identifiée ne doit révéler aucune veille.
+5. Contrôlez que la lecture ne marque aucune notification comme lue, ne réveille aucune session et ne modifie pas la réponse HTTP du panneau. N’engagez aucune action sur une cible incomplète.
 
 ## Identifier l’installation utilisée par les bancs Chromium
 
@@ -28,6 +85,29 @@ node scripts/verify-session-ui-chromium.mjs --print-paths
 ```
 
 Pour imposer une installation, donnez à `DSH_INSTALL_ROOT` le chemin du dossier Windows ou du bundle `.app` macOS. Pour choisir les deux fichiers vous-même, renseignez ensemble `DSH_ASAR` et `DSH_ELECTRON` : ils priment sur le dossier. En recherche automatique, les bancs sélectionnent l’installation complète dont l’archive est la plus récente. Ce contrôle ne remplace pas l’essai interactif.
+
+### Rejouer les contrôles visuels
+
+Les cinq scripts de recette partagent le lecteur des ressources installées dans DSH. Il prend en charge les modules chargés par les extensions de l’interface et les feuilles de style séparées de DSH 0.3. Les composants React et les styles sont ceux de l’installation sélectionnée. L’API, les sessions et les dépôts sont simulés sur la boucle locale.
+
+Depuis la racine du projet, un environnement équipé de `ego-browser` peut envoyer sur l’entrée standard la configuration des chemins suivie du script. Cette commande place les images dans `tmp-artifacts/` et conserve les références de la documentation.
+
+```sh
+for banc in panel-chromium session-ui-chromium ui-primitives ui-toast-responsive panel-button-contrast
+do
+  {
+    node -e "console.log('process.env.DSH_SUPERAGENT_REPO = ' + JSON.stringify(process.cwd()))"
+    echo "process.env.DSH_PANEL_ARTIFACTS = process.env.DSH_SUPERAGENT_REPO + '/tmp-artifacts/panneau'"
+    cat "scripts/verify-$banc.mjs"
+  } | ego-browser nodejs || exit 1
+done
+```
+
+- `DSH_PANEL_ARTIFACTS` active la capture de dix vues en clair et en sombre, dont le formulaire de surveillance du dépôt et le menu Orbit. Sans cette variable, les contrôles du panneau et les captures de régression dédiées se poursuivent.
+- `DSH_SESSION_UI_ARTIFACTS` reçoit les captures globales et de session, les journaux de requêtes et le bilan de navigation. Vérifier le repli de la section « Objectif de la session » et la relecture dans la seule session active.
+- `DSH_UI_ARTIFACTS` reçoit les captures des composants, des notifications et du contrôle de contraste. Le protocole d’accessibilité de Chromium donne accès aux rôles et aux noms accessibles. Un essai avec VoiceOver reste nécessaire pour valider la restitution sonore.
+
+Le contrôle hors ligne `node scripts/test.mjs test/chromium-modules.test.mjs test/chromium-install-paths.test.mjs` vérifie les chemins et la syntaxe des modules générés pour les cinq bancs. La commande `node scripts/audit-preview.mjs` valide séparément les deux thèmes de l’aperçu statique.
 
 ## En cas d’écart
 

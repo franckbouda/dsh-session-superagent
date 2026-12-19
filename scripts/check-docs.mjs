@@ -1,22 +1,19 @@
 #!/usr/bin/env node
-// Vérifie les liens relatifs du dépôt et la cohérence de l’index des fiches.
-//
-// 只查「仓库内的相对链接」（不查 http(s)，那需要网络且会误报）。
-// 用法：node scripts/check-docs.mjs [--verbose]
+// Vérifier les liens relatifs au dépôt et la cohérence de l’index des fiches. Ce contrôle reste local et ne
+// contacte aucun serveur pour les URL externes.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SKIP_DIRS = new Set(['node_modules', '.git', 'tmp', 'dist'])
-// .gitignore 里是 `tmp/` 与 `tmp-*`，但这里只排了 `tmp` —— 于是 `tmp-artifacts/` 这种
-// 本机未跟踪的临时目录会把它的历史断链钉在门禁上（实测 189 条），
-// 让真正的**新**断链淹在噪声里。按 .gitignore 的同一条规则一起跳过。
+// Aligner les exclusions sur .gitignore. Des dossiers locaux comme tmp-artifacts peuvent contenir d’anciens liens
+// invalides sans rapport avec le contenu livré.
 
-/** 收集仓库里的 markdown。 */
+// Recenser les documents Markdown du dépôt.
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
-    if (SKIP_DIRS.has(name) || name.startsWith('tmp-')) continue
+    if (SKIP_DIRS.has(name) || name.startsWith('tmp-') || /^\.tmp-(?:sync-profile-drift|s1)-/.test(name)) continue
     const full = join(dir, name)
     const stat = statSync(full)
     if (stat.isDirectory()) walk(full, out)
@@ -31,7 +28,7 @@ const seenTargets = new Set()
 
 for (const file of files) {
   const text = readFileSync(file, 'utf8')
-  // [文字](目标) —— 目标里允许有中文与括号（我们的文件名有中文）
+  // Autoriser les caractères Unicode et les parenthèses dans les destinations de liens Markdown.
   const re = /\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g
   let match
   while ((match = re.exec(text)) !== null) {

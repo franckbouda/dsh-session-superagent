@@ -1,9 +1,5 @@
-// 跳过必须是"可见的"：`{ skip: true }` 只会输出 skip，不说明为什么；
-// 要求写成 `{ skip: <条件> ? '<原因>' : false }`，这样 TAP/控制台里能看到原因。
-//
-// 另外扫一遍"测试体内提前 return"——那是更隐蔽的跳过（用例显示通过，其实一行断言都没跑）。
-//
-// 用法：node scripts/audit-test-skips.mjs
+// Exiger un motif lisible pour chaque désactivation conditionnelle et repérer les retours prématurés qui
+// pourraient rendre un test silencieusement inactif.
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,35 +14,34 @@ const earlyReturns = []
 for (const name of files) {
   const text = readFileSync(join(testDir, name), 'utf8')
   const lines = text.split(String.fromCharCode(10))
-  // 审核 T25 FN-2：以前逐行匹配，`{ skip:` 与 `}` 不在同一行就完全看不见；
-  // 现在用**整块**正则（`[^}]` 允许跨行），并且要求 `skip:` 后面确实有理由。
+  // Analyser tout le bloc d’options afin de détecter aussi les conditions de saut écrites sur plusieurs lignes.
   for (const match of text.matchAll(/\{\s*skip:\s*([^}]*)\}/g)) {
     const value = String(match[1] || '').trim()
     const before = text.slice(0, match.index)
     const lineNo = before.split(String.fromCharCode(10)).length
-    // 理由必须是三元里的字符串：`? '原因' : false`；条件里出现的引号不算
+    // Exiger une chaîne de justification dans la branche du saut, indépendamment des chaînes de la condition.
     const hasReason = /\?\s*['"`]/.test(value)
     if (!hasReason) silentSkips.push({ file: name, line: lineNo, value: value.replace(/\s+/g, ' ').slice(0, 80) })
   }
   lines.forEach((line, index) => {
-    // 测试体里出现裸 `return`（允许带分号）且同一行没有断言 —— 悄悄跳过
+    // Signaler les retours sans valeur ni assertion sur la même ligne.
     if (/^\s{2,}if \([^)]*\) return\s*;?\s*$/.test(line)) earlyReturns.push({ file: name, line: index + 1, text: line.trim() })
   })
 }
 
-console.log('扫描 ' + files.length + ' 个测试文件')
+console.log('Analyse de ' + files.length + ' fichiers de test')
 console.log('---')
 if (silentSkips.length > 0) {
-  console.log('FAIL 这些 skip 没写原因（输出里只会看到 skip，不知道为什么）：')
+  console.log('FAIL Tests ignorés sans justification.')
   for (const item of silentSkips) console.log('  ' + item.file + ':' + item.line + '  skip: ' + item.value)
 } else {
-  console.log('PASS 所有 skip 都带原因')
+  console.log('PASS Chaque test ignoré donne un motif.')
 }
 if (earlyReturns.length > 0) {
-  console.log('WARN 这些用例体内有提前 return（可能是静默跳过，人工确认）：')
+  console.log('WARN Vérifier ces sorties anticipées.')
   for (const item of earlyReturns) console.log('  ' + item.file + ':' + item.line + '  ' + item.text)
 } else {
-  console.log('PASS 没有用例体内提前 return')
+  console.log('PASS Aucune sortie anticipée.')
 }
 
 if (silentSkips.length > 0) process.exitCode = 1

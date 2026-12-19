@@ -79,8 +79,8 @@ test('La session cible n’est plus là + aucune nouvelle entrée ce cycle → t
   const onDisk = entry   // pollWithItems modifie directement l’objet passé ; l’écriture sur disque revient à l’appelant
   assert.equal(onDisk.deferReason, 'session-missing',
     'même sans nouvelle entrée, il faut le signaler, sinon une veille morte se fera passer pour saine')
-  assert.ok(String(onDisk.lastError || '').includes('会话已不在'),
-    'Il faut conserver le texte d’erreur « 会话已不在 », réel : ' + onDisk.lastError)
+  assert.ok(String(onDisk.lastError || '').includes('Session introuvable'),
+    'Il faut conserver le texte d’erreur « Session introuvable », réel : ' + onDisk.lastError)
   assert.equal(onDisk.lastDeferred, null,
     'c’est une erreur ferme, pas un « report » — elle ne doit pas être écrite dans lastDeferred')
 })
@@ -102,7 +102,7 @@ test('La session cible est toujours là + aucune nouvelle entrée ce cycle → n
     'quand la session revient, il faut effacer « depuis quand elle est manquante », sinon la prochaine fois sera signalée à tort comme perdue depuis longtemps')
 })
 // ── Session archivée → la veille se désactive automatiquement (instruction utilisateur du 2026-12-04)──────────────────
-// Texte original : « la session a été archivée, ce prouve que l’utilisateur a fait l’archivage de lui-même, 主理鱼 doit donc s’arrêter en conséquence ».
+// Texte original : « la session a été archivée, ce prouve que l’utilisateur a fait l’archivage de lui-même, SuperAgent doit donc s’arrêter en conséquence ».
 // Auparavant, on se contentait d’une erreur invitant l’utilisateur à faire watch_stop à la main — c’est refiler aux humains ce que le plugin doit faire.
 test('La session disparaît assez longtemps → cette veille se désactive automatiquement, au lieu de se contenter d’une erreur en attendant le ménage de l’utilisateur', async () => {
   const { autoStopMissingSession } = await import('../lib/watch.js')

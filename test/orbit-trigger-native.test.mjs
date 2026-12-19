@@ -13,7 +13,7 @@ function response(body) {
 
 function row() {
   return {
-    id: 'a/b#s1', repo: 'a/b', sessionId: 'session-abcdefgh', title: '集成会话',
+    id: 'a/b#s1', repo: 'a/b', sessionId: 'session-abcdefgh', title: 'Session test',
     intervalSec: 30, enabled: true, lastError: null,
   }
 }
@@ -199,9 +199,9 @@ for (const host of [false, true]) {
     assert.equal(trigger.props.type, 'button')
     assert.equal(Object.hasOwn(trigger.props, 'style'), false, 'le bouton de déclenchement ne doit plus avoir de prop style')
     assert.deepEqual(classes(trigger), ['dt-btn', 'dt-btn-ghost', 'sa-orbit-trigger'])
-    assert.equal(trigger.props['aria-label'], '会话级 superagent：1 运行中（共 1 条）')
+    assert.equal(trigger.props['aria-label'], 'Suivis de session SuperAgent : 1 en cours (total : 1)')
     assert.equal(trigger.props['aria-expanded'], 'false')
-    assert.equal(trigger.props.title, 'a/b · 集成会话 · abcdefgh · 主理中')
+    assert.equal(trigger.props.title, 'github.com/a/b · Tickets · Session test · abcdefgh · Suivi actif')
     assert.equal(typeof trigger.props.onClick, 'function')
     assert.ok(trigger.ref, 'la ref d’ancrage doit être conservée')
     const mark = markOf(trigger)
@@ -237,8 +237,8 @@ for (const host of [false, true]) {
     const loading = triggerOf(client.render())
     assert.ok(classes(loading).includes('is-loading'))
     assert.equal(loading.props.disabled, undefined, 'conserve le comportement d’ouverture possible dès la lecture initiale')
-    assert.equal(loading.props['aria-label'], '还没有主理鱼')
-    assert.equal(loading.props.title, '还没有主理鱼 —— 在「主理鱼」页加一条')
+    assert.equal(loading.props['aria-label'], 'Aucun suivi pour SuperAgent')
+    assert.equal(loading.props.title, 'Aucun suivi pour SuperAgent. Ajoutez-en un dans l’onglet « SuperAgent ».')
     assert.equal(Object.hasOwn(loading.props, 'style'), false)
     loading.props.onClick()
     assert.equal(client.state(2), true)
@@ -246,7 +246,7 @@ for (const host of [false, true]) {
     const loaded = triggerOf(client.render())
     assert.equal(classes(loaded).includes('is-loading'), false)
     assert.equal(loaded.props['aria-expanded'], 'true')
-    assert.equal(loaded.props['aria-label'], '还没有主理鱼')
+    assert.equal(loaded.props['aria-label'], 'Aucun suivi pour SuperAgent')
     markOf(loaded)
   })
 }
@@ -283,6 +283,6 @@ test('le CSS du trigger conserve la géométrie d’origine, le fond n’utilise
   for (const token of ['--dsw-alias-interactive-bg-hover', '--dsw-alias-interactive-bg-active', '--dsw-alias-brand-primary']) {
     assert.ok(ported.includes(token), 'token non enregistré dans le CSS officiel : ' + token)
   }
-  const triggerCss = dock.slice(0, dock.indexOf('/* 弹层：'))
+  const triggerCss = dock.slice(0, dock.indexOf('.sa-dock-panel {'))
   assert.doesNotMatch(triggerCss, /rgba?\(|#[0-9a-fA-F]{3,8}\b/, 'le trigger ne doit pas coden dur un fond ou une couleur rgba/hex')
 })

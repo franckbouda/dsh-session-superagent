@@ -78,7 +78,7 @@ test('Couche de transport : discard vide le corps de la réponse et la connexion
   try {
     const first = await transport(url)
     first.discard()
-    await assert.rejects(() => first.arrayBuffer(), /已被丢弃/)
+    await assert.rejects(() => first.arrayBuffer(), /réponse abandonnée/)
     await new Promise((resolve) => setTimeout(resolve, 80))
     const second = await transport(url)
     await second.arrayBuffer()

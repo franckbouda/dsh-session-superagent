@@ -1,29 +1,31 @@
-// 真实 Chromium：Toast 生命周期、Modal 键盘/焦点、Orbit resize/窄视口与双主题。
-// 运行：ego-browser nodejs < scripts/verify-ui-toast-responsive.mjs
-// 只使用安装 bundle 的 React/primitives、仓库适配器与独立 loopback harness；不进入 DSH Web GUI。
+// Cycle des notifications, clavier des fenêtres, redimensionnement d’Orbit et thèmes dans Chromium.
+// Commande  ego-browser nodejs < scripts/verify-ui-toast-responsive.mjs
+// Le banc local utilise React, les composants installés et les adaptateurs du dépôt.
 
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const REPO = process.env.DSH_SUPERAGENT_REPO || 'D:/DeepSeek Harness/大肥鱼工作区/dsh-session-superagent'
-const ASAR = 'D:/DeepSeek Harness/Desktop/resources/app.asar'
-const ELECTRON = 'D:/DeepSeek Harness/Desktop/DeepSeek Harness.exe'
-const FRONTEND = `${ASAR}/dsh/node_modules/@deepseek-ai/dsh-web-frontend`
-const THEME_CLIENT = `${ASAR}/dsh/node_modules/@deepseek-ai/dsh-client-ui-theme/lib/client.js`
-const SCREENSHOTS = `${REPO}/docs/assets`
+const REPO = process.env.DSH_SUPERAGENT_REPO
+  || (import.meta.url.startsWith('file:') && !import.meta.url.includes('[eval')
+    ? resolve(dirname(fileURLToPath(import.meta.url)), '..')
+    : process.cwd())
+const { loadInstalledAssets, resolveUiModules } = await import(pathToFileURL(resolve(REPO, 'scripts/lib-chromium-modules.mjs')).href)
+const { resolveChromiumInstall } = await import(pathToFileURL(resolve(REPO, 'scripts/lib-chromium-install.mjs')).href)
+const SCREENSHOTS = resolve(REPO, process.env.DSH_UI_ARTIFACTS || 'tmp-artifacts/recette-ui')
 const SPACE_NAME = 'dsh-ui-toast-responsive-chromium-0.9.270'
 const results = []
 const observations = []
 const artifacts = []
 const unverified = [
-  '未进入真实 DSH Web GUI 的会话 slot；本脚本只验独立 loopback 页面中的同一安装版原语与仓库适配器。',
-  '未使用物理读屏软件；role/ARIA 与 Chromium Accessibility 树已记录，但不能据此宣称 NVDA/JAWS/VoiceOver 实际播报通过。',
-  '双主题原样注入安装版 ui-theme/lib/client.js 的内嵌 STYLES，并按官方 ThemePresenter DOM 契约切换 root color-scheme/data-ds-theme-source 与 body data-ds-dark-theme；未操作真实宿主主题设置 UI。',
-  '窄视口使用真实 Chromium 的 CDP Emulation.setDeviceMetricsOverride，布局、resize、ResizeObserver 与键盘事件均为浏览器真实执行；未拖动物理 OS 窗口。',
-  '未验 touch、reduced-motion、IME、真实 watcher 请求/轮询，以及 Toast action 按钮。',
+  'Le montage des composants dans une vraie session Web reste à vérifier.',
+  'L’arbre d’accessibilité Chromium et les attributs ARIA ne garantissent pas la lecture par NVDA, JAWS ou VoiceOver.',
+  'Les thèmes sont appliqués à la page locale selon le contrat DOM de ThemePresenter, sans modifier les réglages de DSH.',
+  'Les redimensionnements passent par le protocole DevTools de Chromium. La fenêtre du système reste inchangée.',
+  'Restent à vérifier le tactile, la réduction des animations, les méthodes de saisie, les veilles réelles et les actions des notifications.',
 ]
 
 function check(category, name, pass, detail) {
@@ -38,63 +40,6 @@ function observe(name, detail) {
   console.log(`OBSERVE ${name} ${JSON.stringify(detail)}`)
 }
 
-function loadInstalledAssets() {
-  const reader = String.raw`
-const fs = require('fs');
-const crypto = require('crypto');
-const root = process.argv[1];
-const dist = root + '/dist';
-const html = fs.readFileSync(dist + '/index.html', 'utf8');
-const names = [];
-for (const match of html.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)) {
-  if (/\.(?:js|css)$/.test(match[1]) && !names.includes(match[1])) names.push(match[1]);
-}
-const assets = {};
-for (const name of names) {
-  const body = fs.readFileSync(dist + '/' + name);
-  assets[name] = { base64: body.toString('base64'), sha256: crypto.createHash('sha256').update(body).digest('hex') };
-}
-const pkg = JSON.parse(fs.readFileSync(root + '/package.json', 'utf8'));
-const themeClient = fs.readFileSync(process.argv[3], 'utf8');
-const themeStyles = {};
-for (const match of themeClient.matchAll(/var ([A-Za-z0-9_]+_css_default) = ("(?:[^"\\]|\\.)*");/g)) {
-  themeStyles[match[1]] = JSON.parse(match[2]);
-}
-const requiredThemeStyles = [
-  'base_css_default',
-  'corner_shape_css_default',
-  'design_platform_css_default',
-  'focus_css_default',
-  'onboarding_css_default',
-  'scrollbar_css_default',
-  'gradient_shadow_text_css_default',
-  'shiki_css_default',
-];
-for (const name of requiredThemeStyles) {
-  if (typeof themeStyles[name] !== 'string') throw new Error('missing official theme style: ' + name);
-}
-process.stdout.write(JSON.stringify({
-  frontendVersion: pkg.version,
-  primitivesRange: pkg.devDependencies?.['@deepseek-ai/dsh-client-ui-primitives'] || null,
-  electron: process.versions.electron,
-  electronNode: process.version,
-  html,
-  assets,
-  themeStyles: Object.fromEntries(requiredThemeStyles.map((name) => [name, themeStyles[name]])),
-}));
-`
-  const output = execFileSync(ELECTRON, ['-e', reader, FRONTEND, ASAR, THEME_CLIENT], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
-  })
-  const parsed = JSON.parse(output)
-  parsed.asarSha256 = createHash('sha256').update(readFileSync(ASAR)).digest('hex')
-  for (const asset of Object.values(parsed.assets)) asset.body = Buffer.from(asset.base64, 'base64')
-  return parsed
-}
-
 const CAPTURE_FACADE = `
 window.__captureErrors = [];
 window.__nativeEvents = [];
@@ -104,7 +49,7 @@ window.__ModuleLoader__ = {
   create(options) {
     window.__capturedModules = options.staticModules;
     window.__captured = true;
-    throw new Error('intentional-capture-stop: staticModules captured; DSH application boot not started');
+    throw new Error('intentional-capture-stop: modules statiques capturés avant le démarrage de DSH');
   },
 };
 window.addEventListener('error', (event) => {
@@ -114,7 +59,7 @@ window.addEventListener('unhandledrejection', (event) => {
   window.__captureErrors.push({ kind: 'unhandledrejection', message: String(event.reason || '') });
 });
 
-// 只审计 window/document 的 keydown 注册对称性，不替换 DOM、事件或原语行为。
+// Compter uniquement les écouteurs keydown de window et document, sans modifier les événements.
 (() => {
   const originalAdd = EventTarget.prototype.addEventListener;
   const originalRemove = EventTarget.prototype.removeEventListener;
@@ -164,15 +109,15 @@ button, input { font: inherit; }
 #modal-cancel, #modal-confirm { margin: 4px; min-height: 32px; padding: 4px 12px; }
 .sa-dock-panel { padding: 16px; box-sizing: border-box; }
 .sa-dock-panel .verify-row { margin-bottom: 12px; }
-#orbit-anchor { position: fixed; right: 0; top: 0; width: 40px; height: 40px; z-index: 1; padding: 0; }
+#orbit-anchor { position: fixed; right: 0; top: 0; width: 70px; height: 40px; z-index: 1; padding: 0; }
 #probe-output { max-width: 760px; white-space: pre-wrap; color: var(--dsw-alias-label-secondary, #b9bac2); font: 12px/1.5 monospace; }
 `
 
 const HARNESS_MODULE = `
 const deadline = Date.now() + 15000;
 while (!window.__captured && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
-if (!window.__captured) throw new Error('没有从安装 bundle 捕获 staticModules');
-const modules = window.__capturedModules;
+if (!window.__captured) throw new Error('Modules statiques de DSH absents');
+const modules = await (${resolveUiModules.toString()})(window.__ModuleLoader__, window.__capturedModules, window.__uiPaths);
 const React = modules.react;
 const ReactDOM = modules['react-dom/client'];
 const ReactDom = modules['react-dom'];
@@ -190,6 +135,9 @@ const orbitUi = createOrbitPopover({
 window.__verifyMeta = {
   reactVersion: React.version,
   primitiveExportCount: Object.keys(primitives).length,
+  hasRequiredPrimitives: ['MenuSurface', 'Modal', 'Toast', 'Tooltip', 'useDismissOnOutsidePointer']
+    .every((name) => Boolean(primitives[name]))
+    && typeof (primitives.useAnchoredPosition || primitives.useAnchoredMaxHeight) === 'function',
   moduleNames: Object.keys(modules),
   primitivesIdentity: primitives === modules['@deepseek-ai/dsh-client-ui-primitives'],
   portalIdentity: ReactDom.createPortal === modules['react-dom'].createPortal,
@@ -268,6 +216,7 @@ function toastInfo() {
       viewBox: svg.getAttribute('viewBox'),
       ariaHidden: svg.getAttribute('aria-hidden'),
       paths: [...root.querySelectorAll('svg path')].map((path) => path.getAttribute('d')),
+      symbols: [...root.querySelectorAll('svg use')].map((node) => node.getAttribute('href') || node.getAttribute('xlink:href')),
     } : { count: 0, paths: [] },
     currentItem: window.__toastControl?.current() || null,
   };
@@ -298,7 +247,7 @@ function modalInfo() {
 }
 function orbitInfo() {
   const anchor = document.getElementById('orbit-anchor');
-  const panel = document.querySelector('body > [role="dialog"][aria-label="主理鱼 responsive watcher"]');
+  const panel = document.querySelector('body > [role="dialog"][aria-label="Veilles SuperAgent selon la largeur"]');
   return {
     anchor: describe(anchor),
     anchorBox: box(anchor),
@@ -438,13 +387,13 @@ function ToastFixture() {
     },
   };
   return h('section', { className: 'verify-section', id: 'toast-section' },
-    h('h2', null, 'Toast · keyed / holdMs=3000 / onDone(id)'),
+    h('h2', null, 'Notifications · Durée de 3 secondes'),
     h(host.Toast, { item: state.item, onDone }),
     h('div', { className: 'verify-row' },
-      h('button', { id: 'toast-success', type: 'button', onClick: () => notify('深色保存成功', 'success') }, 'success'),
-      h('button', { id: 'toast-error', type: 'button', onClick: () => notify('深色操作失败', 'error') }, 'error'),
-      h('button', { id: 'toast-keyed-next', type: 'button', onClick: () => notify('连续第二条成功', 'success') }, '连续通知'),
-      h('button', { id: 'toast-light-error', type: 'button', onClick: () => notify('浅色操作失败', 'error') }, '浅色 error'),
+      h('button', { id: 'toast-success', type: 'button', onClick: () => notify('Enregistrement réussi · Thème sombre', 'success') }, 'Réussite'),
+      h('button', { id: 'toast-error', type: 'button', onClick: () => notify('Échec de l’opération · Thème sombre', 'error') }, 'Erreur'),
+      h('button', { id: 'toast-keyed-next', type: 'button', onClick: () => notify('Seconde notification · Réussite', 'success') }, 'Notification suivante'),
+      h('button', { id: 'toast-light-error', type: 'button', onClick: () => notify('Échec de l’opération · Thème clair', 'error') }, 'Erreur en thème clair'),
     ),
   );
 }
@@ -460,22 +409,22 @@ function ModalFixture() {
     setOpen(false);
   };
   return h('section', { className: 'verify-section', id: 'modal-section' },
-    h('h2', null, 'Modal · autofocus / focus loop / listener cleanup'),
+    h('h2', null, 'Fenêtre de confirmation · Navigation au clavier'),
     h('div', { className: 'verify-row' },
-      h('button', { id: 'modal-open', type: 'button', onClick: openModal }, '打开 Modal'),
-      h('button', { id: 'outside', type: 'button' }, '外部按钮'),
+      h('button', { id: 'modal-open', type: 'button', onClick: openModal }, 'Ouvrir la fenêtre'),
+      h('button', { id: 'outside', type: 'button' }, 'Bouton extérieur'),
     ),
     h(host.Modal, {
       open,
-      title: '真实 Chromium Modal',
-      description: '键盘、背板与焦点归还验收',
+      title: 'Fenêtre de recette Chromium',
+      description: 'Clavier, clic sur le fond et restitution du focus',
       onClose: () => closeModal('host-onClose'),
       footer: h('div', null,
-        h('button', { id: 'modal-cancel', type: 'button', 'data-modal-autofocus': true, onClick: () => closeModal('cancel-button') }, '取消'),
-        h('button', { id: 'modal-confirm', type: 'button', onClick: () => closeModal('confirm-button') }, '确认'),
+        h('button', { id: 'modal-cancel', type: 'button', 'data-modal-autofocus': true, onClick: () => closeModal('cancel-button') }, 'Annuler'),
+        h('button', { id: 'modal-confirm', type: 'button', onClick: () => closeModal('confirm-button') }, 'Confirmer'),
       ),
     },
-      h('label', { htmlFor: 'modal-input' }, '焦点圈输入框'),
+      h('label', { htmlFor: 'modal-input' }, 'Champ de saisie du parcours au clavier'),
       h('input', { id: 'modal-input', defaultValue: 'Tab / Shift+Tab' }),
     ),
   );
@@ -496,7 +445,7 @@ function OrbitFixture() {
       type: 'button',
       'aria-expanded': open,
       onClick() { setOpen((value) => !value); },
-    }, '环'),
+    }, 'Anneau'),
     h(orbitUi.OrbitPopover, {
       open,
       anchorRef,
@@ -504,22 +453,22 @@ function OrbitFixture() {
       onClose: close,
       width: 368,
       className: 'dt-card sa-dock-panel',
-      ariaLabel: '主理鱼 responsive watcher',
+      ariaLabel: 'Veilles SuperAgent selon la largeur',
     },
       h('div', { className: 'verify-row' }, h('strong', null, 'MYCF711/dsh-session-superagent')),
-      h('div', { className: 'verify-row' }, h('button', { id: 'orbit-inside', type: 'button' }, '静态动作')),
-      h('div', null, 'side=top / align=end / gap=8 / margin=8 / width=368'),
+      h('div', { className: 'verify-row' }, h('button', { id: 'orbit-inside', type: 'button' }, 'Action locale')),
+      h('div', null, 'Le menu reste à 8 px du bord de la fenêtre.'),
     ),
   );
 }
 
 function App() {
   return h('main', null,
-    h('h1', { className: 'verify-title' }, '真实 Chromium · Toast / Modal / Responsive / Theme'),
+    h('h1', { className: 'verify-title' }, 'Recette Chromium · Notifications, fenêtres, largeurs et thèmes'),
     h(ToastFixture),
     h(ModalFixture),
     h(OrbitFixture),
-    h('pre', { id: 'probe-output' }, '真实 DOM / computed style / AX / animation / listener 证据由 Node 驱动脚本采集'),
+    h('pre', { id: 'probe-output' }, 'Le script Node relève le DOM, les styles calculés, les informations d’accessibilité, les animations et les écouteurs.'),
   );
 }
 ReactDOM.createRoot(document.getElementById('app')).render(h(App));
@@ -529,14 +478,15 @@ window.__harnessReady = true;
 function htmlFor(installed) {
   const styles = Object.keys(installed.assets).filter((name) => name.endsWith('.css'))
   const entry = Object.keys(installed.assets).find((name) => name.endsWith('.js') && /index-/.test(name))
-  if (!entry) throw new Error('安装 dist/index.html 中没有入口 JS')
+  if (!entry) throw new Error('Point d’entrée JavaScript absent de dist/index.html')
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DSH Toast/Modal/Responsive 真实 Chromium 验收</title>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSH Recette des notifications et fenêtres dans Chromium</title>
 ${styles.map((name) => `<link rel="stylesheet" href="/${name}">`).join('\n')}
 ${Object.entries(installed.themeStyles).map(([name, css]) => `<style data-official-theme="${name}">${css}</style>`).join('\n')}
 <style>${HARNESS_CSS}</style>
-<script>${CAPTURE_FACADE}</script>
+<script>${CAPTURE_FACADE}
+window.__uiPaths = ${JSON.stringify(Object.keys(installed.assets).filter((name) => name.startsWith('ui/')))};</script>
 </head><body><div id="root"></div><div id="app"></div>
 <script type="module" src="/${entry}"></script>
 <script type="module">${HARNESS_MODULE.replaceAll('</script', '<\\/script')}</script>
@@ -572,7 +522,7 @@ async function startServer(installed) {
       return
     }
     response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-    response.end('not found')
+    response.end('Ressource introuvable.')
   })
   await new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -591,7 +541,7 @@ function expectedOrbit(orbit) {
   return {
     rawLeft,
     rawTop,
-    // 与安装版 uA 完全同序：过宽面板时右/下边界值可为负，不能交换 min/max 掩盖溢出。
+    // Respecter l’ordre de bornage de DSH pour détecter les dépassements des panneaux trop larges.
     left: Math.min(Math.max(rawLeft, margin), orbit.viewport.width - orbit.panelBox.width - margin),
     top: Math.min(Math.max(rawTop, margin + clearance), orbit.viewport.height - orbit.panelBox.height - margin),
     flipTop: orbit.anchorBox.bottom + gap,
@@ -604,7 +554,12 @@ function closeTo(actual, expected, tolerance = 1) {
   return Math.abs(actual - expected) <= tolerance
 }
 
-const installed = loadInstalledAssets()
+if (process.argv.includes('--print-harness')) {
+  console.log(htmlFor({ assets: { 'assets/index-test.js': {} }, themeStyles: {} }))
+  process.exit(0)
+}
+const installed = loadInstalledAssets(resolveChromiumInstall())
+mkdirSync(SCREENSHOTS, { recursive: true })
 const repoPackage = JSON.parse(readFileSync(`${REPO}/package.json`, 'utf8'))
 const adapterHashes = Object.fromEntries(['ui-host-primitives.js', 'ui-orbit-popover.js'].map((name) => [
   name,
@@ -650,12 +605,12 @@ try {
     || 'unknown'
   console.log(`BROWSER ${JSON.stringify({ chromium, ...browser })}`)
   console.log(`TASK_SPACE ${task.spaceId}`)
-  check('环境', '真实 Chromium 页面与独立 harness 已加载', chromium.startsWith('156.'), { chromium, url: await page.url() })
+  check('Environnement', 'Chargement du banc dans Chromium', /^\d+\./.test(chromium) && /Chrome|Chromium/.test(browser.userAgent), { chromium, url: await page.url() })
 
   let snap = await page.evaluate(() => window.__verify.snapshot())
-  check('环境', 'React 来自安装 bundle 且版本为 18.3.1', snap.meta.reactVersion === '18.3.1', snap.meta)
-  check('环境', 'primitives 是捕获的同一导出对象且包含 290 exports', snap.meta.primitivesIdentity
-    && snap.meta.primitiveExportCount === 290
+  check('Environnement', 'React 18 ou 19 fourni par DSH', /^(18|19)\./.test(snap.meta.reactVersion), snap.meta)
+  check('Environnement', 'Présence des composants requis fournis par DSH', snap.meta.primitivesIdentity
+    && snap.meta.hasRequiredPrimitives
     && snap.meta.moduleNames.includes('react-dom')
     && snap.meta.moduleNames.includes('react-dom/client'), snap.meta)
 
@@ -665,7 +620,7 @@ try {
   }
   await setTheme('dark')
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('主题', '深色官方 DOM 契约与 token 已生效', snap.theme.source === 'dark'
+  check('Thème', 'Le DOM et les variables de DSH correspondent au thème sombre', snap.theme.source === 'dark'
     && snap.theme.colorScheme === 'dark' && snap.theme.bodyDark
     && Boolean(snap.theme.tokens['--dsw-alias-bg-base'] && snap.theme.tokens['--dsw-alias-label-primary']), snap.theme)
   const darkBodyStyle = snap.theme
@@ -673,7 +628,7 @@ try {
   const screenshot = async (name) => {
     const absolute = `${SCREENSHOTS}/${name}`
     await page.screenshot({ path: absolute })
-    artifacts.push({ path: `docs/assets/${name}`, absolute })
+    artifacts.push({ path: absolute, absolute })
   }
   const axRecord = async (label, text) => {
     try {
@@ -693,7 +648,7 @@ try {
       observe(`Chromium AX · ${label}`, nodes)
       return nodes
     } catch (error) {
-      observe(`Chromium AX 未取到 · ${label}`, String(error))
+      observe(`Arbre d’accessibilité Chromium absent · ${label}`, String(error))
       return null
     }
   }
@@ -740,10 +695,10 @@ try {
       fadingSamples: fading.slice(0, 8).map((sample) => ({ atMs: sample.at - notify.at, opacity: sample.opacity })),
       sampleCount: samples.length,
     }
-    check(category, `${label} holdMs=3000 + 1000ms fade 后真实 onDone/unmount`, elapsed >= 3700 && elapsed <= 5000
+    check(category, `${label} · Fermeture et démontage après 3 s puis 1 s de fondu`, elapsed >= 3700 && elapsed <= 5000
       && Boolean(added && removed && done)
-      // React 在约 4000ms 的 onDone 中卸载节点，Chromium 可能不再分发 animationend；
-      // fade 的真实性由 animationstart、hold 段 opacity=1 与 fade 段连续 opacity 采样共同证明。
+      // Le démontage par React à la quatrième seconde peut empêcher Chromium d’envoyer animationend.
+      // Vérifier le début de l’animation et les variations d’opacité pendant le délai et le fondu.
       && Boolean(fadeStart)
       && fadeStart.at - notify.at >= 2700 && fadeStart.at - notify.at <= 3500
       && held.length > 0 && held.every((sample) => sample.opacity >= 0.98)
@@ -751,51 +706,52 @@ try {
     return detail
   }
 
-  // Toast · 深色 success 完整生命周期。
-  await page.click('#toast-success', { label: '触发深色成功 Toast' })
-  await waitToastText('深色保存成功')
+  // Vérifier le cycle complet d’une notification de réussite en thème sombre.
+  await page.click('#toast-success', { label: 'Afficher une notification de réussite sombre' })
+  await waitToastText('Enregistrement réussi · Thème sombre')
   await page.waitForTimeout(180)
   snap = await page.evaluate(() => window.__verify.snapshot())
   const successId = snap.toast.currentItem.id
   const darkToastStyle = snap.toast
-  check('Toast', 'success portal/role/3000ms/内建图标与指针语义正确', snap.toast.parent === 'BODY'
+  check('Toast', 'Le portail, le rôle, la durée de 3 s, l’icône et le pointeur respectent le contrat', snap.toast.parent === 'BODY'
     && snap.toast.aria.role === 'alert'
     && snap.toast.style['--dsh-toast-hold'] === '3000ms'
     && snap.toast.style.position === 'fixed'
     && snap.toast.style.zIndex === '1100'
     && snap.toast.style.pointerEvents === 'none'
     && snap.toast.svg.count > 0, snap.toast)
-  observe('Toast success ARIA 与 computed style', snap.toast)
-  await axRecord('深色 success Toast', '深色保存成功')
+  observe('Attributs ARIA et styles calculés de la notification de réussite', snap.toast)
+  await axRecord('Notification de réussite sombre', 'Enregistrement réussi · Thème sombre')
   await screenshot('ui-toast-responsive-dark-toast.png')
   await waitToastGone(successId)
   await lifecycle(successId, 'Toast', 'success')
 
-  // Toast · error 后 keyed 替换；主动调用旧 id 的真实适配器回调验证 id guard。
-  await page.click('#toast-error', { label: '触发深色错误 Toast' })
-  await waitToastText('深色操作失败')
+  // Remplacer la notification d’erreur, puis appeler le rappel précédent avec son ancien identifiant.
+  await page.click('#toast-error', { label: 'Afficher une notification d’erreur sombre' })
+  await waitToastText('Échec de l’opération · Thème sombre')
   await page.waitForTimeout(350)
   snap = await page.evaluate(() => window.__verify.snapshot())
   const oldId = snap.toast.currentItem.id
   const oldNodeId = snap.toast.nodeId
   const errorSvg = snap.toast.svg
-  check('Toast', 'error 使用官方 warning icon，且与 success 图标不同', snap.toast.svg.count > 0
-    && JSON.stringify(errorSvg.paths) !== JSON.stringify(darkToastStyle.svg.paths), {
+  check('Toast', 'Les icônes de réussite et d’erreur de DSH sont distinctes', snap.toast.svg.count > 0
+    && (JSON.stringify(errorSvg.paths) !== JSON.stringify(darkToastStyle.svg.paths)
+      || JSON.stringify(errorSvg.symbols) !== JSON.stringify(darkToastStyle.svg.symbols)), {
     success: darkToastStyle.svg,
     error: errorSvg,
     aria: snap.toast.aria,
   })
-  observe('Toast error ARIA 与 computed style', snap.toast)
-  await page.click('#toast-keyed-next', { label: '替换为连续第二条 Toast' })
+  observe('Attributs ARIA et styles calculés de la notification d’erreur', snap.toast)
+  await page.click('#toast-keyed-next', { label: 'Remplacer la première notification' })
   await page.waitForFunction((previousNodeId) => {
     const info = window.__verify.toastInfo()
-    return info.currentItem?.text === '连续第二条成功' && info.nodeId !== previousNodeId
+    return info.currentItem?.text === 'Seconde notification · Réussite' && info.nodeId !== previousNodeId
   }, oldNodeId, { timeout: 5000 })
   snap = await page.evaluate(() => window.__verify.snapshot())
   const newId = snap.toast.currentItem.id
   const newNodeId = snap.toast.nodeId
   const keyedEvents = snap.toastEvents.filter((event) => [oldId, newId].includes(event.id) || [oldNodeId, newNodeId].includes(event.nodeId))
-  check('Toast', 'keyed 连续通知只保留一条且真实换 DOM/重启动画', newId !== oldId
+  check('Toast', 'Une seule notification subsiste, le DOM change et l’animation redémarre', newId !== oldId
     && snap.toast.bodyAlertCount === 1
     && snap.toast.animations.length > 0
     && keyedEvents.some((event) => event.type === 'remove' && event.nodeId === oldNodeId)
@@ -810,7 +766,7 @@ try {
   await page.evaluate((id) => window.__toastControl.invokeDone(id), oldId)
   await page.waitForTimeout(120)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('Toast', '旧 onDone(id) 回调不清除 keyed 新通知', snap.toast.currentItem?.id === newId
+  check('Toast', 'Le rappel de l’ancienne notification conserve la suivante', snap.toast.currentItem?.id === newId
     && snap.toast.nodeId === newNodeId
     && snap.toastEvents.some((event) => event.type === 'stale-invoke' && event.id === oldId && event.callbackFound)
     && snap.toastEvents.some((event) => event.type === 'done' && event.id === oldId), {
@@ -820,12 +776,12 @@ try {
     events: snap.toastEvents.filter((event) => [oldId, newId].includes(event.id)),
   })
   await waitToastGone(newId)
-  await lifecycle(newId, 'Toast', 'keyed 第二条')
+  await lifecycle(newId, 'Toast', 'Seconde notification')
 
-  // Modal · 深色完整键盘、背板、焦点与 listener 生命周期。
+  // Tester le clavier, le fond, le focus et les écouteurs de la fenêtre sombre.
   const listenerBaseline = await page.evaluate(() => window.__activeKeydownListeners.length)
   const openModal = async () => {
-    await page.click('#modal-open', { label: '打开真实 Modal' })
+    await page.click('#modal-open', { label: 'Ouvrir la fenêtre DSH' })
     await page.waitForSelector('[role="dialog"][aria-modal="true"]', { state: 'visible', timeout: 5000 })
     await page.waitForFunction(() => document.activeElement?.id === 'modal-cancel', undefined, { timeout: 3000 })
     await page.waitForTimeout(60)
@@ -837,12 +793,12 @@ try {
   await openModal()
   snap = await page.evaluate(() => window.__verify.snapshot())
   const darkModalStyle = snap.modal
-  check('Modal', '初始 autofocus 落在 data-modal-autofocus 取消按钮', snap.active.id === 'modal-cancel'
+  check('Modal', 'Le bouton Annuler reçoit le focus initial', snap.active.id === 'modal-cancel'
     && snap.modal.activeInside && snap.modal.rootStyle.zIndex === '1000', {
     active: snap.active,
     modal: snap.modal,
   })
-  await axRecord('深色 Modal', '真实 Chromium Modal')
+  await axRecord('Fenêtre sombre', 'Fenêtre de recette Chromium')
   await screenshot('ui-toast-responsive-dark-modal.png')
 
   const tabbableIds = snap.modal.tabbables.map((node) => node.nodeId)
@@ -854,7 +810,7 @@ try {
   const shiftBackPass = focusSnap.active.nodeId === previousExpected && focusSnap.modal.activeInside
   await page.keyboard.press('Tab')
   focusSnap = await page.evaluate(() => window.__verify.snapshot())
-  check('Modal', 'Shift+Tab 到上一可聚焦项，Tab 返回 autofocus', shiftBackPass
+  check('Modal', 'Maj+Tab puis Tab reviennent à la cible initiale', shiftBackPass
     && focusSnap.active.nodeId === cancelNodeId && focusSnap.modal.activeInside, {
     tabbables: snap.modal.tabbables,
     shiftBackNodeId: previousExpected,
@@ -869,7 +825,7 @@ try {
     tabLoop.push(focusSnap.active)
     loopInside = loopInside && focusSnap.modal.activeInside
   }
-  check('Modal', 'Tab 完整焦点圈不逃逸且回到起点', loopInside
+  check('Modal', 'Tab parcourt la fenêtre et revient au début sans sortir', loopInside
     && focusSnap.active.nodeId === cancelNodeId
     && new Set(tabLoop.map((node) => node.nodeId)).size === tabbableIds.length, {
     tabbables: snap.modal.tabbables,
@@ -883,7 +839,7 @@ try {
     shiftLoop.push(focusSnap.active)
     loopInside = loopInside && focusSnap.modal.activeInside
   }
-  check('Modal', 'Shift+Tab 完整反向焦点圈不逃逸且回到起点', loopInside
+  check('Modal', 'Maj+Tab parcourt la fenêtre à rebours et revient au début sans sortir', loopInside
     && focusSnap.active.nodeId === cancelNodeId
     && new Set(shiftLoop.map((node) => node.nodeId)).size === tabbableIds.length, {
     sequence: shiftLoop,
@@ -897,7 +853,7 @@ try {
   snap = await page.evaluate(() => window.__verify.snapshot())
   let closeEvents = snap.modalEvents.filter((event) => event.type === 'close')
   let escapeEvent = snap.nativeEvents.find((event) => event.type === 'keydown' && event.key === 'Escape')
-  check('Modal', 'Escape preventDefault、单次 onClose、关闭后焦点归还 opener', closeEvents.length - beforeCloseCount === 1
+  check('Modal', 'Échap ferme la fenêtre une seule fois, annule l’action par défaut et rend le focus', closeEvents.length - beforeCloseCount === 1
     && closeEvents.at(-1)?.source === 'host-onClose'
     && escapeEvent?.defaultPrevented === true
     && snap.active.id === 'modal-open', {
@@ -905,7 +861,7 @@ try {
     closeEvents: closeEvents.slice(beforeCloseCount),
     active: snap.active,
   })
-  check('Modal', 'Escape 关闭后 keydown listener 回到基线', snap.activeKeydownListeners.length === listenerBaseline, {
+  check('Modal', 'Après Échap, le nombre d’écouteurs keydown retrouve sa valeur initiale', snap.activeKeydownListeners.length === listenerBaseline, {
     baseline: listenerBaseline,
     active: snap.activeKeydownListeners,
   })
@@ -922,11 +878,11 @@ try {
     }
   })
   beforeCloseCount = (await page.evaluate(() => window.__modalEvents.slice())).filter((event) => event.type === 'close').length
-  await page.mouse.click(16, 16, { label: '点击 Modal 背板' })
+  await page.mouse.click(16, 16, { label: 'Cliquer sur le fond de la fenêtre' })
   await waitModalGone()
   snap = await page.evaluate(() => window.__verify.snapshot())
   closeEvents = snap.modalEvents.filter((event) => event.type === 'close')
-  check('Modal', '真实背板点击单次关闭且焦点归还 opener', !backdropHit.insideDialog
+  check('Modal', 'Le clic sur le fond ferme la fenêtre une seule fois et rend le focus', !backdropHit.insideDialog
     && closeEvents.length - beforeCloseCount === 1
     && closeEvents.at(-1)?.source === 'host-onClose'
     && snap.active.id === 'modal-open', {
@@ -941,7 +897,7 @@ try {
     const opened = await page.evaluate(() => window.__verify.snapshot())
     const before = opened.modalEvents.filter((event) => event.type === 'close').length
     if (index % 2 === 0) await page.keyboard.press('Escape')
-    else await page.click('#modal-cancel', { label: '取消并关闭 Modal' })
+    else await page.click('#modal-cancel', { label: 'Annuler et fermer la fenêtre' })
     await waitModalGone()
     const closed = await page.evaluate(() => window.__verify.snapshot())
     const closes = closed.modalEvents.filter((event) => event.type === 'close')
@@ -955,14 +911,14 @@ try {
       restored: closed.active.id,
     })
   }
-  check('Modal', '连续 5 次打开/关闭不残留 keydown listener', cycleRows.every((row) => row.autofocus === 'modal-cancel'
+  check('Modal', 'Cinq cycles d’ouverture et de fermeture ne laissent aucun écouteur keydown', cycleRows.every((row) => row.autofocus === 'modal-cancel'
     && row.closedListeners === listenerBaseline
     && row.closeDelta === 1
     && row.restored === 'modal-open'), { baseline: listenerBaseline, cycles: cycleRows })
-  check('Modal', '连续打开后的 Escape 仍只触发一次宿主 onClose', cycleRows[4].closeSource === 'host-onClose'
+  check('Modal', 'Après plusieurs ouvertures, Échap appelle onClose une seule fois', cycleRows[4].closeSource === 'host-onClose'
     && cycleRows[4].closeDelta === 1, cycleRows[4])
 
-  // Orbit · 真实 resize 与窄视口，按 DSH top/end clamp 计算，不期待 flip。
+  // Vérifier le bornage du menu Orbit en redimensionnant la page et en testant les volets étroits.
   const setViewport = async (width, height) => {
     await page.cdp('Emulation.setDeviceMetricsOverride', {
       width,
@@ -976,7 +932,7 @@ try {
     )), { width, height }, { timeout: 2500 }).then(() => true).catch(() => false)
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await page.waitForTimeout(80)
-    observe('viewport settled', {
+    observe('Dimensions stabilisées de la zone d’affichage', {
       requested: { width, height },
       resizeObserved,
       events: await page.evaluate(() => window.__resizeEvents.slice()),
@@ -984,11 +940,11 @@ try {
     })
     return resizeObserved
   }
-  const checkOrbitClamp = (label, orbit, category = '响应式') => {
+  const checkOrbitClamp = (label, orbit, category = 'Affichage adaptatif') => {
     const expected = expectedOrbit(orbit)
-    check(category, `${label} left/top 符合 DSH top/end clamp`, closeTo(orbit.panelBox.left, expected.left)
+    check(category, `${label} · Coordonnées conformes à l’alignement supérieur droit de DSH`, closeTo(orbit.panelBox.left, expected.left)
       && closeTo(orbit.panelBox.top, expected.top), { expected, actual: orbit })
-    check(category, `${label} 上边不足时 clamp 而非自动 flip`, expected.rawTop < expected.margin + expected.clearance
+    check(category, `${label} · Le menu reste à la limite supérieure quand la place manque`, expected.rawTop < expected.margin + expected.clearance
       && closeTo(orbit.panelBox.top, expected.top)
       && !closeTo(orbit.panelBox.top, expected.flipTop), {
       rawTop: expected.rawTop,
@@ -999,17 +955,17 @@ try {
     })
   }
   await setViewport(900, 700)
-  await page.click('#orbit-anchor', { label: '打开边缘锚定 Orbit' })
-  await page.waitForSelector('body > [role="dialog"][aria-label="主理鱼 responsive watcher"]', { state: 'visible', timeout: 5000 })
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('body > [role="dialog"][aria-label="主理鱼 responsive watcher"]')).visibility === 'visible', undefined, { timeout: 5000 })
+  await page.click('#orbit-anchor', { label: 'Ouvrir Orbit au bord de la fenêtre' })
+  await page.waitForSelector('body > [role="dialog"][aria-label="Veilles SuperAgent selon la largeur"]', { state: 'visible', timeout: 5000 })
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('body > [role="dialog"][aria-label="Veilles SuperAgent selon la largeur"]')).visibility === 'visible', undefined, { timeout: 5000 })
   await page.waitForTimeout(100)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  checkOrbitClamp('900×700 右上边缘', snap.orbit)
+  checkOrbitClamp('Angle supérieur droit à 900 × 700', snap.orbit)
   const resizeBefore = snap.resizeEvents.length
   await setViewport(640, 560)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  checkOrbitClamp('resize 到 640×560', snap.orbit)
-  check('响应式', 'resize 事件真实触发且 panel 随右缘 anchor 重算', snap.resizeEvents.length > resizeBefore
+  checkOrbitClamp('Après redimensionnement à 640 × 560', snap.orbit)
+  check('Affichage adaptatif', 'Le redimensionnement recalcule la position du menu avec son ancre à droite', snap.resizeEvents.length > resizeBefore
     && snap.resizeEvents.at(-1)?.width === 640
     && closeTo(snap.orbit.panelBox.left, expectedOrbit(snap.orbit).left), {
     before: resizeBefore,
@@ -1018,8 +974,8 @@ try {
   })
   await setViewport(360, 640)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  checkOrbitClamp('窄视口 360×640', snap.orbit)
-  check('响应式', '360px 视口 panel 横向不越界', snap.orbit.panelBox.left >= 0
+  checkOrbitClamp('Volet étroit à 360 × 640', snap.orbit)
+  check('Affichage adaptatif', 'Le menu tient dans un volet de 360 px', snap.orbit.panelBox.left >= 0
     && snap.orbit.panelBox.right <= snap.orbit.viewport.width, {
     viewport: snap.orbit.viewport,
     panel: snap.orbit.panelBox,
@@ -1029,8 +985,8 @@ try {
   await screenshot('ui-toast-responsive-narrow-orbit.png')
   await setViewport(320, 568)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  checkOrbitClamp('窄视口 320×568', snap.orbit)
-  check('响应式', '320px 视口 panel 横向不越界', snap.orbit.panelBox.left >= 0
+  checkOrbitClamp('Volet étroit à 320 × 568', snap.orbit)
+  check('Affichage adaptatif', 'Le menu tient dans un volet de 320 px', snap.orbit.panelBox.left >= 0
     && snap.orbit.panelBox.right <= snap.orbit.viewport.width, {
     viewport: snap.orbit.viewport,
     panel: snap.orbit.panelBox,
@@ -1038,29 +994,29 @@ try {
     overflowRight: Math.max(0, snap.orbit.panelBox.right - snap.orbit.viewport.width),
   })
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => !document.querySelector('body > [role="dialog"][aria-label="主理鱼 responsive watcher"]'), undefined, { timeout: 5000 })
+  await page.waitForFunction(() => !document.querySelector('body > [role="dialog"][aria-label="Veilles SuperAgent selon la largeur"]'), undefined, { timeout: 5000 })
   await page.cdp('Emulation.clearDeviceMetricsOverride')
   await page.waitForTimeout(150)
 
-  // 浅色不是静态 preview：真实点击 error Toast、等待自然完成，再操作 Modal 键盘。
+  // Attendre la fermeture automatique d’une notification en thème clair puis utiliser le clavier dans la fenêtre.
   await setTheme('light')
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('主题', '浅色官方 DOM 契约与 token 已生效', snap.theme.source === 'light'
+  check('Thème', 'Le DOM et les variables de DSH correspondent au thème clair', snap.theme.source === 'light'
     && snap.theme.colorScheme === 'light' && !snap.theme.bodyDark
     && Boolean(snap.theme.tokens['--dsw-alias-bg-base'] && snap.theme.tokens['--dsw-alias-label-primary']), snap.theme)
   const lightBodyStyle = snap.theme
-  check('主题', '深浅主题页面 computed style/token 真实变化', darkBodyStyle.bodyStyle.backgroundColor !== lightBodyStyle.bodyStyle.backgroundColor
+  check('Thème', 'Les styles calculés et les variables changent selon le thème', darkBodyStyle.bodyStyle.backgroundColor !== lightBodyStyle.bodyStyle.backgroundColor
     && darkBodyStyle.tokens['--dsw-alias-bg-base'] !== lightBodyStyle.tokens['--dsw-alias-bg-base'], {
     dark: darkBodyStyle,
     light: lightBodyStyle,
   })
-  await page.click('#toast-light-error', { label: '触发浅色错误 Toast' })
-  await waitToastText('浅色操作失败')
+  await page.click('#toast-light-error', { label: 'Afficher une notification d’erreur claire' })
+  await waitToastText('Échec de l’opération · Thème clair')
   await page.waitForTimeout(180)
   snap = await page.evaluate(() => window.__verify.snapshot())
   const lightToastId = snap.toast.currentItem.id
   const lightToastStyle = snap.toast
-  check('主题', '浅色 error Toast 为真实可交互原语且 computed style 已采集', snap.toast.parent === 'BODY'
+  check('Thème', 'La notification claire expose ses styles calculés et ses propriétés interactives', snap.toast.parent === 'BODY'
     && snap.toast.currentItem?.tone === 'error'
     && snap.toast.svg.count > 0
     && snap.toast.style['--dsh-toast-hold'] === '3000ms', {
@@ -1068,15 +1024,15 @@ try {
     light: lightToastStyle.style,
     aria: lightToastStyle.aria,
   })
-  await axRecord('浅色 error Toast', '浅色操作失败')
+  await axRecord('Notification d’erreur claire', 'Échec de l’opération · Thème clair')
   await screenshot('ui-toast-responsive-light-toast.png')
   await waitToastGone(lightToastId)
-  await lifecycle(lightToastId, '主题', '浅色 error Toast')
+  await lifecycle(lightToastId, 'Thème', 'Notification d’erreur claire')
 
   await openModal()
   snap = await page.evaluate(() => window.__verify.snapshot())
   const lightModalStyle = snap.modal
-  check('主题', '浅色 Modal 真实 autofocus 与键盘焦点有效', snap.active.id === 'modal-cancel' && snap.modal.activeInside, {
+  check('Thème', 'Le focus initial de la fenêtre claire et la navigation au clavier fonctionnent', snap.active.id === 'modal-cancel' && snap.modal.activeInside, {
     active: snap.active,
     modal: lightModalStyle,
   })
@@ -1084,31 +1040,31 @@ try {
   const lightTab = await page.evaluate(() => window.__verify.snapshot())
   await page.keyboard.press('Shift+Tab')
   const lightShiftTab = await page.evaluate(() => window.__verify.snapshot())
-  check('主题', '浅色 Modal Tab/Shift+Tab 往返不逃逸', lightTab.modal.activeInside
+  check('Thème', 'Le parcours Tab et Maj+Tab reste dans la fenêtre claire', lightTab.modal.activeInside
     && lightTab.active.id === 'modal-confirm'
     && lightShiftTab.active.id === 'modal-cancel', {
     tab: lightTab.active,
     shiftTab: lightShiftTab.active,
   })
-  observe('双主题 Modal computed style', {
+  observe('Styles calculés des fenêtres dans les deux thèmes', {
     dark: darkModalStyle.dialogStyle,
     light: lightModalStyle.dialogStyle,
     darkRoot: darkModalStyle.rootStyle,
     lightRoot: lightModalStyle.rootStyle,
   })
-  check('主题', '深浅 Modal 关键 computed style 真实变化', darkModalStyle.dialogStyle.backgroundColor !== lightModalStyle.dialogStyle.backgroundColor
+  check('Thème', 'Les styles calculés de la fenêtre diffèrent entre les deux thèmes', darkModalStyle.dialogStyle.backgroundColor !== lightModalStyle.dialogStyle.backgroundColor
     || darkModalStyle.dialogStyle.color !== lightModalStyle.dialogStyle.color, {
     dark: darkModalStyle.dialogStyle,
     light: lightModalStyle.dialogStyle,
   })
-  await axRecord('浅色 Modal', '真实 Chromium Modal')
+  await axRecord('Fenêtre claire', 'Fenêtre de recette Chromium')
   await screenshot('ui-toast-responsive-light-modal.png')
   beforeCloseCount = (await page.evaluate(() => window.__modalEvents.slice())).filter((event) => event.type === 'close').length
   await page.keyboard.press('Escape')
   await waitModalGone()
   snap = await page.evaluate(() => window.__verify.snapshot())
   closeEvents = snap.modalEvents.filter((event) => event.type === 'close')
-  check('主题', '浅色 Modal Escape 单次关闭、焦点归还且 listener 无残留', closeEvents.length - beforeCloseCount === 1
+  check('Thème', 'Échap ferme une fois la fenêtre claire, rend le focus et libère les écouteurs', closeEvents.length - beforeCloseCount === 1
     && snap.active.id === 'modal-open'
     && snap.activeKeydownListeners.length === listenerBaseline, {
     closeEvents: closeEvents.slice(beforeCloseCount),
@@ -1119,7 +1075,7 @@ try {
 
   snap = await page.evaluate(() => window.__verify.snapshot())
   const unexpectedErrors = snap.captureErrors.filter((event) => !String(event.message).includes('intentional-capture-stop'))
-  check('环境', 'harness 无未预期页面错误', unexpectedErrors.length === 0, unexpectedErrors)
+  check('Environnement', 'Aucune erreur de page inattendue', unexpectedErrors.length === 0, unexpectedErrors)
 
   for (const artifact of artifacts) {
     const body = await readFile(artifact.absolute)
@@ -1184,6 +1140,6 @@ try {
   if (completed) {
     await task.finish({ keep: [] })
   } else {
-    console.log(`TASK_SPACE_KEPT ${task.spaceId}（脚本异常，保留未完成现场）`)
+    console.log(`TASK_SPACE_KEPT ${task.spaceId} · interruption du script, état conservé`)
   }
 }

@@ -39,6 +39,7 @@ function setup(overrides = {}) {
 }
 
 test('Salle de planification : start est idempotent, une seule instance d’intervalle et de boot', () => {
+  assert.throws(() => createWatchScheduler(), { name: 'TypeError', message: 'createWatchScheduler exige une fonction poll.' })
   const { scheduler, timers } = setup()
   scheduler.start(); scheduler.start()
   assert.equal(timers.intervals.size, 1)

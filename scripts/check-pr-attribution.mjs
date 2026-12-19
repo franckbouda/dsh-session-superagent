@@ -1,27 +1,16 @@
 #!/usr/bin/env node
-// 归因门禁：把别人的提交并进自己的 PR 时，必须保留原作者署名，并指回原 PR。
-//
-// 两类判据（都只看**非 merge** 提交；merge 提交整条跳过 —— 合并不产生新的归属）：
-//
-//   ① 共享提交 —— 当前 PR 里某个提交的作者不是当前 PR 作者，而另一个 PR
-//      （--against 指定的原 PR；未指定时枚举开放 PR 的提交）
-//      的作者正是该提交作者。这等于「把别人的提交原样搬进了自己的 PR」，
-//      必须指回原 PR，而不是静默丢署名。
-//
-//   ② Issue 代码引用 —— 提交信息里写了 #N，且 #N 是 issue（不是 PR）、
-//      其正文 / 评论里出现了**外部贡献者**（author_association 不是
-//      OWNER / MEMBER）贴的 ```diff / ```js / ```javascript / ```ts 代码。
-//      这时代码是对方给的，必须带该 login 的 Co-authored-by；
-//      确认是误报时，写一行 `Attribution-Skip: @login #N` 显式放行。
-//
-// 用法：
-//   node scripts/check-pr-attribution.mjs --pr 49 --against 41 --repo owner/name
-//   GH_TOKEN=... node scripts/check-pr-attribution.mjs --pr 43 --repo owner/name
-//
-// 退出码：PASS 0 / FAIL 1 / 无 PR 上下文 SKIP 0 / 用法或 API 错误 2。
-// 凭证：只读 GH_TOKEN / GITHUB_TOKEN；默认经 gh 环境传递，注入 fetch 时只进 Authorization 头。
-//
-// 零依赖：只 import node 内置模块；CLI 默认走 gh api，测试可注入 api / fetchImpl / execFileImpl。
+// Préserver l’attribution des contributions externes en ignorant les commits de fusion.
+// Pour un commit repris sur une autre demande de fusion, identifier la demande de l’auteur original avec
+// --against ou dans la liste des demandes ouvertes. Exiger une référence à cette demande.
+// Lorsqu’un commit cite un ticket avec du code proposé par un compte externe, vérifier la mention Co-authored-by
+// du contributeur. L’exception Attribution-Skip: @login #N ne vaut que pour la personne et la référence
+// indiquées.
+// Exemple de contrôle avec une référence précise
+// node scripts/check-pr-attribution.mjs --pr 49 --against 41 --repo owner/name
+// Le code de sortie vaut 0 en cas de réussite ou sans contexte de PR, 1 pour une attribution manquante et 2 pour
+// une erreur d’appel ou de service.
+// Les jetons GH_TOKEN et GITHUB_TOKEN passent par l’environnement de gh ou l’en-tête du transport injecté. Les
+// tests emploient des services simulés.
 import { execFile } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
@@ -29,29 +18,22 @@ const API = 'https://api.github.com'
 const PRIVILEGED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER'])
 const CODE_FENCE_OPEN = /^[ \t]*```[ \t]*(diff|js|javascript|ts)\b.*$/i
 const CODE_FENCE_CLOSE = /^[ \t]*```[ \t]*$/
-const SOURCE_LOCATION = /^[`'\"([{（【\s]*[A-Za-z0-9_@./\\-]+\.(?:js|mjs|ts)(?::\d+(?:-\d+)?|#L\d+(?:-L\d+)?)?/i
-const CONTRIBUTION_CONTEXT = /改法|建议|修复|替换|可以改成|可改成|实现方案|解决方案|修改方案|改为|改成|补丁|\b(?:solution|patch|fix|replace|replacement|recommend(?:ation)?|proposed\s+(?:change|fix)|implementation\s+plan)\b/i
+const SOURCE_LOCATION = /^[`'\"([{\uff08\u3010\s]*[A-Za-z0-9_@./\\-]+\.(?:js|mjs|ts)(?::\d+(?:-\d+)?|#L\d+(?:-L\d+)?)?/i
+const CONTRIBUTION_CONTEXT = /proposition|propos[eé]|suggestion|correctif|corriger|remplacer|modification|implémentation|\p{Script=Han}{2,8}(?=[ : :]?\s*`{3}(?:diff|js|ts))|\b(?:solution|patch|fix|replace|replacement|recommend(?:ation)?|proposed\s+(?:change|fix)|implementation\s+plan)\b/iu
 const ATTRIBUTION_SKIP = /^[ \t]*Attribution-Skip:[ \t]*@?([A-Za-z0-9][A-Za-z0-9-]*)[ \t]+#(\d+)[ \t]*$/gim
 const CO_AUTHOR = /^[ \t]*Co-authored-by:[ \t]*(.+?)[ \t]*$/gim
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 export const USAGE = [
-  '用法：',
-  '  node scripts/check-pr-attribution.mjs --pr <当前PR> [--against <原PR>] --repo <owner/name>',
-  '',
-  '判据：',
-  '  ① 共享提交  非 merge 提交的作者不是当前 PR 作者，而原 PR 的作者正是该提交作者',
-  '              → FAIL，并输出「应回 PR #M」。',
-  '  ② 代码引用  提交信息引用 #N，且 #N 是 issue、其正文/评论里有外部贡献者',
-  '              贴的 ```diff / ```js / ```javascript / ```ts 代码',
-  '              → 该提交必须带对应 login 的 Co-authored-by，',
-  '                或写一行 `Attribution-Skip: @login #N` 显式放行。',
-  '',
-  '退出码：PASS 0 / FAIL 1 / 无 PR 上下文 SKIP 0 / 用法或 API 错误 2。',
-  '凭证：只读 GH_TOKEN / GITHUB_TOKEN；默认经 gh 环境传递，不进 argv，错误里脱敏。',
+  'node scripts/check-pr-attribution.mjs --pr <numéro> [--against <origine>] --repo <owner/name>',
+  'Renvoyer les commits du contributeur vers sa demande initiale.',
+  'Créditer les auteurs de code cité avec Co-authored-by.',
+  'Une dérogation motivée se déclare avec Attribution-Skip: @login #N.',
+  'Codes de sortie 0 si le contrôle réussit ou est inapplicable, 1 si une attribution manque, 2 si une option ou la requête échoue.',
+  'GH_TOKEN et GITHUB_TOKEN restent dans l’environnement. Aucun jeton dans les arguments.',
 ].join('\n')
 
-/** 用法错误（参数形状不对）。 */
+// Distinguer une mauvaise utilisation de la commande d’un refus de la forge.
 export class UsageError extends Error {
   constructor(message) {
     super(message)
@@ -59,7 +41,7 @@ export class UsageError extends Error {
   }
 }
 
-/** GitHub API 调用失败。message 已经脱敏，可以安全打印。 */
+// Le message de l’erreur GitHub est expurgé avant affichage.
 export class ApiError extends Error {
   constructor(message, { status = 0, path = '', cause } = {}) {
     super(message)
@@ -70,14 +52,14 @@ export class ApiError extends Error {
   }
 }
 
-/** 把 token 与常见凭证形态从文本里抹掉 —— 错误信息会进日志，不能带凭证。 */
+// Masquer les jetons connus et les identifiants courants avant toute sortie dans un journal.
 export function redactSecret(text, token = '') {
   let value = String(text ?? '')
   if (token) value = value.split(token).join('***')
   return value.replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, '***')
 }
 
-/** 解析 `--pr N --against M --repo owner/name`。未知参数一律报错，不静默忽略。 */
+// Interpréter --pr N --against M --repo owner/name et rejeter les options inconnues.
 export function parseArgs(argv = []) {
   const parsed = { pr: null, against: null, repo: null, help: false }
   for (let index = 0; index < argv.length; index += 1) {
@@ -88,24 +70,24 @@ export function parseArgs(argv = []) {
     }
     if (arg === '--pr' || arg === '--against' || arg === '--repo') {
       const value = argv[index + 1]
-      if (value == null || value === '') throw new UsageError(`${arg} 缺少值`)
+      if (value == null || value === '') throw new UsageError(`${arg} sans valeur`)
       index += 1
       if (arg === '--repo') {
-        if (!REPO_PATTERN.test(value)) throw new UsageError(`--repo 必须是 owner/name：${value}`)
+        if (!REPO_PATTERN.test(value)) throw new UsageError(`--repo attend owner/name, reçu ${value}`)
         parsed.repo = value
       } else {
         const number = Number(value)
-        if (!Number.isInteger(number) || number <= 0) throw new UsageError(`${arg} 必须是正整数：${value}`)
+        if (!Number.isInteger(number) || number <= 0) throw new UsageError(`${arg} doit être un entier positif, reçu ${value}`)
         parsed[arg.slice(2)] = number
       }
       continue
     }
-    throw new UsageError(`未知参数：${arg}`)
+    throw new UsageError(`Option inconnue, ${arg}`)
   }
   return parsed
 }
 
-/** 提交信息里引用的 #N（去重；`C#11` 这种不算，`（#39）`、`PR #49` 算）。 */
+// Extraire les mentions #N sans doublon. Le langage C#11 doit rester distinct d’une référence comme (#39).
 export function referencedNumbers(message) {
   const numbers = new Set()
   const pattern = /(^|[^\w#&])#(\d+)(?!\d)/g
@@ -113,7 +95,7 @@ export function referencedNumbers(message) {
   return [...numbers]
 }
 
-/** `Attribution-Skip: @login #N` 例外声明（区分 login 与 ref，不能跨引用放行）。 */
+// L’exception Attribution-Skip: @login #N s’applique uniquement à la paire compte et référence.
 export function parseAttributionSkips(message) {
   const skips = []
   for (const match of String(message || '').matchAll(ATTRIBUTION_SKIP)) {
@@ -122,7 +104,8 @@ export function parseAttributionSkips(message) {
   return skips
 }
 
-/** 从 Co-authored-by 尾注里取 login：认 name、email 本地部分、以及 123+login 形态。 */
+// Retrouver le compte dans le nom ou la partie locale de l’adresse du Co-authored-by, y compris au format
+// 123+login.
 export function coAuthorLogins(message) {
   const logins = new Set()
   for (const match of String(message || '').matchAll(CO_AUTHOR)) {
@@ -137,7 +120,8 @@ export function coAuthorLogins(message) {
   return logins
 }
 
-/** 围栏自身、前两条非空行或最近 Markdown 节标题必须给出明确贡献语境。 */
+// Exiger un contexte de contribution à l’ouverture du bloc, sur l’une des deux lignes non vides précédentes ou
+// dans le dernier titre Markdown.
 function hasContributionContext(lines, index) {
   const context = [lines[index]]
   let nearby = 0
@@ -160,11 +144,8 @@ function hasContributionContext(lines, index) {
   return CONTRIBUTION_CONTEXT.test(context.join('\n'))
 }
 
-/**
- * 逐块判断是否有贡献代码：diff 总是候选；js / javascript / ts 除了不能是
- * 源码定位后的现状引用，还必须在有限上文里有改法 / 建议 / solution / patch 等语境。
- * 普通复现块不署名；同一正文里另有明确改法块时仍必须署名。
- */
+// Une différence au format diff constitue un candidat. Pour les extraits JS et TS, distinguer la description du
+// code existant d’un changement proposé. Une référence à l’emplacement source peut précéder une simple citation.
 export function hasCodeBlock(text) {
   const lines = String(text || '').split(/\r?\n/)
   for (let index = 0; index < lines.length; index += 1) {
@@ -176,19 +157,19 @@ export function hasCodeBlock(text) {
     const previousLine = (lines[previousIndex] || '').trim()
     const sourceQuote = SOURCE_LOCATION.test(previousLine)
     if (language === 'diff' || (!sourceQuote && hasContributionContext(lines, index))) return true
-    // 非贡献块整块跳过，避免把块内的字符串误认成新围栏。
+    // Passer le bloc entier pour éviter de prendre son contenu pour une nouvelle ouverture de code.
     while (index + 1 < lines.length && !CODE_FENCE_CLOSE.test(lines[index + 1])) index += 1
     index += 1
   }
   return false
 }
 
-/** OWNER / MEMBER 是仓库自己人，不要求互相署名。 */
+// Les rôles OWNER et MEMBER relèvent de l’équipe du dépôt.
 export function isPrivilegedAssociation(association) {
   return PRIVILEGED_ASSOCIATIONS.has(String(association || '').toUpperCase())
 }
 
-/** merge 提交（父提交 > 1 个）不参与归因判定。 */
+// Les commits à plusieurs parents représentent des fusions et sont exclus du contrôle.
 export function isMergeCommit(commit) {
   return Array.isArray(commit?.parents) && commit.parents.length > 1
 }
@@ -221,7 +202,7 @@ async function readResponseBody(response) {
   return null
 }
 
-/** 从 gh 的 stderr 提取 HTTP 状态；执行错误没有 HTTP 状态时返回 0。 */
+// Chercher le statut HTTP dans la sortie d’erreur de gh. Un incident local sans réponse donne zéro.
 export function ghErrorStatus(text) {
   const value = String(text || '')
   const match = value.match(/\bHTTP\s*(\d{3})\b/i)
@@ -229,10 +210,8 @@ export function ghErrorStatus(text) {
   return match ? Number(match[1]) : 0
 }
 
-/**
- * 用本机 gh 的登录态请求 API，并适配成 fetch 的 Response-like 形状。
- * token 只放子进程环境；argv 固定为 `gh api <path>`，错误文本也会脱敏。
- */
+// Utiliser la connexion locale de gh et présenter une réponse compatible avec fetch. Fournir le jeton uniquement
+// via l’environnement du processus et retirer les identifiants des erreurs.
 export async function ghApiResponse(path, options = {}) {
   const execFileImpl = options.execFileImpl || execFile
   const env = options.env || process.env
@@ -261,7 +240,7 @@ export async function ghApiResponse(path, options = {}) {
     return {
       ok: false,
       status,
-      text: async () => JSON.stringify({ message: detail || 'gh api failed' }),
+      text: async () => JSON.stringify({ message: detail || 'Échec de la commande gh api.' }),
     }
   }
 }
@@ -274,7 +253,7 @@ async function apiJson(path, context) {
     } catch (error) {
       if (error instanceof ApiError) throw error
       const reason = redactSecret(error?.message || String(error), token)
-      throw new ApiError(`请求 ${path} 失败：${reason}`, { path, cause: error })
+      throw new ApiError(`Requête ${path} en échec, ${reason}`, { path, cause: error })
     }
   }
   let response
@@ -291,13 +270,13 @@ async function apiJson(path, context) {
       : await ghApiResponse(path, context)
   } catch (error) {
     const reason = redactSecret(error?.message || String(error), token)
-    throw new ApiError(`请求 ${path} 失败：${reason}`, { path, cause: error })
+    throw new ApiError(`Requête ${path} en échec, ${reason}`, { path, cause: error })
   }
   const body = await readResponseBody(response)
   if (!response?.ok) {
     const status = Number(response?.status) || 0
     const detail = body && typeof body === 'object' && body.message
-      ? `：${redactSecret(body.message, token)}`
+      ? ` : ${redactSecret(body.message, token)}`
       : ''
     throw new ApiError(`HTTP ${status} ${path}${detail}`, { status, path })
   }
@@ -308,19 +287,19 @@ async function getPullRequest(repo, number, context) {
   const path = `/repos/${repo}/pulls/${number}`
   const pull = await apiJson(path, context)
   if (!pull || typeof pull !== 'object' || Array.isArray(pull)) {
-    throw new ApiError(`读取 PR #${number} 失败：返回不是对象`, { path })
+    throw new ApiError(`Lecture de PR #${number} a échoué, objet attendu`, { path })
   }
   return pull
 }
 
-/** 列表接口统一按 100 条一页翻到底（PR 提交 / issue 评论都走这里）。 */
+// Lire les listes de commits et de commentaires par pages de 100 éléments jusqu’à épuisement.
 async function getPaged(repo, path, context) {
   const items = []
   for (let page = 1; page <= 10; page += 1) {
     const separator = path.includes('?') ? '&' : '?'
     const batch = await apiJson(`${path}${separator}per_page=100&page=${page}`, context)
     if (!Array.isArray(batch)) {
-      throw new ApiError(`读取 ${path} 失败：返回不是数组`, { path })
+      throw new ApiError(`Lecture de ${path} a échoué, liste attendue`, { path })
     }
     items.push(...batch)
     if (batch.length < 100) break
@@ -340,7 +319,7 @@ function getIssueComments(repo, number, context) {
   return getPaged(repo, `/repos/${repo}/issues/${number}/comments`, context)
 }
 
-/** issue 正文 + 评论里，哪些外部 login 贴了代码。 */
+// Relever les comptes externes qui ont fourni du code dans le corps du ticket ou ses commentaires.
 function requiredLogins(issue, comments) {
   const required = new Map()
   const sources = [
@@ -364,18 +343,15 @@ function normalizeContext(options) {
   const fetchImpl = options.fetchImpl || null
   const execFileImpl = options.execFileImpl || execFile
   const env = options.env || process.env
-  if (api && typeof api !== 'function') throw new UsageError('api 必须是函数')
-  if (!api && fetchImpl && typeof fetchImpl !== 'function') throw new UsageError('fetchImpl 必须是函数')
-  if (!api && !fetchImpl && typeof execFileImpl !== 'function') throw new UsageError('execFileImpl 必须是函数')
+  if (api && typeof api !== 'function') throw new UsageError('api doit être une fonction')
+  if (!api && fetchImpl && typeof fetchImpl !== 'function') throw new UsageError('fetchImpl doit être une fonction')
+  if (!api && !fetchImpl && typeof execFileImpl !== 'function') throw new UsageError('execFileImpl doit être une fonction')
   const token = options.token || env.GH_TOKEN || env.GITHUB_TOKEN || ''
   return { token, fetchImpl, api, execFileImpl, env }
 }
 
-/**
- * 跑完整归因检查。返回结构稳定，测试直接断言：
- *   { status: 'PASS' | 'FAIL' | 'SKIP', exitCode, failures, passed, skipped, ... }
- * API 失败时抛 ApiError（message 已脱敏），由调用方决定退出码。
- */
+// Conserver le format de résultat utilisé par les tests et la CI, avec le statut, le code de sortie et le détail
+// des vérifications réussies, ignorées ou en échec.
 export async function checkAttribution(options = {}) {
   const { repo, pr, against = null } = options
   if (pr == null) {
@@ -392,7 +368,7 @@ export async function checkAttribution(options = {}) {
       skipped: [],
     }
   }
-  if (!repo) throw new UsageError('缺少 --repo owner/name')
+  if (!repo) throw new UsageError('Indiquer --repo owner/name')
   const context = normalizeContext(options)
   const failures = []
   const passed = []
@@ -405,10 +381,11 @@ export async function checkAttribution(options = {}) {
     if (isMergeCommit(commit)) skipped.push({ type: 'merge', sha: commit.sha })
   }
   const plainCommits = commits.filter((commit) => !isMergeCommit(commit))
-  // A 只比较单父提交；B 则处理所有非 merge 提交。
+  // Le contrôle des commits partagés porte sur les commits à un parent. Les références aux tickets incluent aussi
+  // les commits racines.
   const sharedCandidates = plainCommits.filter((commit) => commit?.parents?.length === 1)
 
-  // ① 共享提交：别人的提交被并进当前 PR 时，要指回原 PR。
+  // Pour un commit repris d’une autre demande de fusion, vérifier le renvoi vers la demande d’origine.
   if (against != null) {
     const original = await getPullRequest(repo, against, context)
     const originalAuthor = original?.user?.login || ''
@@ -444,8 +421,8 @@ export async function checkAttribution(options = {}) {
       })
     }
   } else {
-    // commits/{sha}/pulls 对重复 PR 可能返回空；默认改为枚举开放 PR 的提交。
-    // 全部提交都是当前作者时不请求开放列表，避免常见路径多花 API。
+    // La recherche par SHA peut manquer une demande concurrente. Examiner les commits des demandes ouvertes en
+    // présence d’auteurs tiers. Éviter cette requête si tout appartient à l’auteur courant.
     const hasExternalCommit = plainCommits.some((commit) => {
       const author = commitLogin(commit)
       return author && !sameLogin(author, currentAuthor)
@@ -491,7 +468,7 @@ export async function checkAttribution(options = {}) {
     }
   }
 
-  // ② issue 代码引用：代码是外部贡献者给的，提交必须带上对方的 Co-authored-by。
+  // Une proposition de code issue d’un ticket externe exige la mention Co-authored-by du contributeur.
   const issueCache = new Map()
   for (const commit of plainCommits) {
     const message = commit?.commit?.message || ''
@@ -503,9 +480,8 @@ export async function checkAttribution(options = {}) {
           const comments = issue?.pull_request ? [] : await getIssueComments(repo, ref, context)
           record = { issue, comments }
         } catch (error) {
-          // 提交信息里出现了本仓库不存在的 #N：现场记录常把**别的仓库**的编号原样抄进来
-          // （"#95 / #96 / #97 被重复唤醒"这种）。那不是可归因的代码来源，跳过即可；
-          // 真正的 API 故障（401 / 403 / 5xx）仍然要上抛 —— 一次 404 不该让整条门禁 ERROR。
+          // Un numéro repris d’un autre dépôt peut ne pas exister ici. Consigner ce cas 404 dans les références
+          // ignorées. Propager les refus 401 et 403 ainsi que les erreurs du serveur.
           if (error?.status === 404) record = { missing: true }
           else throw error
         }
@@ -561,43 +537,44 @@ export async function checkAttribution(options = {}) {
   }
 }
 
-// 语义化别名，便于调用方按脚本名导入；主实现仍保留短名兼容现有集成。
+// Conserver le nom court pour les intégrations existantes et proposer un alias reprenant celui du script.
 export { checkAttribution as checkPrAttribution }
 
-/** 给人看的结论；FAIL 时必须带「应回 PR #M」或具体缺哪个 login。 */
+// Préciser dans chaque échec la demande d’origine ou le compte dont il manque la mention.
 export function formatResult(result) {
   if (!result || result.status === 'SKIP') {
-    return 'SKIP 无 PR 上下文（缺少 --pr N）：未执行归因检查'
+    return 'SKIP Attribution non contrôlée en dehors d’une PR (--pr N absent).'
   }
   const lines = []
   if (result.status === 'FAIL') {
-    lines.push(`FAIL PR #${result.pr} 归因不完整（${result.failures.length} 项）：`)
+    lines.push(`FAIL PR #${result.pr} attribution incomplète (${result.failures.length} cas)`)
     for (const failure of result.failures) {
       if (failure.type === 'shared-commit') {
         lines.push(
-          `  - 共享提交 ${failure.short}（作者 @${failure.author}）已在原 PR #${failure.originalPr}`
-          + `（作者 @${failure.originalAuthor}）中：应回 PR #${failure.originalPr}`,
+          `  - Commit commun ${failure.short} (auteur @${failure.author}) déjà inclus dans la PR nº ${failure.originalPr}`
+          + ` (auteur @${failure.originalAuthor}). Revenir à la PR nº ${failure.originalPr}`,
         )
       } else if (failure.type === 'missing-coauthor') {
         lines.push(
-          `  - 提交 ${failure.short} 引用 #${failure.ref}（外部贡献者 @${failure.login} 贴了代码）：`
-          + `缺少 Co-authored-by: ${failure.login}`,
+          `  - Commit ${failure.short} cite le ticket nº ${failure.ref} (contribution de @${failure.login}), `
+          + `Mention manquante Co-authored-by: ${failure.login}`,
         )
       } else {
-        lines.push(`  - ${failure.type}：${failure.short || failure.sha || ''}`)
+        lines.push(`  - ${failure.type} : ${failure.short || failure.sha || ''}`)
       }
     }
-    lines.push('  修法：补 `Co-authored-by: <login> <email>`；确认是误报时写 `Attribution-Skip: @<login> #<N>`。')
+    lines.push('  Ajouter `Co-authored-by: <login> <email>` ou, après examen d’un faux positif, `Attribution-Skip: @<login> #<N>`.')
     return lines.join('\n')
   }
   lines.push(
-    `PASS PR #${result.pr} 归因检查通过（${result.commitCount} 个提交：`
-    + `${result.passed.length} 项放行 / ${result.skipped.length} 项跳过）`,
+    `PASS PR #${result.pr} attributions vérifiées (${result.commitCount} commits, `
+    + `${result.passed.length} retenus et ${result.skipped.length} ignorés)`,
   )
   return lines.join('\n')
 }
 
-/** CLI 主体：默认 gh api；可注入 api / fetchImpl / execFileImpl，测试完全离线。 */
+// Le contrôle utilise gh api par défaut. Les tests injectent api, fetchImpl ou execFileImpl pour rester hors
+// ligne.
 export async function runCli(argv = [], options = {}) {
   const log = options.log || ((line) => console.log(line))
   const errorLog = options.errorLog || ((line) => console.error(line))
@@ -615,7 +592,7 @@ export async function runCli(argv = [], options = {}) {
     return 0
   }
   if (parsed.pr == null) {
-    log('SKIP 无 PR 上下文（缺少 --pr N）：未执行归因检查')
+    log('SKIP Attribution non contrôlée en dehors d’une PR (--pr N absent).')
     return 0
   }
   try {

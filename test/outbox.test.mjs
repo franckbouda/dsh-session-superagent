@@ -138,8 +138,8 @@ test('Outbox : gone est un état terminal irréversible ; il permet d’annuler 
   assert.equal(duplicate.status, 'duplicate')
   assert.equal(duplicate.state, sent.state)
   assert.equal(persistence.calls.length, commits)
-  await assert.rejects(() => settle({ state: sent.state, id: 'g2', result: 'gone', commit: persistence.commit }), /already sent/)
-  await assert.rejects(() => retry({ state: sent.state, id: 'g2', commit: persistence.commit }), /cannot retry/)
+  await assert.rejects(() => settle({ state: sent.state, id: 'g2', result: 'gone', commit: persistence.commit }), /Le message de la boîte d’envoi est déjà à l’état sent/)
+  await assert.rejects(() => retry({ state: sent.state, id: 'g2', commit: persistence.commit }), /Impossible de renvoyer un message à l’état sent/)
   assert.equal((await claim({ state: sent.state, commit: persistence.commit, at: later(2) })).status, 'empty')
 })
 
@@ -160,7 +160,7 @@ test('Outbox : toute modification passe par CAS ; le conflit lève une erreur d�
   assert.equal(persistence.current.revision, 1)
   await assert.rejects(
     () => enqueue({ state: createOutboxState(), message: draft('bad-ack'), commit: async () => undefined }),
-    /commit must acknowledge/,
+    /commit doit confirmer avec true ou \{ok:true\}/,
   )
 })
 
@@ -273,9 +273,9 @@ test('Outbox : comptage de projection inconnu = null, collection explicitement v
 test('Outbox : état de récupération corrompu et transitions invalides échouent explicitement', async () => {
   const persistence = store()
   const state = await add(persistence.current, persistence.commit, draft('one'))
-  assert.throws(() => createOutboxState({ outbox: [state.outbox[0], state.outbox[0]] }), /duplicate outbox id/)
-  assert.throws(() => createOutboxState({ outbox: {} }), /outbox must be an array/)
-  await assert.rejects(() => settle({ state, id: 'missing', commit: persistence.commit }), /unknown outbox id/)
-  await assert.rejects(() => retry({ state, id: 'one', commit: persistence.commit }), /requires a sending message/)
-  await assert.rejects(() => settle({ state, id: 'one', result: 'sent', commit: persistence.commit }), /requires a sending message/)
+  assert.throws(() => createOutboxState({ outbox: [state.outbox[0], state.outbox[0]] }), /Identifiant dupliqué dans la boîte d’envoi · one/)
+  assert.throws(() => createOutboxState({ outbox: {} }), /outbox doit être un tableau/)
+  await assert.rejects(() => settle({ state, id: 'missing', commit: persistence.commit }), /Identifiant inconnu dans la boîte d’envoi · missing/)
+  await assert.rejects(() => retry({ state, id: 'one', commit: persistence.commit }), /Une nouvelle tentative exige un message à l’état sending/)
+  await assert.rejects(() => settle({ state, id: 'one', result: 'sent', commit: persistence.commit }), /Le passage à l’état sent exige un message à l’état sending/)
 })

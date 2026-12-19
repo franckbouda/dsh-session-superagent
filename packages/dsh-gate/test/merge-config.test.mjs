@@ -21,10 +21,10 @@ test('Fusion des quatre couches : default → user → project → local ; les r
     name: 'user',
     rules: [
       rule('secret', {
-        label: '用户覆盖',
+        label: 'Règle utilisateur',
         type: 'contains',
-        value: '只在这里出现',
-        message: '用户命中',
+        value: 'Seulement ici',
+        message: 'Règle utilisateur détectée',
       }),
       rule('user-only'),
     ],
@@ -45,7 +45,7 @@ test('Fusion des quatre couches : default → user → project → local ; les r
   assert.equal(loaded.config.rules.length, 13)
   assert.equal(loaded.config.rules.filter((item) => item.id === 'secret').length, 1)
   const secret = loaded.config.rules.find((item) => item.id === 'secret')
-  assert.equal(secret.message, '用户命中')
+  assert.equal(secret.message, 'Règle utilisateur détectée')
   assert.equal(secret.type, 'contains')
   assert.deepEqual(secret.triggers, ['issue.reply'])
   for (const id of ['user-only', 'project-only', 'local-only']) {
@@ -86,7 +86,7 @@ test('Une demande d’activation de la relecture sémantique dans la couche proj
   // La couche projet ne peut pas changer le modèle choisi par l’utilisateur.
   assert.equal(loaded.config.semantic.model, 'user-model')
   assert.equal(loaded.config.semantic.baseURL, 'http://user.example/v1')
-  assert.ok(loaded.errors.some((item) => item.layer === 'project' && /只能关闭语义复审/.test(item.error)))
+  assert.ok(loaded.errors.some((item) => item.layer === 'project' && /uniquement désactiver la revue sémantique/.test(item.error)))
 })
 
 test('La couche projet peut désactiver la relecture sémantique activée dans la couche utilisateur', () => {
@@ -118,7 +118,7 @@ test('La couche locale peut elle aussi désactiver la relecture sémantique, mai
   const loaded = loadGateConfig({ repo, home, env: {} })
   assert.equal(loaded.config.semantic.enabled, false)
   assert.equal(loaded.config.semantic.model, 'group/deepseek-v4.1-flash-1017')
-  assert.ok(loaded.errors.some((item) => item.layer === 'local' && /只能关闭语义复审/.test(item.error)))
+  assert.ok(loaded.errors.some((item) => item.layer === 'local' && /uniquement désactiver la revue sémantique/.test(item.error)))
 })
 
 test('extends:false remplace toutes les couches précédentes', () => {
@@ -196,7 +196,7 @@ test('Un cycle dans extends est signalé sans bloquer les autres règles', () =>
     rules: [rule('c-rule')],
   })
   const loaded = loadGateConfig({ repo, home, env: {} })
-  assert.ok(loaded.errors.some((item) => /循环/.test(item.error)))
+  assert.ok(loaded.errors.some((item) => /circulaire/.test(item.error)))
   for (const id of ['a-rule', 'b-rule', 'c-rule']) {
     assert.ok(loaded.config.rules.some((item) => item.id === id), id + ' : la règle aurait dû être conservée')
   }
@@ -211,7 +211,7 @@ test('Une cible introuvable dans extends est signalée sans désactiver les règ
     rules: [rule('own-rule')],
   })
   const loaded = loadGateConfig({ repo, home, env: {} })
-  assert.ok(loaded.errors.some((item) => /extends 目标不存在/.test(item.error)))
+  assert.ok(loaded.errors.some((item) => /cible de extends est introuvable/.test(item.error)))
   assert.ok(loaded.config.rules.some((item) => item.id === 'own-rule'))
 })
 
@@ -225,7 +225,7 @@ test('Une couche dont le JSON est invalide est ignorée sans empêcher l’appli
   })
   const loaded = loadGateConfig({ repo, home, env: {} })
   assert.deepEqual(loaded.sources.map((source) => source.name), ['default', 'local'])
-  assert.ok(loaded.errors.some((item) => item.layer === 'project' && /合法 JSON/.test(item.error)))
+  assert.ok(loaded.errors.some((item) => item.layer === 'project' && /JSON invalide/.test(item.error)))
   assert.equal(loaded.config.rules.length, 11)
   assert.ok(loaded.config.rules.some((item) => item.id === 'local-only'))
 })

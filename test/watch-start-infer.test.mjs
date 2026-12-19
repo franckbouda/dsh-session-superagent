@@ -34,7 +34,7 @@ const ctx = {
 }
 
 const mod = await import('../lib/index.js?infer=' + Date.now())
-mod.apply(ctx)
+mod.apply(ctx, { gitlabHosts: ['un.example.org'] })
 const start = tools.find((tool) => tool.name === 'watch_start')
 
 // ── Parseur pur ──
@@ -104,6 +104,35 @@ test('#39 intégration : checkout GitHub → watcher github (comportement actuel
   assert.equal(body.ok, true, out)
   assert.equal(body.repo, 'o/r')
   assert.ok(mod.__test.readState().watchers['o/r#session-infer'], 'id github sans préfixe')
+})
+
+test('Un nom d’instance dans le chemin GitLab.com ne déplace ni la veille ni repo_here', async t => {
+  const original = globalThis.fetch
+  process.env.DSH_SUPERAGENT_STATE = tempDir('infer-homonymes-')
+  t.after(() => {
+    globalThis.fetch = original
+    process.env.DSH_SUPERAGENT_STATE = STATE_DIR
+  })
+  const calls = []
+  for (const [remote, host, repo] of [
+    ['git@gitlab.com:un.example.org/groupe/projet.git', 'gitlab.com', 'un.example.org/groupe/projet'],
+    ['https://un.example.org/groupe/projet.git', 'un.example.org', 'groupe/projet'],
+  ]) {
+    process.chdir(gitRepo([['origin', remote]]))
+    globalThis.fetch = async url => {
+      calls.push(url)
+      return Response.json({ id: 1, path_with_namespace: repo })
+    }
+    const body = JSON.parse(await start.execute({ format: 'json' }))
+    assert.equal(body.ok, true, JSON.stringify(body))
+    const watcher = mod.__test.readState().watchers[body.id]
+    assert.equal(watcher.repo, repo)
+    assert.equal(watcher.host || 'gitlab.com', host)
+    const info = await tools.find(tool => tool.name === 'repo_here').execute({})
+    assert.equal(JSON.parse(info.split('\n')[0]).host, host)
+    assert.deepEqual(calls.splice(0), ['https://' + host + '/api/v4/projects/' + encodeURIComponent(repo)])
+  }
+  assert.equal(Object.keys(mod.__test.readState().watchers).length, 2)
 })
 
 test('#39 intégration : checkout Gitee → watcher gitee', async () => {

@@ -3,7 +3,7 @@
 //
 // Bug d'origine : packages/dsh-gate/README.fr.md pointait vers
 // `gates/default.json` — fichier non packagé depuis ce sous-dossier (seul
-// lib/display-fr.js l'est) → lien mort à l'installation. La sonde npm pack
+// lib/display-fr.js l’était) → lien mort à l’installation. La sonde npm pack
 // (89 .md, 219 liens) n'en trouvait qu'un ; le contrôle post-pack d'audit-pack
 // le détecte désormais automatiquement.
 import assert from 'node:assert/strict'
