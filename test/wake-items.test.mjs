@@ -126,6 +126,8 @@ test('En cas d’échec réel de l’envoi, conserver le lot précédent (ne pas
   ]))
   await wait(80)
 
+  assert.equal(entry.events.at(-1).kind, 'wake-failed')
+  assert.match(entry.events.at(-1).text, /Échec du réveil/)
   assert.deepEqual(entry.lastWakeItem, firstBatch, 'Le tour en échec ne doit pas écraser le lot précédent')
   assert.equal(String(entry.lastWake).indexOf('failed'), 0, 'L’échec doit être consigné fidèlement : ' + entry.lastWake)
   // Les deux tours doivent avoir des nombres différents (1 contre 3) : la version précédente du
@@ -140,4 +142,17 @@ test('Null tant qu’aucun réveil n’a eu lieu (ancien fichier d’état / nou
   const state = __test.readState()
   assert.equal(state.watchers['o/never#s1'].lastWakeItem, undefined, 'Une nouvelle entrée ne doit pas avoir une valeur qui sort de nulle part')
   assert.equal(entry.lastWakeItem, undefined)
+})
+
+test('Une session devenue occupée au moment de la remise produit un report et aucun échec', async () => {
+  const ctx = makeCtx({ status: 'idle', followup: () => { throw new Error('agent busy (running)') } })
+  apply(ctx)
+  const entry = persist(makeEntry('o/attente#s1'))
+  await __test.pollWithItems(ctx, entry, 60000, parsed([issue(87, { title: 'Remise différée' })]))
+  await wait(80)
+  assert.equal(__test.wakeQueueCount('s1', ctx), 1)
+  assert.equal(entry.history.at(-1).ok, false)
+  assert.equal(entry.events.at(-1).kind, 'wake-deferred')
+  assert.match(entry.events.at(-1).text, /Session occupée/)
+  assert.ok(!entry.lastError)
 })

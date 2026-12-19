@@ -788,7 +788,11 @@ try {
     const readings = await page.evaluate(async tab => {
       const nodes = tab === 'overview'
         ? [...document.querySelectorAll('.dt-page *')].filter(el => el.childElementCount === 0 && el.textContent.startsWith('Voir les éléments filtrés'))
-        : [...document.querySelectorAll('.dt-timeline .dt-event-foot time[datetime]')]
+        : [...document.querySelectorAll('.dt-timeline .dt-event-foot time[datetime], .dt-list time.dt-event-time[datetime]')]
+      const clock = { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }
+      const locale = /^fr(?:-|$)/i.test(navigator.language) ? navigator.language : 'fr'
+      const shortTime = new Intl.DateTimeFormat(locale, clock)
+      const fullTime = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', ...clock })
       const previous = document.body.getAttribute('data-ds-dark-theme')
       const result = []
       try {
@@ -804,8 +808,9 @@ try {
             const color = style.color
             const readable = ['primary', 'secondary'].some(level =>
               style.getPropertyValue('--dsw-alias-label-' + level).trim() === color)
-            const local = tab === 'overview' || (/^\d{4}-/.test(node.dateTime) && node.title === node.dateTime &&
-              /\d{2}:\d{2}:\d{2}/.test(node.textContent) && !node.textContent.includes(node.dateTime))
+            const at = Date.parse(node.dateTime)
+            const local = tab === 'overview' || (Number.isFinite(at) && node.title === fullTime.format(at) &&
+              node.textContent === (node.matches('.dt-event-time') ? shortTime : fullTime).format(at))
             return { color, readable: readable && local && node.getBoundingClientRect().width > 0 }
           }))
         }
@@ -816,7 +821,7 @@ try {
       return result
     }, view)
     check(view === 'overview' ? 'Contraste du titre des éléments filtrés' : 'Contraste des heures de l’historique',
-      readings.every(rows => (view === 'overview' ? rows.length === 1 : rows.length >= 4) && rows.every(row => row.readable)), readings)
+      readings.every(rows => (view === 'overview' ? rows.length === 1 : rows.length >= 5) && rows.every(row => row.readable)), readings)
   }
   await checkReadableTexts('overview')
   await shot('overview')
@@ -898,7 +903,7 @@ try {
   const initialJournal = await fullJournal()
   check('Avant la recherche, les deux décisions et le réveil sont visibles',
     JSON.stringify(initialJournal.numbers) === JSON.stringify(['#42', '#41'])
-    && JSON.stringify(initialJournal.repos) === JSON.stringify(['acme/widgets', 'acme/widgets'])
+    && JSON.stringify(initialJournal.repos) === JSON.stringify(['github.com/acme/widgets', 'github.com/acme/widgets'])
     && initialJournal.events.includes('acme/widgets · Événement de réveil #42'), initialJournal)
   await page.fill("input[aria-label='Rechercher par dépôt, numéro ou titre']", '42')
   await page.click("text='Suivre le parcours du nº 42'")
@@ -915,7 +920,7 @@ try {
     && judge.sections.includes('Journal des décisions')
     && judge.explainsLimit
     && judge.sections.includes('Événements récents (20 derniers)')
-    && JSON.stringify(judge.decisionRepos) === JSON.stringify(['acme/widgets'])
+    && JSON.stringify(judge.decisionRepos) === JSON.stringify(['github.com/acme/widgets'])
     && JSON.stringify(judge.decisionNumbers) === JSON.stringify(['#42'])
     && judge.traceEvents.includes('acme/widgets · Événement de réveil #42'), judge)
   check('La trace contient la détection, le filtrage, le signalement et le réveil', JSON.stringify(judge.traceEvents.slice(0, 4))

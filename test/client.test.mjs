@@ -1635,7 +1635,8 @@ test('Décisions · préciser la limite par suivi sans compter les observations 
   assert.ok(text.includes('5 dernières décisions de chaque suivi'))
   assert.doesNotMatch(text, /5 derniers réveils/)
   assert.ok(text.includes('#3 #4'), 'Les entrées du dernier réveil doivent être visibles')
-  assert.ok(text.includes('agent busy'), 'La cause de l’échec doit s’afficher')
+  assert.match(text, /Session occupée/)
+  assert.doesNotMatch(text, /agent busy/)
 })
 
 test('Quand plusieurs session gardent le même repo, le panneau doit dire « qui d’autre veille »', () => {
@@ -4245,7 +4246,7 @@ test('W5 : les événements d’exécution, tous suivis confondus, sont en ordre
     assert.ok(texts[index].includes('source-' + watcherIndexFor(w, watchers)), 'Les événements d’exécution doivent afficher la session : ' + texts[index])
     const [clock] = walk(items[index]).filter(n => n.type === 'time')
     assert.equal(clock.props.dateTime, event.at)
-    assert.equal(clock.props.title, event.at)
+    assert.equal(clock.props.title, a11yText(clock))
     const date = new Date(event.at)
     const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
     assert.ok(texts[index].includes(time), 'Les événements d’exécution doivent afficher l’heure locale complète')
@@ -8042,4 +8043,121 @@ test('Le panneau distingue relecture automatique, optimisation manuelle et mode 
     const retry = nodes.find(n => n.type === 'button' && a11yText(n) === 'Charger la liste des modèles')
     assert.match(retry.props.className, /dt-btn-outline/)
   }
+})
+
+function journalRendu(list, tab = 'overview', language = 'fr-CA') {
+  const { registrations, render } = loadClient({ navigator: { language } })
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const root = render(desk, deskQueue(bulkSnapshot(list), null, {}, tab))
+  const nodes = walk(root)
+  return { nodes, text: nodes.filter(n => n.type === '#text').map(n => n.text).join('') }
+}
+
+test('Dernier réveil du dépôt · une remise en échec ne masque pas un succès de l’autre session', () => {
+  const at = new Date(Date.now() - 60000).toISOString()
+  const failure = watcher('a/b', { id: 's1', sessionId: 's1', lastWake: 'failed: 2020' })
+  const success = watcher('a/b', { id: 's2', sessionId: 's2', lastWake: at })
+  for (const list of [[failure, success], [success, failure]]) {
+    assert.match(journalRendu(list).text, /Dernier réveil : 6\d.s plus tôt/)
+  }
+  assert.match(journalRendu([failure]).text, /Aucun réveil/)
+  assert.match(journalRendu([{ ...failure, history: [{ at, ok: true, numbers: [1] }] }]).text, /Dernier réveil : 6\d.s plus tôt/)
+})
+
+test('Un réveil différé conserve le statut en attente, du journal au détail de la carte', () => {
+  const at = new Date(Date.now() - 30000).toISOString()
+  for (const reason of ['agent busy (running)', 'Session occupée. Position dans la file : 1.', 'Session dédiée occupée', 'busy']) {
+    const row = watcher('a/b', { lastWake: 'failed: ' + reason, history: [{ at, numbers: [7], reason, ok: false }] })
+    const { text } = journalRendu([row])
+    assert.match(text, /En attente/)
+    assert.doesNotMatch(text, /Réveil : Échec|Échec du dernier réveil|agent busy/)
+    const journal = journalRendu([row], 'judge').text
+    assert.match(journal, /En attente/)
+    assert.match(journal, /Session (?:dédiée )?occupée/)
+    assert.doesNotMatch(journal, /Ignoré|Échec du réveil|agent busy/)
+  }
+})
+
+test('Une erreur de remise est distincte de l’interrogation, y compris avec l’ancien préfixe', () => {
+  for (const prefix of ['wake: ', 'Échec du réveil : ', 'Échec du réveil : ']) {
+    const lastError = prefix + 'La session est fermée.'
+    const { text } = journalRendu([watcher('a/b', { lastError })])
+    assert.match(text, /Échec du réveil/)
+    assert.match(text, /a\/b · échec du réveil : La session est fermée/)
+    assert.doesNotMatch(text, /Échec de l’interrogation|échec de la vérification|wake:/)
+  }
+  const both = journalRendu([watcher('a/b', { id: 's1', sessionId: 's1', lastError: 'wake: Session fermée' }),
+    watcher('a/b', { id: 's2', sessionId: 's2', lastError: 'Échec de la lecture' })]).text
+  assert.match(both, /Échec du réveil/)
+  assert.match(both, /Échec de l’interrogation/)
+})
+
+test('Décisions · un seul motif, horloge régionale et date complète au survol', () => {
+  const at = '2026-12-19T14:30:07Z'
+  const reason = 'DSH n’a pas pu remettre le message à la session.'
+  for (const language of ['fr-CA', 'fr-FR']) {
+    const history = [{ at, numbers: [7], ok: false, reason }]
+    const { nodes } = journalRendu([watcher('a/b', { history })], 'judge', language)
+    const row = nodes.find(n => n.type === 'li' && n.props.className?.includes('dt-ticket'))
+    const text = a11yText(row)
+    assert.match(text, /Échec du réveil/)
+    assert.doesNotMatch(text, /Ignoré/)
+    assert.equal(text.split(reason).length, 2)
+    const time = walk(row).find(n => n.type === 'time')
+    const fmt = options => new Intl.DateTimeFormat(language, options).format(new Date(at))
+    assert.equal(a11yText(time), fmt({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))
+    assert.equal(time.props.dateTime, at)
+    assert.equal(time.props.title, fmt({ day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))
+  }
+})
+
+test('Le journal traduit la file et les états historiques de l’hôte, sans perdre la cause', () => {
+  for (const [reason, expected] of [['Session occupée (running). Le réveil est différé.', 'Session occupée. Le réveil est différé.'],
+    ['queued', 'Demande dans la file d’attente'], ['pending', 'Demande dans la file d’attente'], ['admission', 'Demande dans la file d’attente'],
+    ['Sous-tâches en cours', 'Sous-tâches en cours']]) {
+    const history = [{ at: new Date().toISOString(), numbers: [7], reason, ok: false }]
+    const { text } = journalRendu([watcher('a/b', { history })], 'judge')
+    assert.match(text, /En attente/)
+    assert.equal(text.split(expected).length, 2)
+    assert.doesNotMatch(text, /running|queued|pending|admission|Échec du réveil/)
+  }
+})
+
+test('Le journal et la trace serveur expliquent les mêmes décisions à partir du motif structuré', async () => {
+  const { itemTrace, formatTraceText } = await import('../lib/watch.js')
+  const at = new Date(Date.now() - 15000).toISOString()
+  for (const reason of ['ratelimit', 'session not live', 'cap-session', 'cap-watcher', 'busy', 'queued', 'admission',
+    'Session occupée (running). Le réveil est différé.', 'session-missing', 'agents-unavailable', 'active-hours', 'permission']) {
+    const row = watcher('a/b', { history: [{ at, numbers: [7], reason, ok: false }] })
+    const trace = itemTrace(row, 7)
+    assert.equal(trace.wakes[0].reason, reason)
+    const details = formatTraceText([trace]).split('\n').at(-1)
+    const motif = details.split(/ · |Échec du réveil\s*:\s*/u).at(-1)
+    assert.ok(motif && motif !== reason && motif !== details, details)
+    const result = journalRendu([row], 'judge').text
+    assert.ok(result.includes(motif), motif + ' absent pour ' + reason)
+  }
+})
+
+test('Le journal indique la session et affiche le motif entier, le résumé distingue le report de la file active', () => {
+  const at = new Date(Date.now() - 15000).toISOString()
+  const reason = 'Session occupée. Position dans la file : 1. La demande sera livrée lorsque la session sera libre.'
+  const row = watcher('a/b', { id: 'a/b#s1', sessionId: 's1', queuedWakes: 0, lastWake: 'failed: ' + reason,
+    history: [{ at, numbers: [45], ok: false, reason }] })
+  const journal = journalRendu([row], 'judge')
+  const ticket = journal.nodes.find(n => n.type === 'li' && n.props.className?.includes('dt-ticket'))
+  assert.match(a11yText(ticket), /Session s1/)
+  const quote = walk(ticket).find(n => n.props?.className?.includes('dt-row-quote'))
+  assert.ok(a11yText(quote).includes(reason))
+  assert.doesNotMatch(quote.props.className, /\bdt-line\b/)
+  const summary = journalRendu([row]).text
+  assert.match(summary, /Dernière tentative reportée/)
+  const legacy = { ...row, events: [{ kind: 'wake-failed', text: '', at }] }
+  assert.match(journalRendu([legacy], 'judge').text, /Réveil reporté/)
+  const failure = { ...row, events: [{ kind: 'wake-failed', text: 'Déconnexion', at }] }
+  assert.match(journalRendu([failure], 'judge').text, /Échec du réveil/)
+  assert.equal(legacy.events[0].kind, 'wake-failed', 'la projection ne réécrit pas le journal')
+  assert.doesNotMatch(summary, /En attente : 1/)
+  const success = new Date().toISOString()
+  assert.doesNotMatch(journalRendu([{ ...row, lastWake: success }]).text, /Dernière tentative reportée/)
 })

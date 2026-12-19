@@ -203,10 +203,151 @@ test('Les reprises individuelles, groupées ou discrètes ne réactivent aucune 
     assert.equal(h.raw(), before)
     assert.equal(h.web(), web)
   }
-  assert.equal((await request({ action: 'poll', id: issue.id })).statusCode, 409)
+  for (const { id } of [issue, pr, repo]) {
+    const poll = await request({ action: 'poll', id })
+    assert.equal(poll.statusCode, 409)
+    assert.deepEqual(poll.body, { error: reason, code: 'paused' })
+  }
+  const paused = await request({ action: 'poll', id: ordinary.id })
+  assert.equal(paused.statusCode, 409)
+  assert.equal(paused.body.code, 'paused')
+  assert.match(paused.body.error, /Reprendre/)
+  assert.equal(h.raw(), before)
+  assert.equal(h.web(), web)
   assert.equal((await request({ action: 'resume', id: ordinary.id })).statusCode, 200)
   assert.equal(h.get().watchers[ordinary.id].enabled, true)
   assert.ok(!h.get().watchers[repo.id].repositoryJournal?.quietBefore)
+})
+
+test('Sans dépôt, watch_ack explique le blocage des tickets sans masquer une cible active', async () => {
+  const h = setup([issue])
+  const before = h.raw()
+  const args = { number: 42 }
+  assert.deepEqual(await tool('watch_ack', args), { schemaVersion: 1, ok: false, error: reason })
+  assert.ok((await tools.get('watch_ack').execute(args)).includes(reason))
+  assert.equal(h.raw(), before)
+  const state = h.get()
+  Object.assign(state.watchers[ordinary.id], { enabled: true, observe: true })
+  h.save(state)
+  assert.match((await tool('watch_ack', args)).error, /observation seule/)
+  assert.match((await tool('watch_ack', { ...args, repo: 'demo/inconnu' })).error, /watch_start/)
+})
+
+test('Lorsque la seule PR est suspendue par migration, les outils ne proposent pas de l’acquitter', async () => {
+  const h = setup([pr])
+  const state = h.get()
+  delete state.watchers[ordinary.id]
+  h.save(state)
+  const before = h.raw()
+  for (const args of [{ number: 42 }, { number: 42, repo: project }]) {
+    assert.equal((await tool('watch_ack', args)).error, reason)
+  }
+  const status = await tool('watch_status', {})
+  assert.equal(status.prWatchersOnly, 1)
+  assert.deepEqual(status.watchers, [])
+  assert.match(status.hint, /watch_pr_status/)
+  assert.doesNotMatch(status.hint, /watch_pr_ack/)
+  assert.ok(status.hint.includes(reason))
+  assert.ok((await tools.get('watch_status').execute({})).includes(status.hint))
+  assert.ok((await tools.get('watch_pr_status').execute({})).includes(reason))
+  assert.equal(h.raw(), before)
+  const active = { ...ordinary, id: 'pr:' + ordinary.id, enabled: true, kind: 'pr' }
+  h.save({ ...state, watchers: { ...state.watchers, [active.id]: active } })
+  const mixed = await tool('watch_status', {})
+  assert.equal(mixed.prWatchersOnly, 2)
+  assert.ok(mixed.hint.includes(pr.repo))
+  assert.ok(!mixed.hint.includes(active.repo))
+  assert.match((await tool('watch_ack', { number: 42, repo: active.repo })).error, /watch_pr_ack/)
+  delete state.watchers[pr.id].migrationReason
+  state.watchers[pr.id].enabled = true
+  h.save(state)
+  assert.match((await tool('watch_status', {})).hint, /watch_pr_ack/)
+  assert.match((await tool('watch_ack', { number: 42 })).error, /watch_pr_ack/)
+})
+
+const github = { ...issue, provider: 'github', host: undefined, id: 'demo/app#cible' }
+
+test('watch_status restitue le motif entier sur GitHub et GitLab, même si les noms se confondent', async () => {
+  const h = setup([pr, github, issue, repo])
+  const before = h.raw()
+  const text = await tools.get('watch_status').execute({})
+  assert.equal(text.split(reason).length - 1, 3)
+  assert.doesNotMatch(text, /Dernier échec/)
+  const { watchers } = await tool('watch_status', {})
+  assert.equal(watchers.length, 4)
+  assert.equal(watchers.filter(w => w.lastError === reason && !w.enabled).length, 3)
+  assert.equal(watchers.find(w => w.id === ordinary.id).lastError, null)
+  assert.equal(Object.hasOwn(watchers.find(w => w.provider === 'github'), 'id'), false)
+  assert.ok(watchers.every(w => !Object.hasOwn(w, 'migrationPending')))
+  assert.equal(h.raw(), before)
+})
+
+test('watch_doctor écarte les sondes GitLab en migration et conserve la vérification des autres dépôts', async t => {
+  const h = setup()
+  const before = h.raw()
+  const probes = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    const path = decodeURIComponent(new URL(url).pathname)
+    probes.push(path)
+    return Response.json(path.endsWith('/labels') ? [] : { id: 8 })
+  })
+  const result = await tool('watch_doctor', { repo: project })
+  assert.deepEqual(probes, [])
+  assert.equal(result.repoScan, null)
+  assert.equal(result.checks.filter(row => row.status === 'warn' && row.text.includes(reason)).length, 3)
+  assert.doesNotMatch(JSON.stringify(result), /watch_ack|watch_start/)
+  const text = await tools.get('watch_doctor').execute({})
+  assert.ok(text.includes(reason))
+  assert.match(text, /watch_ack/)
+  assert.deepEqual(probes, ['/api/v4/projects/demo/libre', '/api/v4/projects/demo/libre/labels'])
+  assert.equal(h.raw(), before)
+})
+
+test('Une seule veille GitHub bloquée ne déclenche ni authentification ni découverte de dépôts', async t => {
+  const h = setup([github])
+  const state = h.get()
+  delete state.watchers[ordinary.id]
+  h.save(state)
+  let probes = 0
+  t.after(__test.setRepoScanExec(async () => { probes++; return { code: 1 } }))
+  const result = await tool('watch_doctor', {})
+  assert.equal(probes, 0)
+  assert.equal(result.repoScan, null)
+  assert.ok(result.checks.some(row => row.status === 'warn' && row.text.includes(reason)))
+  assert.doesNotMatch(JSON.stringify(result), /authentification|watch_start|watch_ack/i)
+  h.save({ watchers: {} })
+  await tool('watch_doctor', {})
+  assert.ok(probes > 0)
+})
+
+test('La découverte GitHub exclut la PR sous migration et examine les dépôts actifs ou sans veille', async t => {
+  const blocked = { ...github, kind: 'pr', id: 'pr:' + github.id }
+  const h = setup([blocked])
+  const state = h.get()
+  delete state.watchers[ordinary.id]
+  const active = { ...blocked, repo: 'demo/actif', id: 'pr:demo/actif#cible', projectId: 9 }
+  state.watchers[active.id] = active
+  h.save(state)
+  const queried = []
+  t.after(__test.setRepoScanExec(async (args, options) => {
+    if (args[1] !== 'graphql') {
+      const list = ['Demo/App', 'demo/actif', 'demo/inconnu'].map(full_name => ({ full_name, push: true }))
+      return { code: 0, stdout: JSON.stringify(list) }
+    }
+    const { query } = JSON.parse(options.input)
+    const data = { viewer: { login: 'test' } }
+    for (const [, alias, owner, name] of query.matchAll(/(r\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\)/g)) {
+      queried.push(owner + '/' + name)
+      const empty = { totalCount: 0, nodes: [] }
+      data[alias] = { nameWithOwner: owner + '/' + name, issues: empty, pullRequests: empty }
+    }
+    return { code: 0, stdout: JSON.stringify({ data }) }
+  }))
+  const result = await tool('watch_doctor', {})
+  assert.deepEqual(queried.sort(), ['demo/actif', 'demo/inconnu'])
+  assert.equal(result.repoScan.scannedRepos, 2)
+  assert.equal(result.repoScan.unwatched, 1)
+  assert.ok(result.checks.some(row => row.text.includes(reason)))
 })
 
 test('Modifier la veille sans la réactiver reste possible, y compris si la cible est suspendue', async () => {

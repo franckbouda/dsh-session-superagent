@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.80] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Le journal distingue une session occupée, un élément ignoré et un message non remis. Chaque ligne affiche le motif une fois et adapte l’heure à la région francophone choisie.
+- Les cartes séparent les échecs de réveil des erreurs de lecture du dépôt. Un échec dans une session ne masque plus la dernière remise réussie dans une autre.
+- Les outils de diagnostic expliquent les migrations en attente et évitent de conseiller une reprise impossible. Rechargez le serveur de chaque profil pour appliquer ces corrections.
+
 ## [1.0.79] - 2026-12-19
 
 Version en préparation, non publiée.

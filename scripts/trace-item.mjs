@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { itemTrace } from '../lib/watch.js'
+import { itemTrace, formatTraceText, noTraceText } from '../lib/watch.js'
 
 const args = process.argv.slice(2)
 const number = args.find((a) => !a.startsWith('--') && !a.endsWith('.json'))
@@ -49,24 +49,8 @@ if (demo) {
   console.log('État lu dans ' + file + ' (' + watchers.length + ' veilles)')
 }
 
-let found = 0
-for (const watcher of watchers) {
-  const trace = itemTrace(watcher, number)
-  if (!trace) continue
-  const touches = trace.seen || trace.reported || trace.filtered.length || trace.wakes.length
-  if (!touches) continue
-  found += 1
-  console.log('')
-  console.log('=== #' + trace.number + ' @ ' + (trace.repo || '?') + ' ===')
-  console.log('Résultat, ' + trace.verdict)
-  if (trace.seen) console.log('Position de lecture (seen) ' + trace.seen + ' (seules les modifications ultérieures peuvent réveiller la session)')
-  if (trace.reported) console.log('Dernier signalement (lastReported) ' + trace.reported)
-  for (const item of trace.filtered) console.log('Filtrage, ' + item.at + ' ' + item.reason + ' ' + String(item.title || '').slice(0, 40))
-  for (const item of trace.wakes) console.log('Tentative de réveil, ' + item.at + ' ' + (item.ok ? 'réussite' : 'échec (' + (item.reason || 'inconnu') + ')'))
-}
-
-if (found === 0) {
-  console.log('')
-  console.log('#' + number + ' ne figure dans aucune veille. Vérifier le numéro et le dernier sondage.')
-  process.exitCode = 1
-}
+const traces = watchers.map((watcher) => itemTrace(watcher, number)).filter((trace) => trace
+  && Boolean(trace.seen || trace.reported || trace.filtered.length || trace.absorbed.length || trace.wakes.length))
+console.log('')
+console.log(traces.length ? formatTraceText(traces) : noTraceText(number))
+if (!traces.length) process.exitCode = 1

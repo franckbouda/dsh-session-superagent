@@ -63,5 +63,6 @@ test('le journal des décisions utilise DecisionLine : un groupe ul.dt-list par 
   assert.equal(nodes.filter((n) => n.type === 'li' && n.props.className === 'dt-timeline-day').length, 0, 'les titres de jour ne doivent pas être confondus avec les li d’événement')
   assert.ok(nodes.some((n) => n.type === 'time' && n.props.dateTime === '2026-11-05T10:00:00Z'), 'l’heure doit être time[dateTime]')
   const text = nodes.filter((n) => n.type === '#text').map((n) => n.text).join(' | ')
-  assert.ok(text.includes('#42') && text.includes('ratelimit'), 'le numéro et la raison doivent être visibles')
+  assert.ok(text.includes('#42') && text.includes('Limite de requêtes atteinte'), 'le numéro et la raison doivent être visibles')
+  assert.doesNotMatch(text, /ratelimit/)
 })

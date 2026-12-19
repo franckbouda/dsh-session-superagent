@@ -165,6 +165,14 @@ Référence contrôlée dans DSH 0.3.0-rc.4, `dsh-client-ui-primitives/src/clien
 
 ## Composants fournis par DSH et écarts de référence
 
+### Journal des décisions en 1.0.80
+
+Le journal conserve les lignes `dt-ticket`, l’indicateur `dt-stage`, les icônes de décision, d’horloge et d’alerte et la chronologie `dt-timeline`. Le résultat tient dans l’indicateur, le motif suit le numéro une seule fois. La date technique reste dans l’attribut `datetime`. Le texte et l’infobulle suivent la variante française choisie. La lecture chronologique et le filtre par numéro restent accessibles sans ouvrir un volet supplémentaire.
+
+En l’absence de la collection de référence du profil, le paquet officiel de composants installé avec DSH 0.3.0-rc.4 a servi de référence. L’empreinte SHA-256 de son manifeste est `086cab3bf326e395d423565174cfadbbe536b1123f9b9252f6d7fd21df242a42`. Les lignes de décision identifient la session et autorisent le retour à la ligne du nom et du motif. Le résumé signale le dernier report sans déduire du journal le nombre de demandes encore en file. Aucun nouveau composant. Vérifier les lignes longues, l’affichage étroit, le contraste des deux thèmes et la lecture vocale des heures.
+
+### Composants communs
+
 Dans la révision hôte étudiée (DSH 0.2.1-rc.5), les primitives sont exportées au fournisseur de modules Web en tant que `@deepseek-ai/dsh-client-ui-primitives`. Les adaptateurs se trouvent dans [ui-host-primitives.js](../ui-host-primitives.js) et [ui-orbit-popover.js](../ui-orbit-popover.js). Relevez la version de DSH et l’empreinte du manifeste local lorsque vous vérifiez une adaptation.
 
 | Surface | Réemploi et contrôle |

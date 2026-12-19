@@ -1499,7 +1499,7 @@ test('texte de watch_trace : quand tout va bien, tout tient en une ligne ; l’a
   assert.ok(!quiet.includes('Dernière version observée'), 'pas d’empilement de détails')
   assert.ok(quiet.includes('Dernier réveil réussi'), 'l’heure doit être donnée')
 
-  // déploiement quand il y a des réveils échoués
+  // Un réveil différé reste visible après un succès.
   const state2 = mod.__test.readState()
   state2.watchers[key].history = [
     { at: '2026-11-02T09:00:00.000Z', numbers: [55], ok: true },
@@ -1507,8 +1507,9 @@ test('texte de watch_trace : quand tout va bien, tout tient en une ligne ; l’a
   ]
   mod.__test.writeState(state2)
   const loud = String(await trace.execute({ number: 55 }))
-  assert.ok(loud.includes('Tentative de réveil'), 'en cas d’échec, il faut déployer : ' + loud)
-  assert.ok(loud.includes('agent busy'), 'la raison de l’échec doit être expliquée')
+  assert.match(loud, /Tentative de réveil le 2026-11-02T09:00:00.000Z/)
+  assert.match(loud, /En attente.*Session occupée/)
+  assert.doesNotMatch(loud, /agent busy|échec/i)
 })
 
 test('les 304 de /state touchent vraiment : 12 tirements en 60 s, seuls les changements renvoient 200', async () => {

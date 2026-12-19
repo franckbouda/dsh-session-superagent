@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.79'
+    const CLIENT_VERSION = '1.0.80'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -3601,16 +3601,61 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       return 'Exécution isolée · ' + (pathTail(w.lastWorktree) || pathTail(w.workdir) || 'Aucune copie de travail créée')
     }
 
+    const DEFER_LABELS = {
+      'active-hours': 'Hors des plages actives',
+      'session-on-disk': 'Session à rouvrir', 'session-missing': 'Session introuvable',
+      'session-unknown': 'État de la session inconnu', 'agents-unavailable': 'Agents indisponibles',
+      'comments-incomplete': 'Lecture des commentaires en cours', truncated: 'Lecture incomplète',
+      'etag-stale': 'Actualisation à vérifier', timeout: 'Délai dépassé', backoff: 'Nouvelle tentative différée',
+      admission: 'Réveil en attente', auth: 'Connexion à vérifier', permission: 'Accès refusé',
+      notfound: 'Dépôt introuvable', network: 'Connexion interrompue', gateway: 'Service indisponible',
+      ratelimit: 'Limite de requêtes atteinte', quota: 'Quota presque épuisé',
+      unchanged: 'Aucun changement',
+      observe: 'Observation seule',
+      'cap-session': 'Limite de la session atteinte',
+      'cap-watcher': 'Limite du suivi atteinte',
+      busy: 'Session occupée',
+    }
+
+    const wakePrefix = /^(?:wake|échec du réveil)\s*:\s*/iu
+    // Les historiques anciens contiennent des codes et des formulations de l’hôte.
+    // Ne jamais traduire les champs du contrat ni le texte d’un ticket.
+    function wakeDecision(item) {
+      if (item.ok) return { state: 'done', icon: 'decision', label: 'Réveil effectué', reason: '' }
+      const raw = String(item.reason || '').trim().replace(wakePrefix, '')
+      if (raw === 'observe') return { state: 'idle', icon: 'clock', label: 'Observation seule (sans réveil)', reason: '' }
+      const pending = reason => ({ state: 'idle', icon: 'clock', label: 'En attente', pending: true, reason })
+      if (/^(?:queued|pending|admission)$/iu.test(raw)) return pending('Demande dans la file d’attente')
+      if (/^(?:(?:agent |session )?busy\b|running\b|idle\b)/iu.test(raw)) return pending('Session occupée')
+      if (/^(?:session (?:dédiée )?occupée(?:\s|[.,:]|$)|en attente\b|Sous-tâches en cours|L’hôte a dépassé le délai de vérification des sous-tâches)/iu.test(raw)) {
+        return pending(raw.replace(/ (?:\([^)]+\)|· \w+)/, ''))
+      }
+      if (Object.hasOwn(DEFER_LABELS, raw)) {
+        return { state: 'idle', icon: 'clock', label: 'Ignoré', reason: DEFER_LABELS[raw] }
+      }
+      const reason = /^session not live$/i.test(raw) ? 'Session indisponible'
+        : /^throw:|\p{Script=Han}/iu.test(raw) ? 'DSH n’a pas pu remettre le message à la session.'
+          : raw || 'Motif inconnu'
+      return { state: 'warning', icon: 'alert', label: 'Échec du réveil', reason }
+    }
+
+    function latestDecision(w) {
+      const list = Array.isArray(w?.history) ? w.history : []
+      const last = list.reduce((latest, item) => {
+        if (!item || !Number.isFinite(journalInstant(item.at))) return latest
+        return !latest || journalInstant(item.at) >= journalInstant(latest.at) ? item : latest
+      }, null)
+      return !last || journalInstant(w.lastWake) > journalInstant(last.at) ? null : last
+    }
+
     /** Résumer le résultat du dernier réveil. */
-    const historyText = (w) => {
-      const list = (w && w.history) || []
-      const last = list.reduce((latest, item) =>
-        !latest || !(Date.parse(latest.at) > Date.parse(item.at)) ? item : latest, null)
+    const historyText = w => {
+      const last = latestDecision(w)
       if (!last) return ''
-      // L’historique affiché peut être plus ancien que le dernier réveil.
-      if (Date.parse(w.lastWake) > Date.parse(last.at)) return ''
-      const nums = (last.numbers || []).map((n) => '#' + n).join(' ')
-      return (last.ok ? 'Dernier réveil : ' : 'Échec du dernier réveil : ') + nums + ' · ' + ageText(last.at)
+      const decision = wakeDecision(last)
+      const title = last.ok ? 'Dernier réveil' : decision.state === 'warning' ? 'Échec du dernier réveil' : decision.label
+      const nums = (last.numbers || []).map(n => journalPrefix(w) + n).join(' ')
+      return title + (nums ? ' : ' + nums : '') + ' · ' + ageText(last.at)
     }
 
     /** Distinguer la notification livrée de l’action confirmée par la session. */
@@ -3694,7 +3739,10 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
     }
     const wakeText = (value) => {
       if (typeof value !== 'string' || value === '') return '—'
-      if (value.indexOf('failed') === 0) return 'Échec'
+      if (value.startsWith('failed')) {
+        const mark = wakeDecision({ reason: value.replace(/^failed:\s*/, '') })
+        return mark.state === 'warning' ? 'Échec' : mark.label
+      }
       return ageText(value)
     }
 
@@ -3704,12 +3752,12 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
     /** Dans la barre de saisie, un clic sur l’anneau global ouvre la liste détaillée des veilles. */
     /** Présenter séparément le problème et l’action conseillée. */
     // KB: paused-means-no-new-facts.md — En pause, aucune donnée nouvelle. Afficher la date du dernier résultat.
-    function isWakeFailure(text) { return /^wake:/.test(String(text || '')) }
+    function isWakeFailure(text) { return wakePrefix.test(String(text || '')) }
 
     // KB: error-must-have-next-step.md — Conserver séparément le problème et la marche à suivre.
     // KB: error-needs-a-button.md — Proposer un bouton quand la correction est immédiate.
     function splitErrorText(text) {
-      const value = String(text || '')
+      const value = String(text || '').replace(wakePrefix, 'Échec du réveil : ')
       // Les profils antérieurs peuvent encore contenir des parenthèses pleine chasse.
       const match = /(?:\([^()]*\)|\uff08[^\uff08\uff09]*\uff09)\s*$/u.exec(value)
       if (!match) return { main: value, hint: '' }
@@ -4161,13 +4209,15 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
     // La valeur « seen » d’une demande de fusion peut être un identifiant
     // de commentaire. Seul un horodatage complet peut changer de fuseau.
     const journalInstant = at => typeof at === 'string' && /^\d{4}-\d\d-\d\dT/.test(at) ? Date.parse(at) : NaN
+    const journalClock = { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }
+    const journalLocalTime = instant => panelDateText(instant, {
+      day: 'numeric', month: 'long', year: 'numeric', ...journalClock,
+    })
     function journalFoot(at) {
       const instant = journalInstant(at)
-      const local = Number.isFinite(instant) && panelDateText(instant, {
-        day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-      })
+      const local = Number.isFinite(instant) && journalLocalTime(instant)
       return h('div', { className: 'dt-event-foot' },
-        local ? h('time', { dateTime: at, title: at }, local) : at)
+        local ? h('time', { dateTime: at, title: local }, local) : at)
     }
 
     /** Construire une chronologie à partir des événements structurés de la décision. */
@@ -4189,8 +4239,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         for (const item of trace.filtered || []) events.push({ at: item.at, label: 'Écarté par le filtre : ' + (item.reason || 'motif inconnu') })
         for (const item of trace.absorbed || []) events.push({ at: item.at, label: 'Aucun réveil : délai minimal entre deux réveils non écoulé' })
         for (const item of trace.wakes || []) {
-          const label = item.ok ? 'Réveil réussi' : item.reason === 'observe'
-            ? 'Observation seule (sans réveil)' : 'Échec du réveil : ' + (item.reason || 'motif inconnu')
+          const mark = wakeDecision(item)
+          const label = item.ok ? 'Réveil réussi' : mark.label + (mark.reason ? ' : ' + mark.reason : '')
           events.push({ at: item.at, label })
         }
         events.sort((a, b) => {
@@ -5041,21 +5091,6 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const sessionId = scope === 'session' ? props.sessionId : null
       const missingSession = scope === 'session' && !sessionId
       /** Les filtres conservent les codes du serveur et affichent le résultat en français. */
-      const DEFER_LABELS = {
-        'active-hours': 'Hors des plages actives',
-        'session-on-disk': 'Session à rouvrir', 'session-missing': 'Session introuvable',
-        'session-unknown': 'État de la session inconnu', 'agents-unavailable': 'Agents indisponibles',
-        'comments-incomplete': 'Lecture des commentaires en cours', truncated: 'Lecture incomplète',
-        'etag-stale': 'Actualisation à vérifier', timeout: 'Délai dépassé', backoff: 'Nouvelle tentative différée',
-        admission: 'Réveil en attente', auth: 'Connexion à vérifier', permission: 'Accès refusé',
-        notfound: 'Dépôt introuvable', network: 'Connexion interrompue', gateway: 'Service indisponible',
-        quota: 'Quota presque épuisé',
-        unchanged: 'Aucun changement',
-        observe: 'Observation seule',
-        'cap-session': 'Limite de la session atteinte',
-        'cap-watcher': 'Limite du suivi atteinte',
-        busy: 'Session occupée',
-      }
       const [snap, setSnap] = useState({ loading: true, error: null, body: null })
       const [tab, selectTab] = useState('overview')
       const [notice, setNotice] = useState(null)
@@ -6011,7 +6046,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             + (planned ? ' · ' + planned : '')),
           watcher.lastWake
             ? h('div', { className: 'dt-ticket-note' },
-              'Réveil : ' + wakeText(watcher.lastWake) + (historyText(watcher) ? ' · ' + historyText(watcher) : ''))
+              historyText(watcher) || 'Réveil : ' + wakeText(watcher.lastWake))
             : null,
           watcher.note ? h('div', { className: 'dt-ticket-note' }, 'Objectif : ' + String(watcher.note).slice(0, 40)) : null,
           (watcher.otherSessions && watcher.otherSessions.length > 0)
@@ -6190,11 +6225,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             continue
           }
           const parts = splitErrorText(watcher.lastError)
+          const wake = isWakeFailure(watcher.lastError)
+          const message = parts.main.replace(wakePrefix, '')
           problems.push({
-            key: 'e-' + watcher.repo,
-            rank: 1, kind: 'error',
-            text: watcher.repo + (isWakeFailure(watcher.lastError) ? ' · échec du réveil : ' : ' · échec de la vérification : ')
-              + parts.main.replace(/^wake:\s*/, '').slice(0, 120) + (parts.main.length > 120 ? '…' : '') + ' ' + parts.hint,
+            key: 'e-' + watcherKeyOf(watcher),
+            rank: 1, kind: wake ? 'wake' : 'error',
+            text: watcher.repo + (wake ? ' · échec du réveil : ' : ' · échec de la vérification : ')
+              + message.slice(0, 120) + (message.length > 120 ? '…' : '') + ' ' + parts.hint,
           })
         }
       }
@@ -6355,6 +6392,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           readonly: 'Dépôt en lecture seule (écriture refusée avec un code 403)',
           silent: 'Réveil sans réponse',
           error: 'Échec de l’interrogation',
+          wake: 'Échec du réveil',
           filter: 'Filtre de ressources incompatible',
           migration: kinds.get('migration') > 1 ? 'Migrations à vérifier' : migrationTitle,
           cred: 'Identifiants GitHub',
@@ -6773,19 +6811,12 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       }
 
       function eventRow(watcher, entry, index) {
-        const label = entry.ok ? 'Réveil effectué' : entry.reason === 'observe' ? 'Observation seule (sans réveil)' : 'Ignoré : ' + (entry.reason || 'inconnu')
-        const mark = entry.ok
-          ? { state: 'done', icon: 'decision', label: 'Réveil effectué' }
-          : entry.reason === 'observe'
-            ? { state: 'idle', icon: 'clock', label: 'Journal' }
-            : { state: 'warning', icon: 'alert', label: 'Ignoré' }
-        const reason = entry.ok ? 'Décision validée' : entry.reason === 'observe' ? '' : 'Motif : ' + (entry.reason || 'inconnu')
-        const date = new Date(entry.at)
-        const clock = entry.at && Number.isFinite(date.getTime())
-          ? [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':') : '—'
+        const mark = wakeDecision(entry)
+        const instant = journalInstant(entry.at)
+        const clock = Number.isFinite(instant) && panelDateText(instant, journalClock)
         const numbers = (entry.numbers || []).map(n => journalPrefix(watcher) + n).join(' ')
         return h('li', {
-          key: watcher.repo + '#' + watcher.sessionId + entry.at + index,
+          key: [watcherKeyOf(watcher), entry.at, index].join('|'),
           className: 'dt-row dt-link dt-ticket',
           'data-state': mark.state,
         },
@@ -6794,18 +6825,32 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
               h(Icon, { name: mark.icon, size: 14 }), mark.label)),
           h('div', { className: 'dt-ticket-body' },
             h('div', { className: 'dt-row-title' },
-              h('div', { className: 'dt-event-head' },
-                h('strong', { className: 'dt-event-actor' }, watcher.repo))),
-            h('div', { className: 'dt-row-quote dt-line' },
-              h('span', { className: 'dt-event-nums' }, numbers || 'Sans numéro'), ' · ', label),
-            h('div', { className: 'dt-row-meta dt-line' },
-              h('span', { className: 'dt-line-text' }, reason ? reason + ' · ' : '', ageText(entry.at)),
-              h('time', { className: 'dt-event-time', dateTime: entry.at, title: entry.at }, clock))))
+              h('div', { className: 'dt-event-head', style: { flexWrap: 'wrap', overflowWrap: 'anywhere', rowGap: 0 } },
+                h('strong', { className: 'dt-event-actor' }, watcherAddress(watcher)),
+                h('span', { className: 'dt-hint', title: watcher.sessionId }, 'Session ' + sessionTag(watcher.sessionId)))),
+            h('div', { className: 'dt-row-quote', style: { whiteSpace: 'normal', overflowWrap: 'anywhere' } },
+              h('span', { className: 'dt-event-nums' }, numbers || 'Sans numéro'),
+              mark.reason ? ' · ' + mark.reason : null,
+              mark.reason === 'Session occupée' ? '. Remise à vérifier dans la session.' : null),
+            h('div', { className: 'dt-row-meta' },
+              h('span', { className: 'dt-line-text' }, Date.now() - instant >= 86400000
+                ? panelDateText(instant, { dateStyle: 'medium' }) || ageText(entry.at) : ageText(entry.at)),
+              clock ? h('time', { className: 'dt-event-time', dateTime: entry.at, title: journalLocalTime(instant) }, clock)
+                : h('span', { className: 'dt-event-time' }, 'Heure indisponible'))))
       }
 
+      function journalEvent(watcher, event) {
+        // Certains anciens reports sont enregistrés comme une erreur vide.
+        // N’inférer le report que pour une seule décision au même instant.
+        if (event.kind !== 'wake-failed' || event.text || event.count > 1 || !Number.isFinite(journalInstant(event.at))) return event
+        const matches = (watcher.history || []).filter(item => item?.at === event.at)
+        if (matches.length !== 1) return event
+        const mark = wakeDecision(matches[0])
+        return mark.pending ? { ...event, kind: 'wake-deferred', text: mark.reason } : event
+      }
       const runtimeEvents = byResult
         .flatMap(watcher => (watcher.events || []).map((event, sourceIndex) => ({
-          watcher, event, sourceIndex, time: journalTime(new Date(event.at || NaN)),
+          watcher, event: journalEvent(watcher, event), sourceIndex, time: journalTime(new Date(event.at || NaN)),
         })))
         .filter(({ watcher, event }) => matchesJournal(watcher, event))
         .sort((a, b) => b.time - a.time
@@ -6872,7 +6917,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         h('div', { className: 'dt-rows' }, ...summarizeByRepo(visible).map((group) => h('div', { key: 'repo-' + group.repo, className: 'dt-row' },
           h('div', { className: 'dt-row-main' },
             h('div', { className: 'dt-row-title' },
-              h(StateDot, { state: group.errors > 0 ? 'error' : !group.enabled ? 'idle' : group.incidents.size || group.silentWakes >= 2 ? 'warning' : 'done' }),
+              h(StateDot, { state: group.errors > 0 ? 'error' : !group.enabled ? 'idle' : group.deferred || group.incidents.size || group.silentWakes >= 2 ? 'warning' : 'done' }),
               h('button', {
                 className: 'dt-textlink dt-row-name',
                 type: 'button',
@@ -6882,7 +6927,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
               ...group.badges.map((badge) => h(Tag, { key: 'rb-' + badge.text, tone: badge.tone }, badge.text))),
             h('div', { className: 'dt-row-meta' },
               h('span', null, group.count + (group.count > 1 ? ' suivis (actifs : ' : ' suivi (actif : ') + group.enabled + ')'),
-              h('span', null, group.lastWake ? 'Dernier réveil : ' + ageText(group.lastWake) : 'Aucun réveil'),
+              h('span', null, group.lastWake ? 'Dernier réveil : ' + ageText(group.lastWake) : 'Aucun réveil confirmé'),
+              group.deferred ? h('strong', null, 'Dernière tentative reportée pour un suivi') : null,
               ...[...group.incidents].map(label => h('strong', { key: label }, label)),
               group.silentWakes > 0 ? h('span', { className: 'dt-error-text' }, 'Sans réponse : ' + group.silentWakes + ' fois') : null,
               group.errors > 0 ? h('span', { className: 'dt-error-text' }, group.errors + (group.errors > 1 ? ' suivis en erreur' : ' suivi en erreur')) : null))))))
@@ -7232,8 +7278,17 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           group.count += 1
           const incident = incidents.get(watcher)
           if (incident) group.incidents.add(incident.label)
+          // Une décision historique ne prouve pas qu’un message est encore en file.
+          const last = latestDecision(watcher)
+          if (last && wakeDecision(last).pending) group.deferred = true
           if (watcher.enabled !== false) group.enabled += 1
-          if (watcher.lastWake && (!group.lastWake || String(watcher.lastWake) > String(group.lastWake))) group.lastWake = watcher.lastWake
+          // Une remise refusée peut laisser « failed: … » à la place de l’heure.
+          for (const at of [watcher.lastWake, ...(Array.isArray(watcher.history)
+            ? watcher.history.filter(item => item?.ok === true).map(item => item.at) : [])]) {
+            if (typeof at !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(at)) continue
+            const instant = Date.parse(at)
+            if (Number.isFinite(instant) && (!group.lastWake || instant > Date.parse(group.lastWake))) group.lastWake = at
+          }
           group.silentWakes = Math.max(group.silentWakes, Number(watcher.silentWakes) || 0)
           if (!migrationPending(watcher) && (watcher.lastError || (watcher.poll && POLL_STALE_TEXT()[watcher.poll]))) group.errors += 1
           for (const badge of repoBadges(watcher.repoAccess) || []) {

@@ -201,6 +201,12 @@ Les versions GitLab conservent une empreinte du tag complet quand le texte affic
 
 La version déclarée dans `lib/index.js` accompagne le nouveau module livré dans le paquet. Mettre à jour le relais et recharger le plugin pour utiliser la même normalisation. La période de collecte et le nombre de minuteurs restent inchangés.
 
+### Décisions de remise et historique
+
+Une remise différée conserve les éléments dans la file et produit un événement `wake-deferred`. Une erreur de remise produit `wake-failed`. Lorsqu’une nouvelle tentative réussit, le dernier réveil du dépôt est la date de remise réussie la plus récente, même si une autre session a rencontré une erreur. La synthèse compare les instants en tenant compte des décalages horaires et ignore les marqueurs d’échec.
+
+L’outil, la route de trace et la commande de diagnostic traduisent les motifs en français. L’historique structuré conserve ses codes pour les intégrations. Le rechargement du serveur applique cette présentation et la distinction des événements aux prochaines remises. Il ne modifie ni les intervalles ni la fréquence des réveils.
+
 ### Priorité des modes de livraison et observation d’une session occupée
 
 Les essais amont du 2 décembre 2026 ont distingué le fonctionnement vérifié de l’hypothèse concernant les brouillons.

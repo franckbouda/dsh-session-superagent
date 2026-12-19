@@ -1207,9 +1207,10 @@ test('traçabilité unitaire : assembler « pourquoi pas de réveil » en une co
   assert.match(filtered.verdict, /Élément filtré : élément fermé/)
   assert.equal(filtered.wakes.length, 0)
 
-  const failed = itemTrace(watcher, 43)
-  assert.match(failed.verdict, /Tentatives de réveil sans succès : 1/)
-  assert.equal(failed.wakes[0].ok, false)
+  const pending = itemTrace(watcher, 43)
+  assert.match(pending.verdict, /En attente/)
+  assert.equal(pending.wakes[0].ok, false)
+  assert.equal(pending.wakes[0].reason, 'agent busy (running)')
 
   const unknown = itemTrace(watcher, 999)
   assert.match(unknown.verdict, /Élément en attente/)
@@ -4931,4 +4932,14 @@ test('L’affichage ne renomme ni les étiquettes standard ni les étiquettes pe
     assert.equal(watchModule.resolveAckLabel(label, 'Autre'), 'Autre')
     assert.equal(statusView([{ id: 'a/b#s', sessionId: 's', repo: 'a/b', ackLabel: label }]).watchers[0].ackLabel, label)
   }
+})
+
+test('Le résumé ignore les échecs et compare les réussites en tenant compte du fuseau', () => {
+  const recent = '2026-12-03T11:00:00Z'
+  const ancien = '2026-12-03T12:00:00+02:00'
+  const list = [recent, ancien, 'failed: 2026', 'heure inconnue'].map(lastWake => ({ repo: 'a/b', lastWake }))
+  for (const rows of [list, [...list].reverse()]) assert.equal(summarizeByRepo(rows)[0].lastWake, recent)
+  assert.equal(summarizeByRepo(list.slice(2))[0].lastWake, null)
+  const history = [{ at: recent, ok: true }, { at: '2026-12-03T12:00:00Z', ok: false }]
+  assert.equal(summarizeByRepo([{ repo: 'a/b', history, lastWake: 'failed: busy' }])[0].lastWake, recent)
 })

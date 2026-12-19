@@ -198,7 +198,8 @@ test('W11 : les textes normaux, anormaux/absorbés et sans trace sont identiques
     assert.match(abnormal, /Dernier signalement : 2026-11-05T08:02:00\.000Z/)
     assert.match(abnormal, /Filtré \(auteur hors sélection\)/)
     assert.match(abnormal, /Ignoré pendant le délai entre deux réveils le 2026-11-05T08:05:00\.000Z/)
-    assert.match(abnormal, /Tentative de réveil le 2026-11-05T08:06:00\.000Z : échec \(agent busy\)/)
+    assert.match(abnormal, /En attente le 2026-11-05T08:06:00\.000Z.*Session occupée/)
+    assert.doesNotMatch(abnormal, /agent busy|échec/i)
 
     const normal = await parity(43)
     assert.match(normal, /Dernier réveil réussi le 2026-11-05T08:07:00\.000Z/)
