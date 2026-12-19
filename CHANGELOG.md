@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.74] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- L’acquittement refuse les commandes rapides dans les commentaires GitLab, limite la demande à une seule étiquette et vérifie que le ticket relu correspond à la cible sur GitHub et GitLab.
+- Quand le relais a encore des pages à livrer, une règle d’incident de CI attend la suite avant de rapprocher les échecs et les rétablissements.
+- Les réglages distinguent une version npm inconnue d’une version à jour. Le panneau explique en français si le presse-papiers est indisponible ou si la copie a été refusée.
+- Le serveur et le panneau nécessitent un rechargement de DSH. La cadence des veilles reste inchangée.
+
 ## [1.0.73] - 2026-12-19
 
 Version en préparation, non publiée.

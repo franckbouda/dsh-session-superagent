@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.73'
+    const CLIENT_VERSION = '1.0.74'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -5102,11 +5102,15 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       }
       const copyText = async (text, successMessage) => {
         try {
+          if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
+            notify('Presse-papiers indisponible dans cette fenêtre. Réessayez depuis une autre fenêtre DSH.', 'error')
+            return false
+          }
           await navigator.clipboard.writeText(text)
           notify(successMessage, 'info')
           return true
-        } catch (error) {
-          notify('Échec de la copie : ' + String((error && error.message) || error || 'sélectionnez le texte et copiez-le manuellement'), 'error')
+        } catch {
+          notify('Copie impossible. Vérifiez l’accès au presse-papiers et réessayez.', 'error')
           return false
         }
       }
@@ -5189,6 +5193,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       useEffect(() => subscribeTabName((next, previous) => {
         setTabNameDraft((current) => (normalizeTabName(current) === previous ? next : current))
       }), [])
+      const updateAvailable = Boolean(update?.latest && !update.error && update.hasUpdate)
       const updateAwaitingReload = Boolean(updateResult && updateResult.needsReload === true
         && update && updateResult.installedVersion === update.latest)
       const openSettings = (section) => {
@@ -7005,12 +7010,15 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
                 ? 'Mise à jour installée, en attente du rechargement'
                 : updateResult
                   ? (updateResult.needsReload ? 'Installation terminée. Rechargez l’application hôte pour activer la mise à jour.' : 'Installation terminée')
-                  : !update ? '…' : update.error ? 'Échec de la vérification' : update.hasUpdate ? 'Nouvelle version disponible' : 'Déjà à jour'],
+                  : !update ? '…'
+                    : update.error ? 'Échec de la vérification'
+                      : !update.latest ? 'Version non vérifiée'
+                        : updateAvailable ? 'Nouvelle version disponible' : 'Déjà à jour'],
             updateResult ? ['Version installée (installedVersion)', updateResult.resultUnknown ? 'Impossible à déterminer · Relancez la vérification' : updateResult.installedVersion] : null,
             updateResult ? ['Version en cours d’exécution (runningVersion)', updateResult.resultUnknown ? 'Impossible à déterminer · Relancez la vérification' : updateResult.runningVersion] : null,
             updateResult ? ['Rechargement requis (needsReload)', updateResult.resultUnknown ? 'Impossible à déterminer · Relancez la vérification' : updateResult.needsReload ? 'true · Rechargez l’application hôte pour activer la mise à jour' : 'false · Aucun rechargement nécessaire pour le moment'] : null,
           ] }),
-          update && update.hasUpdate
+          updateAvailable
             ? h('div', null,
                 h('code', { className: 'dt-code' }, update.command),
                 h('div', { className: 'dt-actions' },
@@ -7033,8 +7041,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
             : null,
           h('div', { className: 'dt-actions' },
             h(Btn, { size: 'sm', variant: 'ghost', onClick: () => checkUpdate(true), disabled: checking }, checking ? 'Vérification en cours…' : 'Relancer la vérification')),
-          update?.hasUpdate && !updateAwaitingReload ? h(Hint, null, 'Installez la mise à jour ici ou copiez la commande pour l’exécuter dans un terminal. Rechargez ensuite DSH pour activer la nouvelle version.') : null,
-          h(Hint, null, 'Si vous signalez un problème, joignez le diagnostic ci-dessous. Il indique la version, l’état de chargement du plugin et la dernière erreur de chaque suivi. Les identifiants y sont masqués.'),
+          updateAvailable && !updateAwaitingReload ? h(Hint, null, 'Installez la mise à jour ici ou copiez la commande pour l’exécuter dans un terminal. Rechargez ensuite DSH pour activer la nouvelle version.') : null,
+          h(Hint, null, 'Pour signaler un problème, copiez le diagnostic et joignez-le à votre message. Il indique la version, l’état de chargement du plugin et la dernière erreur de chaque suivi. Les identifiants y sont masqués.'),
           h('div', { className: 'dt-actions' },
             h(Btn, {
               size: 'sm',
@@ -7379,7 +7387,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
               }).join(' ; '))
               : null)
           : null,
-        update && update.hasUpdate && !updateAwaitingReload
+        updateAvailable && !updateAwaitingReload
           ? h('div', { className: 'dt-banner dt-banner-actions' },
               h('span', { className: 'dt-banner-label' }, 'Nouvelle version : ' + update.latest + ' (version actuelle : ' + update.current + ')'),
               h('button', { className: 'dt-btn dt-btn-sm dt-btn-outline', type: 'button', onClick: () => openSettings('update') }, 'Voir la mise à jour'))

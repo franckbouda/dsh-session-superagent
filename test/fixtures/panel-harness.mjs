@@ -113,6 +113,11 @@ export function loadClient(options = {}) {
       return node
     },
     memo: (fn) => fn,
+    // Activer les primitives de l’hôte à la demande. Les autres tests conservent le repli local.
+    ...(options.hostReact ? {
+      isValidElement: value => Boolean(value && typeof value === 'object' && 'type' in value && 'props' in value),
+      forwardRef: render => props => render(props, props.ref ?? null),
+    } : {}),
     // Conserver les mises à jour de chaque état. Une fonction vide ne détecterait aucune rupture entre un clic et
     // le changement de section attendu (audit T38).
     useState(init) {

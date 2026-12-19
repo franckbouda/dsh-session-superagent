@@ -326,3 +326,54 @@ test('GitHub · un libellé déjà présent laisse aboutir l’acquittement et l
   assert.deepEqual(result, { ok: true, cursor: issueCursor(sample, { ackLabel: 'lu' }) })
   assert.deepEqual(calls, ['repos/o/r/labels', 'repos/o/r/issues/7/labels', 'repos/o/r/issues/7'])
 })
+
+test('GitLab refuse les commandes rapides avant toute écriture, même avec le marqueur de livraison', async () => {
+  let calls = 0
+  const provider = createGitlabProvider({ fetchImpl: async () => { calls++; return Response.json({}) } })
+  const note = 'Compte rendu\n /close\n\n<!-- dsh-outbox:message -->'
+  const result = await provider.acknowledge({ repo: 'o/r', number: 7, projectId: 11, label: 'lu', note })
+  assert.equal(result.ok, false)
+  assert.equal(result.stage, 'comment')
+  assert.match(result.error, /commentaire GitLab/i)
+  assert.equal(calls, 0)
+})
+
+for (const readOnly of [true, false]) {
+  test('GitLab contrôle l’identité du ticket relu ' + (readOnly ? 'à la reprise' : 'après écriture'), async () => {
+    const target = { iid: 7, project_id: 11, id: 700, title: 'Ticket', labels: ['lu'] }
+    for (const item of [{}, null, { ...target, iid: 8 }, { ...target, project_id: 12 },
+      { ...target, project_id: undefined }, target]) {
+      const provider = createGitlabProvider({ fetchImpl: async url => {
+        if (url.endsWith('/projects/o%2Fr')) return Response.json({ id: 11, path_with_namespace: 'o/r', archived: false })
+        if (url.includes('/labels')) return Response.json([{ name: 'lu' }])
+        assert.ok(url.endsWith('/projects/11/issues/7'))
+        return Response.json(item)
+      } })
+      const result = await provider.acknowledge({ repo: 'o/r', number: '7', projectId: 11, label: 'lu', readOnly })
+      assert.equal(result.ok, item === target, JSON.stringify(result))
+      if (item === target) assert.ok(result.cursor)
+      else {
+        assert.equal(result.stage, 'readback')
+        assert.equal(result.cursor, undefined)
+      }
+    }
+  })
+  test('GitHub contrôle l’identité du ticket relu ' + (readOnly ? 'à la reprise' : 'après écriture'), async () => {
+    const target = { number: 7, id: 700, repository_url: 'https://api.github.com/repos/O/r', labels: [{ name: 'lu' }] }
+    for (const item of [{}, null, { ...target, number: 8 }, { ...target, repository_url: 'https://api.github.com/repos/autre/r' },
+      { ...target, repository: { id: 12 } }, target]) {
+      const provider = createGithubProvider({ run: async (_file, args) => ({ code: 0, stdout: JSON.stringify(
+        args.includes('--jq') ? { id: 11, full_name: 'o/r', archived: false, disabled: false } : item) }) })
+      // Pour les veilles anciennes, le serveur ancre le premier identifiant lu.
+      for (const identité of [{ projectId: 11 }, { isCurrent: id => id == null || id === 11 }]) {
+        const result = await provider.acknowledge({ repo: 'o/r', number: '7', ...identité, label: 'lu', readOnly })
+        assert.equal(result.ok, item === target, JSON.stringify(result))
+        if (item === target) assert.ok(result.cursor)
+        else {
+          assert.equal(result.stage, 'readback')
+          assert.equal(result.cursor, undefined)
+        }
+      }
+    }
+  })
+}

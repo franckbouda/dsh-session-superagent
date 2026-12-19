@@ -2944,6 +2944,23 @@ test('La bannière de mise à niveau va directement à la section « versions et
   assert.ok(stateCalls().some((call) => call.next === 'settings'), 'Et basculer en même temps vers la page réglages')
 })
 
+test('Les réglages distinguent une version npm inconnue d’une version à jour', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const snap = { loading: false, error: null, body: { credentials: {}, gh: { ok: true }, defaults: {}, watchers: [watcher('a/b')] } }
+  const statut = (latest, hasUpdate = false) => {
+    const queue = deskQueue(snap, null, {}, 'settings', '', false, { current: '1.0.0', latest, hasUpdate, error: null })
+    queue[14] = 'update'
+    return walk(render(desk, queue)).filter(n => n.type === '#text').map(n => n.text).join(' | ')
+  }
+  for (const texte of [statut(null), statut('', true)]) {
+    assert.match(texte, /Version non vérifiée/)
+    assert.doesNotMatch(texte, /Déjà à jour|Nouvelle version disponible|Installer la mise à jour|Copier la commande|Voir la mise à jour/)
+  }
+  assert.match(statut('1.0.0'), /Déjà à jour/)
+  assert.match(statut('1.0.1', true), /Nouvelle version disponible/)
+})
+
 test('Un échec de vérification de mise à jour affiche « échec de la vérification », sans annoncer à tort « déjà à jour »', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find((r) => r.opts.name === 'main' && r.opts.key === 'session-superagent')

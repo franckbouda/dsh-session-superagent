@@ -38,3 +38,7 @@ Vérifier le compte, le projet, le type, le numéro et le contenu avec la person
 Les commentaires acceptent au plus 10 000 caractères. Une ligne commençant par une barre oblique est refusée pour éviter les commandes rapides GitLab. Il s’agit d’un commentaire général, sans ancrage dans le diff. Pour une étiquette, choisir un nom unique, actif, sans virgule, barre oblique ni portée `::`. Le plugin vérifie que l’étiquette existe avant d’employer `add_labels`. Une suppression concurrente de cette étiquette entre les deux requêtes peut toutefois entraîner sa recréation par GitLab.
 
 Un délai d’attente ou une réponse inattendue après l’envoi peut laisser son résultat incertain. Vérifier le commentaire ou l’étiquette sur GitLab avant toute nouvelle tentative. L’outil ne rejoue pas automatiquement une écriture et ne marque pas le ticket comme traité. L’acquittement de la veille reste une action distincte.
+
+### Marquer un ticket comme traité
+
+Pour `watch_ack`, laissez `comment` désactivé si la note doit rester privée. Avec `comment: true`, retirez les secrets et reformulez les lignes qui commencent par une barre oblique, même après des espaces. Choisissez une seule étiquette sans virgule. Ces protections s’appliquent aussi aux messages déjà en attente. En cas de refus, vérifiez l’état du ticket avant de renvoyer une demande corrigée.

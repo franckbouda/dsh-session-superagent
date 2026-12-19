@@ -17,6 +17,8 @@ Dans `watch_start`, le champ `repositoryRule` accepte notamment cette sélection
 
 Le préréglage conserve les échecs de pipeline et le retour au vert sur la branche principale. Un succès isolé, une tâche du même pipeline et la branche de développement sont exclus. Le mode `observe` permet d’examiner les décisions. Avec `notify`, les événements retenus attendent la disponibilité de la session. Ces réglages n’autorisent aucune écriture sur la forge.
 
+Une réussite peut arriver avant l’échec correspondant si le relais transmet l’historique en plusieurs pages. Pour les règles de rétablissement, SuperAgent attend la suite avant de rapprocher les transitions. Si le relais s’interrompt après avoir annoncé une autre page, la couverture reste partielle et le prochain sondage reprend la lecture. Si le relais identifie la génération de son journal, une page vide qui contredit cette annonce déclenche un avertissement. La lecture reprend à la dernière position reçue. Les tâches indépendantes continuent d’avancer. Les événements déjà reçus sont conservés dans la limite de la fenêtre chronologique. En cas de dépassement, vérifiez la période indiquée sur la forge.
+
 ### Vérifier le résultat avant l’ajout
 
 1. Dans **Déclencheurs**, choisissez la session et renseignez le dépôt. Sélectionnez **Activité du dépôt**, puis le modèle des échecs et rétablissements.

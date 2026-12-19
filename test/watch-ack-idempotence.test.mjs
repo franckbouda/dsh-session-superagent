@@ -268,3 +268,57 @@ test('Un échec de la finalisation locale ne remplace pas le reçu par un succè
   assert.equal(h.notes.length, 1)
   assert.equal(h.get().obs[key].handled.cursor, h.current())
 })
+
+test('Une note GitLab publiée ne permet ni commande rapide ni secret dans la boîte d’envoi', async t => {
+  const h = fixture(t)
+  h.markDelivery()
+  const before = readState()
+  let calls = 0
+  const fetch = globalThis.fetch
+  globalThis.fetch = (...args) => { calls++; return fetch(...args) }
+  for (const note of ['Message\r\n  /close', '/assign personne', 'Merci\n\t/label ~urgent', 'glpat-' + 'x'.repeat(30)]) {
+    const r = await h.ack({ note }, false)
+    assert.match(r.error, /commentaire GitLab/i)
+    assert.ok(!JSON.stringify(r).includes(note))
+    assert.deepEqual(readState().outbox, before.outbox)
+    assert.deepEqual(h.get().obs, before.watchers[id].obs)
+  }
+  assert.equal(calls, 0)
+  assert.deepEqual(h.writes, [])
+})
+
+test('Un commentaire ordinaire peut citer un chemin, une commande locale reste privée', async t => {
+  const h = fixture(t)
+  await h.ack({ comment: false, note: 'À vérifier\n/close' })
+  assert.deepEqual(h.writes, ['PUT'])
+  assert.deepEqual(h.notes, [])
+  const note = 'Merci.\nLe fichier /exemple est prêt.'
+  await h.ack({ note })
+  assert.equal(h.notes.length, 1)
+  assert.ok(h.notes[0].body.startsWith(note + '\n\n<!-- dsh-outbox:'))
+})
+
+test('La reprise d’un ancien envoi GitLab dangereux est bloquée avant la moindre requête', async t => {
+  const h = fixture(t)
+  await h.ack()
+  const sent = readState().outbox[0]
+  let calls = 0
+  const fetch = globalThis.fetch
+  globalThis.fetch = (...args) => { calls++; return fetch(...args) }
+  const msg = { ...sent, id: 'ack:reprise', status: 'pending', body: 'Réponse\n /close' }
+  const result = await mod.__test.sendRuntimeOutboxMessage(h.ctx, msg)
+  assert.equal(result.ok, false)
+  assert.equal(result.stage, 'comment')
+  assert.match(result.error, /commentaire GitLab/i)
+  assert.equal(calls, 0)
+  assert.deepEqual(h.writes, ['PUT','POST'])
+})
+
+test('GitLab refuse une demande d’acquittement qui ajoute plusieurs étiquettes en une seule écriture', async t => {
+  const h = fixture(t)
+  const before = readState()
+  const response = await h.ack({ label: 'lu,urgent', comment: false }, false)
+  assert.match(response.error, /étiquette GitLab/i)
+  assert.deepEqual(h.writes, [])
+  assert.deepEqual(readState().outbox, before.outbox)
+})

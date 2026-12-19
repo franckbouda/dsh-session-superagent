@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { collectRepositoryEvents } from '../lib/repository-events.js'
+import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
+import { collectRepositoryEvents, normalizeRepositoryHook } from '../lib/repository-events.js'
 import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
 
 const instant = n => new Date(Date.UTC(2026, 1, 1, 12, 0, n)).toISOString()
@@ -340,3 +341,120 @@ for (const provider of ['github', 'gitlab']) {
     assert.deepEqual(actions(journal), ['failed', 'recovered'])
   })
 }
+
+// Les sondages utilisent de vrais fichiers d’état jetables. Une page de
+// relais avec 25 lignes est suivie d’une panne, puis d’un échec plus ancien
+// que le succès déjà signalé par le relais, la liste REST ou les deux.
+async function relayScenario(provider, channel) {
+  process.env.DSH_HOME = tempDir('ci-relais-hote-')
+  process.env.DSH_SUPERAGENT_STATE = tempDir('ci-relais-')
+  process.env.DSH_SUPERAGENT_NO_POLL = '1'
+  process.env.GH_CONFIG_DIR = tempDir('ci-relais-gh-')
+  for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'GL_TOKEN']) delete process.env[name]
+  assertTempStateDir('reprise des pipelines')
+  const { __test } = await import('../lib/index.js')
+  const gl = provider === 'gitlab'
+  const repo = 'demo/app', id = 'repo:demo/app#suivi'
+  const target = { provider, host: provider + '.com', repo, projectId: '5' }
+  const watcher = { id, kind: 'repository', provider, repo, projectId: 5, sessionId: 'suivi',
+    enabled: true, createdAt: instant(0), repositoryRule: rule() }
+  assert.equal(__test.writeState({ watchers: { [id]: watcher } }).writeError, undefined)
+  const read = () => __test.readState().watchers[id]
+  const row = n => gl
+    ? { id: n, ref: 'main', source: 'push', status: n % 2 ? 'success' : 'failed', updated_at: instant(n) }
+    : run(n, n, n % 2 ? 'success' : 'failure')
+  const hook = n => normalizeRepositoryHook({ target, key: 'pipeline', row: row(n), delivery: 'transmission-' + n,
+    receivedAt: instant(8), incidents: {} })
+  const first = Array.from({ length: 25 }, (_, i) => ({ ...target, family: 'activity', type: 'activity',
+    action: 'changed', source: 'webhook', receivedAt: instant(7), id: 'autre-' + i, correlationKey: 'copie-' + i }))
+  if (channel === 'relais' || channel === 'deux') first[24] = hook(3)
+  const positions = []
+  async function poll(turn) {
+    await __test.pollRepository({}, read(), 60000, { locale: 'fr', gitlabHosts: [] }, {
+      accountRequest: async () => ({ status: 200, data: { id: 8, username: 'test', login: 'test' } }),
+      request: async path => {
+        if (path === (gl ? 'projects/demo%2Fapp' : 'repos/demo/app')) {
+          return { status: 200, data: { id: 5, [gl ? 'path_with_namespace' : 'full_name']: repo } }
+        }
+        if (path.includes('/jobs?')) return { status: 200, data: gl ? [] : { jobs: [] } }
+        if (path.includes('source=parent_pipeline')) return { status: 200, data: [] }
+        const rows = turn >= (channel === 'refus' ? 2 : 1) && channel !== 'relais' ? [row(3)] : []
+        return { status: 200, data: gl ? rows : { workflow_runs: rows } }
+      },
+      relay: { endpoint: 'https://relais.example.test', token: 'essai' },
+      fetchImpl: async url => {
+        const after = Number(new URL(url).searchParams.get('after'))
+        positions.push(after)
+        if (turn === 2 && channel !== 'restauration') return new Response(null, { status: channel === 'refus' ? 403 : 503 })
+        const events = turn === 1 ? first : turn === 3 ? [hook(2)] : turn === 4 ? [hook(3), hook(2)] : []
+        return Response.json({ schemaVersion: 1, generation: 'c'.repeat(32), target,
+          after: after + events.length, events, hasMore: turn === 1 })
+      },
+    })
+    return read().repositoryJournal
+  }
+  const initial = await poll(0)
+  const partial = await poll(1)
+  const outage = await poll(2)
+  const done = await poll(3)
+  const replay = await poll(4)
+  assert.deepEqual(positions, [0, 0, 25, 25, 26])
+  assert.deepEqual((done.inbox || []).map(x => x.action), ['failed', 'recovered'])
+  assert.deepEqual(done.inbox.map(x => x.at), [instant(2), instant(3)])
+  assert.equal(done.inbox[0].incidentKey, done.inbox[1].incidentKey)
+  assert.deepEqual(replay.inbox, done.inbox)
+  for (const waiting of [partial, outage]) {
+    assert.equal(waiting.hookAfter, 25)
+    assert.equal(waiting.hookExpected, 26)
+    assert.equal(waiting.complete, false)
+    assert.equal(waiting.inbox?.length || 0, 0)
+    assert.equal(waiting.relayPipelinePending, true)
+    assert.equal(waiting.hookGeneration, 'c'.repeat(32))
+    assert.equal(waiting.hookCheckedAt, initial.hookCheckedAt)
+    if (channel === 'restauration' && waiting === outage) {
+      assert.equal(waiting.coverageGaps?.[0]?.code, 'reset')
+      assert.equal(done.coverageGaps?.[0]?.code, 'reset')
+    } else assert.deepEqual(waiting.coverageGaps, initial.coverageGaps)
+    if (channel === 'refus' && waiting === partial) assert.equal(waiting.pipelineHold, undefined)
+    else assert.equal(waiting.pipelineHold.rows.length, channel === 'deux' ? 2 : 1)
+  }
+  assert.equal(done.pipelineHold, undefined)
+  assert.equal(done.relayPipelinePending, undefined)
+  assert.equal(done.hookExpected, undefined)
+  assert.equal(done.complete, true)
+}
+
+for (const provider of ['github', 'gitlab']) {
+  for (const channel of ['relais', 'sondage', 'deux']) {
+    test(provider + ' · succès avant un échec en page 2 du relais, source du succès · ' + channel,
+      () => relayScenario(provider, channel))
+  }
+  test(provider + ' · une copie restaurée du relais s’arrête juste avant la position annoncée',
+    () => relayScenario(provider, 'restauration'))
+  test(provider + ' · une première page sans pipeline protège aussi la réussite lue pendant un refus du relais',
+    () => relayScenario(provider, 'refus'))
+}
+
+test('Le relais retardé conserve deux incidents GitLab enfants mais laisse passer les tâches', () => {
+  const child = n => ({ ...pipeline(n), source: 'child', workflow: 'parent_pipeline',
+    correlationKey: 'enfant-' + n, status: n % 2 ? 'success' : 'failed' })
+  const task = { ...pipeline(6), source: 'job', type: 'job' }
+  const config = repositoryRule({ families: ['ci'], delivery: 'notify', actions: ['failed', 'recovered'] })
+  const first = repositoryBatch({}, { events: [child(5), child(4), child(3), task],
+    coverage: { ci: { status: 'partial' } }, relayCheck: { complete: false, pipelinePending: true } }, config, instant(7))
+  assert.deepEqual(first.pending.map(e => e.id), ['p-6'])
+  const late = { ...child(2), source: 'webhook', receivedAt: instant(8) }
+  const done = repositoryBatch(first, { events: [late], coverage: { ci: { status: 'active' } },
+    relayCheck: { complete: true, pipelinePending: false } }, config, instant(9))
+  assert.deepEqual(done.pending.map(e => e.id), ['p-6', 'p-2', 'p-3', 'p-4', 'p-5'])
+  assert.deepEqual(actions(done), ['failed', 'failed', 'recovered', 'failed', 'recovered'])
+})
+
+test('Un retard sur une autre famille ou une règle qui signale chaque réussite ne retient pas la CI', () => {
+  const events = [pipeline(2), { ...pipeline(3), status: 'success' }]
+  const batch = { events, coverage: { ci: { status: 'active' } }, relayCheck: { complete: false, pipelinePending: false } }
+  assert.deepEqual(actions(repositoryBatch({}, batch, rule(), instant(5))), ['failed', 'recovered'])
+  const all = repositoryRule({ families: ['ci'], delivery: 'notify', actions: ['failed', 'success', 'recovered'] })
+  const waiting = { ...batch, relayCheck: { complete: false, pipelinePending: true } }
+  assert.deepEqual(actions(repositoryBatch({}, waiting, all, instant(5))), ['failed', 'recovered'])
+})

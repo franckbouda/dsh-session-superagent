@@ -790,3 +790,21 @@ test('GitLab · après le refus du compte, ne conserver que le délai annoncé p
   assert.ok(reply.retryAfter >= 242 && reply.retryAfter <= 244)
   assert.ok(!JSON.stringify(reply).includes('fictif'))
 })
+
+test('Aucun transport pour une commande rapide ou plusieurs étiquettes dans un acquittement GitLab', async () => {
+  let calls = 0
+  const opts = { repo: 'groupe/projet', number: 7, fetchImpl: async () => { calls++; return Response.json([]) } }
+  for (const body of ['Merci\n/close', 'Merci\r  /label urgent', '   ', 'glpat-' + 'y'.repeat(30)]) {
+    const response = await addGitlabComment({ ...opts, body })
+    assert.equal(response.ok, false)
+    assert.match(response.error, /commentaire GitLab/i)
+  }
+  for (const label of ['lu,urgent', 'glpat-' + 'y'.repeat(30)]) {
+    for (const action of [ensureGitlabLabel, addGitlabLabel]) {
+      const response = await action({ ...opts, label })
+      assert.equal(response.ok, false)
+      assert.match(response.error, /étiquette GitLab/i)
+    }
+  }
+  assert.equal(calls, 0)
+})
