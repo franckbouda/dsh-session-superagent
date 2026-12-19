@@ -733,3 +733,40 @@ for (const provider of ['github', 'gitlab']) {
     assert.ok(h.current().needsReauth)
   })
 }
+
+for (const provider of ['github', 'gitlab']) {
+  test(provider + ' · le report des lectures du relais survit à la relecture du disque sans arrêter la forge', async () => {
+    const h = await fixture(provider)
+    let calls = 0
+    const relay = async () => {
+      calls++
+      return new Response(null, { status: 429, headers: { 'Retry-After': '95' } })
+    }
+    const before = await h.poll({ relay: true })
+    const blocked = await h.poll({ relay })
+    assert.equal(calls, 1)
+    assert.equal(blocked.hookAfter, before.hookAfter)
+    assert.equal(blocked.hookCheckedAt, before.hookCheckedAt)
+    assert.equal(blocked.complete, false)
+    let lists = 0
+    const next = await h.poll({ relay, readList: (key, page, ticket) => {
+      lists++
+      return { status: 200, data: [ticket, { ...ticket, number: 44, id: 44, iid: 44, title: 'Reçu de la forge' }] }
+    } })
+    assert.equal(calls, 1)
+    assert.ok(lists > 0)
+    assert.ok(next.inbox.some(x => x.title === 'Reçu de la forge'))
+    assert.equal(next.hookRetry.status, 429)
+    assert.deepEqual(next.hookRetry, blocked.hookRetry)
+    assert.equal(next.hookAfter, before.hookAfter)
+    assert.equal(next.hookCheckedAt, before.hookCheckedAt)
+    assert.match(next.hookStatus, /reportée/)
+    assert.equal(next.complete, false)
+    assert.equal(h.current().nextAt, null)
+    const afterDenial = await h.poll({ projectStatus: 403, relay })
+    assert.deepEqual(afterDenial.hookRetry, blocked.hookRetry)
+    await h.poll({ relay })
+    assert.equal(calls, 1)
+    assert.equal(h.messages.length, 0)
+  })
+}

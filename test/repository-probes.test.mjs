@@ -151,3 +151,17 @@ for (const shared of [true, false]) {
     assert.equal(new Set(b.ticks.map(([id]) => id)).size, 16)
   })
 }
+
+test('Sondes · le report de lecture en mémoire ou sur disque empêche un réveil anticipé', async () => {
+  for (const fromMemory of [true, false]) {
+    const b = setup()
+    const row = fromMemory ? b.plan.entry : b.rows.a
+    row.repositoryJournal.hookRetry = { until: 30000 }
+    await b.sweep(15000)
+    assert.equal(b.calls.length, 0)
+    assert.deepEqual(b.ticks, [])
+    await b.sweep(30000)
+    assert.equal(b.calls.length, 1)
+    assert.deepEqual(b.ticks, [['a', true]])
+  }
+})

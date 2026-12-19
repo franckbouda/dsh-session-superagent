@@ -183,6 +183,12 @@ Dans `p1:0:<review>:<sha>`, le caractère `-` à la place du SHA signifie que la
 
 Lorsqu’un tour est en cours, une entrée peut apparaître dans la zone de saisie en attente du client. L’équipe a retenu le risque qu’une synchronisation ultérieure remette cette saisie dans les brouillons et entraîne un nouvel envoi. Attendre une session `idle` peut reporter la remise au cycle suivant.
 
+### Reprise du journal après limitation des lectures
+
+À partir de la 1.0.76, `lib/index.js` indique au collecteur si la veille dispose d’un relais pour le projet vérifié. Le collecteur ne reçoit ni les coordonnées ni les identifiants du relais. Le serveur vérifie séparément le résultat de la lecture avant de valider la couverture et le lot.
+
+Si le relais reporte la lecture du journal, la veille enregistre le code HTTP, l’échéance et une empreinte de la destination avec ses autres repères. L’empreinte porte sur l’adresse du journal et le projet, sans le jeton. Un autre projet ou une autre adresse ne reprend pas ce délai. Un changement de position dans le même journal le conserve. Les sondes anticipées sont suspendues. Les requêtes directes à la forge restent possibles. Après rechargement du plugin, la veille retrouve l’échéance enregistrée sans ajouter de minuterie.
+
 ### Rapprochement des activités et des livraisons
 
 En 1.0.75, `lib/repository-social.js` normalise les copies et les étoiles GitHub pour la lecture et le relais. Les règles utilisent la même identité de projet et la même action pour les deux sources. Le journal de rapprochement conserve au plus 2 000 entrées. Pour les déploiements GitLab, le tri des transitions datées reste limité aux positions du déploiement concerné dans le lot.

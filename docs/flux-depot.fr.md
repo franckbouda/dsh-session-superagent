@@ -515,6 +515,16 @@ Le relais est partagé au niveau du projet. Après vérification de la signature
 
 La correction ne supprime pas les fichiers d’historique, les copies antérieures dans les profils et les messages déjà remis. Si un ancien relais a reçu des tickets confidentiels, vérifiez qui a accès à son journal, aux sauvegardes et aux sessions destinataires avant de rétablir leur partage.
 
+### Vérifier la couverture d’un filtre de type
+
+Le filtre `types` sélectionne les ressources qui doivent donner lieu à une notification. Une lecture réussie des tickets ne garantit pas la réception d’un changement apporté à une étiquette ou à un jalon du dépôt.
+
+- Pour suivre les tickets portant une étiquette, utilisez le filtre `labels` dans la famille « Tickets ». Pour suivre les changements de l’étiquette elle-même sur GitHub, choisissez le type `label` et activez le relais. Ce type autonome n’est pas pris en charge sur GitLab.
+- Le type `milestone` exige le relais sur les deux forges. Sur GitHub, les types `discussion` et `reviewThread` exigent aussi le relais dans la famille « Commentaires ». Les limites propres à cette famille restent visibles.
+- Pour les demandes de fusion et les revues, utilisez `pr` ou `review` sur GitHub et `mr` ou `approvals` sur GitLab. Une approbation individuelle GitLab répond aussi au filtre `mr`. En CI, `check` concerne GitHub. Les types `pipeline` et `job` existent sur les deux forges.
+
+Quand un type explicitement demandé exige un relais absent, la couverture reste partielle. Vérifiez la source indiquée et les événements activés sur la forge. Le relais doit être configuré pour le projet vérifié et sa lecture doit aboutir. Si la sélection mélange des types disponibles et indisponibles, les ressources compatibles continuent d’être suivies. Si aucun type demandé ne correspond, vérifiez la forge, les familles choisies et l’orthographe des filtres. Un motif comme `lab*` sélectionne l’étiquette autonome. Sans filtre ou avec `*`, les indications générales de la famille s’appliquent.
+
 ## Configurer le relais facultatif
 
 Prévoir un processus autonome par cible sur un hôte disponible pendant le sommeil du Mac. Le [programme](../scripts/webhooks.mjs) écoute exclusivement sur `127.0.0.1`. Une passerelle HTTPS administrée par l’opérateur peut relayer les deux chemins ci-dessous. Conserver l’interface et les routes de DSH à l’écart. Ne pas enregistrer les corps ou en-têtes d’authentification dans les journaux de la passerelle.
@@ -550,6 +560,12 @@ Utilisez un dossier privé sur un disque local, avec un nom d’hôte stable et 
 Depuis la version 1.0.44, chaque écriture réserve un dossier `.lock` à côté du journal. Après un arrêt brutal, la prochaine livraison valide peut reprendre le verrou si le système confirme la disparition du processus local. Le relais écarte uniquement sa copie provisoire et relit le journal publié. Renvoyez la livraison avec son identifiant et son contenu d’origine. Une réponse 202 confirme son ajout, 200 signale une répétition encore connue et 409 un identifiant réutilisé avec un autre contenu. Contrôlez les livraisons en échec sur la forge et relancez-les si nécessaire.
 
 Un processus encore actif, un identifiant réattribué, un autre hôte, un verrou inconnu ou un ancien fichier `.lock` anonyme peut maintenir la réponse 503. Si elle persiste, arrêtez tous les processus concernés, vérifiez l’absence d’écriture et sauvegardez le dossier. Contrôlez la cible, la génération et les positions du journal. Une fois le verrou identifié comme abandonné, déplacez-le à part et redémarrez un seul relais. Gardez le journal en place. Ne restaurez jamais une copie temporaire à sa place.
+
+### Reprendre une lecture après limitation du relais
+
+Une réponse HTTP 429 à la lecture du journal reporte la prochaine demande de cette veille au relais. Le plugin suit le délai `Retry-After` en secondes ou sous forme de date HTTP. Sans indication exploitable, il attend une minute. Une réponse HTTP 503 avec un délai valide demande également de patienter. L’attente indiquée par le relais est plafonnée à un jour.
+
+Le panneau indique que la lecture du relais est reportée. Le journal conserve sa position, même après rechargement du plugin. Les sondes du relais sont suspendues. Pendant ce temps, la vérification manuelle et les relevés périodiques continuent de consulter la forge si celle-ci le permet. La première vérification après l’échéance peut de nouveau récupérer les événements du relais.
 
 ### Réduire le délai de réception avec le relais
 

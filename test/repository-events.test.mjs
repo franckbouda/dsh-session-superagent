@@ -1633,3 +1633,123 @@ test('GitLab reprend un ancien curseur de tag tronqué sans rejouer la version n
     assert.deepEqual((await lire(6, ordre)).events, [])
   }
 })
+
+// Un succès sur les tickets ne prouve pas que le relais des jalons est disponible.
+for (const [provider, type] of [['github', 'label'], ['github', 'milestone'], ['gitlab', 'milestone']]) {
+  const title = provider === 'github' ? 'GitHub' : 'GitLab'
+  test(title + ' · la surveillance autonome de ' + type + ' exige le relais du projet vérifié', async () => {
+    const h = harness(provider, ['issues'])
+    const rule = repositoryRule({ families: ['issues'], types: [type], delivery: 'inbox' })
+    const rest = await h.poll({ comparisonRule: rule })
+    assert.deepEqual(h.calls.map(path => path.split('?')[0]), [h.base, h.base + '/issues'])
+    assert.equal(rest.coverage.issues.status, 'partial')
+    assert.match(rest.coverage.issues.reason, /relais/i)
+    assert.equal(rest.sources.find(source => source.key === type)?.status, 'relay')
+    const journal = repositoryBatch({}, rest, rule, instant(3))
+    assert.equal(journal.complete, false)
+    const projects = []
+    const connected = await h.poll({ comparisonRule: rule, hasRelay(id) { projects.push(id); return true } })
+    assert.deepEqual(projects, ['12'])
+    assert.equal(connected.coverage.issues.status, 'active')
+    assert.equal(connected.sources.find(source => source.key === type)?.status, 'relay')
+    assert.equal(repositoryBatch(journal, connected, rule, instant(4)).complete, true)
+    const removed = await h.poll({ comparisonRule: rule, hasRelay: false })
+    assert.equal(removed.coverage.issues.status, 'partial')
+    h.replies.set('/issues', { status: 403 })
+    const denied = await h.poll({ comparisonRule: rule, hasRelay: true })
+    assert.equal(denied.coverage.issues.status, 'forbidden')
+    assert.match(denied.coverage.issues.reason, /403/)
+    await h.poll({ comparisonRule: rule, expectedProjectId: 99, hasRelay(id) { projects.push(id); return true } })
+    assert.deepEqual(projects, ['12'])
+  })
+}
+
+test('GitHub · les motifs de type distinguent tickets, étiquettes autonomes et filtres usuels', async () => {
+  const h = harness('github', ['issues'])
+  for (const types of [[], ['issue'], ['iss*'], ['*']]) {
+    const rule = repositoryRule({ families: ['issues'], types, labels: ['urgent'] })
+    const result = await h.poll({ comparisonRule: rule })
+    assert.equal(result.coverage.issues.status, 'active')
+    assert.deepEqual(result.sources.map(s => s.key), ['issue'])
+  }
+  for (const types of [['lab*'], ['issue', 'label'], ['label', 'milestone']]) {
+    const rule = repositoryRule({ families: ['issues'], types })
+    const result = await h.poll({ comparisonRule: rule })
+    assert.equal(result.coverage.issues.status, 'partial')
+    assert.match(result.coverage.issues.reason, /relais/i)
+    assert.equal(result.sources.filter(s => s.key === 'label').length, 1)
+  }
+})
+
+test('Un filtre exclusif à une autre forge ne valide pas les flux lus à sa place', async () => {
+  for (const [provider, family, types] of [
+    ['github', 'reviews', ['mr']], ['github', 'reviews', ['approvals']], ['gitlab', 'reviews', ['pr']],
+    ['gitlab', 'reviews', ['review']], ['gitlab', 'ci', ['check']], ['gitlab', 'issues', ['label']],
+    ['gitlab', 'comments', ['discussion']], ['gitlab', 'releases', ['deploymentStatus']],
+    ['github', 'activity', ['tagProtection']], ['gitlab', 'activity', ['ruleset']],
+  ]) {
+    const h = harness(provider, [family])
+    const rule = repositoryRule({ families: [family], types, delivery: 'notify' })
+    const result = await h.poll({ comparisonRule: rule, hasRelay: true })
+    assert.equal(result.coverage[family].status, 'unsupported', provider + ' · ' + types)
+    assert.equal(repositoryBatch({}, result, rule, instant(4)).complete, false)
+  }
+})
+
+test('GitLab · une étiquette autonome indisponible ne bloque pas les tickets sélectionnés', async () => {
+  const h = harness('gitlab', ['issues', 'reviews'])
+  const rule = repositoryRule({ families: ['issues', 'reviews'], types: ['issue', 'label', 'mr', 'approvals'], delivery: 'inbox' })
+  await h.poll({ comparisonRule: rule })
+  h.replies.set('/issues', [{ id: 2, iid: 1, title: 'Nouveau', state: 'opened', created_at: instant(3) }])
+  const result = await h.poll({ comparisonRule: rule, hasRelay: true })
+  assert.equal(result.coverage.issues.status, 'partial')
+  assert.match(result.coverage.issues.reason, /non pris en charge|incompatible/i)
+  assert.equal(result.coverage.reviews.status, 'active')
+  const journal = repositoryBatch({}, result, rule, instant(4))
+  assert.deepEqual(journal.pending.map(e => e.type), ['issue'])
+  assert.equal(journal.complete, false)
+})
+
+test('Les filtres d’une autre famille et les alias valides n’inventent pas un défaut de couverture', async () => {
+  for (const [provider, family, types] of [
+    ['github', 'reviews', ['pr', 'review']], ['gitlab', 'reviews', ['approvals']], ['gitlab', 'reviews', ['mr']],
+    ['gitlab', 'ci', ['j*']], ['github', 'ci', ['pipeline']], ['gitlab', 'issues', ['issue']],
+  ]) {
+    const h = harness(provider, [family], { '/actions/runs': { workflow_runs: [] } })
+    const rule = repositoryRule({ families: [family], types })
+    const result = await h.poll({ comparisonRule: rule })
+    assert.equal(result.coverage[family].status, 'active', provider + ' · ' + types)
+  }
+})
+
+test('GitHub · le relais ne gomme ni les limites des fils ni les refus de lecture', async () => {
+  const h = harness('github', ['comments'])
+  const rule = repositoryRule({ families: ['comments'], types: ['reviewThread', 'discussion'] })
+  const result = await h.poll({ comparisonRule: rule, hasRelay: true })
+  assert.equal(result.coverage.comments.status, 'partial')
+  assert.match(result.coverage.comments.reason, /suppression/i)
+  assert.deepEqual(result.sources.filter(s => s.status === 'relay').map(s => s.key).sort(), ['discussion', 'reviewThread'])
+  h.replies.set('/issues/comments', { status: 429, headers: { 'Retry-After': '37' } })
+  const limited = await h.poll({ comparisonRule: rule })
+  assert.equal(limited.coverage.comments.status, 'partial')
+  assert.match(limited.coverage.comments.reason, /quota/i)
+})
+
+test('Un filtre sans correspondance ne valide pas les familles sélectionnées ni ne reproduit sa valeur', async () => {
+  for (const types of [['lecture_impossible'], ['pr'], ['issue', 'lecture_impossible']]) {
+    const h = harness('github', ['issues'])
+    const rule = repositoryRule({ families: ['issues'], types })
+    const result = await h.poll({ comparisonRule: rule, hasRelay: true })
+    assert.equal(result.coverage.issues.status, types.includes('issue') ? 'partial' : 'unsupported')
+    assert.doesNotMatch(result.coverage.issues.reason, /lecture_impossible/)
+  }
+})
+
+test('Un motif commun ne rejette pas les types disponibles sur la forge choisie', async () => {
+  for (const [provider, pattern] of [['gitlab', 'm*'], ['github', 'p*']]) {
+    const h = harness(provider, ['reviews'])
+    const rule = repositoryRule({ families: ['reviews'], types: [pattern] })
+    const result = await h.poll({ comparisonRule: rule, hasRelay: false })
+    assert.equal(result.coverage.reviews.status, 'active')
+  }
+})

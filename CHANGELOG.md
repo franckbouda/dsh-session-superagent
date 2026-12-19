@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.76] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- La veille indique quand un type sélectionné nécessite un relais ou ne peut pas être produit par la forge choisie. Les autres types compatibles continuent d’être suivis.
+- Le plugin respecte le délai de reprise demandé par le relais pour les lectures du journal. Les relevés directs de GitHub et GitLab continuent pendant ce délai.
+- Rechargez le plugin pour appliquer ces contrôles. Les intervalles des veilles restent inchangés.
+
 ## [1.0.75] - 2026-12-19
 
 Version en préparation, non publiée.

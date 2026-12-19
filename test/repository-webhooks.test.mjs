@@ -1224,3 +1224,58 @@ test('Présence du relais · délai fini et diagnostics locaux conservés avant 
   assert.equal((await collectRepositoryHooks({ ...client, after: -1 })).error, 'Configuration du relais invalide.')
   assert.equal((await collectRepositoryHooks({ ...client, since: 'incorrect' })).error, 'Date de début du relais invalide.')
 })
+
+for (const status of [429, 503]) {
+  test('Relais · respecter le délai HTTP ' + status + ' sans avancer le journal ni conserver les identifiants', async () => {
+    const { client } = setup()
+    const base = Date.now()
+    const deadline = new Date(base + 113000).toUTCString()
+    const wait = status === 429 ? '113' : deadline
+    let calls = 0
+    const fetchImpl = async () => {
+      calls++
+      return new Response(null, { status, headers: { 'Retry-After': wait } })
+    }
+    const request = { ...client, after: 12, fetchImpl }
+    const first = await collectRepositoryHooks(request)
+    assert.equal(first.ok, false)
+    assert.equal(first.after, 12)
+    assert.equal(first.hookRetry.status, status)
+    assert.ok(first.hookRetry.until >= (status === 429 ? base + 113000 : Date.parse(deadline)))
+    assert.equal(JSON.stringify(first).includes(token), false)
+    assert.equal(JSON.stringify(first).includes('relais.example.org'), false)
+    const hookRetry = JSON.parse(JSON.stringify(first.hookRetry))
+    const deferred = await collectRepositoryHooks({ ...request, endpoint: client.endpoint + '/', after: 9, hookRetry })
+    assert.equal(calls, 1)
+    assert.deepEqual(deferred.hookRetry, hookRetry)
+    assert.deepEqual(deferred.events, [])
+    assert.equal(deferred.after, 9)
+    assert.match(deferred.error, /reportée/)
+    await collectRepositoryHooks({ ...request, hookRetry, endpoint: client.endpoint + '/autre' })
+    await collectRepositoryHooks({ ...request, hookRetry, projectId: '24' })
+    assert.equal(calls, 3)
+    const done = await collectRepositoryHooks({ ...request, hookRetry: { ...hookRetry, until: Date.now() - 1 },
+      fetchImpl: async () => {
+        calls++
+        return Response.json({ schemaVersion: 1, target: github, events: [], after: 12 })
+      } })
+    assert.equal(calls, 4)
+    assert.equal(done.ok, true)
+    assert.equal(done.hookRetry, undefined)
+  })
+}
+
+test('Relais · un quota sans date exploitable diffère la lecture, une panne sans consigne laisse le rythme habituel', async () => {
+  const { client } = setup()
+  for (const [status, value, expected] of [[429, '', 60000], [429, '-1', 60000], [429, '1.5', 60000],
+    [429, '9999999999999999999999', 86400000], [503, '', 0], [503, 'invalide', 0], [403, '60', 0]]) {
+    const base = Date.now()
+    const result = await collectRepositoryHooks({ ...client, fetchImpl: async () =>
+      new Response(null, { status, headers: { 'retry-after': value } }) })
+    if (!expected) assert.equal(result.hookRetry, undefined)
+    else {
+      assert.ok(result.hookRetry.until >= base + expected)
+      assert.ok(result.hookRetry.until <= Date.now() + expected)
+    }
+  }
+})
