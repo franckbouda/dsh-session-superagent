@@ -69,7 +69,7 @@ export function createHostUi({ React, primitives } = {}) {
     return h(primitive(exportName))
   }
 
-  function Tooltip({ text, icon = 'question', warn = false, children } = {}) {
+  function Tooltip({ text, icon = 'question', warn = false, below = false, children } = {}) {
     const HostTooltip = primitive('Tooltip')
     if (typeof React.cloneElement !== 'function') {
       throw new TypeError('L’infobulle requiert React.cloneElement pour gérer le focus du bouton')
@@ -137,7 +137,7 @@ export function createHostUi({ React, primitives } = {}) {
     return h(HostTooltip, {
       key: remountKey,
       label: text,
-      side: 'top',
+      side: below ? 'bottom' : 'top',
       portal: true,
       openOnClick: true,
       disabled: scrollFocusSuppressed,

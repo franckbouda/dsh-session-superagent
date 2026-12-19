@@ -74,3 +74,15 @@ test('Les champs du plugin ont un contour au repos et gardent un indicateur de f
   assert.match(focus[2], /outline: 2px solid var\(--dsw-alias-brand-primary\)/)
   assert.match(css, /\.dt-input:has\(input\[aria-invalid="true"\]\)[^{}]*\{[^}]*border-color: var\(--dsw-alias-state-error-primary\)/)
 })
+
+test('Dans le panneau global, le contour de recherche tient sous la barre macOS et la sélection est soulignée', () => {
+  const css = injectedStyles()
+  const mac = css.match(/\[data-platform='darwin'\] \.dt-page\[data-scope='global'\]\s*\{([^}]+)\}/)?.[1]
+  assert.ok(mac)
+  const minimum = Number(mac.match(/padding-top:\s*max\((\d+)px,/)?.[1])
+  assert.ok(minimum >= 4, 'Le trait de 2 px et son décalage de 2 px doivent rester visibles')
+  const active = css.match(/\.dt-page\[data-scope='global'\] \.dt-tabs-arena > \[role='tablist'\] > \[role='tab'\]\[aria-selected='true'\]\s*\{([^}]+)\}/)?.[1]
+  assert.ok(active)
+  assert.match(active, /text-decoration:\s*underline/)
+  assert.doesNotMatch(active, /(?:padding|border|font-weight):/, 'La sélection ne doit pas déplacer les autres onglets')
+})

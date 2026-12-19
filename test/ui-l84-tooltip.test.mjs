@@ -244,7 +244,7 @@ test('chemin réel du panneau principal : InfoTip utilise les paramètres DSH et
   const tooltip = hostTooltip(nodes)
   assert.equal(tooltip.key, 0)
   assert.equal(tooltip.props.label, JUDGE_HINT)
-  assert.equal(tooltip.props.side, 'top')
+  assert.equal(tooltip.props.side, 'bottom', 'L’aide du journal doit laisser les onglets visibles')
   assert.equal(tooltip.props.portal, true)
   assert.equal(tooltip.props.openOnClick, true)
   assert.equal(tooltip.props.gap, 8)
@@ -368,4 +368,18 @@ test('quand seul la Tooltip manque, le panneau principal passe par l’InfoTip l
   assert.equal(one(infoButtons(nodes, JUDGE_HINT), 'InfoTip local manquant dans le panneau principal').props['aria-expanded'], false)
   assert.equal(localBubbles(nodes).length, 0, 'le bubble local doit rester fermé initialement')
   assert.equal(one(nodes.filter((node) => node.type === HOST.Modal), 'la DSH Modal doit rester utilisable').props.open, true)
+})
+
+test('Le journal explique que les deux préfixes ne filtrent pas les résultats, même sans primitives DSH', () => {
+  const client = loadClient({ primitives: HOST_WITHOUT_TOOLTIP })
+  const { nodes } = client.renderDesk(judgeQueue())
+  assert.ok(nodes.some(node => nodeText(node).includes('# et ! ne changent pas le résultat.')))
+  const props = { text: JUDGE_HINT, below: true }
+  const first = client.renderInfoTip(props)
+  one(infoButtons(first.nodes, JUDGE_HINT), 'Bouton d’aide absent').props.onClick()
+  const opened = client.renderInfoTip(props, first.queue)
+  const bubble = one(localBubbles(opened.nodes), 'Aide invisible')
+  assert.equal(bubble.props.style.top, '130%')
+  assert.equal(bubble.props.style.right, 0)
+  assert.equal(bubble.props.style.bottom, undefined)
 })

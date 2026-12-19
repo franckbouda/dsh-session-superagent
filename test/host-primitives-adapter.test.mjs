@@ -405,3 +405,9 @@ test('createToastState : notify ne remplace que l’item courant, dismiss exécu
   assert.strictEqual(stateUpdates[2](newest), newest)
   assert.equal(stateUpdates[2]({ id: 1, text: 'Première', tone: 'info' }), null)
 })
+
+test('L’aide du journal demande le bas à DSH sans modifier le placement des autres aides', () => {
+  const { ui } = harness()
+  assert.equal(ui.Tooltip({ text: 'Journal', below: true }).props.side, 'bottom')
+  assert.equal(ui.Tooltip({ text: 'Filtre' }).props.side, 'top')
+})

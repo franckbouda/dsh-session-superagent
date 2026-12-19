@@ -173,7 +173,7 @@ window.__ModuleLoader__.load({
           }, triggerIcon)
         })
         : null
-      const HostTooltip = ({ text, icon = 'question', warn = false } = {}) => {
+      const HostTooltip = ({ text, icon = 'question', warn = false, below = false } = {}) => {
         const TooltipPrimitive = primitive('Tooltip')
         if (!TooltipTrigger) throw new Error('L’infobulle DSH requiert React.forwardRef')
         const [remountKey, setRemountKey] = HostReact.useState(0)
@@ -212,7 +212,7 @@ window.__ModuleLoader__.load({
         return hostH(TooltipPrimitive, {
           key: remountKey,
           label: text,
-          side: 'top',
+          side: below ? 'bottom' : 'top',
           portal: true,
           openOnClick: true,
           disabled: scrollFocusSuppressed,
@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.61'
+    const CLIENT_VERSION = '1.0.62'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -1053,7 +1053,13 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 [data-platform='darwin'] .dt-page[data-scope='global'] {
   margin-top: var(--dsh-frame-top-clearance, 0px);
   height: calc(100% - var(--dsh-frame-top-clearance, 0px));
-  padding-top: max(0px, 28px - var(--dsh-frame-top-clearance, 0px));
+  /* Réserver le contour du champ et son décalage quand la barre occupe déjà 28 px. */
+  padding-top: max(6px, 28px - var(--dsh-frame-top-clearance, 0px));
+}
+.dt-page[data-scope='global'] .dt-tabs-arena > [role='tablist'] > [role='tab'][aria-selected='true'] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 /* Les fonds des compteurs restent ceux de DSH, le texte garde un contraste lisible. */
 .dt-page .dt-row-meta.sa-outbox-counts > span, .dt-page .dt-stat-unit,
@@ -1547,7 +1553,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
 
     let fallbackTipSerial = 0
     /** Conserver un libellé accessible si l’infobulle de l’hôte est indisponible. */
-    function FallbackInfoTip({ text, icon = 'question', warn }) {
+    function FallbackInfoTip({ text, icon = 'question', warn, below = false }) {
       const [open, setOpen] = useState(false)
       const tipIdRef = useRef(null)
       if (!tipIdRef.current) {
@@ -1569,7 +1575,8 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         }, h(Icon, { name: icon, size: 14 })),
         open ? h('span', {
           id: tipId, className: 'dt-tooltip', role: 'tooltip',
-          style: { position: 'absolute', bottom: '130%', left: 0, visibility: 'visible' },
+          style: { position: 'absolute', visibility: 'visible',
+            ...(below ? { top: '130%', right: 0 } : { bottom: '130%', left: 0 }) },
         }, text) : null)
     }
 
@@ -1840,7 +1847,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const inSaveBar = (node) => Boolean(node && saveBar && typeof saveBar.contains === 'function' && saveBar.contains(node))
       const lost = (node) => !node || node === document.body || node.isConnected === false
       if (!inSaveBar(active) && !wasFocused) return
-      setTimeout(() => {
+      const restore = (waitForRender) => {
         const current = document.activeElement
         if (!inSaveBar(current) && !lost(current)) return
         if (typeof shouldRestore === 'function' && !shouldRestore()) return
@@ -1849,13 +1856,28 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           : form && form.isConnected !== false && typeof form.querySelector === 'function'
             ? form.querySelector('input:not(:disabled), textarea:not(:disabled), select:not(:disabled)')
             : null
+        // WebKit peut exécuter le minuteur avant que React réactive les champs.
+        // Observer ce seul formulaire et contrôler à nouveau le focus au rendu.
+        const Observer = document.defaultView?.MutationObserver
+        if (!target && created && waitForRender && Observer && form?.isConnected && form.querySelector('fieldset:disabled')) {
+          const observer = new Observer(() => {
+            if (form.isConnected && form.querySelector('fieldset:disabled')) return
+            observer.disconnect()
+            clearTimeout(expire)
+            restore(false)
+          })
+          const expire = setTimeout(() => observer.disconnect(), 1000)
+          observer.observe(form, { attributes: true, subtree: true, attributeFilter: ['disabled'] })
+          return
+        }
         if (!target || target.isConnected === false || typeof target.focus !== 'function') return
         try { target.focus({ preventScroll: true }) } catch { try { target.focus() } catch {} }
         // La confirmation DSH occupe le haut du panneau. Garder la session choisie lisible.
         if (created && document.activeElement === target) {
           target.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' })
         }
-      }, 0)
+      }
+      setTimeout(() => restore(true), 0)
     }
 
     /** Aligner chaque plage horaire sur le composant DSH et autoriser plusieurs segments. */
@@ -6496,7 +6518,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         title: 'Journal des décisions',
         titleRef: (node) => { journalTitleRef.current = node },
         count: decisions.length,
-        action: h(InfoTip, { text: 'Chaque vérification indique sa décision : réveil, observation seule ou passage ignoré avec son motif. Seules les décisions récentes sont conservées.' }),
+        action: h(InfoTip, { below: true, text: 'Chaque vérification indique sa décision : réveil, observation seule ou passage ignoré avec son motif. Seules les décisions récentes sont conservées.' }),
       },
         h(Hint, { key: 'rules' }, 'Le journal affiche les 5 dernières décisions de chaque suivi en heure locale, y compris les observations sans réveil. La session suit AGENTS.md pour corriger, répondre ou différer, sans sortir de la liste. Elle confirme le traitement avec watch_ack.'),
         qualityTotals.woken > 0
@@ -6511,7 +6533,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           const needle = search.trim()
           const asNumber = /^[#!]?[A-Za-z0-9_-]+$/.test(needle) ? needle.replace(/^[#!]/, '') : ''
           const onlyRepo = watchers.length === 1 ? watchers[0].repo : ''
-          return h(Section, { key: 'trace', title: 'Historique d’un élément', hint: 'Dans « Rechercher », saisissez son numéro, avec ou sans préfixe (# ou !).' },
+          return h(Section, { key: 'trace', title: 'Historique d’un élément', hint: 'Dans « Rechercher », saisissez son numéro. # et ! ne changent pas le résultat.' },
             asNumber
               ? h('div', { className: 'dt-row-meta' },
                 h('button', {

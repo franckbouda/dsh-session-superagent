@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.62] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Le contour du champ de recherche tient sous la barre de fenêtre de macOS. Un trait sous le nom de la rubrique active la distingue sans faire appel à la couleur.
+- Dans Décisions, l’aide s’ouvre de préférence sous son bouton pour laisser les onglets visibles. Le texte de la recherche précise que les signes # et ! ne changent pas les résultats.
+- Après un ajout, le formulaire attend la réactivation des champs avant de rendre le focus à la session. Si vous avez choisi un autre champ, le focus y reste.
+- Le serveur signale la nouvelle version au rechargement. Les sondages et les règles de notification restent inchangés.
+
 ## [1.0.61] - 2026-12-19
 
 Version en préparation, non publiée.

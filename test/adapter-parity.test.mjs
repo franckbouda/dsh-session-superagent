@@ -20,7 +20,7 @@ test('Les 85 contrôles de parité entre les adaptateurs autonomes et ceux de cl
 test('L’audit compare les champs sémantiques et tolère les commentaires UMD, les espaces et le style des guillemets', () => {
   const reformatted = clientSource
     .replace('holdMs: 3000,', 'holdMs /* UMD formatting only */ : 3000,')
-    .replace("side: 'top',", 'side: "top",')
+    .replace("side: below ? 'bottom' : 'top',", 'side: below ? "bottom" : "top",')
   assert.notEqual(reformatted, clientSource)
   const result = auditAdapterParity({ ...sources, clientSource: reformatted })
   assert.deepEqual(result.differences, [], formatAdapterDifferences(result))

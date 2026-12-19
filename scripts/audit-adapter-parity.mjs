@@ -503,7 +503,7 @@ function auditHost(hostSource, clientSource, audit) {
     const callA = findPropsCall(standalone.body, ['label', 'side'])
     const callB = findPropsCall(inline.body, ['label', 'side'])
     for (const [key, expected] of [
-      ['key', 'remountKey'], ['label', 'text'], ['side', "'top'"], ['portal', 'true'],
+      ['key', 'remountKey'], ['label', 'text'], ['side', "below?'bottom':'top'"], ['portal', 'true'],
       ['openOnClick', 'true'], ['gap', '8'],
     ]) {
       audit.parity(`host.Tooltip.${key}`, canonical(property(callA.props, key)), canonical(property(callB.props, key)), expected)

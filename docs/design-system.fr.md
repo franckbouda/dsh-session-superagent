@@ -229,6 +229,15 @@ Le banc de session contrôle la largeur de 314 px dans les deux thèmes, la vér
 
 La liste conserve les lignes `dt-ticket`, le champ de recherche et les commandes de DSH. L’heure locale inclut les secondes pour rendre compréhensible le changement de jour autour de minuit. L’aide ordinaire utilise `--dsw-alias-label-primary` car le point d’interrogation en couleur de légende se distinguait mal sur fond clair. La couleur d’avertissement reste réservée aux mises en garde. La commande « Suivre le parcours » garde son soulignement au repos pour être identifiable indépendamment de la couleur. Vérifier la lisibilité et le focus dans les deux thèmes.
 
+### Recherche et onglets dans la version 1.0.62
+
+Après un ajout, WebKit peut exécuter le rappel de focus avant que React réactive le formulaire. Dans ce cas, le panneau observe uniquement les changements de l’attribut `disabled` du formulaire concerné, pendant une seconde au maximum. Il vérifie de nouveau le focus avant de le restituer. Un déplacement volontaire vers une autre commande reste prioritaire.
+
+Les adaptations utilisent les primitives de DSH 0.3.0-rc.4. Sur Desktop, lorsque la barre de fenêtre occupait déjà tout l’espace réservé, le cadre défilant coupait les 4 premiers pixels du contour de recherche. Le panneau global conserve au moins 6 px au-dessus de la barre d’outils. Le champ reste le composant `Input` de DSH.
+
+- `SegmentedTabs.module.css` (SHA-256 `d9b29748c560ebc2222447a4324a9867c333467c5a8847478c401205730cb4c2`). Le soulignement suit `aria-selected` pour identifier la rubrique sans dépendre de la couleur du fond. Les dimensions et le comportement des flèches restent ceux de DSH.
+- `Tooltip.tsx` (SHA-256 `307694298b234aaf661d2a81372cdb6a48c6444c69d6ed8b098dc3028ebe0556`). Le journal demande le côté inférieur par la propriété `side`. Les autres aides conservent le côté supérieur. DSH peut choisir un autre côté si la place manque. Contrôler à nouveau le placement, la fermeture avec Échap et le retour du focus dans les deux thèmes à chaque changement d’hôte.
+
 ### Captures de référence
 
 | Vue | Thème clair | Thème sombre |

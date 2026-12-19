@@ -4283,6 +4283,47 @@ function a11yText(node) {
   return walk(node).filter((item) => item.type === '#text').map((item) => item.text).join('')
 }
 
+test('Après ajout, attendre la réactivation du formulaire sans reprendre le focus ailleurs', () => {
+  for (const step of ['réactivation', 'déplacement', 'abandon', 'retrait', 'expiration']) {
+    const { internals, document, flushFocus } = loadA11yInternals()
+    let disabled = true, allowed = true, callback, focusCount = 0
+    const input = { focus() { focusCount++; document.activeElement = input } }
+    const form = {
+      isConnected: true,
+      querySelector(selector) {
+        if (selector === 'fieldset:disabled') return disabled ? {} : null
+        assert.ok(selector.startsWith('input:not(:disabled)'))
+        return disabled ? null : input
+      },
+    }
+    document.defaultView = { MutationObserver: class {
+      constructor(fn) { this.run = fn }
+      observe(node, options) {
+        assert.equal(node, form)
+        assert.equal(options.subtree, true)
+        assert.deepEqual([...options.attributeFilter], ['disabled'])
+        callback = this.run
+      }
+      disconnect() { callback = null }
+    } }
+    document.activeElement = document.body = {}
+    internals.restoreSaveBarFocus({ form, created: true, wasFocused: true, shouldRestore: () => allowed })
+    flushFocus()
+    assert.equal(focusCount, 0)
+    assert.equal(typeof callback, 'function', step)
+    if (step === 'déplacement') document.activeElement = {}
+    if (step === 'abandon') allowed = false
+    if (step === 'retrait') form.isConnected = false
+    if (step === 'expiration') flushFocus()
+    const previous = document.activeElement
+    disabled = false
+    callback?.()
+    assert.equal(focusCount, step === 'réactivation' ? 1 : 0, step)
+    assert.equal(document.activeElement, step === 'réactivation' ? input : previous)
+    assert.equal(callback, null, step)
+  }
+})
+
 test('W11 : après abandon en création/édition, retour au premier contrôle éditable encore vivant', () => {
   const { internals, document, flushFocus } = loadA11yInternals()
   assert.equal(typeof internals.restoreSaveBarFocus, 'function', 'Le helper de restitution du focus du SaveBar manque')

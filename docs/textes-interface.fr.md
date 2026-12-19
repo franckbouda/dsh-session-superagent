@@ -82,7 +82,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 0
 - Le journal affiche les 5 dernières décisions de chaque suivi en heure locale, y compris les observations sans réveil. La session suit AGENTS.md pour corriger, répondre ou différer, sans sortir de la liste. Elle confirme le traitement avec watch_ack.
 - Historique d’un élément
-- Dans « Rechercher », saisissez son numéro, avec ou sans préfixe (# ou !).
+- Dans « Rechercher », saisissez son numéro. # et ! ne changent pas le résultat.
 - Dernier résultat ·
 - Limite de la session atteinte × 1
 - Événements récents (20 derniers)

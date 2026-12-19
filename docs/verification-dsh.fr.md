@@ -83,6 +83,9 @@ Recommencez en remplaçant le quota par un refus de lecture puis par une liste r
 2. Ouvrez **Suivre le parcours**. Une observation sans réveil ne doit pas compter comme un échec. Comparez au texte de `watch_trace`. Un élément reporté doit rester consultable même sans tentative de réveil.
 3. Changez de numéro, puis effacez la recherche pendant le chargement. Vérifiez que le parcours précédent ne réapparaît pas après la réponse du serveur. Répétez après un refus de lecture.
 4. Comparez deux décisions de part et d’autre de minuit avec l’horloge locale. L’heure à la seconde doit confirmer leur répartition entre les deux jours. Retrouvez le même instant dans le parcours et les événements. Au survol, consultez la valeur originale fournie par le serveur. Vérifiez l’aide au clavier et dans les deux thèmes.
+5. Placez le focus dans « Rechercher » au clavier en haut de page. Vérifiez le contour sur ses quatre côtés dans la fenêtre complète. Parcourez les rubriques avec les flèches. Seul le nom de la rubrique active doit être souligné.
+6. Dans **Décisions**, ouvrez l’aide du journal au clavier puis à la souris. Si l’espace le permet, elle doit laisser les onglets visibles. Appuyez sur Échap et vérifiez que le focus reste sur le bouton d’aide. Recommencez sur un panneau étroit, à 200 % et dans les deux thèmes.
+7. Dans **Déclencheurs**, ajoutez une surveillance avec une étiquette accentuée après rechargement. Vérifiez le focus de la session lorsque le serveur répond immédiatement, puis après un délai. Recommencez en plaçant le focus hors du formulaire avant la réponse. Il doit rester sur la commande choisie.
 
 ### Vérifier la lecture sur plusieurs pages
 
