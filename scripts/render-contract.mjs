@@ -52,7 +52,10 @@ function render() {
       lines.push(language.columns)
       lines.push('|---|---|')
       for (const [field, level] of Object.entries(fields)) {
-        lines.push('| `' + field + '` | ' + (language.levels[level] || level) + ' |')
+        const description = tool === 'watch_doctor' && group === 'root' && field === 'repoScan' && level === 'optional'
+          ? 'Inventaire GitHub, ou `null` pour une cible précise, une session absente ou une sélection de veilles exclusivement GitLab ou Gitee. Une session vide peut rechercher des dépôts GitHub sans veille.'
+          : language.levels[level] || level
+        lines.push('| `' + field + '` | ' + description + ' |')
       }
       lines.push('')
     }

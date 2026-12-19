@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { tempDir, assertTempStateDir } from './fixtures/tmpdir.mjs'
-import { parseGitRemoteUrl } from '../lib/watch.js'
+import { parseGitRemoteUrl, parseRepoSpec } from '../lib/watch.js'
 
 const STATE_DIR = tempDir('zhuli-infer-')
 process.env.DSH_SUPERAGENT_STATE = STATE_DIR
@@ -34,7 +34,9 @@ const ctx = {
 }
 
 const mod = await import('../lib/index.js?infer=' + Date.now())
-mod.apply(ctx, { gitlabHosts: ['un.example.org'] })
+mod.apply(ctx, { gitlabHosts: [
+  'un.example.org', 'deux.example.org:8443', 'multiple.example.org:8443', 'multiple.example.org:9443',
+] })
 const start = tools.find((tool) => tool.name === 'watch_start')
 
 // ── Parseur pur ──
@@ -265,5 +267,89 @@ test('Sans dossier local fiable, pas de répertoire d’exécution implicite', a
     const reply = JSON.parse(await start.execute({ repo: 'groupe/projet', ...options, format: 'json' }))
     assert.equal(reply.ok, false)
   }
+  assert.deepEqual(mod.__test.readState().watchers, {})
+})
+
+test('Ports standard explicites des origines Git et des adresses HTTPS', () => {
+  for (const [provider, host] of [['gitlab', 'gitlab.com'], ['github', 'github.com'], ['gitee', 'gitee.com']]) {
+    const expected = { provider, repo: 'groupe/projet' }
+    assert.deepEqual(parseGitRemoteUrl('ssh://git@' + host + ':22/groupe/projet.git'), expected)
+    assert.deepEqual(parseGitRemoteUrl('https://' + host + ':443/groupe/projet.git'), expected)
+    assert.equal(parseRepoSpec('https://' + host + ':443/groupe/projet').provider, provider)
+  }
+})
+
+test('Un port HTTPS explicite ne bascule pas sur une autre instance de même nom', () => {
+  const options = { gitlabHosts: ['gl.example.org:8443', 'gl.example.org'] }
+  for (const [suffix, host] of [['', 'gl.example.org'], [':443', 'gl.example.org'], [':8443', 'gl.example.org:8443']]) {
+    const url = 'https://gl.example.org' + suffix + '/equipe/projet.git'
+    assert.deepEqual(parseGitRemoteUrl(url, options), { provider: 'gitlab', host, repo: 'equipe/projet' })
+    assert.equal(parseRepoSpec(url, undefined, options).host, host)
+  }
+  assert.equal(parseRepoSpec('https://gl.example.org:9443/equipe/projet', undefined, options).ok, false)
+  assert.ok(parseGitRemoteUrl('https://gl.example.org:9443/equipe/projet.git', options)?.error)
+  assert.equal(parseGitRemoteUrl('https://gl.example.org/equipe/projet.git', { gitlabHosts: ['gl.example.org:443'] }).host, 'gl.example.org:443')
+})
+
+test('Le sous-domaine GitLab déclaré reste distinct de la forge publique', () => {
+  const options = { gitlabHosts: ['equipe.gitlab.com'] }
+  const host = 'equipe.gitlab.com'
+  const repo = 'groupe/sous-groupe/projet'
+  for (const prefix of ['https://', 'ssh://git@']) {
+    assert.deepEqual(parseGitRemoteUrl(prefix + host + '/' + repo + '.git', options), { provider: 'gitlab', host, repo })
+  }
+  for (const prefix of ['gitlab://', 'https://']) {
+    const project = parseRepoSpec(prefix + host + '/' + repo, undefined, options)
+    assert.equal(project.host, host)
+    assert.equal(project.repo, repo)
+    assert.deepEqual(parseRepoSpec(project.spec, undefined, options), project)
+  }
+  assert.equal(parseRepoSpec('https://gitlab.com/' + repo, undefined, options).host, undefined)
+})
+
+test('Un port SSH personnalisé ou plusieurs autorités web possibles exigent une cible explicite', () => {
+  const a = 'gl.example.org:9443', b = 'gl.example.org:8443'
+  for (const gitlabHosts of [[a, b], [b, a], ['gl.example.org', a]]) {
+    for (const url of ['ssh://git@gl.example.org:22/o/p.git', 'git@gl.example.org:o/p.git']) {
+      assert.match(parseGitRemoteUrl(url, { gitlabHosts })?.error || '', /HTTPS/)
+    }
+  }
+  for (const port of ['2222', '8443']) {
+    assert.match(parseGitRemoteUrl('ssh://git@gl.example.org:' + port + '/o/p.git', { gitlabHosts: [b] })?.error || '', /HTTPS/)
+  }
+  assert.equal(parseGitRemoteUrl('ssh://git@inconnu.example.org:2222/o/p.git', { gitlabHosts: [a] }), null)
+})
+
+test('repo_here et watch_start associent le port SSH standard à la seule instance déclarée', async t => {
+  const repo = 'equipe/sous-groupe/projet'
+  const dir = gitRepo([['origin', 'ssh://git@deux.example.org:22/' + repo + '.git']])
+  const { here, calls } = sessionLocale(t, { get: () => dir })
+  for (const miroir of [false, true]) {
+    if (miroir) execFileSync('git', ['remote', 'add', 'miroir', 'https://deux.example.org:8443/' + repo], { cwd: dir })
+    const info = JSON.parse((await here()).split('\n')[0])
+    assert.equal(info.host, 'deux.example.org:8443')
+    assert.deepEqual(calls.splice(0), ['https://deux.example.org:8443/api/v4/projects/' + encodeURIComponent(repo)])
+    const created = JSON.parse(await start.execute({ format: 'json' }))
+    assert.equal(created.ok, true)
+    assert.equal(mod.__test.readState().watchers[created.id].host, info.host)
+  }
+  assert.equal(Object.keys(mod.__test.readState().watchers).length, 1)
+})
+
+test('Ni repo_here ni watch_start ne choisissent une origine GitHub voisine par défaut', async t => {
+  let dir
+  const { here, calls } = sessionLocale(t, { get: () => dir })
+  for (const remote of [
+    'ssh://git@gitlab.com:22/equipe/projet.git',
+    'https://un.example.org:443/equipe/projet.git',
+    'https://un.example.org:9443/equipe/projet.git',
+    'ssh://git@deux.example.org:8443/equipe/projet.git',
+    'ssh://git@multiple.example.org:22/equipe/projet.git',
+  ]) {
+    dir = gitRepo([['origin', remote], ['miroir', 'https://github.com/equipe/projet.git']])
+    assert.equal(JSON.parse(await start.execute({ format: 'json' })).ok, false, remote)
+    assert.match(await here(), /\[exit code: 1\]/, remote)
+  }
+  assert.equal(calls.length, 0)
   assert.deepEqual(mod.__test.readState().watchers, {})
 })

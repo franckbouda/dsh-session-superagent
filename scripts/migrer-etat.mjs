@@ -7,7 +7,7 @@ import { checkPath, read, write, lock } from '../lib/profile-files.js'
 import { parseArgs } from 'node:util'
 import { migrateState, CURRENT_STATE_SCHEMA } from '../lib/state-migration.js'
 import { migrateV1Watermark } from '../lib/rooms/watermark-state.js'
-import { gitlabWatcherLabel, isWatcherEnabled, migrationKeys, MIGRATION_PAUSE as paused } from '../lib/watch.js'
+import { gitlabWatcherLabel, isWatcherEnabled, migrationKeys, migrationPause, MIGRATION_PAUSE as paused } from '../lib/watch.js'
 import { DEFAULT_GITLAB_HOST, normalizeGitlabHost } from '../lib/gitlab.js'
 
 const record = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -165,6 +165,22 @@ function qualifyMessage(state, message, blockedTickets) {
   return true
 }
 
+// Le serveur peut récupérer un ancien secours Desktop sans le marqueur de
+// suspension, même si le fichier principal a déjà été migré. Conserver les
+// autres révisions de secours qui ne permettent pas cette réactivation.
+function unsafeDesktopBackup(raw, protectedKeys) {
+  if (!raw || !protectedKeys.size) return false
+  let state
+  try {
+    state = migrateState(JSON.parse(raw)).state
+  } catch {
+    // Le serveur ne peut pas charger cette copie. Laisser ses octets intacts.
+    return false
+  }
+  return Object.values(state.watchers || {}).some(w => record(w) && !migrationPause(state, w) &&
+    migrationKeys(w).some(key => protectedKeys.has(key)))
+}
+
 function convert(raw, web, gitlabHosts, backup) {
   const state = parseState(raw)
   const { conflicts, webDuplicates } = duplicates(state.watchers, web?.watchers, gitlabHosts)
@@ -173,10 +189,12 @@ function convert(raw, web, gitlabHosts, backup) {
   const reservations = new Set(state.profileMigration?.reserved || [])
   const reserved = new Set()
   const activeBackup = new Set()
+  const protectedKeys = new Set()
   for (const source of [web, backup]) {
     for (const w of Object.values(source?.watchers || {})) {
       if (source === backup && !isWatcherEnabled(w)) continue
       const keys = migrationKeys(w)
+      for (const key of keys) protectedKeys.add(key)
       if (source === backup) for (const key of keys) activeBackup.add(key)
       if (keys.some(key => reservations.has(key))) for (const key of keys) reserved.add(key)
     }
@@ -221,6 +239,7 @@ function convert(raw, web, gitlabHosts, backup) {
       w.enabled = false
       w.lastError = paused
       w.migrationReason = paused
+      for (const key of migrationKeys(w)) protectedKeys.add(key)
     } else if (state.profileMigration?.version === 1 && state.profileMigration.owner === 'desktop' &&
         w.migrationReason === paused) {
       // La nouvelle passe a revalidé la cible et les deux profils. Seule
@@ -247,7 +266,7 @@ function convert(raw, web, gitlabHosts, backup) {
     if (state.modularVersion === Number.MAX_SAFE_INTEGER) throw new Error('Révision maximale de l’état atteinte.')
     state.modularVersion = (state.modularVersion || 0) + 1
   }
-  return { text: serialize(), counters }
+  return { text: serialize(), counters, protectedKeys }
 }
 
 export function migrateProfiles({ home, gitlabHosts = [], apply = false, restore = '' } = {}) {
@@ -315,7 +334,9 @@ export function migrateProfiles({ home, gitlabHosts = [], apply = false, restore
     if (!restoring) {
       const plan = convert(before[0], existing, hosts, webBackup === null ? null : parseState(webBackup, 'web'))
       counters = plan.counters
-      next = [plan.text, plan.text === before[0] ? before[1] : plan.text,
+      const refreshBackup = plan.text !== before[0] ||
+        (before[1] !== plan.text && unsafeDesktopBackup(before[1], plan.protectedKeys))
+      next = [plan.text, refreshBackup ? plan.text : before[1],
         before[2] ?? JSON.stringify({ schemaVersion: CURRENT_STATE_SCHEMA, watchers: {} })]
       // L’archive Desktop ne doit jamais dupliquer les conversations du Web.
       snapshot = JSON.stringify({ version: 1, before: before.slice(0, 2), web: digest(before[2]),

@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.79] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Le diagnostic préserve les fichiers existants dans les dossiers d’isolation. Une sélection limitée à GitLab ou Gitee ne lance plus de recherche sur GitHub.
+- La migration vérifie aussi la copie de secours Desktop quand le fichier principal est à jour. Elle évite qu’une récupération réactive un suivi réservé à Web.
+- La détection du dépôt reconnaît le port SSH standard et les hôtes GitLab déclarés. En cas de port ambigu, indiquez l’adresse HTTPS du projet.
+- Les exceptions de remise à une session ne sont plus recopiées dans le journal. Les anciens diagnostics sont filtrés à la lecture. Rechargez le serveur de chaque profil pour appliquer ces corrections.
+
 ## [1.0.78] - 2026-12-19
 
 Version en préparation, non publiée.

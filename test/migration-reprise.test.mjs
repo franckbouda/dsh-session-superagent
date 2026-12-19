@@ -35,7 +35,7 @@ function setup(active = [issue, pr, repo]) {
   const report = migrateProfiles({ home, gitlabHosts: [host], apply: true })
   assert.equal(report.suspended, active.length)
   const raw = () => readFileSync(file, 'utf8')
-  return { file, save, raw,
+  return { home, file, save, raw,
     convert: () => migrateProfiles({ home, gitlabHosts: [host], apply: true }),
     emptyWeb: () => writeFileSync(web, JSON.stringify({ watchers: {} })),
     get: () => JSON.parse(raw()), web: () => readFileSync(web, 'utf8') }
@@ -107,6 +107,84 @@ test('Le serveur maintient le motif même après une réactivation par une ancie
     assert.equal(h.get().watchers[issue.id].enabled, false)
     assert.equal(h.get().watchers[issue.id].migrationReason, reason)
   }
+})
+
+test('Un ancien secours Desktop ne peut pas réactiver une veille en conflit avec Web', async () => {
+  for (const w of [issue, { ...issue, id: project + '2#' + sessionId, repo: 'demo/app2', projectId: '7' },
+    { ...issue, enabled: false }]) {
+    const h = setup([issue])
+    const web = h.web()
+    const before = h.raw()
+    writeFileSync(h.file + '.bak', JSON.stringify({ watchers: rows([w]) }))
+    h.convert()
+    writeFileSync(h.file, '{')
+    const state = await request()
+    const blocked = state.body.watchers.find(row => row.id === issue.id)
+    assert.equal(blocked?.enabled, false)
+    assert.equal(blocked.migrationPending, true)
+    assert.equal((await request({ action: 'resume', id: issue.id })).statusCode, 409)
+    assert.equal(h.web(), web)
+    const expected = JSON.parse(before).watchers
+    // À la relecture, le serveur réinitialise les compteurs d’erreur des veilles suspendues.
+    Object.assign(expected[issue.id], { lastErrorAt: null, consecutiveFailures: 0, needsReauth: false })
+    assert.deepEqual(h.get().watchers, expected)
+  }
+})
+
+test('Corriger seulement le secours Desktop permet deux relances et une restauration exacte', () => {
+  const h = setup([issue])
+  const file = h.file + '.bak'
+  const backup = JSON.stringify({ watchers: rows([issue]), drafts: { note: 'historique' } }) + '\r\n'
+  writeFileSync(file, backup)
+  const before = h.raw()
+  const web = h.web()
+  const plan = migrateProfiles({ home: h.home, gitlabHosts: [host] })
+  assert.equal(plan.changed, true)
+  assert.equal(plan.applied, false)
+  assert.equal(readFileSync(file, 'utf8'), backup)
+  const { backupId } = h.convert()
+  assert.equal(backupId, plan.backupId)
+  assert.ok(backupId)
+  assert.equal(h.raw(), before)
+  assert.equal(readFileSync(file, 'utf8'), before)
+  assert.equal(h.convert().changed, false)
+  assert.equal(h.convert().changed, false)
+  const restore = () => migrateProfiles({ home: h.home, restore: backupId, apply: true })
+  writeFileSync(file, before + '\n')
+  assert.throws(restore, /modifié/)
+  assert.equal(readFileSync(file, 'utf8'), before + '\n')
+  writeFileSync(file, before)
+  assert.equal(restore().applied, true)
+  assert.equal(readFileSync(file, 'utf8'), backup)
+  assert.equal(h.raw(), before)
+  assert.equal(h.web(), web)
+})
+
+test('Un secours Desktop sans risque garde ses propres données et sa révision', () => {
+  const h = setup([issue])
+  for (const state of [
+    { watchers: rows([{ ...ordinary, enabled: true }]) },
+    { watchers: rows([pr, { ...issue, sessionId: 'autre', id: project + '#autre' }]) },
+    { ...h.get(), drafts: { note: 'historique' } },
+  ]) {
+    const backup = JSON.stringify({ ...state, modularVersion: 0 }) + '\r\n'
+    writeFileSync(h.file + '.bak', backup)
+    assert.equal(h.convert().changed, false)
+    assert.equal(readFileSync(h.file + '.bak', 'utf8'), backup)
+  }
+})
+
+test('Le secours Desktop ne peut pas recréer une veille retirée dont Web reste propriétaire', async () => {
+  const h = setup([issue])
+  assert.equal((await request({ action: 'delete', id: issue.id })).statusCode, 200)
+  h.convert()
+  const before = h.raw()
+  writeFileSync(h.file + '.bak', JSON.stringify({ watchers: rows([issue]) }))
+  assert.equal(h.convert().changed, true)
+  assert.equal(h.raw(), before)
+  writeFileSync(h.file, '{')
+  assert.equal((await request({ sessionId, repo: project })).statusCode, 409)
+  assert.equal(h.get().watchers[issue.id], undefined)
 })
 
 test('Les reprises individuelles, groupées ou discrètes ne réactivent aucune veille en conflit', async () => {

@@ -11,13 +11,18 @@
 // des informations de diagnostic pour développeurs : elles vont dans watch_status /
 // watch_doctor, pas dans le contexte du modèle.
 import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
 
-import { tempDir } from './fixtures/tmpdir.mjs'
+import { assertTempStateDir, tempDir } from './fixtures/tmpdir.mjs'
+import { itemTrace, planWakeSettlement } from '../lib/watch.js'
 
+process.env.DSH_HOME = tempDir('reveil-hote-')
 process.env.DSH_SUPERAGENT_STATE = tempDir('zhuli-wake-source-')
 process.env.DSH_SUPERAGENT_NO_POLL = '1'
 process.env.DSH_SUPERAGENT_OFFLINE = '1'
+process.env.DSH_SUPERAGENT_UPDATE_OFFLINE = '1'
 
 const { __test } = await import('../lib/index.js?wake-source=' + Date.now())
 
@@ -138,4 +143,91 @@ test('wakeSourceFacts : première synchronisation française sans mention d’ac
 test('wakeSourceFacts (inverse) : un texte sans mention d’activité en français ni en chinois ne doit pas être deviné en issue', () => {
   const facts = __test.wakeSourceFacts('[SuperAgent] o/r nouveau commit : abc1234 auteur @x')
   assert.notEqual(facts.cause, 'issue')
+})
+
+const privateMarker = 'TEMOIN_FICTIF'.repeat(3)
+const wakeAt = '2026-12-10T14:30:07.000Z'
+const wakeItems = [{ number: 42, updated_at: wakeAt }]
+
+test('Une erreur de remise ne conserve pas les informations privées dans le motif, même avant la limite des 120 caractères', () => {
+  const fail = () => { throw new Error('Authorization: Bearer ' + privateMarker) }
+  for (const delivery of [{ followup: fail }, { steer: fail }, { inbox: { append: fail } }]) {
+    const agent = { id: 's1', status: 'idle', ...delivery }
+    const result = __test.wake({ agents: { get: () => agent } }, 's1', 'Message de test')
+    assert.equal(result.ok, false)
+    const receipt = planWakeSettlement({}, { ...result, fresh: wakeItems })
+    assert.equal(receipt.advanceWatermark, false)
+    assert.equal(receipt.commitEtag, false)
+    assert.equal(receipt.bumpBackoff, true)
+    assert.match(receipt.lastWake, /^failed: /)
+    assert.ok(receipt.error && receipt.history[0].reason)
+    assert.doesNotMatch(JSON.stringify(receipt), /TEMOIN_FICTIF/)
+  }
+
+  // Couper le texte d’abord laisserait moins de 20 caractères derrière « Bearer ».
+  const reason = 'x'.repeat(98) + ' Bearer ' + privateMarker
+  assert.match(reason.slice(0, 120), /TEMOIN_FICTIF/)
+  for (const message of [reason, 'Lecture impossible dans /tmp/' + privateMarker]) {
+    const receipt = planWakeSettlement({}, { ok: false, reason: message, fresh: wakeItems })
+    assert.doesNotMatch(JSON.stringify(receipt), /TEMOIN_FICTIF/)
+    assert.ok(receipt.history[0].reason.length <= 120)
+  }
+})
+
+test('La trace directe d’un ancien journal protège les motifs sans modifier les enregistrements d’origine', () => {
+  const entry = {
+    repo: 'demo/app',
+    history: [
+      { at: wakeAt, numbers: [42], ok: false, reason: 'observe' },
+      { at: wakeAt, numbers: [42], ok: false, reason: 'Authorization: Bearer ' + privateMarker },
+      { at: wakeAt, numbers: [43], ok: true, reason: null },
+    ],
+  }
+  const original = structuredClone(entry)
+  const trace = itemTrace(entry, 42)
+  assert.deepEqual(entry, original)
+  assert.deepEqual(trace.wakes.map(w => w.ok), [false, false])
+  assert.equal(trace.wakes[0].reason, 'observe')
+  assert.ok(trace.wakes[1].reason)
+  assert.doesNotMatch(JSON.stringify(trace), /TEMOIN_FICTIF/)
+})
+
+for (const backup of [false, true]) {
+  test('Les motifs de réveil restent confidentiels dans l’état ' + (backup ? 'de secours' : 'principal'), () => {
+    const path = join(assertTempStateDir(), 'watchers.json')
+    const id = 'demo/app#s1'
+    const title = 'Corriger le dossier /outils du projet'
+    const reason = 'throw: Authorization: Bearer ' + privateMarker
+    const row = {
+      id, repo: 'demo/app', sessionId: 's1', provider: 'github', enabled: false,
+      lastWake: 'failed: ' + reason, lastError: 'Échec du réveil : ' + reason,
+      history: [
+        { at: wakeAt, numbers: [41], ok: false, reason: 'observe' },
+        { at: wakeAt, numbers: [42], ok: false, reason },
+        { at: wakeAt, numbers: [43], ok: false, reason: 'Lecture impossible dans /tmp/' + privateMarker },
+      ],
+      events: [{ kind: 'wake-failed', text: reason, at: wakeAt }, { kind: 'wake', text: title, at: wakeAt }],
+    }
+    writeFileSync(backup ? path + '.bak' : path, JSON.stringify({ watchers: { [id]: row } }))
+    if (backup) writeFileSync(path, '{')
+    const restored = __test.readState().watchers[id]
+    assert.equal(restored.history[0].reason, 'observe')
+    assert.equal(restored.events[1].text, title)
+    assert.match(restored.lastWake, /^failed: /)
+    assert.doesNotMatch(JSON.stringify(restored), /TEMOIN_FICTIF/)
+    if (backup) assert.doesNotMatch(readFileSync(path, 'utf8'), /TEMOIN_FICTIF/)
+  })
+}
+
+test('Une session occupée conserve ses éléments, une remise réussie avance le curseur et conserve la date', () => {
+  const busy = planWakeSettlement({}, { ok: false, busy: true, reason: 'Session occupée.', fresh: wakeItems })
+  assert.equal(busy.error, null)
+  assert.equal(busy.advanceWatermark, false)
+  assert.equal(busy.bumpBackoff, false)
+  assert.equal(busy.history[0].reason, 'Session occupée.')
+  const success = planWakeSettlement({}, { ok: true, now: Date.parse(wakeAt), fresh: wakeItems })
+  assert.equal(success.lastWake, wakeAt)
+  assert.equal(success.history[0].reason, null)
+  assert.equal(success.advanceWatermark, true)
+  assert.equal(success.commitEtag, true)
 })

@@ -105,6 +105,10 @@ Le journal des décisions conserve les 20 dernières entrées. Le sondage regrou
 
 La lecture de l’état principal et de sa sauvegarde traite aussi les anciens diagnostics reconnaissables. Cette mesure ne réécrit pas les sauvegardes déjà conservées. Un ancien message libre dépourvu de code ou de marqueur reconnaissable peut subsister. Les titres des tickets et les chemins configurés par l’utilisateur ne sont pas des diagnostics. Les délais de sondage, les codes de reprise et les positions enregistrées restent inchangés.
 
+Le serveur 1.0.79 filtre les motifs de réveil avant de les raccourcir. La lecture des états principal et de secours protège également les diagnostics conservés dans le journal et le dernier réveil. L’outil de trace applique la même règle à une lecture directe. La session occupée conserve ses éléments en attente. L’observation, les compteurs et les dates de réussite gardent leur signification.
+
+Après rechargement du serveur, `watch_doctor` vérifie uniquement les connexions concernées. L’inventaire initial de GitHub demeure disponible pour une session sans veille. Le test d’écriture crée son propre fichier de façon exclusive et le retire même en cas d’erreur d’écriture. Ces contrôles ne changent ni les routes ni les intervalles de sondage.
+
 ### Vérifications du panneau avant activation
 
 Le panneau envoie les actions `previewAccess` et `simulate` à `POST /session-superagent/watch`. Le serveur les traite avant toute opération sur une veille. Les [champs et exemples du panneau](contrat-json.fr.md#modification-depuis-le-panneau) figurent dans le groupe `_watchPanel` du manifeste. Les outils conservent leur propre contrat avec `schemaVersion`.

@@ -179,7 +179,7 @@ Le [panneau HTTP](#modification-depuis-le-panneau) échange directement du JSON 
 |---|---|
 | `schemaVersion` | Stable |
 | `checks` | Stable |
-| `repoScan` | Facultatif |
+| `repoScan` | Inventaire GitHub, ou `null` pour une cible précise, une session absente ou une sélection de veilles exclusivement GitLab ou Gitee. Une session vide peut rechercher des dépôts GitHub sans veille. |
 
 **Chaque entrée de `checks[]`**
 

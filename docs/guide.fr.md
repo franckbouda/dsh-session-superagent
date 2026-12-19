@@ -86,7 +86,13 @@ Le nom affiché peut être réglé avec `brandName`, ou localement dans les rég
 
 ## Diagnostic et intégration
 
-`watch_doctor` vérifie les accès au dépôt, l’acquittement et l’isolation. Depuis un checkout ou un paquet extrait, la commande suivante vérifie les composants installés et essaie de joindre le port du plugin. Adaptez le port à votre profil.
+`repo_here` et la création sans adresse explicite utilisent les origines Git du projet de la session. Le port SSH 22 ne détermine pas le port de l’API. Si plusieurs connexions utilisent le même nom d’hôte ou si le port SSH est personnalisé, indiquez l’adresse HTTPS complète à la création. Une origine ambiguë empêche de sélectionner une autre forge par erreur.
+
+`watch_doctor` vérifie les accès au dépôt, l’acquittement et l’isolation. Dans un dossier d’isolation, il crée et supprime un fichier temporaire de nom unique. Il ne modifie ni les documents existants ni les dépôts distants.
+
+Un diagnostic limité à GitLab ou Gitee utilise leurs propres connexions. Sans filtre, l’inventaire des dépôts GitHub reste disponible dans une session vide ou qui comporte une veille GitHub. Les veilles des autres sessions restent hors du diagnostic.
+
+Depuis un checkout ou un paquet extrait, la commande suivante vérifie les composants installés et essaie de joindre le port du plugin. Adaptez le port à votre profil.
 
 ```sh
 node bin/check.mjs --locale fr --port 65466
