@@ -1766,3 +1766,58 @@ test('La limite d’un filtre mixte indique le type indisponible sans recopier l
     assert.doesNotMatch(coverage[family].reason, /texte-libre/)
   }
 })
+
+// Une page de fond peut être plus ancienne que la dernière ligne évincée
+// de la même passe, sans appartenir au stock du relevé précédent.
+for (const provider of ['github', 'gitlab']) {
+  for (const mode of ['vide', 'stock', 'égalité', 'refus', 'déplacement', 'stock à égalité', 'longue', 'longue à égalité']) {
+    test(provider + ' · pages de fond après saturation de la liste de tickets · ' + mode, async () => {
+      const same = mode.endsWith('égalité')
+      const long = mode.startsWith('longue')
+      const rows = Array.from({ length: mode.startsWith('stock') ? 2000 : 0 }, (_, i) => {
+        const row = ticket(2000 - i)
+        if (same) Object.assign(row, { id: 30000 - i, updated_at: instant(4000) })
+        return row
+      })
+      const read = listing(rows, provider === 'gitlab')
+      const h = harness(provider, ['issues'], { '/issues': read })
+      const initial = await h.poll({ maxRequests: 60 })
+      assert.deepEqual(initial.events, [])
+      assert.equal(initial.state.streams.issue.ready, true)
+      const before = rows.length
+      const fresh = Array.from({ length: long ? 10105 : 2105 }, (_, i) => {
+        const row = ticket(same ? 22000 - i : 9000 + i)
+        row.created_at = row.updated_at = instant(same ? 4000 : 17000 - i)
+        return row
+      })
+      rows.unshift(...fresh)
+      let interrupted = false
+      h.replies.set('/issues', page => {
+        if (page === (long ? 102 : 22) && !interrupted) {
+          interrupted = true
+          if (mode === 'déplacement') rows.shift()
+          return { status: mode === 'refus' || long ? 403 : 503 }
+        }
+        return read(page)
+      })
+      const events = []
+      let completed = 0
+      for (let i = 0; i < 36 && completed < 3; i++) {
+        const r = await h.poll({ maxRequests: long ? 72 : 10 })
+        const stream = r.state.streams.issue
+        assert.ok(Object.keys(stream.ticketTail?.positions || {}).length <= 8000)
+        assert.ok(stream.size <= 2000)
+        assert.equal(Object.keys(stream.seen).length, stream.size)
+        if (stream.page === 1 && !stream.recheck && !stream.rechecking) completed++
+        if (completed) assert.equal(r.coverage.issues.status, 'partial')
+        events.push(...r.events.map(e => e.number))
+      }
+      assert.equal(completed, 3)
+      assert.equal(interrupted, true)
+      assert.equal(events.length, fresh.length)
+      assert.equal(new Set(events).size, events.length)
+      assert.ok(events.every(n => n > before))
+      assert.deepEqual(events.sort((a, b) => a - b), fresh.map(row => row.number).sort((a, b) => a - b))
+    })
+  }
+}

@@ -275,3 +275,7 @@ Vérifier l’annulation sans écriture, le retour du focus, une seconde modific
 ### Explication des filtres incompatibles, DSH 0.3.0-rc.4
 
 La 1.0.78 conserve le détail repliable, le bloc d’aide `dt-hint` et les paires clé-valeur du panneau de suivi. Elle modifie uniquement le texte de la ligne, le contenu de l’aide et le titre des sources. Les incidents de connexion, de droits et de quota restent prioritaires. Le manifeste local des primitives de DSH porte l’empreinte SHA-256 `086cab3bf326e395d423565174cfadbbe536b1123f9b9252f6d7fd21df242a42`. Contrôler dans chaque hôte la distinction entre la lecture réussie et le filtre incompatible, le passage par **Modifier**, le retour au suivi et la lecture à largeur réduite dans les deux thèmes.
+
+### Périodes à vérifier après une interruption
+
+Le volet de couverture conserve les éléments natifs `details`, `summary` et la liste de définitions de SuperAgent. La référence installée de DSH 0.3.0-rc.4 ne fournit pas de composant pour une paire d’horodatages. Chaque borne utilise un élément HTML `time` en bloc en ligne, limité à la largeur disponible. Cela garde ensemble la date et l’heure lorsque la colonne le permet, y compris au format français du Canada. Vérifier les deux thèmes à 320 et 1 340 pixels, le passage de minuit, le clavier et la restitution du focus. La lecture d’écran reste à éprouver sur le Mac.

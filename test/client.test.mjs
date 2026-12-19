@@ -1005,6 +1005,32 @@ test('Couverture · le filtre à vérifier réunit les sources partielles et les
   assert.match(view([watchers[0]]), /suivis affichés.*0/)
 })
 
+test('Couverture · après une interruption, distinguer la reprise des limites et conserver les deux dates', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  const from = '2026-12-18T10:00:00Z'
+  const to = '2026-12-19T13:15:00Z'
+  const renderGap = (code, status) => {
+    const entry = watcher('equipe/demo', {
+      provider: 'gitlab', kind: 'repository',
+      repositoryRule: { preset: 'custom', delivery: 'inbox', families: ['issues', 'reviews'] },
+      repositoryStatus: {
+        coverage: { issues: { status: 'active' }, reviews: { status } },
+        coverageGaps: [{ from, to, code, reason: 'Historique incomplet.' }],
+      },
+    })
+    return walk(render(desk, deskQueue({ body: { watchers: [entry], credentials: {} } })))
+  }
+  const recovered = nodes => nodes.some(n => n.text === 'Périodes à vérifier · accès rétabli')
+  const active = renderGap('interruption', 'active')
+  assert.ok(recovered(active))
+  const times = active.filter(n => n.type === 'time' && [from, to].includes(n.props.dateTime))
+  assert.deepEqual(times.map(n => n.props.dateTime), [from, to])
+  assert.ok(times.every(n => n.props.style.display === 'inline-block' && n.props.style.maxWidth === '100%'))
+  assert.ok(!recovered(renderGap('interruption', 'partial')))
+  assert.ok(!recovered(renderGap('retention', 'active')))
+})
+
 test('Vue d’ensemble · décrire la décision récente et chaque vote GitLab dans le détail', () => {
   const { registrations, render } = loadClient()
   const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')

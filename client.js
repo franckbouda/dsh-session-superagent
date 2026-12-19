@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.80'
+    const CLIENT_VERSION = '1.0.81'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -5924,10 +5924,11 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         const incident = incidents.get(w)
         const period = gap => {
           const day = value => panelDateText(value, { dateStyle: 'short' })
-          const local = (value, sameDay = false) => panelDateText(value,
-            sameDay ? { timeStyle: 'medium' } : { dateStyle: 'short', timeStyle: 'medium' })?.replace(' ', ' ') || value
+          const local = (key, value, sameDay = false) => h('time', {
+            key, dateTime: value, style: { display: 'inline-block', maxWidth: '100%' },
+          }, panelDateText(value, sameDay ? { timeStyle: 'medium' } : { dateStyle: 'short', timeStyle: 'medium' }) || value)
           const sameDay = gap.from && day(gap.from) === day(gap.to)
-          return [gap.from ? local(gap.from) : 'Début inconnu', local(gap.to, sameDay)].join(' → ')
+          return [gap.from ? local('from', gap.from) : 'Début inconnu', ' → ', local('to', gap.to, sameDay)]
         }
         const stateNames = { active: 'Actif', partial: 'Partiel', forbidden: 'Autorisation requise', unsupported: 'Indisponible', pending: 'En attente' }
         const scope = rule.preset === 'ci-incidents' ? 'Échecs et retours au vert' : repositoryScope(rule)
@@ -5972,6 +5973,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           h('details', null,
             h('summary', null, incident ? incident.label + ' · ' + incident.hint + (gaps.length ? ' · périodes à vérifier' : '')
               : incompatible ? 'Aucune ressource compatible · règle à modifier' + (gaps.length ? ' · périodes à vérifier' : '')
+              : rule.families.length && !limited.length && gaps.some(gap => gap.code === 'interruption') ? 'Périodes à vérifier · accès rétabli'
               : gaps.length ? 'Périodes à vérifier'
               : !Object.keys(coverage).length ? 'Couverture à vérifier' : limited.length ? 'Couverture partielle · voir les limites' : 'Couverture et décisions'),
             gaps.length ? h('div', null,

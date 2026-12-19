@@ -180,6 +180,8 @@ Dans **Vue d’ensemble**, sélectionnez **suivi à vérifier** ou **suivis à v
 
 Une lecture réussie actualise le résultat sous **Dernière vérification**. Le signalement antérieur reste visible. Une période indique les bornes observées sur le Mac. Elle peut comprendre des événements correctement reçus. Si le début est inconnu, remontez jusqu’au dernier relevé fiable de la forge. Au-delà de douze entrées, les onze plus récentes restent détaillées et les autres sont regroupées. Le relevé conserve les dates, les sources et les motifs sans les titres des ressources. La mise à niveau reprend le dernier avertissement de visibilité encore présent. Elle ne reconstitue pas les alertes déjà effacées.
 
+Après une interruption de l’accès au dépôt, une veille sans relais peut retrouver les changements encore visibles. Une personne peut aussi modifier puis rétablir un avis sur GitHub, ou approuver puis retirer son approbation sur GitLab, avant le retour de la lecture. La liste paraît alors inchangée. À la reprise, **Périodes à vérifier** signale ce risque même si la lecture actuelle a réussi. Le signalement ne prouve aucune perte. Comparez les activités sur la forge. Pour recevoir ces étapes intermédiaires, configurez le relais et les événements de la forge avant la prochaine interruption.
+
 ### Reprendre après un refus de lecture
 
 Si le compte peut encore consulter le projet mais que la forge refuse un flux (HTTP 401 ou 403 sans indication de quota), SuperAgent suspend les alertes concernées et masque les décisions et notifications associées. Les éléments déjà enregistrés restent sur le disque. Les messages déjà envoyés aux sessions ne peuvent pas être retirés.
@@ -199,6 +201,12 @@ Avec un relais qui identifie chaque génération de son journal, un refus de lec
 Les anciens relais sans identifiant de génération conservent une position commune. Les pages suivantes attendent le retour des droits. Dans les deux cas, un refus prolongé peut dépasser la durée de conservation du relais. Consultez alors son état avant de conclure que la période a été couverte. Si le nombre de parents refusés par source dépasse 500, vérifiez les droits puis recréez la veille après avoir rapproché les événements encore en attente.
 
 Le report annoncé pendant la lecture du compte vaut aussi pour les veilles de tickets et de demandes de fusion. Lorsqu’il reste zéro requête, le plugin diffère la lecture du projet, même si la dernière réponse du compte était valide. Le prochain passage automatique tient compte de l’échéance annoncée. Un contrôle manuel reste une demande de vérification immédiate.
+
+### Rafales de tickets et de contributions
+
+La limite de 2 000 révisions détaillées par liste reste visible dans la couverture. Le suivi des pages suivantes utilise aussi des repères compacts, jusqu’à 8 000 par liste. Ils distinguent un élément déjà lu d’une nouvelle ligne plus ancienne que la dernière révision conservée. La date et l’identifiant servent à départager les positions. Un repère compact ne permet pas de reconstituer tous les champs d’une ancienne révision, notamment si l’édition conserve la même date. Au-delà des deux fenêtres, une page en ordre instable peut laisser des changements impossibles à distinguer. Vérifiez la période indiquée sur la forge.
+
+Ce plafond diffère de la capacité des notifications. Quand le panneau contient déjà 2 000 alertes, marquez celles que vous avez traitées comme lues pour libérer des places. Les suivantes attendent dans la file de livraison. Une mise à jour ne recrée pas les notifications déjà omises sur les anciennes versions.
 
 ### Quand le premier relevé dure plusieurs cycles
 

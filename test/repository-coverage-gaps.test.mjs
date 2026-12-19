@@ -308,3 +308,59 @@ test('Sondes · une page qui annonce une suite sans avancer ne provoque pas de n
   }, { onRelayReady: key => keys.push(key) })
   assert.equal(keys.length, 0)
 })
+
+for (const provider of ['github', 'gitlab']) {
+  for (const relay of [false, true]) {
+    test(provider + ' · l’accès rétabli ' + (relay ? 'avec' : 'sans') + ' relais conserve la portée du dernier relevé', async () => {
+      process.env.DSH_SUPERAGENT_STATE = tempDir('interruption-dépôt-')
+      const gl = provider === 'gitlab'
+      const id = 'interruption-' + provider
+      const project = gl ? { id: 23, path_with_namespace: target.repo } : { id: 23, full_name: target.repo }
+      const entry = { id, kind: 'repository', provider, repo: target.repo, sessionId: 'suivi',
+        createdAt: instant(0), enabled: true, repositoryRule: rule, projectId: 23 }
+      writeState({ watchers: { [id]: entry } })
+      const live = () => readState().watchers[id]
+      const base = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+      async function poll(status) {
+        await pollRepository(ctx, live(), 60000, brand, {
+          accountRequest: async () => ({ status: 200, data: { id: 8, username: 'test', login: 'test' } }),
+          request: async path => path === base ? { status, data: status === 200 ? project : null } : { status: 200, data: [] },
+          ...(relay ? {
+            relay: { endpoint: 'https://relais.example.test', token: 'test-local' },
+            fetchImpl: async () => page(0, [], { target: { ...target, provider, host: gl ? 'gitlab.com' : 'github.com' } }),
+          } : {}),
+        })
+        return live().repositoryJournal
+      }
+      assert.equal((await poll(403)).coverageGaps, undefined)
+      const initial = await poll(200)
+      assert.equal(initial.coverageGaps, undefined, 'aucune référence antérieure')
+      assert.equal(initial.coverage.issues.status, 'active')
+      assert.equal((await poll(403)).accessSuspended, true)
+      assert.equal((await poll(403)).accessSuspended, true)
+      const current = await poll(200)
+      assert.equal(current.coverage.issues.status, 'active')
+      const again = await poll(200)
+      assert.deepEqual(again.coverageGaps, current.coverageGaps)
+      const gaps = repositoryStatus(live()).coverageGaps
+      if (relay) {
+        assert.equal(current.hookStatus, 'À jour')
+        assert.equal(gaps, undefined)
+      } else {
+        assert.equal(gaps?.length, 1)
+        const [period] = gaps
+        assert.equal(period.code, 'interruption')
+        assert.equal(period.source, 'all')
+        assert.equal(period.from, initial.sourcesCheckedAt.issue)
+        assert.equal(period.to, current.lastCompleteAt)
+        assert.match(period.reason, /sans relais.*annulés/)
+        const text = await tools.watch_status.execute({})
+        assert.match(text, /Périodes à vérifier.*sans relais/)
+        const json = JSON.parse(await tools.watch_status.execute({ format: 'json' }))
+        assert.deepEqual(json.watchers[0].repositoryStatus.coverageGaps, gaps)
+      }
+      assert.deepEqual(again.decisions, [])
+      assert.deepEqual(messages, [])
+    })
+  }
+}

@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.81] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Une rafale de tickets GitHub ou GitLab ne s’arrête plus à la page qui réduit l’historique. Le collecteur reconnaît les relectures et conserve la progression après un refus. Les listes de contributions utilisent le même mécanisme.
+- Si l’accès au dépôt a été interrompu sans relais, la reprise signale la période à vérifier. Une modification annulée avant le retour des droits peut laisser l’API dans son état initial.
+- Le détail des périodes garde chaque date et son heure ensemble si la largeur le permet. Il précise que l’accès est rétabli lorsque toutes les activités sélectionnées sont de nouveau couvertes.
+- Rechargez le serveur de chaque profil. Le rythme des vérifications reste inchangé. Pour les anciennes interruptions, comparez les notifications à l’historique du dépôt.
+
 ## [1.0.80] - 2026-12-19
 
 Version en préparation, non publiée.
