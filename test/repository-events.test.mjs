@@ -607,6 +607,46 @@ test('Une ancienne file pleine conserve sa dernière page même en cas de nouvea
 })
 
 for (const provider of ['github', 'gitlab']) {
+  for (const [family, source, path] of [
+    ['issues', 'issue', '/issues'],
+    ['reviews', 'pull', provider === 'gitlab' ? '/merge_requests' : '/pulls'],
+  ]) {
+    test(provider + ' ' + source + ' retrouve les 180 nouveautés après un refus en deuxième page du premier relevé', async () => {
+      const h = harness(provider, [family])
+      const rows = Array.from({ length: 101 }, (_, i) => ticket(101 - i))
+      const page = listing(rows, provider === 'gitlab')
+      h.replies.set(path, n => n === 2 ? { status: 403 } : page(n))
+      const first = await h.poll({ now: Date.parse(instant(110)) })
+      assert.equal(first.sources.find(s => s.key === source).status, 'forbidden')
+      assert.deepEqual(first.events, [])
+      const added = Array.from({ length: 180 }, (_, i) => ticket(121 + i))
+      rows.unshift(...[...added].reverse())
+      h.replies.set(path, page)
+      const resumed = await h.poll({ now: Date.parse(instant(310)) })
+      assert.equal(resumed.state.streams[source].size, rows.length)
+      assert.equal(resumed.events.length, added.length)
+      assert.deepEqual(resumed.events.map(e => [e.number, e.action]), added.map(row => [row.number, 'created']))
+      assert.deepEqual((await h.poll({ now: Date.parse(instant(320)) })).events, [])
+    })
+
+    test(provider + ' ' + source + ' ne signale pas une permutation d’éléments anciens à date égale pendant la première lecture', async () => {
+      const h = harness(provider, [family])
+      const rows = Array.from({ length: 101 }, (_, i) => ({ ...ticket(101 - i), updated_at: instant(101) }))
+      h.replies.set(path, listing(rows, provider === 'gitlab'))
+      const first = await h.poll({ now: Date.parse(instant(110)), maxRequests: 2 })
+      assert.equal(first.state.streams[source].page, 2)
+      assert.deepEqual(first.events, [])
+      rows.unshift(rows.pop())
+      const resumed = await h.poll({ now: Date.parse(instant(120)) })
+      assert.equal(resumed.state.streams[source].size, rows.length)
+      assert.deepEqual(resumed.events, [])
+      Object.assign(rows[0], { title: 'Modification du ticket', updated_at: instant(121) })
+      const edited = await h.poll({ now: Date.parse(instant(130)) })
+      assert.deepEqual(edited.events.map(e => [e.number, e.action]), [[1, 'updated']])
+      assert.deepEqual((await h.poll({ now: Date.parse(instant(140)) })).events, [])
+    })
+  }
+
   test(provider + ' reprend plus de 200 tickets et rattrape une création et une édition sans réannoncer le stock', async () => {
     const h = harness(provider, ['issues'])
     const rows = Array.from({ length: 243 }, (_, index) => ticket(243 - index))

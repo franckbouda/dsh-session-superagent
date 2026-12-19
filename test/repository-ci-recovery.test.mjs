@@ -264,3 +264,79 @@ test('Une ancienne livraison du relais reste silencieuse malgré une page incomp
     coverage: { ci: { status: 'active' } } }, rule(), instant(6))
   assert.deepEqual(next.pending, [])
 })
+
+for (const provider of ['github', 'gitlab']) {
+  const gl = provider === 'gitlab'
+  const base = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+  const pipeline = (id, second, status) => gl
+    ? { id, ref: 'main', source: 'push', status, updated_at: instant(second) }
+    : run(id, second, status === 'failed' ? 'failure' : status)
+
+  test(provider + ' refuse une liste de pipelines tronquée avant de conclure au retour au vert', async () => {
+    const config = rule()
+    const original = pipeline(1, 1, 'success')
+    const failure = pipeline(2, 20, 'failed')
+    const recovery = pipeline(3, 30, 'success')
+    let journal = {}
+    async function read(second, rows, total) {
+      const now = instant(second)
+      const result = await collectRepositoryEvents({
+        provider, repo: 'demo/app', families: ['ci'], comparisonRule: config,
+        state: journal.state, now: Date.parse(now),
+        request: async path => {
+          if (path === base) return { status: 200, data: { id: 5, ...(gl ? { path_with_namespace: 'demo/app' } : {}) } }
+          if (path.includes('/jobs?')) return { status: 200, data: gl ? [] : { jobs: [], total_count: 0 } }
+          if (path.includes('source=parent_pipeline')) return { status: 200, data: [] }
+          return gl ? { status: 200, headers: { 'x-total': String(total), 'x-next-page': '' }, data: rows }
+            : { status: 200, data: { total_count: total, workflow_runs: rows } }
+        },
+      })
+      journal = JSON.parse(JSON.stringify(repositoryBatch(journal, result, config, now)))
+      return result
+    }
+    await read(10, [original], 1)
+    assert.equal(journal.coverage.ci.status, 'active')
+    await read(40, [recovery], 3)
+    assert.equal(journal.coverage.ci.status, 'partial')
+    assert.deepEqual(actions(journal), [])
+    const complete = [recovery, failure, original]
+    await read(50, complete, 3)
+    assert.equal(journal.coverage.ci.status, 'active')
+    assert.deepEqual(actions(journal), ['failed', 'recovered'])
+    assert.deepEqual(journal.pending.map(row => row.at), [instant(20), instant(30)])
+    await read(60, complete, 3)
+    assert.deepEqual(actions(journal), ['failed', 'recovered'])
+  })
+
+  test(provider + ' conserve le total de CI si la page suivante omet les compteurs', async () => {
+    const config = rule()
+    const rows = Array.from({ length: 102 }, (_, i) => pipeline(102 - i, 102 - i, i === 100 ? 'failed' : 'success'))
+    let journal = {}
+    async function read(second, stage) {
+      const now = instant(second)
+      const result = await collectRepositoryEvents({
+        provider, repo: 'demo/app', families: ['ci'], comparisonRule: config,
+        state: journal.state, now: Date.parse(now),
+        request: async path => {
+          if (path === base) return { status: 200, data: { id: 5, ...(gl ? { path_with_namespace: 'demo/app' } : {}) } }
+          if (path.includes('/jobs?')) return { status: 200, data: gl ? [] : { jobs: [] } }
+          if (path.includes('source=parent_pipeline')) return { status: 200, data: [] }
+          const first = new URLSearchParams(path.split('?')[1]).get('page') === '1'
+          const page = stage === 0 ? [rows.at(-1)] : first ? rows.slice(0, 100) : rows.slice(stage === 1 ? 101 : 100)
+          const total = stage === 0 ? 1 : first ? rows.length : undefined
+          const headers = gl && total ? { 'x-total': String(total) } : {}
+          return { status: 200, headers, data: gl ? page : { workflow_runs: page, total_count: total } }
+        },
+      })
+      journal = JSON.parse(JSON.stringify(repositoryBatch(journal, result, config, now)))
+      return result.sources.find(s => s.key === 'pipeline')
+    }
+    await read(1, 0)
+    assert.equal((await read(110, 1)).status, 'partial')
+    assert.deepEqual(actions(journal), [])
+    assert.equal((await read(120, 2)).status, 'active')
+    assert.deepEqual(actions(journal), ['failed', 'recovered'])
+    await read(130, 2)
+    assert.deepEqual(actions(journal), ['failed', 'recovered'])
+  })
+}

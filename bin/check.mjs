@@ -17,7 +17,7 @@ const args = process.argv.slice(2)
 // L’option explicite précède le réglage de l’extension et la langue du système.
 const localeFlag = args.indexOf('--locale')
 const say = serverCopy(localeFlag >= 0 ? args[localeFlag + 1] : process.env.DSH_SUPERAGENT_LOCALE || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG)
-const portArg = args.includes('--port') ? args[args.indexOf('--port') + 1] : null
+const portArg = args.includes('--port') ? args[args.indexOf('--port') + 1] : process.env.DSH_PORT || 65466
 
 const lines = []
 let bad = 0
@@ -37,7 +37,9 @@ try {
   await import(new URL('../lib/index.js', import.meta.url).href)
   ok(say('fr.modules_execution_chargeables_lib_index_chaine'))
 } catch (error) {
-  fail(say('fr.module_execution_manquant_casse_reinstallez_extension', String((error && error.message) || error).slice(0, 140)))
+  // Ne pas recopier le chemin absolu de la chaîne d’imports ni l’exception de Node.
+  const file = error?.code === 'ERR_MODULE_NOT_FOUND' && /\/([\w.-]+\.[cm]?js)$/.exec(error.url)?.[1]
+  fail(file ? say('fr.module_execution_manquant_casse_reinstallez_extension', file) : say('fr.echec_chargement_module'))
 }
 
 let version = '?'
@@ -82,8 +84,9 @@ if (!existsSync(stateDir)) {
 }
 
 // La sonde du port reste facultative. Une installation peut encore n’être liée à aucun profil.
-const port = Number(portArg || process.env.DSH_PORT || 65466)
+const port = Number(portArg)
 const probe = async () => {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return warn(say('fr.port_sonde_invalide'))
   try {
     const res = await fetch('http://127.0.0.1:' + port + '/session-superagent/state', { signal: AbortSignal.timeout(2500) })
     if (res.status === 404) {
@@ -96,13 +99,17 @@ const probe = async () => {
       return
     }
     const body = await res.json()
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return warn(say('fr.reponse_sonde_illisible', port))
     const running = body.runningVersion || body.serverVersion || '?'
     ok(say('fr.hote_joignable_sur_port_version_chargee', port, running))
     if (version !== '?' && running !== version) {
       warn(say('fr.version_installee_version_chargee_redemarrez_hote', version, running))
     }
   } catch (error) {
-    warn(say('fr.connexion_impossible_port_verifiez_hote_indiquez', port, String((error && error.message) || error).slice(0, 60)))
+    if (error?.name === 'SyntaxError') return warn(say('fr.reponse_sonde_illisible', port))
+    const timeout = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+    warn(say('fr.connexion_impossible_port_verifiez_hote_indiquez', port,
+      timeout ? say('fr.delai_sonde_depasse') : say('fr.sonde_hote_injoignable')))
   }
 }
 

@@ -4923,3 +4923,12 @@ test('Dépôt sans tickets, la veille de CI reste pertinente même sur un fork',
   assert.match(repoStructureNote({ ...access, watchKind: 'issue' }), /désactivées/)
   assert.match(repoStructureNote({ ...access, disabled: true }), /désactivé/)
 })
+
+test('L’affichage ne renomme ni les étiquettes standard ni les étiquettes personnalisées', () => {
+  for (const label of ['SuperAgent:traité', 'SuperAgent-traite', 'SuperAgent (ancienne étiquette)', 'Équipe : validé']) {
+    assert.equal(watchModule.displayAckLabel(label), label)
+    assert.equal(watchModule.resolveAckLabel(label, label), label)
+    assert.equal(watchModule.resolveAckLabel(label, 'Autre'), 'Autre')
+    assert.equal(statusView([{ id: 'a/b#s', sessionId: 's', repo: 'a/b', ackLabel: label }]).watchers[0].ackLabel, label)
+  }
+})

@@ -32,11 +32,11 @@ function conversation(provider, channel) {
   const events = []
   let journal = {}
   let tick = 500
-  async function poll({ failure, remove } = {}) {
+  async function poll({ failure, remove, maxRequests = 11 } = {}) {
     const now = instant(tick)
     tick += 60
     const result = await collectRepositoryEvents({
-      provider, repo, families: rule.families, state: journal.state, now: Date.parse(now), maxRequests: 11,
+      provider, repo, families: rule.families, state: journal.state, now: Date.parse(now), maxRequests,
       request: async route => {
         if (route === base) return { status: 200, data: { id: 12, [gitlab ? 'path_with_namespace' : 'full_name']: repo } }
         const [endpoint, params] = route.slice(base.length).split('?')
@@ -153,3 +153,18 @@ test('GitHub ne rejoue pas le stock des commentaires de commit lus par création
   h.notes.push(h.note(302, 770))
   assert.deepEqual(await h.recover(), [['created', 302]])
 })
+
+for (const failure of [false, true]) {
+  const reason = failure ? 'une erreur HTTP 503' : 'l’épuisement du budget'
+  test('GitHub retrouve une édition et un ajout de commentaires de commit après ' + reason, async () => {
+    const h = conversation('github', 'commitNote')
+    h.notes.reverse()
+    const first = await h.poll(failure ? { failure } : { maxRequests: 4 })
+    if (failure) assert.equal(first.httpStatus, 503)
+    else assert.equal(first.status, 'partial')
+    // La page 2 n’a pas encore été lue. Une édition ne change pas l’ordre de création.
+    Object.assign(h.notes[100], { body: 'Réponse corrigée', updated_at: instant(530) })
+    h.notes.push(h.note(302, 540))
+    assert.deepEqual(await h.recover(), [['edited', 101], ['created', 302]])
+  })
+}

@@ -102,6 +102,28 @@ test('L’état français est disponible avant l’existence d’un veilleur ou 
   assert.doesNotMatch(res.body.text, /[\p{Script=Han}]/u)
 })
 
+test('session_create traduit le refus de résolution dans le texte et le reçu JSON sans déclencher de création', async () => {
+  const { ctx, tools } = mount({ locale: 'fr-CA' })
+  let creations = 0
+  const create = () => { creations++ }
+  ctx.workspaceRegistry = { create }
+  ctx.sessionController = {
+    create,
+    resolveAgent() { throw Object.assign(new Error('Permission denied PriveTemoin'), { code: 'EACCES' }) },
+  }
+  const args = { repo: 'exemple/test', workdir: '/exemple' }
+  const tool = tools.get('session_create')
+  const text = await tool.execute(args)
+  const receipt = JSON.parse(await tool.execute({ ...args, format: 'json' }))
+  assert.equal(receipt.schemaVersion, 1)
+  assert.equal(receipt.ok, false)
+  assert.equal(receipt.code, 'resolve-threw')
+  assert.match(receipt.reason, /recherche de session.*accès refusé/i)
+  assert.ok(text.includes(receipt.reason))
+  assert.doesNotMatch(text + JSON.stringify(receipt), /Permission denied|PriveTemoin/)
+  assert.equal(creations, 0)
+})
+
 test('La précédence des langues de la CLI et les compteurs utilisent les chemins état-manquant et sonde-échouée', () => {
   const cli = fileURLToPath(new URL('../bin/check.mjs', import.meta.url))
   const env = {
@@ -110,16 +132,18 @@ test('La précédence des langues de la CLI et les compteurs utilisent les chemi
     DSH_SUPERAGENT_LOCALE: 'zh',
     LC_ALL: 'zh',
   }
-  // Un port invalide fait échouer fetch avant que la moindre connexion ne quitte le processus.
+  // Le port invalide doit être refusé avant toute connexion.
   const args = [cli, 'check', '--port', '99999']
   const result = spawnSync(process.execPath, [...args, '--locale', 'fr-CA'], { encoding: 'utf8', env })
   assert.equal(result.status, 0)
   assert.match(result.stdout, /Aucun répertoire d’état/)
   assert.match(result.stdout, /Autodiagnostic réussi\. Contrôles réussis : 3\. Avertissements : 2\./)
-  assert.doesNotMatch(result.stdout, /[\p{Script=Han}]/u)
+  assert.match(result.stdout, /Port invalide.*--port.*65\s535/)
+  assert.doesNotMatch(result.stdout, /[\p{Script=Han}]|Failed to parse URL|127\.0\.0\.1/u)
   const zh = spawnSync(process.execPath, args, { encoding: 'utf8', env })
   assert.equal(zh.status, 0)
   assert.match(zh.stdout, /Autodiagnostic réussi/)
+  assert.equal(zh.stdout, result.stdout)
 })
 
 test('Les routes de gate françaises gardent séparées les règles natives, personnalisées et enregistrées à travers les rechargements', async (t) => {

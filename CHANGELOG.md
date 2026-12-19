@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.73] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- La reprise du premier relevé conserve les nouveaux tickets, PR, MR et commentaires de commit. Une permutation de résultats anciens à date égale reste silencieuse.
+- Une liste de CI dont la taille contredit les compteurs de la forge reste à vérifier. Le retour au vert attend la reprise de la chronologie.
+- Les états GitLab, les réponses GitHub vides et les diagnostics de session et de ligne de commande s’affichent en français. L’ancien nom de l’étiquette de traitement reste enregistré.
+- Le contrôle d’observation sur GitHub cible le fork par défaut et attend le reçu du réveil. Recharger le serveur DSH pour activer les corrections. Le rythme de sondage et les veilles existantes sont conservés.
+
 ## [1.0.72] - 2026-12-19
 
 Version en préparation, non publiée.

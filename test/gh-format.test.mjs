@@ -680,6 +680,14 @@ test('GitHub · le modèle reçoit le diagnostic et les marqueurs historiques un
   assert.equal(success, text + '\n[exit code: 0]')
 })
 
+test('GitHub · seule une réponse vide réussie reçoit le libellé français, sans changer les marqueurs', () => {
+  for (const text of ['', ' \n\t']) {
+    assert.equal(formatGhCall({ code: 0, text }), '(réponse vide)\n[exit code: 0]')
+    assert.match(formatGhCall({ code: 1, text }), /^GitHub .*?\n\[exit code: 1\]\[kind: other\]$/)
+  }
+  assert.equal(formatGhCall({ code: 0, text: '[]' }), '[]\n[exit code: 0]')
+})
+
 test('Sondes GitHub · version et portées ne reprennent aucun texte libre de la commande', async () => {
   const { githubVersionText, githubScopeNames } = await import('../lib/gh-format.js')
   assert.equal(githubVersionText('gh version 2.101.2 (2026-03-04)\nmessage'), 'gh version 2.101.2')

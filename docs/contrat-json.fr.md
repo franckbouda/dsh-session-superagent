@@ -588,6 +588,10 @@ Les chemins commencent par `/session-superagent`. Envoyez un corps JSON à `POST
 
 Dans `GET /session-superagent/state`, `sessionUsage` vaut `null` sans session ciblée ou si aucun suivi ne lui est associé. Avec `?sessionId=…`, les compteurs horaires et le plafond concernent uniquement cette session.
 
+Dans les vues `watch_status` et `GET /session-superagent/state`, les deux anciens noms standard reconnus pour `ackLabel` sont présentés sous le nom « SuperAgent (ancienne étiquette) ». Le retour de ce nom à l’identique lors d’une modification conserve la valeur d’origine de la veille. Les étiquettes personnalisées gardent leur nom. Pour utiliser le réglage de la veille lors d’un acquittement, omettez `label`. La réponse JSON de l’acquittement conserve la valeur technique appliquée.
+
+L’outil `gitlab` traduit les états dans les réponses en texte. Les champs `state` et `status` du format JSON conservent les codes natifs.
+
 Sur `GET /session-superagent/state` et dans les veilles de `watch_status`, `nextPollAt` donne l'échéance estimée en UTC, au format ISO 8601. Elle tient compte du premier passage et d'un délai imposé par la forge. Sa valeur est `null` lorsqu'aucun passage automatique n'est prévu. Une collecte en cours ou la suspension de l'ordinateur peut retarder le passage effectif.
 
 Dans `GET /session-superagent/state`, un suivi suspendu par la migration porte le champ facultatif `migrationPending: true`. Ce champ est absent pour une pause ordinaire. Le panneau se fonde sur cet indicateur et conserve les commandes de modification et de retrait. La reprise reste refusée par le serveur avec HTTP 409 et `code: "migration_pending"` tant que le conflit persiste. Consultez la [résolution des conflits](migration-etat.fr.md#résoudre-une-suspension-de-migration).

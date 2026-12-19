@@ -26,9 +26,11 @@ function makePkg() {
   return { root, pkg }
 }
 
-// --port 1 : port réservé inutilisé → la sonde hôte échoue en AVERTISSEMENT (non bloquant),
-// ce qui simule « un hôte éteint avec un paquet valide ». --locale fr → messages traduits.
-const run = (pkg) => spawnSync(process.execPath, [join(pkg, 'bin', 'check.mjs'), '--port', '1', '--locale', 'fr'], {
+// Simuler la sonde de l’hôte avant l’import du programme, sans ouvrir de connexion.
+const run = (pkg, probe = 'throw new TypeError("fetch failed PriveTemoin")') => spawnSync(process.execPath, [
+  '--import', 'data:text/javascript,' + encodeURIComponent('globalThis.fetch = async () => { ' + probe + ' }'),
+  join(pkg, 'bin', 'check.mjs'), '--port', '65466', '--locale', 'fr',
+], {
   encoding: 'utf8',
   env: { ...process.env, DSH_SUPERAGENT_STATE: join(pkg, 'state-absent'), DSH_SUPERAGENT_OFFLINE: '1' },
 })
@@ -39,6 +41,8 @@ test('#121 : paquet complet + hôte éteint → autodiagnostic 0 (module présen
     const res = run(pkg)
     assert.equal(res.status, 0, 'paquet complet → 0. stdout=' + String(res.stdout).slice(0, 300))
     assert.match(String(res.stdout) + String(res.stderr), /Modules d.exécution chargeables|Autodiagnostic réussi/, 'la vérification ①b (import réel) est passée')
+    assert.match(res.stdout, /AVERTISSEMENT Connexion impossible au port 65466/)
+    assert.doesNotMatch(res.stdout, /fetch failed|PriveTemoin/)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -48,6 +52,21 @@ test('#121 : module manquant (lib/body.js supprimé) → autodiagnostic 1 (pas d
     rmSync(join(pkg, 'lib', 'body.js'))
     const res = run(pkg)
     assert.equal(res.status, 1, "module manquant → 1 (l'autodiagnostic doit échouer). stdout=" + String(res.stdout).slice(0, 300))
-    assert.match(String(res.stdout) + String(res.stderr), /Module d.exécution manquant|body\.js/, 'le module manquant est nommé')
+    assert.match(res.stdout, /FAIL Module d.exécution manquant.*body\.js/, 'le module manquant est nommé')
+    assert.doesNotMatch(res.stdout, /Cannot find|imported from|^FAIL .*\.tmp-check121-/m, 'le diagnostic ne reprend pas le chemin de chargement')
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('La sonde distingue un délai dépassé, une réponse illisible et un hôte joignable', () => {
+  for (const [probe, expected] of [
+    ['throw new DOMException("PriveTemoin", "TimeoutError")', /délai dépassé/i],
+    ['return new Response("PriveTemoin")', /réponse illisible/i],
+    ['return Response.json(null)', /réponse illisible/i],
+    ['return Response.json({ runningVersion: "1.2.3" })', /Version chargée de l’extension : 1\.2\.3/],
+  ]) {
+    const res = run(REPO, probe)
+    assert.equal(res.status, 0, res.stderr)
+    assert.match(res.stdout, expected)
+    assert.doesNotMatch(res.stdout, /PriveTemoin|Unexpected token/)
+  }
 })

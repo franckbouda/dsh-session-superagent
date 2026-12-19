@@ -73,7 +73,7 @@ test('interpretCreateResult : créé mais introuvable ⇒ pas un succès (le fau
   assert.match(r.reason, /session reste introuvable/)
 })
 
-test('interpretCreateResult : quand l’hôte refuse la création, renvoie le code et la raison tels quels', () => {
+test('interpretCreateResult conserve le code et le motif français de dépassement du quota', () => {
   const r = interpretCreateResult({
     sessionId: 'x',
     createResult: { error: { code: 'session/quota', message: 'Nombre maximal de sessions atteint' } },
@@ -155,6 +155,44 @@ test('createSessionCreator : les erreurs non not-found de la phase de résolutio
   const r = interpretCreateResult({ sessionId: 'x', ...out })
   assert.equal(r.ok, false)
   assert.equal(r.code, 'auth/denied')
+})
+
+test('Les refus et exceptions de l’hôte gardent leur code sans reprendre le détail distant', async () => {
+  for (const [step, code, expected] of [
+    ['workspace', 'workspace-create-failed', /espace de travail.*accès refusé/i],
+    ['create', 'session-create-threw', /création de session.*délai/i],
+    ['quota', 'session/quota', /Nombre maximal de sessions atteint/],
+    ['other', 'session/other', /création refusée par l’hôte/],
+    ['resolve', 'created-but-unresolvable', /session reste introuvable/],
+  ]) {
+    const message = 'Permission denied PriveTemoin'
+    let created = false
+    const ctx = {
+      workspaceRegistry: { create() {
+        if (step === 'workspace') throw Object.assign(new Error(message), { code: 'EPERM' })
+        return { id: 'ws' }
+      } },
+      sessionController: {
+        resolveAgent() {
+          if (!created) return { error: { code: 'session/not-found' } }
+          throw new Error(message)
+        },
+        create() {
+          if (step === 'create') throw Object.assign(new Error(message), { code: 'ETIMEDOUT' })
+          if (step !== 'resolve') return { local: true, error: { code: 'session/' + step, message } }
+          created = true
+          return { ok: true }
+        },
+      },
+    }
+    const out = await createSessionCreator(ctx).create({ sessionId: 'x', workdir: '/exemple' })
+    const result = interpretCreateResult({ sessionId: 'x', ...out })
+    assert.equal(result.ok, false)
+    assert.equal(result.code, code)
+    assert.match(result.reason, expected)
+    assert.doesNotMatch(result.reason, /Permission denied|PriveTemoin/)
+    if (step === 'resolve') assert.equal(result.detail, 'resolve-threw')
+  }
 })
 
 test('missingServiceReason : une chaîne vide renvoie une chaîne vide, pas une demi-phrase', () => {

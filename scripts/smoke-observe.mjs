@@ -12,22 +12,26 @@ if (process.env.DSH_SMOKE_HOST !== '1') {
 }
 
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 
-const REPO = process.argv[2] || 'MYCF711/dsh-GOkifu-compact'
+const REPO = process.argv[2] || 'franckbouda/dsh-session-superagent'
 
 // Vérifier la disponibilité de gh et de sa connexion avant d’attribuer un échec au scénario.
 try {
-  execFileSync('gh', ['auth', 'status'], { stdio: 'pipe' })
+  execFileSync('gh', ['auth', 'status'], { stdio: 'pipe', timeout: 15000 })
 } catch {
   console.log('SKIP gh indisponible ou déconnecté. Exécuter gh auth login.')
   process.exit(0)
 }
 const realSetInterval = globalThis.setInterval
-const realSetTimeout = globalThis.setTimeout
 const realClearInterval = globalThis.clearInterval
+const root = mkdtempSync(join(tmpdir(), 'zhuli-smoke-'))
+
+class SmokeError extends Error {}
 
 let failures = 0
 const report = (name, ok, extra = '') => {
@@ -37,7 +41,7 @@ const report = (name, ok, extra = '') => {
 
 // Capturer les routes, les minuteurs et les messages followup dans un contexte de test.
 async function boot({ tag }) {
-  const stateDir = mkdtempSync(join(tmpdir(), 'zhuli-smoke-' + tag + '-'))
+  const stateDir = mkdtempSync(join(root, tag + '-'))
   process.env.DSH_SUPERAGENT_STATE = stateDir
   globalThis.setInterval = () => ({ unref() {} })
   globalThis.clearInterval = () => {}
@@ -60,7 +64,7 @@ async function boot({ tag }) {
   const call = (path, { method = 'GET', body } = {}) => {
     const route = routes.get(path)
     if (!route) throw new Error('Route introuvable : ' + path)
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const payload = body === undefined ? '' : JSON.stringify(body)
       const req = {
         method,
@@ -79,98 +83,111 @@ async function boot({ tag }) {
         setHeader() {},
         end(text) { resolve({ status, text: text || '' }) },
       }
-      route.handler(req, res)
+      Promise.resolve(route.handler(req, res)).catch(reject)
     })
   }
 
   return { stateDir, call, followups }
 }
 
-const readState = (stateDir) => JSON.parse(readFileSync(join(stateDir, 'watchers.json'), 'utf8'))
-
-// Scénario A. Observer sans réveiller et appliquer le filtre d’étiquettes.
-console.log('A. Observation avec filtrage par étiquette')
-{
-  const host = await boot({ tag: 'a' })
-  await host.call('/session-superagent/watch', {
+// Le premier sondage est décalé. Une fois le worktree créé, il reste encore
+// des lectures sur la forge et la fenêtre de regroupement avant le réveil.
+async function firstCycle(host, options) {
+  const response = await host.call('/session-superagent/watch', {
     method: 'POST',
     body: {
       repo: REPO,
       sessionId: 'smoke-session',
       intervalSec: 3600,
-      observe: true,
-      // Choisir une étiquette absente du dépôt pour exclure tous les éléments.
-      filters: { labels: ['ai-fix'], skipClosed: false, skipBots: false, skipDrafts: false },
+      ...options,
+      filters: { skipClosed: false, skipBots: false, skipDrafts: false, ...options.filters },
     },
   })
-  // Attendre la fin du premier cycle asynchrone lancé automatiquement par startWatcher.
-  await new Promise((resolve) => realSetTimeout(resolve, 7000))
+  const { ok, id } = JSON.parse(response.text)
+  if (response.status !== 200 || !ok || !id) throw new SmokeError('Création de la veille impossible.')
 
-  const entry = Object.values(readState(host.stateDir).watchers)[0]
-  const projected = JSON.parse((await host.call('/session-superagent/state')).text).watchers[0] || {}
-  report('Aucun réveil pendant l’observation.', host.followups.length === 0, 'followups=' + host.followups.length)
-  report('Journal de filtrage enregistré', (entry.filteredLog || []).length > 0, 'Total = ' + (entry.filteredLog || []).length)
-  report('Motif de filtrage lisible', (entry.filteredLog || []).every((e) => typeof e.reason === 'string' && e.reason.length > 0))
-  report('Lecture du journal par /state', (projected.filteredLog || []).length > 0)
-  report('Vérification vide, ancien report effacé', !projected.lastDeferred)
-  rmSync(host.stateDir, { recursive: true, force: true })
+  while (true) {
+    const state = JSON.parse(readFileSync(join(host.stateDir, 'watchers.json'), 'utf8'))
+    const entry = state.watchers[id]
+    if (!entry || entry.lastError || entry.history?.at(-1)?.ok === false) {
+      throw new SmokeError('Échec du premier sondage ou de la remise.')
+    }
+    if (options.observe && entry.lastPoll) {
+      if (!entry.filteredLog?.length) throw new SmokeError('Aucun filtrage enregistré au premier sondage.')
+      return entry
+    }
+    if (!options.observe && host.followups.length && entry.history?.at(-1)?.ok === true && Number.isFinite(Date.parse(entry.lastWake))) {
+      return entry
+    }
+    await wait(100)
+  }
 }
 
-// Scénario B. Contrôler le réveil et la copie de travail isolée.
-console.log('')
-console.log('B. Réveil et copie de travail isolée')
-{
-  const workdir = mkdtempSync(join(tmpdir(), 'zhuli-repo-'))
+async function observe() {
+  const host = await boot({ tag: 'a' })
+  // Une étiquette propre à cet essai évite de dépendre de celles du dépôt.
+  const label = 'smoke-' + randomUUID().slice(0, 12)
+  const entry = await firstCycle(host, { observe: true, filters: { labels: [label] } })
+  const response = await host.call('/session-superagent/state')
+  const projected = JSON.parse(response.text).watchers.find(w => w.id === entry.id)
+  const silent = entry.observe && !entry.lastWake && !entry.lastBatch?.length && host.followups.length === 0
+  const filtered = entry.filterCounts?.['étiquettes attendues : ' + label] > 0
+  report('Aucun réveil pendant l’observation.', silent, 'followups=' + host.followups.length)
+  report('Journal de filtrage enregistré', filtered, 'Total = ' + entry.filteredLog.length)
+  report('Motif de filtrage lisible', entry.filteredLog.every(e => typeof e.reason === 'string' && e.reason.length > 0))
+  report('Lecture du journal par /state', response.status === 200 && projected?.filteredLog?.length > 0)
+  report('Vérification vide, ancien report effacé', projected?.lastDeferred === null)
+}
+
+async function deliver() {
+  const workdir = mkdtempSync(join(root, 'repo-'))
   const git = (...args) => execFileSync('git', ['-C', workdir, ...args], { stdio: 'pipe' })
   git('init', '-q')
   git('-c', 'user.name=smoke', '-c', 'user.email=smoke@test', 'commit', '-q', '--allow-empty', '-m', 'init')
 
   const host = await boot({ tag: 'b' })
-  await host.call('/session-superagent/watch', {
-    method: 'POST',
-    body: {
-      repo: REPO,
-      sessionId: 'smoke-session',
-      intervalSec: 3600,
-      isolated: true,
-      workdir,
-      goal: 'Traiter les tickets de widget',
-      filters: { skipClosed: false, skipBots: false, skipDrafts: false },
-    },
-  })
-  await new Promise((resolve) => realSetTimeout(resolve, 9000))
+  const goal = 'Traiter les tickets de widget'
+  const entry = await firstCycle(host, { isolated: true, workdir, goal })
+  const text = host.followups[0]?.content?.[0]?.text || ''
+  const lines = text.split('\n')
 
-  const entry = Object.values(readState(host.stateDir).watchers)[0]
-  const first = host.followups[0]
-  const text = (first && first.content && first.content[0] && first.content[0].text) || ''
-
-  report('Un réveil', host.followups.length === 1, 'followups=' + host.followups.length)
-  report('Titre du réveil conforme', text.includes('[SuperAgent]'), text.slice(0, 24).replace(/\n/g, ' '))
-  report('Numéro présent', /#\d+/.test(text))
-  report('Objectif présent', text.includes('Objectif de cette veille : Traiter les tickets de widget'))
-  report('Chemin de travail présent', /\.dsh-zhuli/.test(text))
-  report('Copie de travail créée', !!(entry.lastWorktree && existsSync(entry.lastWorktree)), String(entry.lastWorktree || ''))
+  report('Un réveil confirmé', host.followups.length === 1 && entry.history.length === 1, 'followups=' + host.followups.length)
+  report('Titre du réveil conforme', text.startsWith('[SuperAgent] ' + entry.repo + ' '))
+  report('Numéro présent', lines.some(line => line.startsWith('#' + entry.lastWakeItem?.number + ' [')))
+  report('Objectif présent', lines.includes('Objectif : ' + goal))
+  report('Chemin de travail présent', !!entry.lastWorktree && text.includes(entry.lastWorktree))
+  report('Copie de travail créée', !!entry.lastWorktree && existsSync(entry.lastWorktree))
   report('Une copie sous .dsh-zhuli', (() => {
     try { return readdirSync(join(workdir, '.dsh-zhuli')).length === 1 } catch { return false }
   })())
-
-  console.log('  Aperçu du message ')
-  for (const line of text.split(String.fromCharCode(10))) console.log('    ' + line.slice(0, 100))
-
-  // Retirer la copie de travail, la branche et le dépôt temporaire.
-  try {
-    if (entry.lastWorktree) git('worktree', 'remove', '--force', entry.lastWorktree)
-    for (const line of execFileSync('git', ['-C', workdir, 'branch', '--list', 'zhuli/*'], { encoding: 'utf8' }).split(String.fromCharCode(10))) {
-      const name = line.replace('*', '').trim()
-      if (name) git('branch', '-D', name)
-    }
-  } catch {}
-  rmSync(host.stateDir, { recursive: true, force: true })
-  rmSync(workdir, { recursive: true, force: true })
 }
 
-globalThis.setInterval = realSetInterval
-globalThis.clearInterval = realClearInterval
+// Le preflight accorde 180 s à l’ensemble. Borner chaque scénario, y compris
+// les routes asynchrones. Ne jamais afficher le message ni les données de la forge.
+async function runScenario(title, scenario) {
+  console.log(title)
+  let timer
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new SmokeError('Scénario non confirmé sous 70 s.')), 70000)
+  })
+  try {
+    await Promise.race([scenario(), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+try {
+  await runScenario('A. Observation avec filtrage par étiquette', observe)
+  await runScenario('B. Réveil et copie de travail isolée', deliver)
+} catch (error) {
+  report(error instanceof SmokeError ? error.message : 'Erreur pendant le scénario.', false)
+} finally {
+  globalThis.setInterval = realSetInterval
+  globalThis.clearInterval = realClearInterval
+  // Le dépôt jetable, sa branche, le worktree et les deux états sont dans ce dossier.
+  rmSync(root, { recursive: true, force: true })
+}
 console.log('')
 console.log(failures === 0 ? 'Tous les contrôles ont réussi' : failures + ' échecs')
 if (failures > 0) process.exit(1)

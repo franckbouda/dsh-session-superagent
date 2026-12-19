@@ -75,6 +75,22 @@ test('Les commentaires et les listes de CI exposent une page à la fois, sans va
   assert.equal((await other.json({ action: 'jobs', pipelineId: 88 })).ok, false)
 })
 
+test('Les états des tickets, demandes de fusion et exécutions sont traduits uniquement dans le texte', async () => {
+  const pipelines = [{ id: 88, ref: 'main', status: 'failed' }, { id: 89, ref: 'autre', status: 'success' }]
+  const jobs = [{ id: 12, name: 'Essais', status: 'waiting_for_resource', pipeline: { id: 88 } }]
+  const { run, json } = make([project, item, project, { ...item, state: 'merged' }, project, pipelines,
+    project, jobs, project, item, project, pipelines, project, jobs])
+  assert.match(await run(detail), /Interface · ouvert\n/)
+  assert.match(await run({ ...detail, kind: 'mr' }), /Interface · fusionnée\n/)
+  const text = await run({ action: 'pipelines' })
+  assert.match(text, /#88 main · échec/)
+  assert.match(text, /#89 autre · réussite/)
+  assert.match(await run({ action: 'jobs', pipelineId: 88 }), /Essais · en attente de ressources/)
+  assert.equal((await json(detail)).data.state, 'opened')
+  assert.deepEqual((await json({ action: 'pipelines' })).data.items.map(row => row.status), ['failed', 'success'])
+  assert.equal((await json({ action: 'jobs', pipelineId: 88 })).data.items[0].status, 'waiting_for_resource')
+})
+
 test('Écritures explicites sur les tickets et demandes de fusion, sans remplacement des autres étiquettes', async () => {
   for (const kind of ['issue', 'mr']) {
     const path = '/projects/17/' + (kind === 'issue' ? 'issues' : 'merge_requests') + '/42'
