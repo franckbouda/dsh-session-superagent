@@ -183,6 +183,14 @@ Dans `p1:0:<review>:<sha>`, le caractère `-` à la place du SHA signifie que la
 
 Lorsqu’un tour est en cours, une entrée peut apparaître dans la zone de saisie en attente du client. L’équipe a retenu le risque qu’une synchronisation ultérieure remette cette saisie dans les brouillons et entraîne un nouvel envoi. Attendre une session `idle` peut reporter la remise au cycle suivant.
 
+### Rapprochement des activités et des livraisons
+
+En 1.0.75, `lib/repository-social.js` normalise les copies et les étoiles GitHub pour la lecture et le relais. Les règles utilisent la même identité de projet et la même action pour les deux sources. Le journal de rapprochement conserve au plus 2 000 entrées. Pour les déploiements GitLab, le tri des transitions datées reste limité aux positions du déploiement concerné dans le lot.
+
+Les versions GitLab conservent une empreinte du tag complet quand le texte affiché est abrégé. Si la clé de lecture était elle-même tronquée, la veille transfère l’ancien repère uniquement quand la révision correspond exactement. La date de création permet de distinguer deux générations du même tag.
+
+La version déclarée dans `lib/index.js` accompagne le nouveau module livré dans le paquet. Mettre à jour le relais et recharger le plugin pour utiliser la même normalisation. La période de collecte et le nombre de minuteurs restent inchangés.
+
 ### Priorité des modes de livraison et observation d’une session occupée
 
 Les essais amont du 2 décembre 2026 ont distingué le fonctionnement vérifié de l’hypothèse concernant les brouillons.

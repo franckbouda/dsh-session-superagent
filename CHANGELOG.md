@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.75] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Le journal GitHub et le relais rapprochent les copies d’un même fork ou du même ajout d’étoile lorsqu’ils peuvent identifier le dépôt créé ou le compte.
+- Le suivi des déploiements GitLab distingue deux échecs séparés par une reprise, même si les sources ont vu des étapes différentes.
+- Le suivi des publications GitLab distingue les tags longs et reconnaît une nouvelle version créée sous le même tag quand sa date de création a changé.
+- Rechargez le plugin et mettez à jour le relais pour appliquer ces changements. La fréquence des relevés reste la même.
+
 ## [1.0.74] - 2026-12-19
 
 Version en préparation, non publiée.

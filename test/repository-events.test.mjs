@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { collectRepositoryEvents, contributionDetails, normalizeRepositoryHook, REPOSITORY_EVENT_FAMILIES } from '../lib/repository-events.js'
 import { repositoryBatch, repositoryNotice, repositoryRule } from '../lib/repository-rules.js'
@@ -1530,3 +1531,105 @@ for (const provider of ['github', 'gitlab']) {
     }
   })
 }
+
+const parutionsGitlab = repositoryRule({ families: ['releases'], types: ['release'], actions: ['published'], delivery: 'inbox' })
+const versionGitlab = (n, tag = 'v1') => ({
+  tag_name: tag, name: 'Version', description: 'Notes', created_at: instant(n), released_at: instant(n),
+})
+const avisVersion = (row, id, action = 'created') => normalizeRepositoryHook({
+  target: { provider: 'gitlab', host: 'gitlab.example.org', repo: 'demo/sub/app', projectId: '12' },
+  key: 'release', delivery: action + '-' + id, row: { ...row, id }, action, receivedAt: instant(12),
+})
+
+function suivreParutions() {
+  const h = harness('gitlab', ['releases'])
+  return async (n, rows, state) => {
+    h.replies.set('/releases', rows)
+    return h.poll({ now: Date.parse(instant(n)), comparisonRule: parutionsGitlab, ...(state ? { state } : {}) })
+  }
+}
+
+for (const length of [200, 500]) {
+  test('GitLab distingue les publications après ' + length + ' caractères de tag identiques', async () => {
+    const lire = suivreParutions()
+    const prefix = 'a/'.repeat(length / 2)
+    const versions = [versionGitlab(3, prefix + 'x'), versionGitlab(3, prefix + 'y')]
+    await lire(2, [])
+    const { events, state } = await lire(4, versions)
+    assert.equal(state.streams.release.size, 2)
+    assert.equal(new Set(events.map(e => e.correlationKey)).size, 2)
+    const hooks = versions.map((v, i) => avisVersion(v, 21 + i))
+    assert.deepEqual(events.map(e => e.correlationKey), hooks.map(e => e.correlationKey))
+    for (const sequence of [[...events, ...hooks], [...hooks, ...events]]) {
+      const journal = repositoryBatch({}, { events: sequence, coverage: {} }, parutionsGitlab, instant(13), instant(1))
+      assert.equal(journal.pending.length, 2)
+      assert.equal(journal.duplicates, 2)
+    }
+    assert.deepEqual((await lire(5, versions.slice().reverse())).events, [])
+  })
+}
+
+for (const sameDate of [false, true]) {
+  test('GitLab signale la recréation du même tag ' + (sameDate ? 'à date de parution identique' : 'à une nouvelle date'), async () => {
+    const lire = suivreParutions()
+    const a = versionGitlab(3)
+    const b = { ...versionGitlab(7), ...(sameDate ? { released_at: a.released_at } : {}) }
+    await lire(2, [])
+    const first = await lire(4, [a])
+    assert.deepEqual((await lire(6, [])).events, [])
+    const next = await lire(8, [b])
+    assert.deepEqual(next.events.map(e => e.action), ['published'])
+    assert.deepEqual((await lire(9, [a])).events, [], 'Ne pas revenir à une ancienne génération')
+    assert.deepEqual((await lire(10, [b])).events, [])
+    const before = avisVersion(a, 14)
+    const removed = avisVersion(a, 14, 'deleted')
+    const after = avisVersion(b, 15)
+    for (const sequence of [
+      [...first.events, ...next.events],
+      [before, ...first.events, removed, ...next.events, after],
+      [...first.events, before, removed, after, ...next.events],
+      [before, after, ...first.events, ...next.events],
+    ]) {
+      let journal = {}
+      for (const e of [...sequence, ...sequence]) {
+        journal = JSON.parse(JSON.stringify(repositoryBatch(journal, { events: [e], coverage: {} },
+          parutionsGitlab, instant(14), instant(1))))
+      }
+      assert.equal(journal.pending.length, 2, sequence.map(e => e.source).join(' → '))
+    }
+  })
+}
+
+test('GitLab apprend la date de création absente sans rejouer une version ni transformer une édition en parution', async () => {
+  const lire = suivreParutions()
+  const a = versionGitlab(3)
+  const { state } = await lire(4, [a])
+  delete Object.values(state.streams.release.seen)[0].releaseCreatedAt
+  assert.deepEqual((await lire(5, [a], state)).events, [])
+  const edited = { ...a, description: 'Notes corrigées', released_at: instant(7) }
+  assert.deepEqual((await lire(8, [edited])).events.map(x => x.action), ['updated'])
+  const plan = { ...versionGitlab(9), released_at: instant(13) }
+  const created = await lire(10, [plan])
+  assert.deepEqual(created.events.map(x => [x.action, x.status]), [['created', 'upcoming']])
+  assert.deepEqual((await lire(14, [plan])).events.map(x => x.action), ['published'])
+})
+
+test('GitLab reprend un ancien curseur de tag tronqué sans rejouer la version ni absorber une autre publication', async () => {
+  const prefix = 'a/'.repeat(250)
+  const ancien = createHash('sha256').update(JSON.stringify(['release', null, prefix])).digest('hex').slice(0, 32)
+  const a = versionGitlab(3, prefix + 'x')
+  const b = versionGitlab(3, prefix + 'y')
+  for (const ordre of [[a, b], [b, a]]) {
+    const lire = suivreParutions()
+    const { state } = await lire(4, [a])
+    const stream = state.streams.release
+    const [repere] = Object.values(stream.seen)
+    delete repere.releaseCreatedAt
+    stream.seen = { [ancien]: repere }
+    const nouveau = await lire(5, ordre, JSON.parse(JSON.stringify(state)))
+    assert.equal(nouveau.state.streams.release.size, 2)
+    assert.equal(nouveau.state.streams.release.seen[ancien], undefined)
+    assert.deepEqual(nouveau.events.map(e => e.correlationKey), [avisVersion(b, 23).correlationKey])
+    assert.deepEqual((await lire(6, ordre)).events, [])
+  }
+})

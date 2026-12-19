@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { collectRepositoryEvents } from '../lib/repository-events.js'
+import { collectRepositoryEvents, normalizeRepositoryHook, repositorySeries } from '../lib/repository-events.js'
 import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
 
 const instant = n => new Date(Date.UTC(2026, 1, 1, 0, 0, n)).toISOString()
@@ -28,7 +28,7 @@ function fixture(provider, filters = {}) {
   }
   const calls = []
   let journal = {}
-  async function poll(at, { quietBefore, maxRequests = 12 } = {}) {
+  async function poll(at, { quietBefore, maxRequests = 12, hooks = [] } = {}) {
     calls.length = 0
     const now = instant(at)
     const previous = structuredClone(journal.state)
@@ -50,9 +50,10 @@ function fixture(provider, filters = {}) {
     // Reprendre à partir du seul journal persisté, y compris en milieu de liste.
     if (result.identityVerified) {
       if (quietBefore !== undefined) journal.quietBefore = instant(quietBefore)
-      journal = JSON.parse(JSON.stringify(repositoryBatch(journal, result, rule, now)))
+      const batch = { ...result, events: [...hooks, ...result.events] }
+      journal = JSON.parse(JSON.stringify(repositoryBatch(journal, batch, rule, now)))
     }
-    return { ...result, pending: journal.pending, decisions: journal.decisions }
+    return { ...result, pending: journal.pending, decisions: journal.decisions, duplicates: journal.duplicates }
   }
   return { data, calls, poll }
 }
@@ -131,6 +132,143 @@ test('GitLab conserve deux échecs du même déploiement séparés par une exéc
   const { pending } = await h.poll(16)
   assert.deepEqual(pending.map(e => e.action), ['failed', 'failed'])
   assert.equal(new Set(pending.map(e => e.id)).size, 2)
+})
+
+const gitlabTarget = { provider: 'gitlab', host: 'gitlab.example.org', repo: 'demo/sub/app', projectId: '12' }
+const recordedDeployment = (status, at) => ({ ...gitlabDeployment(status), updated_at: instant(at) })
+function deploymentHook(status, at, delivery = status + at, received = at) {
+  return normalizeRepositoryHook({
+    target: gitlabTarget,
+    key: 'deployment', action: status, delivery, receivedAt: instant(received),
+    row: { ...recordedDeployment(status, at), environment: 'recette', sha: sha.slice(0, 8) },
+  })
+}
+
+for (const initialHook of [true, false]) {
+  const first = initialHook ? 'les deux sources' : 'le sondage seul'
+  test('GitLab conserve le nouvel échec du relais après une reprise REST et un premier échec vu par ' + first, async () => {
+    const h = fixture('gitlab', { types: ['deployment'], actions: ['failed'] })
+    await h.poll(2)
+    h.data['/deployments'] = [recordedDeployment('failed', 3)]
+    const initial = await h.poll(4, { hooks: initialHook ? [deploymentHook('failed', 3)] : [] })
+    assert.deepEqual(initial.pending.map(e => e.at), [instant(3)])
+    h.data['/deployments'] = [recordedDeployment('running', 5)]
+    await h.poll(6)
+    h.data['/deployments'] = [recordedDeployment('success', 9)]
+    const result = await h.poll(10, { hooks: [deploymentHook('failed', 7), deploymentHook('success', 9)] })
+    assert.deepEqual(result.pending.map(e => e.at), [instant(3), instant(7)])
+    // La première notification peut arriver après le succès, même sous un autre identifiant.
+    const replay = await h.poll(12, { hooks: [deploymentHook('failed', 3, 'retard', 11), deploymentHook('failed', 7)] })
+    assert.deepEqual(replay.pending.map(e => e.at), [instant(3), instant(7)])
+    assert.equal(replay.duplicates, result.duplicates + 2)
+  })
+}
+
+test('GitLab date le premier échec par sa modification même quand tout le déploiement précède les relevés', async () => {
+  const h = fixture('gitlab', { types: ['deployment'], actions: ['failed'] })
+  await h.poll(2)
+  h.data['/deployments'] = [recordedDeployment('failed', 3)]
+  await h.poll(13)
+  h.data['/deployments'] = [recordedDeployment('running', 5)]
+  await h.poll(14)
+  h.data['/deployments'] = [recordedDeployment('success', 9)]
+  const result = await h.poll(15, { hooks: [deploymentHook('failed', 7, 'rechute', 14), deploymentHook('success', 9, 'fin', 14)] })
+  assert.deepEqual(result.pending.map(e => e.at), [instant(3), instant(7)])
+  const replay = await h.poll(17, { hooks: [deploymentHook('failed', 3, 'copie', 16), deploymentHook('failed', 7, 'nouvelle', 16)] })
+  assert.deepEqual(replay.pending, result.pending)
+})
+
+test('GitLab distingue la reprise vue par le relais et une simple modification REST du même échec', async () => {
+  const h = fixture('gitlab', { types: ['deployment'], actions: ['failed'] })
+  await h.poll(2)
+  h.data['/deployments'] = [recordedDeployment('failed', 3)]
+  await h.poll(4)
+  h.data['/deployments'] = [recordedDeployment('failed', 5)]
+  const unchanged = await h.poll(6, { hooks: [deploymentHook('failed', 3, 'copie', 5)] })
+  assert.deepEqual(unchanged.pending.map(e => e.at), [instant(3)])
+  await h.poll(8, { hooks: [deploymentHook('running', 7)] })
+  // Le dernier état REST reste « failed », mais la reprise intermédiaire est certaine.
+  h.data['/deployments'] = [recordedDeployment('failed', 9)]
+  const result = await h.poll(10)
+  assert.deepEqual(result.pending.map(e => [e.action, e.at]), [['failed', instant(3)], ['failed', instant(9)]])
+  const copy = await h.poll(12, { hooks: [deploymentHook('failed', 9, 'tardif', 11)] })
+  assert.deepEqual(copy.pending, result.pending)
+})
+
+test('Un échec GitLab ancien livré pendant la reprise ne masque pas la rechute', async () => {
+  const h = fixture('gitlab', { types: ['deployment'], actions: ['failed'] })
+  await h.poll(2)
+  h.data['/deployments'] = [recordedDeployment('failed', 3)]
+  await h.poll(4, { hooks: [deploymentHook('failed', 3)] })
+  h.data['/deployments'] = [recordedDeployment('running', 5)]
+  await h.poll(6)
+  const late = await h.poll(8, { hooks: [deploymentHook('failed', 3, 'autre-livraison', 7)] })
+  assert.deepEqual(late.pending.map(e => e.at), [instant(3)])
+  const next = await h.poll(10, { hooks: [deploymentHook('failed', 9)] })
+  assert.deepEqual(next.pending.map(e => e.at), [instant(3), instant(9)])
+  h.data['/deployments'] = [recordedDeployment('failed', 11)]
+  const confirmed = await h.poll(12)
+  assert.deepEqual(confirmed.pending, next.pending)
+})
+
+test('Le sondage GitLab complète l’auteur de la rechute constatée par le relais', async () => {
+  const h = fixture('gitlab', { types: ['deployment'], actions: ['failed'], actors: ['alice'] })
+  await h.poll(2)
+  h.data['/deployments'] = [recordedDeployment('failed', 3)]
+  await h.poll(4)
+  const failure = deploymentHook('failed', 7)
+  delete failure.actor
+  h.data['/deployments'] = [recordedDeployment('failed', 7)]
+  const result = await h.poll(8, { hooks: [deploymentHook('running', 5), failure] })
+  assert.deepEqual(result.pending.map(e => [e.action, e.actor, e.at]),
+    [['failed', 'alice', instant(3)], ['failed', 'alice', instant(7)]])
+})
+
+test('Un ancien journal GitLab reconnaît la copie du dernier état puis le nouvel échec à date égale', () => {
+  const rule = repositoryRule({ families: ['releases'], types: ['deployment'], actions: ['failed'], delivery: 'inbox' })
+  const hook = deploymentHook('failed', 3)
+  const key = hook.correlationKey
+  const channel = JSON.stringify([false, repositorySeries(hook)])
+  const prior = { transitions: [{ key, relay: false, at: '' }], latestTransitions: [[channel, JSON.stringify([key, ''])]] }
+  const batch = (journal, events) => JSON.parse(JSON.stringify(repositoryBatch(journal, { events, coverage: {} }, rule, instant(6))))
+  const copy = batch(prior, [hook])
+  assert.deepEqual(copy.pending, [])
+  assert.equal(copy.duplicates, 1)
+  const second = deploymentHook('failed', 3, 'deuxieme')
+  const result = batch(copy, [deploymentHook('running', 3), second])
+  assert.deepEqual(result.pending.map(e => e.id), [second.id])
+  assert.deepEqual(batch(result, [hook, second]).pending, result.pending)
+})
+
+test('GitLab remet en ordre les statuts datés du même déploiement sans déplacer les autres événements', async () => {
+  const h = fixture('gitlab', { types: ['deployment', 'release'] })
+  h.data['/deployments'] = [recordedDeployment('pending', 1)]
+  await h.poll(2)
+  const first = deploymentHook('failed', 3, 'premier', 6)
+  const next = deploymentHook('failed', 7, 'suivant', 8)
+  const different = normalizeRepositoryHook({
+    target: gitlabTarget, key: 'deployment', action: 'success', delivery: 'autre', receivedAt: instant(7),
+    row: { ...recordedDeployment('success', 4), id: 16 },
+  })
+  const release = normalizeRepositoryHook({
+    target: gitlabTarget, key: 'release', action: 'created', delivery: 'version', receivedAt: instant(7),
+    row: { id: 1, tag_name: 'v1', released_at: instant(6) },
+  })
+  h.data['/deployments'] = [recordedDeployment('running', 5)]
+  const { pending } = await h.poll(8, { hooks: [first, next, different, release] })
+  assert.deepEqual(pending.map(e => [e.action, e.at]), [
+    ['failed', instant(3)], ['running', instant(5)], ['success', instant(4)], ['created', instant(6)], ['failed', instant(7)],
+  ])
+})
+
+test('GitLab ne date pas la reprise avec la création du déploiement', async () => {
+  const h = fixture('gitlab', { types: ['deployment'] })
+  await h.poll(2)
+  h.data['/deployments'] = [gitlabDeployment('running', 15, 1)]
+  const observed = await h.poll(4, { hooks: [deploymentHook('failed', 3)] })
+  assert.deepEqual(observed.pending.map(e => e.action), ['failed', 'running'])
+  const next = await h.poll(8, { hooks: [deploymentHook('failed', 7)] })
+  assert.deepEqual(next.pending.map(e => e.action), ['failed', 'running', 'failed'])
 })
 
 test('GitLab date un échec sans updated_at après un premier relevé postérieur à la reprise silencieuse', async () => {

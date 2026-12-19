@@ -246,6 +246,12 @@ Sur GitLab, remplacez la liste des types par `["audit", "vulnerability"]`. Sans 
 
 **Mise à jour.** Rechargez les serveurs et mettez à jour les relais séparés. Les anciennes alertes génériques du relais ne prouvent aucun accès spécialisé. Elles sont masquées puis écartées au prochain relevé validé. La mise à jour ne révoque pas les messages déjà reçus et ne supprime pas les copies d’anciens journaux ou sauvegardes. Une ancienne position du relais peut subsister pour préserver la suite des autres événements.
 
+### Copies et étoiles sur GitHub
+
+Dans « Autres activités du dépôt », le journal et le relais peuvent annoncer la même action. Une copie est reconnue par le numéro du dépôt créé. Deux copies du même auteur restent distinctes. Les filtres d’action `fork` et `ForkEvent` désignent la même copie.
+
+Pour les étoiles, `created`, `started` et `WatchEvent` désignent l’ajout. Le retrait (`deleted`) est signalé par le relais. Pour chaque compte, la veille rapproche les ajouts datés de la même seconde et distingue un nouvel ajout après retrait. Un signal sans date native, par exemple `watch`, peut compléter l’ajout compatible le plus proche dans les quinze minutes. Si l’identité manque, l’activité reste visible et un doublon est possible. Les anciennes lignes du journal ne permettent pas toujours de retrouver les informations manquantes.
+
 ### Paramètres du dépôt
 
 Dans **Autres activités du dépôt**, ouvrez **Autres filtres** et indiquez `settings` dans **Ressources**. Pour recevoir une notification dans le panneau sans réveiller la session, utilisez cette règle.
@@ -372,6 +378,8 @@ Le titre affiché est limité à 200 caractères. La 1.0.52 mémorise une emprei
 
 Si une page suivante reste inaccessible, le suivi relit aussi les publications en tête de liste. La date de publication d’une version peut être postérieure à la création de son brouillon. Une édition sans date de modification se situe entre deux relevés lorsqu’ils sont disponibles. En reprise discrète, un intervalle qui chevauche la reprise reste incertain. Le sondage ne permet pas de reconstituer les éditions intermédiaires absentes des relevés.
 
+Sur GitLab, deux tags dont seuls les derniers caractères diffèrent restent distincts, même si leurs noms sont abrégés à l’écran. Si une version supprimée est recréée sous le même tag, la veille distingue les deux parutions lorsque GitLab fournit deux dates de création comparables. Un changement de notes ou de date de parution ne suffit pas à prouver une recréation. Une ancienne veille apprend la date de création à la prochaine lecture sans rejouer la version.
+
 ### Paquets du dépôt
 
 Choisissez « Versions et déploiements » et filtrez le type de ressource sur `package` pour surveiller uniquement les paquets. Le journal indique le nom et la version, ou le numéro de la ressource si la forge ne fournit pas de version. Les filtres d’auteur ou de robot peuvent exclure une publication sans auteur vérifiable. Les noms et les numéros viennent de la forge.
@@ -392,6 +400,8 @@ Les [environnements GitHub](https://docs.github.com/en/rest/deployments/environm
 Pour viser un échec avec le filtre de branche, choisir `deploymentStatus` sur GitHub ou `deployment` sur GitLab et l’action `failed`. Sur GitHub, le statut reprend la branche et le commit du déploiement. Sur GitLab, le lien vers la tâche est construit dans le projet suivi quand son numéro est disponible. Les notifications [GitHub](https://docs.github.com/en/webhooks/webhook-events-and-payloads#deployment_status) et [GitLab](https://docs.gitlab.com/user/project/integrations/webhook_events/#deployment-events) sont rapprochées des relevés par forge, projet, type, numéro natif et état. La répétition du même échec est écartée. Un redémarrage du déploiement suivi d’un autre échec reste visible. Une décision individuelle d’approbation conserve son auteur.
 
 Les cas de régression se trouvent dans `test/repository-environments.test.mjs`, `test/repository-deployments.test.mjs` et `test/repository-webhooks.test.mjs`.
+
+Sur GitLab, une reprise observée entre deux échecs du même déploiement permet de recevoir les deux alertes, même si une seule source a vu la reprise. Une date explicite de modification ou de fin reste utilisable dès la première lecture, même si celle-ci est tardive. Dans un même relevé, la veille rétablit l’ordre des états quand toutes leurs dates sont fiables. Elle conserve l’ordre d’arrivée si une date manque ou correspond seulement à la réception. Une reprise découverte après la validation du relevé ne sépare pas rétroactivement deux échecs déjà regroupés.
 
 ### Vérifications externes des commits GitHub
 
