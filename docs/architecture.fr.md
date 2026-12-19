@@ -248,6 +248,8 @@ Une notification a son propre identifiant lié à la génération, à la révisi
 
 **Récupération du fichier d’état.** Depuis la 1.0.71, une première lecture absente avec sauvegarde disponible ou une lecture invalide provoque une nouvelle lecture sous le verrou d’écriture. Si un autre processus a déjà publié un état valide, le serveur le conserve. Si ce processus détient encore le verrou, le lecteur peut utiliser la sauvegarde en mémoire sans renommer ni réécrire de fichier. Quand une restauration reste nécessaire, le propriétaire du verrou prépare une copie temporaire avant de la déplacer vers le chemin principal. Les écritures déjà sous verrou réutilisent cette protection. Ce changement de serveur nécessite un rechargement et ne modifie ni le format de stockage ni la fréquence de sondage.
 
+**Lecture de la boîte sans destinataire.** Depuis la 1.0.72, la réponse globale de `/state` utilise les entrées du même état que les veilles. En lecture, `hub_inbox` consulte le fichier principal ou la sauvegarde en mémoire sans déclencher de réparation. Les deux lectures se limitent aux 50 dernières entrées. Le panneau affiche les cinq dernières, sans exposer la boîte globale aux vues de session. Après une écriture, seul le fichier principal sert à confirmer le reçu.
+
 Le chemin par défaut présenté dans la fiche est `~/.dsh/state/session-superagent/watchers.json`. Cet exemple illustre les champs. Les dates conservées dans les anciens champs `cursor` et `seen` restent au format ISO.
 
 ```json

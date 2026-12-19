@@ -2892,3 +2892,34 @@ test('Le panneau choisit le dossier de la session ciblée pour une copie isolée
   assert.match(blocked.json().error, /dossier/i)
   assert.equal(Object.keys(__test.readState().watchers).length, 2)
 })
+
+test('Pendant une réparation, le panneau global et hub_inbox affichent la même sauvegarde sans la modifier', async () => {
+  const dir = tempDir('etat-boite-secours-')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  const path = join(dir, 'watchers.json')
+  const rows = Array.from({ length: 51 }, (_, n) => ({ subject: 'Avis ' + n, at: new Date().toISOString() }))
+  const backup = JSON.stringify({ watchers: {}, unrouted: rows })
+  const lock = process.pid + ':autre'
+  writeFileSync(path + '.bak', backup)
+  writeFileSync(path + '.lock', lock)
+  const inbox = tools.find(tool => tool.name === 'hub_inbox')
+  for (const absent of [true, false]) {
+    if (!absent) writeFileSync(path, 'incomplet')
+    const panel = (await call('GET', '/session-superagent/state')).json()
+    const result = JSON.parse(await inbox.execute({ format: 'json' }))
+    assert.equal(panel.stateSource, 'backup')
+    assert.equal(panel.unrouted.count, 50)
+    assert.equal(result.count, 50)
+    assert.deepEqual(result.entries, rows.slice(-50))
+    assert.deepEqual(panel.unrouted.recent, result.entries.slice(-5))
+    const local = (await call('GET', '/session-superagent/state?sessionId=s1')).json()
+    assert.deepEqual(local.unrouted, { count: 0, recent: [] })
+    assert.equal(readFileSync(path + '.lock', 'utf8'), lock)
+    assert.equal(readFileSync(path + '.bak', 'utf8'), backup)
+    if (absent) assert.equal(existsSync(path), false)
+    else assert.equal(readFileSync(path, 'utf8'), 'incomplet')
+  }
+  writeFileSync(path, JSON.stringify({ watchers: {}, unrouted: [{ subject: 'Nouveau' }] }))
+  assert.equal(JSON.parse(await inbox.execute({ format: 'json' })).entries[0].subject, 'Nouveau')
+  assert.equal((await call('GET', '/session-superagent/state')).json().unrouted.count, 1)
+})

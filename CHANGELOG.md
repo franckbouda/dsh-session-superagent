@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.72] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Lorsque le fichier principal est momentanément indisponible pendant une écriture, le panneau global et `hub_inbox` consultent la sauvegarde disponible. Une session individuelle ne reçoit pas les entrées globales.
+- Un reçu d’écriture nécessite toujours une vérification du fichier principal. Le serveur doit être rechargé pour appliquer cette correction. Les veilles et leurs minuteries sont conservées.
+
 ## [1.0.71] - 2026-12-19
 
 Version en préparation, non publiée.
