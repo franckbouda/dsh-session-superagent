@@ -1753,3 +1753,16 @@ test('Un motif commun ne rejette pas les types disponibles sur la forge choisie'
     assert.equal(result.coverage.reviews.status, 'active')
   }
 })
+
+test('La limite d’un filtre mixte indique le type indisponible sans recopier la saisie libre', async () => {
+  for (const [provider, family, ok, absent] of [
+    ['gitlab', 'ci', 'pipeline', 'check'], ['github', 'reviews', 'pr', 'mr'], ['gitlab', 'reviews', 'mr', 'pr'],
+  ]) {
+    const h = harness(provider, [family], { '/actions/runs': { workflow_runs: [] } })
+    const comparisonRule = repositoryRule({ families: [family], types: [ok, absent, 'texte-libre'] })
+    const { coverage } = await h.poll({ comparisonRule })
+    assert.equal(coverage[family].status, 'partial')
+    assert.ok(coverage[family].reason.includes('« ' + absent + ' »'), coverage[family].reason)
+    assert.doesNotMatch(coverage[family].reason, /texte-libre/)
+  }
+})

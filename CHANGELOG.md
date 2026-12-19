@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.77] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Le relais distingue les liens entre tickets GitHub, les constructions Pages, les activités de tableau et les changements de configuration du dépôt. Il préserve le contenu privé des événements.
+- GitLab conserve la bonne action de jalon même si elle est fournie à la racine. Les rappels GitLab Duo ne sont pas diffusés dans le journal partagé.
+- Un filtre mixte indique les types incompatibles avec la forge. Les catalogues de webhooks sont contrôlables hors ligne et par comparaison avec les sources publiques.
+- Rechargez le plugin et mettez à jour le relais pour appliquer ces changements. Les intervalles des veilles restent inchangés.
+
 ## [1.0.76] - 2026-12-19
 
 Version en préparation, non publiée.

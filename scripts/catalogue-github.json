@@ -1,0 +1,1354 @@
+{
+  "version": 1,
+  "date": "2026-12-19",
+  "events": {
+    "branch_protection_configuration": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "branch-protection-configuration/disabled",
+        "branch-protection-configuration/enabled"
+      ]
+    },
+    "branch_protection_rule": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "branch-protection-rule/created",
+        "branch-protection-rule/deleted",
+        "branch-protection-rule/edited"
+      ]
+    },
+    "check_run": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "check-run/completed",
+        "check-run/created",
+        "check-run/requested-action",
+        "check-run/rerequested"
+      ]
+    },
+    "check_suite": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "check-suite/completed",
+        "check-suite/requested",
+        "check-suite/rerequested"
+      ]
+    },
+    "code_scanning_alert": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "code-scanning-alert/appeared-in-branch",
+        "code-scanning-alert/closed-by-user",
+        "code-scanning-alert/created",
+        "code-scanning-alert/fixed",
+        "code-scanning-alert/reopened",
+        "code-scanning-alert/reopened-by-user",
+        "code-scanning-alert/updated-assignment"
+      ]
+    },
+    "code_scanning_analysis": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "code-scanning-analysis/completed"
+      ]
+    },
+    "commit_comment": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "commit-comment/created"
+      ]
+    },
+    "create": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "create"
+      ]
+    },
+    "custom_property": {
+      "scopes": [
+        "app",
+        "business",
+        "organization"
+      ],
+      "operations": [
+        "custom-property/created",
+        "custom-property/deleted",
+        "custom-property/promote-to-enterprise",
+        "custom-property/updated"
+      ]
+    },
+    "custom_property_values": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "custom-property-values/updated"
+      ]
+    },
+    "delete": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "delete"
+      ]
+    },
+    "dependabot_alert": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "dependabot-alert/assignees-changed",
+        "dependabot-alert/auto-dismissed",
+        "dependabot-alert/auto-reopened",
+        "dependabot-alert/created",
+        "dependabot-alert/dismissed",
+        "dependabot-alert/fixed",
+        "dependabot-alert/reintroduced",
+        "dependabot-alert/reopened",
+        "dependabot-alert/withdrawn"
+      ]
+    },
+    "deploy_key": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "deploy-key/created",
+        "deploy-key/deleted"
+      ]
+    },
+    "deployment": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "deployment/created"
+      ]
+    },
+    "deployment_protection_rule": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "deployment-protection-rule/requested"
+      ]
+    },
+    "deployment_review": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "deployment-review/approved",
+        "deployment-review/rejected",
+        "deployment-review/requested"
+      ]
+    },
+    "deployment_status": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "deployment-status/created"
+      ]
+    },
+    "discussion": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "discussion/answered",
+        "discussion/category-changed",
+        "discussion/closed",
+        "discussion/created",
+        "discussion/deleted",
+        "discussion/edited",
+        "discussion/labeled",
+        "discussion/locked",
+        "discussion/pinned",
+        "discussion/reopened",
+        "discussion/transferred",
+        "discussion/unanswered",
+        "discussion/unlabeled",
+        "discussion/unlocked",
+        "discussion/unpinned"
+      ]
+    },
+    "discussion_comment": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "discussion-comment/created",
+        "discussion-comment/deleted",
+        "discussion-comment/edited"
+      ]
+    },
+    "fork": {
+      "scopes": [
+        "app",
+        "business",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "fork"
+      ]
+    },
+    "github_app_authorization": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "github-app-authorization/revoked"
+      ]
+    },
+    "gollum": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "gollum"
+      ]
+    },
+    "installation": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "installation/created",
+        "installation/deleted",
+        "installation/new-permissions-accepted",
+        "installation/suspend",
+        "installation/unsuspend"
+      ]
+    },
+    "installation_repositories": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "installation-repositories/added",
+        "installation-repositories/removed"
+      ]
+    },
+    "installation_target": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "installation-target/renamed"
+      ]
+    },
+    "issue_comment": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "issue-comment/created",
+        "issue-comment/deleted",
+        "issue-comment/edited",
+        "issue-comment/pinned",
+        "issue-comment/unpinned"
+      ]
+    },
+    "issue_dependencies": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "issue-dependencies/blocked-by-added",
+        "issue-dependencies/blocked-by-removed",
+        "issue-dependencies/blocking-added",
+        "issue-dependencies/blocking-removed"
+      ]
+    },
+    "issue_relates_to": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "issue-relates-to/relates-to-added",
+        "issue-relates-to/relates-to-removed"
+      ]
+    },
+    "issues": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "issues/assigned",
+        "issues/closed",
+        "issues/deleted",
+        "issues/demilestoned",
+        "issues/edited",
+        "issues/field-added",
+        "issues/field-removed",
+        "issues/labeled",
+        "issues/locked",
+        "issues/milestoned",
+        "issues/opened",
+        "issues/pinned",
+        "issues/reopened",
+        "issues/status-changed",
+        "issues/transferred",
+        "issues/typed",
+        "issues/unassigned",
+        "issues/unlabeled",
+        "issues/unlocked",
+        "issues/unpinned",
+        "issues/untyped"
+      ]
+    },
+    "label": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "label/archived",
+        "label/created",
+        "label/deleted",
+        "label/edited",
+        "label/unarchived"
+      ]
+    },
+    "marketplace_purchase": {
+      "scopes": [
+        "marketplace"
+      ],
+      "operations": [
+        "marketplace-purchase/cancelled",
+        "marketplace-purchase/changed",
+        "marketplace-purchase/pending-change",
+        "marketplace-purchase/pending-change-cancelled",
+        "marketplace-purchase/purchased"
+      ]
+    },
+    "member": {
+      "scopes": [
+        "app",
+        "business",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "member/added",
+        "member/edited",
+        "member/removed"
+      ]
+    },
+    "membership": {
+      "scopes": [
+        "app",
+        "business",
+        "organization"
+      ],
+      "operations": [
+        "membership/added",
+        "membership/removed"
+      ]
+    },
+    "merge_group": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "merge-group/checks-requested",
+        "merge-group/destroyed"
+      ]
+    },
+    "meta": {
+      "scopes": [
+        "app",
+        "business",
+        "marketplace",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "meta/deleted"
+      ]
+    },
+    "milestone": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "milestone/closed",
+        "milestone/created",
+        "milestone/deleted",
+        "milestone/edited",
+        "milestone/opened"
+      ]
+    },
+    "org_block": {
+      "scopes": [
+        "app",
+        "business",
+        "organization"
+      ],
+      "operations": [
+        "org-block/blocked",
+        "org-block/unblocked"
+      ]
+    },
+    "organization": {
+      "scopes": [
+        "app",
+        "business",
+        "organization"
+      ],
+      "operations": [
+        "organization/deleted",
+        "organization/member-added",
+        "organization/member-invited",
+        "organization/member-removed",
+        "organization/renamed"
+      ]
+    },
+    "package": {
+      "scopes": [
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "package/published",
+        "package/updated"
+      ]
+    },
+    "page_build": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "page-build"
+      ]
+    },
+    "personal_access_token_request": {
+      "scopes": [
+        "app",
+        "organization"
+      ],
+      "operations": [
+        "personal-access-token-request/approved",
+        "personal-access-token-request/cancelled",
+        "personal-access-token-request/created",
+        "personal-access-token-request/denied"
+      ]
+    },
+    "ping": {
+      "scopes": [
+        "app",
+        "business",
+        "marketplace",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "ping"
+      ]
+    },
+    "project": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "project/closed",
+        "project/created",
+        "project/deleted",
+        "project/edited",
+        "project/reopened"
+      ]
+    },
+    "project_card": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "project-card/converted",
+        "project-card/created",
+        "project-card/deleted",
+        "project-card/edited",
+        "project-card/moved"
+      ]
+    },
+    "project_column": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "project-column/created",
+        "project-column/deleted",
+        "project-column/edited",
+        "project-column/moved"
+      ]
+    },
+    "projects_v2": {
+      "scopes": [
+        "organization"
+      ],
+      "operations": [
+        "projects-v2/closed",
+        "projects-v2/created",
+        "projects-v2/deleted",
+        "projects-v2/edited",
+        "projects-v2/reopened"
+      ]
+    },
+    "projects_v2_item": {
+      "scopes": [
+        "organization"
+      ],
+      "operations": [
+        "projects-v2-item/archived",
+        "projects-v2-item/converted",
+        "projects-v2-item/created",
+        "projects-v2-item/deleted",
+        "projects-v2-item/edited",
+        "projects-v2-item/reordered",
+        "projects-v2-item/restored"
+      ]
+    },
+    "projects_v2_status_update": {
+      "scopes": [
+        "organization"
+      ],
+      "operations": [
+        "projects-v2-status-update/created",
+        "projects-v2-status-update/deleted",
+        "projects-v2-status-update/edited"
+      ]
+    },
+    "public": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "public"
+      ]
+    },
+    "pull_request": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "pull-request/assigned",
+        "pull-request/auto-merge-disabled",
+        "pull-request/auto-merge-enabled",
+        "pull-request/closed",
+        "pull-request/converted-to-draft",
+        "pull-request/demilestoned",
+        "pull-request/dequeued",
+        "pull-request/edited",
+        "pull-request/enqueued",
+        "pull-request/labeled",
+        "pull-request/locked",
+        "pull-request/milestoned",
+        "pull-request/opened",
+        "pull-request/ready-for-review",
+        "pull-request/reopened",
+        "pull-request/review-request-removed",
+        "pull-request/review-requested",
+        "pull-request/stacked",
+        "pull-request/synchronize",
+        "pull-request/unassigned",
+        "pull-request/unlabeled",
+        "pull-request/unlocked"
+      ]
+    },
+    "pull_request_review": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "pull-request-review/dismissed",
+        "pull-request-review/edited",
+        "pull-request-review/submitted"
+      ]
+    },
+    "pull_request_review_comment": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "pull-request-review-comment/created",
+        "pull-request-review-comment/deleted",
+        "pull-request-review-comment/edited"
+      ]
+    },
+    "pull_request_review_thread": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "pull-request-review-thread/resolved",
+        "pull-request-review-thread/unresolved"
+      ]
+    },
+    "push": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "push"
+      ]
+    },
+    "registry_package": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "registry-package/published",
+        "registry-package/updated"
+      ]
+    },
+    "release": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "release/created",
+        "release/deleted",
+        "release/edited",
+        "release/prereleased",
+        "release/published",
+        "release/released",
+        "release/unpublished"
+      ]
+    },
+    "repository": {
+      "scopes": [
+        "app",
+        "business",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "repository/archived",
+        "repository/created",
+        "repository/deleted",
+        "repository/edited",
+        "repository/privatized",
+        "repository/publicized",
+        "repository/renamed",
+        "repository/transferred",
+        "repository/unarchived"
+      ]
+    },
+    "repository_advisory": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "repository-advisory/published",
+        "repository-advisory/reported"
+      ]
+    },
+    "repository_dispatch": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "repository-dispatch/sample.collected"
+      ]
+    },
+    "repository_import": {
+      "scopes": [
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "repository-import"
+      ]
+    },
+    "repository_ruleset": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "repository-ruleset/created",
+        "repository-ruleset/deleted",
+        "repository-ruleset/edited"
+      ]
+    },
+    "repository_vulnerability_alert": {
+      "scopes": [
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "repository-vulnerability-alert/create",
+        "repository-vulnerability-alert/dismiss",
+        "repository-vulnerability-alert/reopen",
+        "repository-vulnerability-alert/resolve"
+      ]
+    },
+    "secret_scanning_alert": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "secret-scanning-alert/assigned",
+        "secret-scanning-alert/created",
+        "secret-scanning-alert/metadata-created",
+        "secret-scanning-alert/metadata-removed",
+        "secret-scanning-alert/publicly-leaked",
+        "secret-scanning-alert/reopened",
+        "secret-scanning-alert/resolved",
+        "secret-scanning-alert/unassigned",
+        "secret-scanning-alert/validated"
+      ]
+    },
+    "secret_scanning_alert_location": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "secret-scanning-alert-location/created"
+      ]
+    },
+    "secret_scanning_custom_pattern": {
+      "scopes": [
+        "app",
+        "business",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "secret-scanning-custom-pattern/bulk-dry-run-completed"
+      ]
+    },
+    "secret_scanning_scan": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "secret-scanning-scan/completed"
+      ]
+    },
+    "security_advisory": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "security-advisory/published",
+        "security-advisory/updated",
+        "security-advisory/withdrawn"
+      ]
+    },
+    "security_and_analysis": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "security-and-analysis"
+      ]
+    },
+    "sponsorship": {
+      "scopes": [
+        "sponsors_listing"
+      ],
+      "operations": [
+        "sponsorship/cancelled",
+        "sponsorship/created",
+        "sponsorship/edited",
+        "sponsorship/pending-cancellation",
+        "sponsorship/pending-tier-change",
+        "sponsorship/tier-changed"
+      ]
+    },
+    "star": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "star/created",
+        "star/deleted"
+      ]
+    },
+    "status": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "status"
+      ]
+    },
+    "sub_issues": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "sub-issues/parent-issue-added",
+        "sub-issues/parent-issue-removed",
+        "sub-issues/sub-issue-added",
+        "sub-issues/sub-issue-removed"
+      ]
+    },
+    "team": {
+      "scopes": [
+        "app",
+        "business",
+        "organization"
+      ],
+      "operations": [
+        "team/added-to-repository",
+        "team/created",
+        "team/deleted",
+        "team/edited",
+        "team/removed-from-repository"
+      ]
+    },
+    "team_add": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "team-add"
+      ]
+    },
+    "watch": {
+      "scopes": [
+        "app",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "watch/started"
+      ]
+    },
+    "workflow_dispatch": {
+      "scopes": [
+        "app"
+      ],
+      "operations": [
+        "workflow-dispatch"
+      ]
+    },
+    "workflow_job": {
+      "scopes": [
+        "app",
+        "business",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "workflow-job/completed",
+        "workflow-job/in-progress",
+        "workflow-job/queued",
+        "workflow-job/waiting"
+      ]
+    },
+    "workflow_run": {
+      "scopes": [
+        "app",
+        "business",
+        "organization",
+        "repository"
+      ],
+      "operations": [
+        "workflow-run/completed",
+        "workflow-run/in-progress",
+        "workflow-run/requested"
+      ]
+    }
+  },
+  "classification": {
+    "branch_protection_configuration": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Activité du dépôt sans détail de la ressource."
+    },
+    "branch_protection_rule": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Règle de protection identifiable ou activité générale."
+    },
+    "check_run": {
+      "status": "direct",
+      "family": "ci",
+      "reason": "Vérifications de commit, hors doublons de GitHub Actions."
+    },
+    "check_suite": {
+      "status": "direct",
+      "family": "ci",
+      "reason": "Vérifications de commit, hors doublons de GitHub Actions."
+    },
+    "code_scanning_alert": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Signal de sécurité exclu du journal partagé du relais."
+    },
+    "code_scanning_analysis": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Les informations de sécurité sont exclues du journal partagé du projet."
+    },
+    "commit_comment": {
+      "status": "direct",
+      "family": "comments",
+      "reason": "Commentaire rattaché à un ticket, une contribution ou un commit."
+    },
+    "create": {
+      "status": "direct",
+      "family": "git",
+      "reason": "Changement de référence Git."
+    },
+    "custom_property": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "custom_property_values": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Action du dépôt vérifié, sans enregistrer le contenu de la modification."
+    },
+    "delete": {
+      "status": "direct",
+      "family": "git",
+      "reason": "Changement de référence Git."
+    },
+    "dependabot_alert": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Signal de sécurité exclu du journal partagé du relais."
+    },
+    "deploy_key": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Activité du dépôt sans détail de la ressource."
+    },
+    "deployment": {
+      "status": "direct",
+      "family": "releases",
+      "reason": "Déploiement ou évolution de son état."
+    },
+    "deployment_protection_rule": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "deployment_review": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "deployment_status": {
+      "status": "direct",
+      "family": "releases",
+      "reason": "Déploiement ou évolution de son état."
+    },
+    "discussion": {
+      "status": "direct",
+      "family": "comments",
+      "reason": "Sujet ou réponse dans les discussions."
+    },
+    "discussion_comment": {
+      "status": "direct",
+      "family": "comments",
+      "reason": "Sujet ou réponse dans les discussions."
+    },
+    "fork": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Copie ou étoile avec rapprochement des signaux lorsque possible."
+    },
+    "github_app_authorization": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "gollum": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Page de wiki identifiable ou activité générale."
+    },
+    "installation": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "installation_repositories": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "installation_target": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "issue_comment": {
+      "status": "direct",
+      "family": "comments",
+      "reason": "Commentaire rattaché à un ticket, une contribution ou un commit."
+    },
+    "issue_dependencies": {
+      "status": "direct",
+      "family": "issues",
+      "reason": "Lien de blocage ajouté ou retiré sur le ticket local."
+    },
+    "issue_relates_to": {
+      "status": "direct",
+      "family": "issues",
+      "reason": "Lien ajouté ou retiré entre tickets."
+    },
+    "issues": {
+      "status": "direct",
+      "family": "issues",
+      "reason": "Ticket, étiquette ou jalon du dépôt."
+    },
+    "label": {
+      "status": "direct",
+      "family": "issues",
+      "reason": "Ticket, étiquette ou jalon du dépôt."
+    },
+    "marketplace_purchase": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "member": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Changement concernant un membre du dépôt."
+    },
+    "membership": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "merge_group": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "meta": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Action du dépôt vérifié, sans enregistrer le contenu de la modification."
+    },
+    "milestone": {
+      "status": "direct",
+      "family": "issues",
+      "reason": "Ticket, étiquette ou jalon du dépôt."
+    },
+    "org_block": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "organization": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "package": {
+      "status": "direct",
+      "family": "releases",
+      "reason": "Paquet ou version de paquet."
+    },
+    "page_build": {
+      "status": "direct",
+      "family": "ci",
+      "reason": "Résultat de construction de GitHub Pages lié au commit vérifié."
+    },
+    "personal_access_token_request": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "ping": {
+      "status": "protocole",
+      "family": null,
+      "reason": "Contrôle de connexion acquitté sans notification."
+    },
+    "project": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Action du dépôt vérifié, sans enregistrer le contenu de la modification."
+    },
+    "project_card": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Action du dépôt vérifié, sans enregistrer le contenu de la modification."
+    },
+    "project_column": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Action du dépôt vérifié, sans enregistrer le contenu de la modification."
+    },
+    "projects_v2": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "projects_v2_item": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "projects_v2_status_update": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "public": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Changement de visibilité ou de configuration du dépôt."
+    },
+    "pull_request": {
+      "status": "direct",
+      "family": "reviews",
+      "reason": "Demande de tirage ou revue associée."
+    },
+    "pull_request_review": {
+      "status": "direct",
+      "family": "reviews",
+      "reason": "Demande de tirage ou revue associée."
+    },
+    "pull_request_review_comment": {
+      "status": "direct",
+      "family": "comments",
+      "reason": "Commentaire rattaché à un ticket, une contribution ou un commit."
+    },
+    "pull_request_review_thread": {
+      "status": "direct",
+      "family": "comments",
+      "reason": "Résolution ou réouverture d’un fil de revue."
+    },
+    "push": {
+      "status": "direct",
+      "family": "git",
+      "reason": "Changement de référence Git."
+    },
+    "registry_package": {
+      "status": "direct",
+      "family": "releases",
+      "reason": "Paquet ou version de paquet."
+    },
+    "release": {
+      "status": "direct",
+      "family": "releases",
+      "reason": "Version publiée ou en préparation."
+    },
+    "repository": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Changement de visibilité ou de configuration du dépôt."
+    },
+    "repository_advisory": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Signal de sécurité exclu du journal partagé du relais."
+    },
+    "repository_dispatch": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "repository_import": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Action du dépôt vérifié, sans enregistrer le contenu de la modification."
+    },
+    "repository_ruleset": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Règle de protection identifiable ou activité générale."
+    },
+    "repository_vulnerability_alert": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Signal de sécurité exclu du journal partagé du relais."
+    },
+    "secret_scanning_alert": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Signal de sécurité exclu du journal partagé du relais."
+    },
+    "secret_scanning_alert_location": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Signal de sécurité exclu du journal partagé du relais."
+    },
+    "secret_scanning_custom_pattern": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Les informations de sécurité sont exclues du journal partagé du projet."
+    },
+    "secret_scanning_scan": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Les informations de sécurité sont exclues du journal partagé du projet."
+    },
+    "security_advisory": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "security_and_analysis": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Signal de sécurité exclu du journal partagé du relais."
+    },
+    "sponsorship": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "star": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Copie ou étoile avec rapprochement des signaux lorsque possible."
+    },
+    "status": {
+      "status": "direct",
+      "family": "ci",
+      "reason": "État du commit identifié par sa révision."
+    },
+    "sub_issues": {
+      "status": "direct",
+      "family": "issues",
+      "reason": "Lien entre ticket parent et sous-ticket ajouté ou retiré."
+    },
+    "team": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "team_add": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Activité du dépôt sans détail de la ressource."
+    },
+    "watch": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Copie ou étoile avec rapprochement des signaux lorsque possible."
+    },
+    "workflow_dispatch": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Abonnement indisponible pour les webhooks de dépôt."
+    },
+    "workflow_job": {
+      "status": "direct",
+      "family": "ci",
+      "reason": "Exécution ou tâche GitHub Actions."
+    },
+    "workflow_run": {
+      "status": "direct",
+      "family": "ci",
+      "reason": "Exécution ou tâche GitHub Actions."
+    }
+  }
+}

@@ -1279,3 +1279,82 @@ test('Relais · un quota sans date exploitable diffère la lecture, une panne sa
     }
   }
 })
+
+test('GitHub · Pages conserve la révision, le résultat et le filtre CI sans le détail de compilation', () => {
+  const { relay, config } = setup()
+  const push = (status, revision, delivery) => send(relay, {
+    repository: githubPayload().repository, id: 61,
+    build: { commit: revision, status, error: { message: 'DÉTAIL NON DIFFUSABLE' } },
+  }, delivery, { 'x-github-event': 'page_build' }).status
+  assert.equal(push('errored', 'invalide', 'invalide'), 422)
+  assert.equal(push('errored', sha, 'echec'), 202)
+  assert.equal(push('errored', sha, 'echec'), 200)
+  assert.equal(push('built', sha, 'reprise'), 202)
+  const raw = readFileSync(config.file, 'utf8')
+  assert.doesNotMatch(raw, /DÉTAIL NON DIFFUSABLE/)
+  const rows = JSON.parse(raw).records.map(r => r.event)
+  assert.deepEqual(rows.map(e => [e.family, e.type, e.status, e.channel, e.sha]), [
+    ['ci', 'check', 'failed', 'page_build', sha], ['ci', 'check', 'success', 'page_build', sha],
+  ])
+  assert.notEqual(rows[0].correlationKey, rows[1].correlationKey)
+  assert.match(rows[1].title, /Pages/)
+})
+
+test('GitHub · propriétés, import, retrait de webhook et tableaux ne divulguent pas leur contenu', () => {
+  const { relay, config } = setup()
+  const changes = [
+    ['custom_property_values', { action: 'updated', new_property_values: ['INTERNE'] }, /propriétés/i],
+    ['repository_import', { status: 'cancelled' }, /annul/i],
+    ['repository_import', { status: 'failure' }, /échou/i],
+    ['repository_import', { status: 'success' }, /réussi/i],
+    ['meta', { action: 'deleted', hook: { config: { url: 'INTERNE' } } }, /supprim/i],
+    ['project', { action: 'created', project: { body: 'INTERNE' } }, /tableau/i],
+    ['project_column', { action: 'edited', project_column: { name: 'INTERNE' } }, /colonne/i],
+    ['project_card', { action: 'moved', project_card: { note: 'INTERNE' } }, /carte/i],
+  ]
+  for (const [i, [kind, fields]] of changes.entries()) {
+    const post = (repository, data) => send(relay, { repository, ...data }, 'gen-' + i, { 'x-github-event': kind }).status
+    assert.equal(post(undefined, fields), 403)
+    assert.equal(post({ ...githubPayload().repository, id: 7 }, fields), 403)
+    assert.equal(post(githubPayload().repository, {action:'INTERNE', status:'INTERNE'}), 422)
+    assert.equal(post(githubPayload().repository, fields), 202)
+    assert.equal(post(githubPayload().repository, fields), 200)
+  }
+  const raw = readFileSync(config.file, 'utf8')
+  assert.doesNotMatch(raw, /INTERNE/)
+  const records = JSON.parse(raw).records
+  assert.equal(records.length, changes.length)
+  for (const [i, {event}] of records.entries()) {
+    assert.equal(event.family, 'activity')
+    assert.equal(event.type, 'activity')
+    assert.match(event.title, changes[i][2])
+  }
+})
+
+test('Les analyses réservées et les rappels individuels de GitLab Duo ne laissent aucune trace', () => {
+  const {relay, config} = setup()
+  for (const kind of ['code_scanning_analysis', 'secret_scanning_custom_pattern', 'secret_scanning_scan']) {
+    assert.equal(send(relay, githubPayload(), 'reserve', { 'x-github-event': kind }).status, 200)
+  }
+  assert.equal(existsSync(config.file), false)
+  const gl = setup(gitlab)
+  assert.equal(sendGitlab(gl.relay, { object_kind:'duo_workflow', project:gitlabProject }, 'duo').status, 200)
+  assert.equal(existsSync(gl.config.file), false)
+})
+
+test('GitLab · les jalons acceptent l’action de la racine et celle des attributs sans confondre les transitions', () => {
+  const { relay, config } = setup(gitlab)
+  for (const [i, action] of ['create', 'close', 'reopen', 'delete'].entries()) {
+    for (const nested of [false, true]) {
+      const row = { id: nested ? 6 : 5, iid: 10, title: 'Ne pas diffuser le titre' }
+      const payload = { object_kind: 'milestone', project: gitlabProject, object_attributes: row }
+      if (nested) row.action = action
+      else payload.action = action
+      assert.equal(sendGitlab(relay, payload, 'jalon-' + i + '-' + nested).status, 202)
+    }
+  }
+  const raw = readFileSync(config.file, 'utf8')
+  assert.doesNotMatch(raw, /Ne pas diffuser/)
+  const entries = JSON.parse(raw).records.map(r => [r.event.type, r.event.action])
+  assert.deepEqual(entries, ['created','closed','reopened','deleted'].flatMap(a => [['milestone', a], ['milestone', a]]))
+})
