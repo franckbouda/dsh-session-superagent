@@ -146,3 +146,12 @@ Si le panneau et la ligne de commande indiquent des versions différentes, ident
 Si la requête conditionnelle retourne 200, vérifiez l’ETag envoyé dans la réponse précédente et l’en-tête `If-None-Match`. Contrôlez aussi le port, la route et les transformations du proxy. Si un montage de développement échoue, exécutez `pnpm run sync:profile:check`.
 
 Pour tester Gitee dans l’hôte, utilisez une veille et un dépôt de test `gitee:organisation/projet`. Contrôlez séparément la lecture publique ou privée, la remontée d’un commentaire externe et l’acquittement. Pour un identifiant alphanumérique, passez-le comme chaîne dans `numbers`. Vérifiez que l’étiquette existe, puis relisez le résultat sur Gitee.
+
+## Réponse partielle sur un ticket ou une demande de fusion
+
+1. Dans un profil de recette, excluez une étiquette et les brouillons. Faites renvoyer par la forge simulée une demande de fusion qui porte l’étiquette exclue, puis la même demande sans le champ des étiquettes. Rétablissez le champ à l’identique, sans changer l’horodatage.
+2. Rejouez le scénario avec un brouillon sans étiquette, en omettant cette fois le champ du brouillon. Dans les deux cas, vérifiez le journal et la file de notifications. Aucune notification ne doit partir.
+3. Comme contrôle inverse, fournissez une liste explicitement vide pour confirmer le retrait de l’étiquette sur une demande publiable. Dans un second essai, confirmez explicitement la sortie du mode brouillon. Attendez une seule notification dans chaque cas, même si la réponse est relue.
+4. Changez la révision de tête pendant que le champ indispensable à l’exclusion est absent. Vérifiez que la notification attend la confirmation, puis qu’elle part une seule fois si la nouvelle révision est admise. Une révision exclue doit rester silencieuse.
+5. Conservez le dossier du profil sur la version précédente. Mettez le plugin à niveau après avoir programmé une réponse incomplète dès le premier relevé automatique. Rétablissez les mêmes données puis changez réellement le commit. Seul ce changement doit être annoncé.
+6. Recommencez sur GitHub et GitLab, puis sur l’autre hôte. Conservez des mesures distinctes pour le filtrage, la mise en file et la remise effective.

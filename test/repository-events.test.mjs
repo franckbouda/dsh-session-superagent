@@ -1117,6 +1117,220 @@ for (const provider of ['github', 'gitlab']) {
   const reviewers = ids => ({ [gl ? 'reviewers' : 'requested_reviewers']: ids.map(id =>
     ({ id, [gl ? 'username' : 'login']: 'identité-privée-' + id })) })
 
+  for (const key of ['issue', 'pull']) {
+    const pull = key === 'pull'
+    const path = pull ? route : '/issues'
+    const family = pull ? 'reviews' : 'issues'
+    const body = gl ? 'description' : 'body'
+    const full = {
+      ...ticket(9), state: gl ? 'opened' : 'open', confidential: false, [body]: 'Description confidentielle',
+      labels: ['important', 'à relire'], milestone: { title: 'Jalon privé' },
+      assignees: ['une-personne', 'autre-personne'].map(name => ({ [gl ? 'username' : 'login']: name })),
+      ...(pull ? { draft: true, ...reviewers([3, 5]), ...branches('travail', 'main'),
+        ...(gl ? { sha: 'a'.repeat(40), detailed_merge_status: 'mergeable' }
+          : { head: { ref: 'travail', sha: 'a'.repeat(40) } }) } : {}),
+    }
+    const reader = () => {
+      const h = setup(family)
+      return (row, options) => {
+        h.replies.set(path, [row])
+        return h.poll(options)
+      }
+    }
+
+    test(provider + ' · ' + key + ' · le curseur conserve les champs omis sans conserver leur contenu', async () => {
+      const poll = reader()
+      const first = await poll(full)
+      const saved = Object.values(first.state.streams[key].seen)[0]
+      const bytes = JSON.stringify(saved.fields)
+      for (const value of ['Description confidentielle', 'une-personne', 'Jalon privé', 'important', 'Ticket 9']) {
+        assert.equal(bytes.includes(value), false)
+      }
+      assert.ok(bytes.length < 320)
+      delete saved.fields
+      const migrated = await poll(full, { state: first.state })
+      assert.deepEqual(migrated.events, [])
+      assert.equal(Object.values(migrated.state.streams[key].seen)[0].revision, saved.revision)
+      for (const row of [
+        { ...ticket(9), confidential: false },
+        { ...full, labels: null, assignees: null, draft: null, head: null, sha: null },
+        { ...full, labels: [null], assignees: [{}], detailed_merge_status: undefined, merge_status: 'can_be_merged' },
+        { ...full, detailed_merge_status: 'checking' },
+        { ...full, labels: [...full.labels].reverse().concat('important'), assignees: [...full.assignees].reverse() },
+        full,
+      ]) {
+        const result = await poll(row)
+        assert.deepEqual(result.events, [])
+        assert.equal(Object.values(result.state.streams[key].seen)[0].change, 1)
+      }
+      const clear = { [body]: null, labels: [], milestone: null, assignees: [], ...(pull && { draft: false }) }
+      const current = { ...full }
+      for (const [field, value] of Object.entries(clear)) {
+        current[field] = value
+        assert.deepEqual((await poll(current)).events.map(e => e.action), ['updated'], field)
+        assert.deepEqual((await poll(current)).events, [])
+      }
+      assert.deepEqual((await poll(full)).events.map(e => e.action), ['updated'])
+    })
+
+    const entry = result => Object.values(result.state.streams[key].seen)[0]
+    const legacy = async poll => {
+      const first = await poll(full)
+      delete entry(first).fields
+      if (entry(first).contribution) delete entry(first).contribution.mergeStatus
+      return first.state
+    }
+
+    test(provider + ' · ' + key + ' · le premier sondage incomplet ne remplace pas le curseur historique', async () => {
+      const poll = reader()
+      const state = await legacy(poll)
+      const revision = Object.values(state.streams[key].seen)[0].revision
+      const omissions = [body, 'labels', 'milestone', 'assignees', ...(pull ? ['draft', gl ? 'sha' : 'head'] : [])]
+      for (const name of omissions) {
+        const row = { ...full }
+        delete row[name]
+        for (const result of [await poll(row, { state }), await poll(row)]) {
+          assert.deepEqual(result.events, [], name)
+          assert.equal(entry(result).revision, revision)
+          assert.equal(entry(result).fields, undefined)
+          assert.equal(entry(result).change, 1)
+          assert.doesNotMatch(JSON.stringify(entry(result)), /confidentielle|Jalon privé|une-personne|important/)
+        }
+        const complete = await poll(full)
+        assert.deepEqual(complete.events, [], name)
+        assert.equal(entry(complete).revision, revision)
+        assert.equal(entry(complete).partial, undefined)
+        assert.ok(entry(complete).fields)
+      }
+    })
+
+    test(provider + ' · ' + key + ' · la migration distingue une omission, un changement confirmé et un retrait', async () => {
+      const poll = reader()
+      const state = await legacy(poll)
+      const modification = pull ? (gl ? { sha: 'b'.repeat(40) } : { head: { ...full.head, sha: 'b'.repeat(40) } })
+        : { title: 'Nouvelle demande' }
+      const changed = { ...full, ...modification }
+      const empty = { ...changed, [body]: null, labels: [], assignees: [], milestone: null, draft: false }
+      for (const complete of [changed, empty]) {
+        assert.deepEqual((await poll(complete, { state })).events.map(e => e.action), ['updated'])
+        assert.deepEqual((await poll(complete)).events, [])
+        assert.deepEqual((await poll({ ...changed, [body]: undefined }, { state })).events, [])
+        const confirmed = await poll(complete)
+        assert.deepEqual(confirmed.events.map(e => e.action), ['updated'])
+        assert.equal(entry(confirmed).partial, undefined)
+        assert.deepEqual((await poll(complete)).events, [])
+      }
+      assert.deepEqual((await poll({ ...full, [body]: undefined }, { state })).events, [])
+      const another = await poll({ ...changed, [body]: undefined })
+      assert.deepEqual(another.events.map(e => e.action), ['updated'])
+      assert.deepEqual((await poll({ ...changed, [body]: undefined })).events, [])
+      assert.deepEqual((await poll(changed)).events, [])
+      assert.deepEqual((await poll({ ...changed, [body]: 'Autre description' })).events.map(e => e.action), ['updated'])
+    })
+
+    test(provider + ' · ' + key + ' · une évolution datée ou déjà identifiable passe même pendant la migration', async () => {
+      const poll = reader()
+      const state = await legacy(poll)
+      for (const [fields, action] of [
+        [{ updated_at: instant(11) }, 'updated'], [{ state: 'closed' }, 'closed'],
+        ...(pull ? [[reviewers([3, 7]), 'updated'], [branches('travail', 'stable'), 'updated']] : []),
+      ]) {
+        const row = { ...full, ...fields, [body]: undefined }
+        const result = await poll(row, { state })
+        assert.deepEqual(result.events.map(event => event.action), [action])
+        assert.equal(entry(result).partial, undefined)
+        assert.deepEqual((await poll(row)).events, [])
+        assert.deepEqual((await poll({ ...row, [body]: full[body] })).events, [])
+        assert.deepEqual((await poll({ ...row, [body]: null })).events.map(e => e.action), ['updated'])
+      }
+    })
+
+    test(provider + ' · ' + key + ' · une modification pendant une omission rejoint sa copie du relais', async () => {
+      const poll = reader()
+      const rule = repositoryRule({ families: [family], delivery: 'inbox' })
+      await poll(full)
+      const row = { ...full, title: 'Nouveau titre' }
+      const { events } = await poll({ ...row, [body]: undefined, labels: null, milestone: undefined })
+      assert.deepEqual(events.map(e => e.title), [row.title])
+      assert.deepEqual((await poll(row)).events, [])
+      const hook = normalizeRepositoryHook({ target, key, row, action: 'edited', delivery: 'copie' })
+      for (const pair of [[events[0], hook], [hook, events[0]]]) {
+        let journal = {}
+        for (const event of pair) {
+          journal = repositoryBatch(JSON.parse(JSON.stringify(journal)), { events: [event], coverage: {} }, rule, instant(20))
+        }
+        assert.equal(journal.pending.length, 1)
+        assert.equal(journal.duplicates, 1)
+      }
+      const cleared = await poll({ ...row, [body]: null })
+      assert.deepEqual(cleared.events.map(e => e.action), ['updated'])
+      assert.equal(repositoryBatch({}, { events: [...events, ...cleared.events], coverage: {} }, rule, instant(20)).pending.length, 2)
+    })
+  }
+
+  test(provider + ' conserve les exclusions de brouillon et d’étiquette lors d’un nouveau commit', async () => {
+    const h = setup('reviews')
+    const poll = (sha, fields, comparisonRule) => {
+      const head = gl ? { sha: sha.repeat(40) } : { head: { sha: sha.repeat(40) } }
+      h.replies.set(route, [{ ...ticket(9), ...head, ...fields }])
+      return h.poll({ comparisonRule })
+    }
+    for (const filters of [{ excludeLabels: ['priv*'] }, { drafts: false }]) {
+      const rule = repositoryRule({ families: ['reviews'], delivery: 'inbox', ...filters })
+      await poll('a', { draft: true, labels: ['privé'] }, rule)
+      let journal = {}
+      for (const [sha, fields] of [['b', {}], ['c', { labels: null, draft: null }]]) {
+        const result = await poll(sha, fields, rule)
+        assert.deepEqual(result.events, [])
+        journal = repositoryBatch(journal, result, rule, instant(20))
+        assert.deepEqual(journal.pending, [])
+      }
+      const denied = await poll('c', { labels: ['privé'], draft: true }, rule)
+      assert.deepEqual(denied.events.map(event => event.sha), ['c'.repeat(40)])
+      journal = repositoryBatch(journal, denied, rule, instant(20))
+      assert.deepEqual(journal.pending, [])
+      const allowed = { labels: [], draft: false }
+      const cleared = await poll('c', allowed, rule)
+      assert.equal(repositoryBatch(journal, cleared, rule, instant(21)).pending.length, 1)
+      assert.deepEqual((await poll('d', {}, rule)).events, [])
+      assert.deepEqual((await poll('d', {}, rule)).events, [])
+      const confirmed = await poll('d', allowed, rule)
+      assert.deepEqual(confirmed.events.map(event => event.sha), ['d'.repeat(40)])
+      assert.deepEqual((await poll('d', allowed, rule)).events, [])
+      const row = { ...ticket(9), ...allowed, ...(gl ? { sha: 'd'.repeat(40) } : { head: { sha: 'd'.repeat(40) } }) }
+      const hook = normalizeRepositoryHook({ target, key: 'pull', row, action: 'edited', delivery: 'confirmée' })
+      for (const events of [[hook, ...confirmed.events], [...confirmed.events, hook]]) {
+        const batch = repositoryBatch({}, { events, coverage: {} }, rule, instant(21))
+        assert.equal(batch.pending.length, 1)
+        assert.equal(batch.duplicates, 1)
+      }
+      const reduced = normalizeRepositoryHook({ target, key: 'pull', row: { ...row, labels: null, draft: null },
+        action: 'edited', delivery: 'partielle' })
+      const pending = repositoryBatch({}, { events: [reduced], coverage: {} }, rule, instant(21))
+      assert.deepEqual(pending.pending, [])
+      assert.equal(repositoryBatch(pending, confirmed, rule, instant(21)).pending.length, 1)
+      assert.deepEqual((await poll('e', {}, rule)).events, [])
+      const modified = repositoryRule({ ...rule, delivery: 'notify' })
+      assert.deepEqual((await poll('e', allowed, modified)).events, [])
+      assert.deepEqual((await poll('e', allowed, rule)).events, [])
+    }
+  })
+
+  test(provider + ' attend la confirmation des étiquettes sans perdre la création ni la rejouer', async () => {
+    const h = setup('issues')
+    const rule = repositoryRule({ families: ['issues'], delivery: 'inbox', actions: ['created'], excludeLabels: ['privé'] })
+    const poll = () => h.poll({ comparisonRule: rule })
+    await poll()
+    for (const labels of [null, [null], undefined]) {
+      h.replies.set('/issues', [{ ...ticket(9), labels, confidential: false }])
+      assert.deepEqual((await poll()).events, [])
+    }
+    h.replies.set('/issues', [{ ...ticket(9), labels: ['public'], confidential: false }])
+    const result = await poll()
+    assert.deepEqual(repositoryBatch({}, result, rule, instant(20)).pending.map(e => e.action), ['created'])
+    assert.deepEqual((await poll()).events, [])
+  })
+
   test(provider + ' distingue les branches source et cible successives à date et commit fixes', async () => {
     const h = setup('reviews')
     const rule = repositoryRule({ families: ['reviews'], delivery: 'inbox' })

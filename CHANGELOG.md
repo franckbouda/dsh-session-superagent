@@ -1,5 +1,12 @@
 # Journal des versions
 
+## [1.0.63] - 2026-12-19
+
+Version en préparation, non publiée.
+
+- Lors du suivi des tickets et des demandes de fusion, une réponse partielle de la forge pouvait faire croire au retrait d’une étiquette ou à la sortie du mode brouillon. Le retour des données complètes pouvait ensuite déclencher une seconde notification.
+- Le serveur compare les champs renseignés avec les dernières valeurs connues. Le rechargement active cette vérification sans changer la fréquence des sondages.
+
 ## [1.0.62] - 2026-12-19
 
 Version en préparation, non publiée.

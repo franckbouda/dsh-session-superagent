@@ -135,6 +135,16 @@ Lorsqu’un filtre exige une action précise, le premier signal peut être incom
 
 Le suivi compare aussi les branches de départ et de destination, les relecteurs, les équipes de revue GitHub et la suite des titres longs, même si la date de modification reste identique. Un champ omis ne prouve aucun retrait. La première lecture après une mise à niveau complète les repères sans annoncer à nouveau les éléments inchangés. Si une valeur change puis revient à son état initial entre deux relevés, les seuls relevés peuvent manquer les étapes intermédiaires.
 
+### Reconnaître une réponse partielle
+
+Lors d’un sondage, une forge peut omettre une partie des informations d’un ticket ou d’une demande de fusion. À date inchangée, l’absence temporaire de la description, du jalon, des responsables, des étiquettes, du statut de brouillon ou de la révision de tête ne suffit pas à conclure que la fiche a changé. Le retour des mêmes valeurs ne crée pas non plus de notification. Une liste d’étiquettes explicitement vide ou une sortie confirmée du mode brouillon restent des changements à examiner.
+
+À la première lecture après mise à niveau, le suivi dispose parfois d’une seule empreinte pour la fiche entière. Si la date et l’état sont inchangés et qu’aucune autre donnée comparable ne démontre une modification, le suivi garde ce repère le temps de recevoir la fiche complète. Si la forge ne la renvoie jamais, une modification simultanée à l’omission peut rester indéterminée.
+
+Le curseur conserve des empreintes des valeurs pour pouvoir les comparer séparément. Il ne copie pas le texte de la description dans ces repères. Si une réponse incomplète révèle aussi une vraie modification, les critères de la règle restent applicables. Ainsi, omettre l’étiquette d’une demande jusque-là exclue ne suffit pas à autoriser une alerte.
+
+Quand une modification arrive sans les étiquettes ou le statut de brouillon nécessaires pour vérifier une exclusion, le suivi attend une réponse complète ou une confirmation du relais. Le sondage ne peut confirmer que la dernière révision disponible. Une révision intermédiaire disparue avant confirmation peut donc lui échapper. Si vous modifiez la règle entre-temps, le suivi ne rejoue pas la décision en attente.
+
 Le filtre d’action `failed` inclut les déploiements en échec, y compris si le premier statut reçu annonce déjà cet échec. La valeur native du statut reste disponible dans `status`. Une erreur de vérification de commit GitHub entre dans les échecs de vérification. Le modèle « Échecs de CI » reste limité aux pipelines.
 
 ### Vérifier quelles sources répondent
