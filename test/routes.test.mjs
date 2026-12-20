@@ -1431,6 +1431,57 @@ test('/state renvoie otherSessions : les autres sessions du même dépôt', asyn
   assert.deepEqual(theirs.otherSessions, ['session-a'], 'l’autre doit aussi voir notre côté')
 })
 
+test('/state distingue les otherSessions de GitHub, GitLab.com et GitLab privé à chemin et numéros identiques', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('sessions-homonymes-')
+  const base = { repo: 'acme/shared', projectId: 31, lastWakeItem: { number: 7 }, intervalSec: 60, enabled: true }
+  const lab = { ...base, provider: 'gitlab' }
+  const rows = [
+    { ...base, id: 'gh-a', provider: 'github', sessionId: 'gh-a' },
+    { ...base, id: 'gh-b', sessionId: 'gh-b', projectId: undefined }, // Veille historique
+    { ...lab, id: 'lab-a', sessionId: 'lab-a' },
+    { ...lab, id: 'lab-b', sessionId: 'lab-b', host: 'gitlab.com', kind: 'pr', ownerSessionId: 'lab-a' },
+    { ...lab, id: 'self-a', sessionId: 'self-a', host: 'gitlab.example.org' },
+    { ...lab, id: 'self-b', sessionId: 'self-b', host: 'GITLAB.EXAMPLE.ORG' },
+    { ...lab, id: 'other', sessionId: 'other', repo: 'acme/other' },
+  ]
+  __test.writeState({ watchers: Object.fromEntries(rows.map(w => [w.id, w])) })
+  const read = async query => (await call('GET', '/session-superagent/state' + query)).json().watchers
+  for (const query of ['', '?scope=global']) {
+    const watchers = await read(query)
+    assert.deepEqual(Object.fromEntries(watchers.map(w => [w.id, w.otherSessions])), {
+      'gh-a': ['gh-b'], 'gh-b': ['gh-a'],
+      'lab-a': ['lab-b'], 'lab-b': ['lab-a'],
+      'self-a': ['self-b'], 'self-b': ['self-a'],
+      other: [],
+    })
+  }
+  // La vue de session voit aussi la veille dont elle est propriétaire, sans afficher de pairs.
+  const focused = await read('?sessionId=lab-a')
+  assert.deepEqual(focused.map(w => [w.id, w.otherSessions]), [['lab-a', []], ['lab-b', []]])
+})
+
+test('/state déduplique otherSessions, ignore les sessions vides et écarte les numéros de projet incompatibles', async () => {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('sessions-projet-')
+  const base = { provider: 'gitlab', repo: 'acme/shared', intervalSec: 60, enabled: true, projectId: 31 }
+  const rows = [
+    { ...base, id: 'a', sessionId: 'a' },
+    { ...base, id: 'pr-b', sessionId: 'b', kind: 'pr' },
+    { ...base, id: 'repo-b', sessionId: 'b', kind: 'repository' },
+    { ...base, id: 'repo-c', sessionId: 'c', kind: 'repository', projectId: undefined, repositoryJournal: { state: { projectId: '31' } } },
+    { ...base, id: 'old', sessionId: 'old', kind: 'repository', projectId: undefined, repositoryJournal: { state: { projectId: '32' } } },
+    { ...base, id: 'missing' },
+    { ...base, id: 'empty', sessionId: '' },
+    { ...base, id: 'blank', sessionId: '  ' },
+  ]
+  __test.writeState({ watchers: Object.fromEntries(rows.map(w => [w.id, w])) })
+  const { watchers } = (await call('GET', '/session-superagent/state')).json()
+  const peers = id => watchers.find(w => w.id === id).otherSessions
+  assert.deepEqual(peers('a'), ['b', 'c'])
+  assert.deepEqual(peers('pr-b'), ['a', 'c'])
+  assert.deepEqual(peers('repo-c'), ['a', 'b'])
+  assert.deepEqual(peers('old'), [])
+})
+
 test('un redémarrage récent ne doit pas être pris pour « minuteur perdu »', async () => {
   const tools = []
   const dir = tempDir('zhuli-restart-')

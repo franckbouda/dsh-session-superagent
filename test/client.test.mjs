@@ -8187,3 +8187,60 @@ test('Le journal indique la session et affiche le motif entier, le résumé dist
   const success = new Date().toISOString()
   assert.doesNotMatch(journalRendu([{ ...row, lastWake: success }]).text, /Dernière tentative reportée/)
 })
+
+test('Sessions du même dépôt · les veilles d’activité et de contributions ne partagent pas une étiquette de tickets', () => {
+  const { registrations, render } = loadClient()
+  const desk = registrations.find(r => r.opts.name === 'main' && r.opts.key === 'session-superagent')
+  for (const kind of ['repository', 'pr']) {
+    const row = watcher('demo/app', { id: 'suivi', sessionId: 'livraison', kind, otherSessions: ['support'] })
+    const snapshot = { loading: false, error: null, body: { watchers: [row] } }
+    const text = walk(render(desk, deskQueue(snapshot))).map(n => n.text).join(' ')
+    assert.match(text, /Ce dépôt est aussi suivi par 1 autre session.*support/)
+    assert.doesNotMatch(text, /étiquette d’acquittement est commune/)
+  }
+})
+
+test('Homonymes · le message de suspension et de reprise situe la forge, le type et la session', async () => {
+  const row = watcher('demo/app', { id: 'a', provider: 'gitlab', host: 'forge.example.org:8443',
+    title: 'Support', sessionId: 'session-race', actionRevision: 'a'.repeat(64), createdAt: '2026-12-01T10:00:00Z' })
+  const panel = loadStatefulPanel({
+    queue: deskQueue({ loading: true, error: null, body: null }),
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') row.enabled = JSON.parse(init.body).action === 'resume'
+      return new URL(url, 'http://fixture.local').pathname.endsWith('/state')
+        ? raceResponse({ watchers: [{ ...row }] }) : raceResponse({ ok: true })
+    },
+  })
+  await panel.button('Actualiser').props.onClick()
+  for (const [label, done] of [['Suspendre', 'Suspendu'], ['Reprendre', 'Repris']]) {
+    assert.equal(await panel.button(label).props.onClick(), true)
+    const toast = panel.nodes().find(n => n.props?.className === 'dt-toast')
+    assert.ok(toast)
+    const text = walk(toast).map(n => n.text).join('')
+    assert.ok(text.includes(done) && text.includes('forge.example.org:8443/demo/app') &&
+      text.includes('Tickets') && text.includes('Support') && text.includes('race'), text)
+  }
+})
+
+test('Commentaire exclu · le journal indique le compte visé par la règle', async () => {
+  const { load, box, panel } = notificationPanel()
+  const decision = { id: 'd1', family: 'comments', type: 'comment', title: 'Commentaire 17', actor: 'robot-ci',
+    at: '2026-12-12T10:00:00Z', reason: 'Auteur exclu.', action: 'created', matched: false }
+  await load([box('b', { repositoryRule: { preset: 'custom', families: ['comments'], delivery: 'inbox' },
+    repositoryStatus: { decisions: [decision] } })])
+  const text = panel.nodes().map(n => n.text).join(' ')
+  assert.match(text, /Commentaire 17 · @robot-ci · Auteur exclu/)
+})
+
+test('Commentaire reçu · seule la décision visible du même événement peut indiquer son auteur', async () => {
+  const { load, box } = notificationPanel()
+  const row = { id: 'd2', family: 'comments', type: 'comment', title: 'Commentaire 17', at: '2026-12-12T10:00:00Z', action: 'created' }
+  for (const [change, linked] of [[{}, true], [{ id: 'd3' }, false], [{ at: '2026-12-12T11:00:00Z' }, false], [{ actor: 'courriel@example.org' }, false]]) {
+    const [inbox] = await load([box('a', { repositoryStatus: {
+      decisions: [{ ...row, actor: 'alice', ...change }], unread: 1, notifications: [{ ...row, notificationId: 'b'.repeat(64) }],
+    } })])
+    const text = walk(inbox).map(n => n.text).join(' ')
+    assert.equal(text.includes('@alice'), linked, text)
+    assert.doesNotMatch(text, /courriel/)
+  }
+})

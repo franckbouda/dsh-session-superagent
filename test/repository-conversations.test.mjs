@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { collectRepositoryEvents } from '../lib/repository-events.js'
+import { repositoryBatch, repositoryRule } from '../lib/repository-rules.js'
+import { collectRepositoryEvents, normalizeRepositoryHook } from '../lib/repository-events.js'
 
 const instant = n => new Date(Date.UTC(2026, 1, 1, 0, 0, n)).toISOString()
 const sha = 'a'.repeat(40)
@@ -57,6 +58,44 @@ function fixture(provider, channel = 'issueNote') {
     return result
   }
   return { note, parent, poll, calls, route }
+}
+
+// Révisions persistées avant la précision des titres, URL et contenu inchangés.
+for (const [provider, channel, subject, path, revision] of [
+  ['gitlab', 'issueNote', 'le ticket', 'issues/2', '425403493f2168562de0605b41760453'],
+  ['gitlab', 'pullNote', 'la demande de fusion', 'merge_requests/2', '44403df0de030756d7135b4bc77b28a0'],
+  ['github', 'issueNote', 'l’élément', 'issues/2#issuecomment-42', '12476ce0284226ddf305736b69cb4d59'],
+  ['github', 'pullNote', 'la demande de fusion', 'pull/2#discussion_r42', 'e6d9c1e95ffb4cc6ee68bed56f5bea21'],
+]) {
+  test(provider + ' ' + channel + ' nomme ' + subject + ' sans rejouer les commentaires', async () => {
+    const h = fixture(provider, channel)
+    const gl = provider === 'gitlab'
+    if (gl) h.parent.web_url = 'https://gitlab.example.org/demo/sub/app/-/' + path
+    const url = gl ? h.parent.web_url + '#note_42' : 'https://github.com/demo/app/' + path
+    const notes = [h.note(42, { created_at: instant(11), updated_at: instant(11), ...(!gl && { html_url: url }) })]
+    const title = 'Commentaire 42 sur ' + subject + ' nº 2'
+    await h.poll([])
+    const result = await h.poll(notes)
+    assert.deepEqual(brief(result), [[channel, '42', 'created']])
+    assert.equal(result.events[0].url, url)
+    assert.deepEqual(Object.values(result.state.streams[channel].seen).map(row => row.revision), [revision])
+    const titleOf = event => {
+      const rule = repositoryRule({ families: ['comments'], delivery: 'inbox' })
+      const { decisions } = repositoryBatch({}, { events: [event], coverage: {} }, rule, instant(12))
+      return decisions[0].title
+    }
+    assert.equal(titleOf(result.events[0]), title)
+    const target = { provider, host: gl ? 'gitlab.example.org' : 'github.com',
+      repo: gl ? 'demo/sub/app' : 'demo/app', projectId: '12' }
+    const hook = normalizeRepositoryHook({ target, key: channel, row: notes[0], parent: { id: 2 },
+      action: 'created', delivery: 'exemple', receivedAt: instant(12) })
+    assert.equal(titleOf(hook), title)
+    assert.equal(hook.correlationKey, result.events[0].correlationKey)
+    assert.deepEqual(brief(await h.poll(notes)), [])
+    await h.poll([])
+    assert.equal(titleOf((await h.poll([])).events[0]), title + ' devenu inaccessible')
+    assert.equal(titleOf((await h.poll(notes)).events[0]), title + ' de nouveau accessible')
+  })
 }
 
 for (const provider of ['github', 'gitlab']) {

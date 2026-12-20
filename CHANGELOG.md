@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.83] - 2026-12-21
+
+Version en préparation, non publiée.
+
+- Deux projets de même nom sur GitHub et GitLab ne sont plus présentés comme un dépôt commun. Chaque session apparaît une seule fois. L’explication de l’étiquette d’acquittement est réservée au suivi des tickets.
+- Les confirmations de suspension, de reprise, d’édition, de suppression et de vérification rappellent l’hôte, le chemin du dépôt, le type de suivi et la session.
+- Les commentaires indiquent le compte quand la décision correspondante est visible. Le cadre de focus laisse plus de place au symbole d’ouverture du détail des périodes.
+- Rechargez les serveurs et les panneaux des deux profils. Les intervalles de collecte restent inchangés.
+
 ## [1.0.82] - 2026-12-21
 
 Version en préparation, non publiée.

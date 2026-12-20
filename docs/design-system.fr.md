@@ -279,3 +279,7 @@ La 1.0.78 conserve le détail repliable, le bloc d’aide `dt-hint` et les paire
 ### Périodes à vérifier après une interruption
 
 Le volet de couverture conserve les éléments natifs `details`, `summary` et la liste de définitions de SuperAgent. La référence installée de DSH 0.3.0-rc.4 ne fournit pas de composant pour une paire d’horodatages. Chaque borne utilise un élément HTML `time` en bloc en ligne, limité à la largeur disponible. Cela garde ensemble la date et l’heure lorsque la colonne le permet, y compris au format français du Canada. Vérifier les deux thèmes à 320 et 1 340 pixels, le passage de minuit, le clavier et la restitution du focus. La lecture d’écran reste à éprouver sur le Mac.
+
+### Reconnaissance du dépôt et de la session en 1.0.83
+
+Le panneau conserve la notification et les boutons de DSH 0.3.0-rc.4. La notification reprend la même destination que la description accessible de la commande. Les comptes des commentaires sont affichés comme texte dans la ligne existante. Le résumé dépliable natif réserve six pixels de chaque côté pour séparer le triangle du contour de focus. La présentation de l’hôte ne change pas. Vérifier les thèmes clair et sombre en largeur étroite, le clavier et deux projets homonymes dans des sessions différentes. Les essais humains restent nécessaires pour apprécier la durée de lecture des confirmations.
