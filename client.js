@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.81'
+    const CLIENT_VERSION = '1.0.82'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'

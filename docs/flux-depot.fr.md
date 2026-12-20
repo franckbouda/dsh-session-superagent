@@ -182,6 +182,10 @@ Une lecture réussie actualise le résultat sous **Dernière vérification**. Le
 
 Après une interruption de l’accès au dépôt, une veille sans relais peut retrouver les changements encore visibles. Une personne peut aussi modifier puis rétablir un avis sur GitHub, ou approuver puis retirer son approbation sur GitLab, avant le retour de la lecture. La liste paraît alors inchangée. À la reprise, **Périodes à vérifier** signale ce risque même si la lecture actuelle a réussi. Le signalement ne prouve aucune perte. Comparez les activités sur la forge. Pour recevoir ces étapes intermédiaires, configurez le relais et les événements de la forge avant la prochaine interruption.
 
+Si seule la lecture des tickets est interrompue, par exemple, le détail précise « Lecture interrompue · tickets » à la prochaine lecture réussie. La période commence au dernier relevé fiable de cette source. Un premier refus sans relevé antérieur ne crée pas de période. L’ajout tardif d’un relais ne couvre pas le début de l’interruption.
+
+Si le relais tarde à transmettre un échec de pipeline, le suivi conserve une réussite isolée le temps de retrouver l’ordre des événements. Vous pouvez toujours recevoir les échecs déjà visibles sur la forge et les retours au vert associés.
+
 ### Reprendre après un refus de lecture
 
 Si le compte peut encore consulter le projet mais que la forge refuse un flux (HTTP 401 ou 403 sans indication de quota), SuperAgent suspend les alertes concernées et masque les décisions et notifications associées. Les éléments déjà enregistrés restent sur le disque. Les messages déjà envoyés aux sessions ne peuvent pas être retirés.
@@ -233,7 +237,7 @@ Un filtre de chemin déclenche une comparaison des deux commits d’un déplacem
 
 Deux créations de la même branche au même commit peuvent être séparées par une suppression. Le journal garde ces transitions distinctes lorsqu’elles sont fournies par la forge. Le relais et le sondage peuvent signaler la même transition. Leur rapprochement tient compte du canal et de la succession des événements.
 
-Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Une exclusion explicite reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
+Si l’API signale un envoi sans fournir les chemins requis par la règle, le journal indique l’information manquante. À réception de la notification du même envoi avec les chemins, le plugin réévalue la règle inchangée et remplace la décision provisoire. Si la comparaison finale omet un fichier modifié puis rétabli, le détail des commits peut aussi confirmer que le chemin correspond à la règle. Une exclusion explicite sur l’auteur, la branche ou l’action reste acquise. Si le relais fournit les chemins en premier, le sondage suivant ne provoque aucun second envoi.
 
 ### Résumé en attente et quota de la forge
 

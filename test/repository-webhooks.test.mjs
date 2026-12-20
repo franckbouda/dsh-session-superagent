@@ -300,6 +300,13 @@ test('Relais · la lacune authentifiée indique la position exacte avant le prem
   assert.equal(result.ok, false)
   assert.equal(result.after, 1)
   assert.equal(result.resumeAfter, 2)
+  assert.equal(result.knownThrough, 4)
+  // Un nouveau 410 cohérent ne remplace pas une borne connue plus haute.
+  const rollback = await collectRepositoryHooks({ ...client, after: 1, generation, knownThrough: 5 })
+  assert.equal(rollback.code, 'reset')
+  assert.equal(rollback.after, 1)
+  assert.equal(rollback.resumeAfter, undefined)
+  assert.equal(rollback.knownThrough, undefined)
   assert.equal(result.generation, generation)
   assert.ok(!result.error.includes(generation))
   assert.deepEqual(result.events, [])
@@ -329,6 +336,7 @@ test('Relais · un 410 ancien ou incohérent ne prouve aucune position de repris
   ]) {
     const result = await attempt(change)
     assert.equal(result.code, 'retention')
+    assert.equal(result.knownThrough, undefined)
     assert.equal(result.ok, false)
     assert.equal(result.after, 2)
     assert.deepEqual(result.events, [])

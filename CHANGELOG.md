@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.82] - 2026-12-21
+
+Version en préparation, non publiée.
+
+- Si la lecture d’une source reprend après un refus ou une indisponibilité, le détail des périodes à vérifier indique la source concernée lorsqu’un relais ne couvre pas l’interruption.
+- Si le relais tarde à livrer un échec de pipeline, le suivi conserve la réussite correspondante pour annoncer le retour au vert dans le bon ordre.
+- Un fichier modifié puis rétabli dans le même envoi peut déclencher une alerte si le relais fournit le détail des commits. Les autres filtres continuent de s’appliquer.
+- Rechargez le serveur de chaque profil. Le rythme des vérifications reste inchangé.
+
 ## [1.0.81] - 2026-12-19
 
 Version en préparation, non publiée.

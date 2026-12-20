@@ -345,7 +345,7 @@ for (const provider of ['github', 'gitlab']) {
 // Les sondages utilisent de vrais fichiers d’état jetables. Une page de
 // relais avec 25 lignes est suivie d’une panne, puis d’un échec plus ancien
 // que le succès déjà signalé par le relais, la liste REST ou les deux.
-async function relayScenario(provider, channel) {
+async function relayFixture(provider) {
   process.env.DSH_HOME = tempDir('ci-relais-hote-')
   process.env.DSH_SUPERAGENT_STATE = tempDir('ci-relais-')
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
@@ -367,9 +367,13 @@ async function relayScenario(provider, channel) {
     receivedAt: instant(8), incidents: {} })
   const first = Array.from({ length: 25 }, (_, i) => ({ ...target, family: 'activity', type: 'activity',
     action: 'changed', source: 'webhook', receivedAt: instant(7), id: 'autre-' + i, correlationKey: 'copie-' + i }))
-  if (channel === 'relais' || channel === 'deux') first[24] = hook(3)
   const positions = []
-  async function poll(turn) {
+  const page = (after, events, hasMore = false, generation = 'c'.repeat(32)) => Response.json({
+    schemaVersion: 1, generation, target, after: after + events.length, events, hasMore,
+  })
+  const gap = (requestedAfter, last) => Response.json({ schemaVersion: 1, generation: 'c'.repeat(32), target,
+    requestedAfter, resumeAfter: 2, first: 3, last, count: last - 2 }, { status: 410 })
+  async function poll(numbers, respond) {
     await __test.pollRepository({}, read(), 60000, { locale: 'fr', gitlabHosts: [] }, {
       accountRequest: async () => ({ status: 200, data: { id: 8, username: 'test', login: 'test' } }),
       request: async path => {
@@ -378,20 +382,31 @@ async function relayScenario(provider, channel) {
         }
         if (path.includes('/jobs?')) return { status: 200, data: gl ? [] : { jobs: [] } }
         if (path.includes('source=parent_pipeline')) return { status: 200, data: [] }
-        const rows = turn >= (channel === 'refus' ? 2 : 1) && channel !== 'relais' ? [row(3)] : []
+        const rows = numbers.map(row)
         return { status: 200, data: gl ? rows : { workflow_runs: rows } }
       },
-      relay: { endpoint: 'https://relais.example.test', token: 'essai' },
+      relay: respond && { endpoint: 'https://relais.example.test', token: 'essai' },
       fetchImpl: async url => {
         const after = Number(new URL(url).searchParams.get('after'))
         positions.push(after)
-        if (turn === 2 && channel !== 'restauration') return new Response(null, { status: channel === 'refus' ? 403 : 503 })
-        const events = turn === 1 ? first : turn === 3 ? [hook(2)] : turn === 4 ? [hook(3), hook(2)] : []
-        return Response.json({ schemaVersion: 1, generation: 'c'.repeat(32), target,
-          after: after + events.length, events, hasMore: turn === 1 })
+        return respond(after)
       },
     })
     return read().repositoryJournal
+  }
+  return { poll, hook, positions, first, page, gap }
+}
+
+async function relayScenario(provider, channel) {
+  const { poll: read, hook, positions, first, page } = await relayFixture(provider)
+  if (channel === 'relais' || channel === 'deux') first[24] = hook(3)
+  const poll = turn => {
+    const rows = turn >= (channel === 'refus' ? 2 : 1) && channel !== 'relais' ? [3] : []
+    return read(rows, after => {
+      if (turn === 2 && channel !== 'restauration') return new Response(null, { status: channel === 'refus' ? 403 : 503 })
+      const events = turn === 1 ? first : turn === 3 ? [hook(2)] : turn === 4 ? [hook(3), hook(2)] : []
+      return page(after, events, turn === 1)
+    })
   }
   const initial = await poll(0)
   const partial = await poll(1)
@@ -458,3 +473,82 @@ test('Un retard sur une autre famille ou une règle qui signale chaque réussite
   const waiting = { ...batch, relayCheck: { complete: false, pipelinePending: true } }
   assert.deepEqual(actions(repositoryBatch({}, waiting, all, instant(5))), ['failed', 'recovered'])
 })
+
+// Le relais garantit aussi sa dernière position dans une réponse 410.
+// Une sauvegarde de la même génération peut conserver la première page,
+// tout en ayant perdu la fin qui explique le succès déjà lu par l’API.
+for (const provider of ['github', 'gitlab']) {
+  for (const mode of ['copie raccourcie', 'plusieurs pages', 'erreur puis restauration', 'autre génération']) {
+    test(provider + ' · rétention et CI · ' + mode, async () => {
+      const { poll, page, gap, first, hook } = await relayFixture(provider)
+      await poll([], after => page(after, [first[0]]))
+      const multi = mode === 'plusieurs pages'
+      const last = multi ? 29 : 4
+      const start = after => {
+        if (after === 1) return gap(after, last)
+        assert.equal(after, 2)
+        if (multi) return page(after, [...first.slice(0, 24), hook(3)], true)
+        if (mode === 'erreur puis restauration') return new Response(null, { status: 503 })
+        if (mode === 'autre génération') return page(after, [hook(3), hook(2)], false, 'd'.repeat(32))
+        return page(after, [hook(3)])
+      }
+      const pending = await poll([3], start)
+      assert.equal(pending.hookAfter, multi ? 27 : 1)
+      assert.equal(pending.hookExpected, last)
+      assert.equal(pending.hookGeneration, 'c'.repeat(32))
+      assert.ok(pending.coverageGaps.some(row => row.code === 'retention'))
+      assert.equal(pending.inbox?.length || 0, 0)
+      assert.equal(pending.relayPipelinePending, true)
+      const truncated = await poll([3], after => multi ? page(after, [first[24]]) : page(after, [first[0], hook(3)]))
+      assert.equal(truncated.hookAfter, pending.hookAfter)
+      assert.equal(truncated.hookExpected, last)
+      assert.ok(truncated.coverageGaps.some(row => row.code === 'reset'))
+      assert.equal(truncated.inbox?.length || 0, 0)
+      assert.equal(truncated.complete, false)
+      const resumed = await poll([3], after => {
+        if (after === 1) return gap(after, last)
+        return page(after, [multi ? first[24] : hook(3), hook(2)])
+      })
+      assert.equal(resumed.hookAfter, last)
+      assert.equal(resumed.hookExpected, undefined)
+      assert.deepEqual(resumed.inbox.map(row => row.action), ['failed', 'recovered'])
+      const stable = await poll([3], after => page(after, []))
+      assert.deepEqual(stable.inbox, resumed.inbox)
+      assert.equal(stable.hookStatus, 'À jour')
+    })
+  }
+
+  test(provider + ' · une première panne du relais préserve la réussite REST encore sans échec', async () => {
+    const { poll, page, hook } = await relayFixture(provider)
+    await poll([], after => page(after, []))
+    const outage = () => new Response(null, { status: 503 })
+    for (let i = 0; i < 3; i++) {
+      const pending = await poll([3], outage)
+      assert.equal(pending.pipelineHold?.rows.length, 1)
+      assert.equal(pending.inbox?.length || 0, 0)
+      assert.equal(pending.hookAfter, 0)
+    }
+    const done = await poll([3], after => page(after, [hook(2), hook(3)]))
+    assert.deepEqual(done.inbox.map(row => row.action), ['failed', 'recovered'])
+    assert.equal(done.pipelineHold, undefined)
+  })
+
+  test(provider + ' · une panne durable du relais laisse passer les incidents connus par la forge', async () => {
+    const { poll, page } = await relayFixture(provider)
+    await poll([], after => page(after, []))
+    const outage = () => new Response(null, { status: 503 })
+    const failure = await poll([2], outage)
+    assert.deepEqual(failure.inbox.map(row => row.action), ['failed'])
+    const resumed = await poll([3], outage)
+    assert.deepEqual(resumed.inbox.map(row => row.action), ['failed', 'recovered'])
+    const both = await poll([5, 4], outage)
+    assert.deepEqual(both.inbox.map(row => row.action), ['failed', 'recovered', 'failed', 'recovered'])
+    assert.equal(both.pipelineHold, undefined)
+    const single = await poll([7], outage)
+    assert.equal(single.pipelineHold?.rows.length, 1)
+    const local = await poll([7])
+    assert.equal(local.pipelineHold, undefined)
+    assert.deepEqual(local.inbox, both.inbox)
+    assert.equal(local.decisions[0].action, 'success')
+  })
+}

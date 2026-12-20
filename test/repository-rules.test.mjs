@@ -176,6 +176,76 @@ for (const provider of ['github', 'gitlab']) {
     assert.equal(replay.pending[0].incidentKey, replay.pending[1].incidentKey)
   })
 
+  function pushChannels(type = 'branch') {
+    const head = 'b'.repeat(40)
+    const payload = { ref: 'refs/' + (type === 'tag' ? 'tags/v1' : 'heads/main'), head, ref_type: type }
+    const row = { id: '123', type: 'PushEvent', payload, actor: { login: 'alice' }, created_at: instant(1) }
+    // Un premier commit modifie src/a, le suivant le rétablit et modifie docs/b.
+    const webhook = normalizeRepositoryHook({ target, row, key: 'event', delivery: 'deux-commits',
+      receivedAt: instant(2), paths: ['src/a', 'src/a', 'docs/b'] })
+    assert.equal(webhook.type, type)
+    const snapshot = { ...webhook, id: 'liste', source: 'snapshot', actor: '', before: 'a'.repeat(40), paths: ['docs/b'] }
+    const activity = { ...webhook, id: 'journal', source: 'event', paths: undefined }
+    return { snapshot, activity, webhook }
+  }
+  const pathRule = fields => repositoryRule({ families: ['git'], paths: ['src/*'], delivery: 'inbox', ...fields })
+  const record = (journal, e, r = pathRule()) => JSON.parse(JSON.stringify(
+    repositoryBatch(journal, { events: [e], coverage: {} }, r, instant(3))))
+
+  test(provider + ' · le relais révèle un fichier rétabli avant la comparaison finale du même envoi', () => {
+    for (const type of ['branch', 'tag']) {
+      const { snapshot, activity, webhook } = pushChannels(type)
+      assert.equal(decideRepositoryEvent(pathRule(), webhook).matched, true)
+      assert.equal(decideRepositoryEvent(pathRule(), snapshot).matched, false)
+      for (const order of [[snapshot, webhook], [webhook, snapshot], [snapshot, activity, webhook],
+        [activity, snapshot, webhook], [webhook, activity, snapshot], [snapshot, webhook, activity],
+        [activity, webhook, snapshot], [webhook, snapshot, activity]]) {
+        for (const config of [pathRule(), pathRule({ excludeActors: ['admin'], bots: false })]) {
+          let journal = {}
+          for (const e of order) journal = record(journal, e, config)
+          assert.deepEqual(journal.pending.map(row => row.id), [webhook.id])
+          assert.deepEqual(journal.decisions.map(row => row.matched), [true])
+          for (const e of order) journal = record(journal, e, config)
+          assert.equal(journal.pending.length, 1)
+          journal.pending = []
+          assert.deepEqual(record(journal, { ...webhook, id: 'relivraison' }, config).pending, [])
+        }
+      }
+    }
+  })
+
+  test(provider + ' · les chemins détaillés ne lèvent ni une exclusion ni un changement de règle', () => {
+    const { snapshot, activity, webhook } = pushChannels()
+    for (const [filters, delivery] of [
+      [{}, { paths: ['docs/b'] }], [{}, { paths: [] }], [{ branches: ['dev'] }, {}],
+      [{ actions: ['created'] }, {}], [{ excludeActors: ['alice'] }, {}], [{ bots: false }, { bot: true }],
+    ]) {
+      const config = pathRule(filters)
+      const first = record({}, snapshot, config)
+      const last = record(first, { ...webhook, ...delivery }, config)
+      assert.deepEqual(last.pending, [])
+      assert.deepEqual(last.decisions.map(row => row.matched), [false])
+    }
+    // Trois sources partielles. Le chemin du relais attend l’auteur du journal.
+    const restricted = pathRule({ excludeActors: ['admin'], bots: false, pushKinds: ['forced'] })
+    const unknown = record(record({}, snapshot, restricted),
+      { ...webhook, actor: '', pushKind: 'forced' }, restricted)
+    assert.deepEqual(unknown.pending, [])
+    for (const actor of ['alice', 'admin', 'robot[bot]']) {
+      const confirmed = record(unknown, { ...activity, actor }, restricted)
+      assert.deepEqual(confirmed.pending.map(row => row.actor), actor === 'alice' ? ['alice'] : [])
+    }
+    const start = record({}, snapshot)
+    assert.deepEqual(record(start, webhook, pathRule({ paths: ['docs/*'] })).pending, [])
+    const excluded = record({}, { ...activity, paths: ['docs/b'] })
+    assert.deepEqual(record(excluded, webhook).pending, [])
+    const elsewhere = { ...webhook, sha: 'c'.repeat(40), paths: [] }
+    elsewhere.correlationKey = repositoryCorrelationKey(elsewhere)
+    const other = record(start, elsewhere)
+    assert.deepEqual(other.pending, [])
+    assert.equal(other.decisions.length, 2)
+  })
+
   test(provider + ' · un envoi enrichi par le relais complète les chemins sans double notification', () => {
     const config = repositoryRule({ families: ['git'], paths: ['src/*'], excludeActors: ['robot'], delivery: 'notify' })
     const payload = { ref: 'refs/heads/main', head: 'abc' }

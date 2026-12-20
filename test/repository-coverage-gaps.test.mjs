@@ -364,3 +364,111 @@ for (const provider of ['github', 'gitlab']) {
     })
   }
 }
+
+function sourceFixture(provider) {
+  process.env.DSH_SUPERAGENT_STATE = tempDir('interruption-source-')
+  const gl = provider === 'gitlab'
+  const id = 'source-' + provider
+  const project = gl ? { id: 23, path_with_namespace: target.repo } : { id: 23, full_name: target.repo }
+  const base = gl ? 'projects/demo%2Fapp' : 'repos/demo/app'
+  const entry = { id, kind: 'repository', provider, repo: target.repo, sessionId: 'suivi',
+    createdAt: instant(0), enabled: true, repositoryRule: rule, projectId: 23 }
+  writeState({ watchers: { [id]: entry } })
+  const live = () => readState().watchers[id]
+  async function poll({ issues = 200, access = 200, relay } = {}) {
+    await pollRepository(ctx, live(), 60000, brand, {
+      accountRequest: async () => ({ status: 200, data: { id: 8, username: 'test', login: 'test' } }),
+      request: async path => {
+        if (path === base) return { status: access, data: access === 200 ? project : null }
+        if (issues === 'réseau') throw new Error('Connexion interrompue')
+        return { status: issues, data: issues === 200 ? [] : null }
+      },
+      ...(relay ? {
+        relay: { endpoint: 'https://relais.example.test', token: 'test-local' },
+        fetchImpl: async () => relay === 200
+          ? page(0, [], { target: { ...target, provider, host: gl ? 'gitlab.com' : 'github.com' } })
+          : new Response(null, { status: relay }),
+      } : {}),
+    })
+    return live().repositoryJournal
+  }
+  return { live, poll }
+}
+
+for (const provider of ['github', 'gitlab']) {
+  for (const issues of [401, 403, 404, 410, 503, 'réseau']) {
+    test(provider + ' · retour de la seule source tickets après ' + issues, async () => {
+      const { live, poll } = sourceFixture(provider)
+      await poll({ issues })
+      const before = await poll()
+      assert.equal(before.coverageGaps, undefined, 'aucune lecture antérieure')
+      await poll({ issues })
+      const blocked = await poll({ issues })
+      assert.notEqual(blocked.coverage.issues.status, 'active')
+      assert.equal(blocked.coverageGaps, undefined)
+      const current = await poll()
+      assert.equal(current.coverage.issues.status, 'active')
+      const gaps = repositoryStatus(live()).coverageGaps
+      assert.equal(gaps?.length, 1)
+      const [gap] = gaps
+      assert.equal(gap.code, 'interruption')
+      assert.equal(gap.source, 'issue')
+      assert.equal(gap.from, before.sourcesCheckedAt.issue)
+      assert.equal(gap.to, current.lastCompleteAt)
+      assert.match(gap.reason, /tickets/)
+      const after = await poll()
+      assert.deepEqual(after.coverageGaps, current.coverageGaps)
+      assert.equal(after.pendingInterruptions, undefined)
+      assert.deepEqual(after.decisions, [])
+      assert.deepEqual(messages, [])
+    })
+  }
+  for (const level of ['issues', 'access']) {
+    for (const drain of [false, true]) {
+      test(provider + ' · ' + (level === 'issues' ? 'tickets indisponibles' : 'dépôt indisponible') + ', retrait du relais ' + (drain ? 'après' : 'avant') + ' lecture', async () => {
+        const { live, poll } = sourceFixture(provider)
+        const before = await poll({ relay: 200 })
+        await poll({ [level]: 403, relay: 503 })
+        await poll({ relay: 503 })
+        const waiting = await poll({ relay: 503 })
+        assert.equal(waiting.coverageGaps, undefined)
+        assert.notEqual(waiting.coverage.issues.status, 'active')
+        if (drain) await poll({ relay: 200 })
+        const current = await poll()
+        assert.equal(current.coverage.issues.status, 'active')
+        const gaps = repositoryStatus(live()).coverageGaps
+        if (drain) assert.equal(gaps, undefined)
+        else {
+          assert.equal(gaps?.length, 1)
+          assert.equal(gaps[0].source, level === 'issues' ? 'issue' : 'all')
+          assert.equal(gaps[0].from, before.sourcesCheckedAt.issue)
+        }
+        assert.equal(current.pendingInterruptions, undefined)
+        assert.deepEqual((await poll()).coverageGaps, current.coverageGaps)
+      })
+    }
+  }
+}
+
+test('Interruption · une coupure de la source prolonge la vérification au-delà du retour du projet', async () => {
+  const { poll } = sourceFixture('github')
+  const before = await poll()
+  await poll({ access: 403 })
+  await poll({ issues: 403 })
+  await poll({ issues: 503 })
+  const final = await poll()
+  assert.ok(final.coverageGaps.some(row => row.code === 'interruption' && row.source === 'issue' &&
+    row.from === before.sourcesCheckedAt.issue && row.to === final.lastCompleteAt))
+})
+
+test('Interruption · les pages en attente, l’absence de tâche et un quota ne sont pas un refus de lecture', () => {
+  const initial = { sourcesCheckedAt: { issue: instant(1), pull: instant(1) } }
+  const pass = (prev, status, n) => repositoryBatch(prev, { coverage: {}, events: [],
+    sources: [{ key: 'issue', status }, { key: 'pull', status: 'active' }] }, rule, instant(n))
+  const quiet = ['pending', 'deferred', 'idle', 'partial', 'active'].reduce((prev, s, i) => pass(prev, s, i + 2), initial)
+  assert.equal(quiet.coverageGaps, undefined)
+  const outage = pass(quiet, 'unavailable', 7)
+  const next = pass(outage, 'partial', 8)
+  const restored = pass(next, 'active', 9)
+  assert.deepEqual(restored.coverageGaps, [{ code: 'interruption', source: 'issue', from: instant(6), to: instant(9) }])
+})
