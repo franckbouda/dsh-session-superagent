@@ -37,7 +37,7 @@ const checks = [
 ]
 
 function report(name, ok, detail) {
-  console.log((ok ? 'PASS ' : 'FAIL ') + name + '：' + detail)
+  console.log((ok ? 'PASS ' : 'FAIL ') + name + ' · ' + detail)
   if (!ok) process.exitCode = 1
 }
 for (const [label, code, expected] of checks) {

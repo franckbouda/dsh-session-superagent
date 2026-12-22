@@ -1,36 +1,37 @@
-// 进程内冒烟：不启动宿主、不碰真实状态目录，验证主理鱼的核心链路。
-//
-// 两个场景（都真的读 GitHub 只读 API，隔离场景还会真的建 git worktree）：
-//   A 只观察 + 严格过滤：不唤醒、过滤记录落盘、原因可读、空轮询清掉过期状态
-//   B 真唤醒 + 隔离执行：followup 被调用一次、消息含【主理鱼】/编号/本条目主理目标、
-//     隔离 worktree 真的建在 .dsh-zhuli/ 下
-//
-// 用法： node scripts/smoke-observe.mjs [owner/repo]
+// Tester le suivi dans le processus avec un contexte simulé et des répertoires d’état temporaires. Ce scénario
+// effectue de vraies lectures sur GitHub et crée une copie de travail Git locale.
+// Le premier cas observe et filtre sans réveil. Le second contrôle l’appel à followup, son contenu et la création
+// du dossier isolé.
+// node scripts/smoke-observe.mjs [propriétaire/dépôt]
 
-// 这条冒烟需要**真机宿主**（活的会话 + 已挂载的插件 + gh 登录）。
-// 没有宿主时它不是"失败"，而是"没法验" —— 显式跳过，不制造红灯。
+// Réserver ces lectures au contexte explicitement activé pour l’essai sur hôte. Signaler une exécution ignorée si
+// le contexte manque.
 if (process.env.DSH_SMOKE_HOST !== '1') {
-  console.log('SKIP 需要真机宿主：设置 DSH_SMOKE_HOST=1 再跑（列在攒批清单里）')
+  console.log('SKIP Relancer dans un hôte de test avec DSH_SMOKE_HOST=1.')
   process.exit(0)
 }
 
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 
-const REPO = process.argv[2] || 'MYCF711/dsh-GOkifu-compact'
+const REPO = process.argv[2] || 'franckbouda/dsh-session-superagent'
 
-// 先确认 gh 可用且已登录：没登录时应当「明确跳过」，而不是把网络/凭证问题混报成逻辑失败。
+// Vérifier la disponibilité de gh et de sa connexion avant d’attribuer un échec au scénario.
 try {
-  execFileSync('gh', ['auth', 'status'], { stdio: 'pipe' })
+  execFileSync('gh', ['auth', 'status'], { stdio: 'pipe', timeout: 15000 })
 } catch {
-  console.log('SKIP   gh 未登录或不可用（先跑 gh auth login），本次冒烟无法进行')
+  console.log('SKIP gh indisponible ou déconnecté. Exécuter gh auth login.')
   process.exit(0)
 }
 const realSetInterval = globalThis.setInterval
-const realSetTimeout = globalThis.setTimeout
 const realClearInterval = globalThis.clearInterval
+const root = mkdtempSync(join(tmpdir(), 'zhuli-smoke-'))
+
+class SmokeError extends Error {}
 
 let failures = 0
 const report = (name, ok, extra = '') => {
@@ -38,14 +39,14 @@ const report = (name, ok, extra = '') => {
   if (!ok) failures += 1
 }
 
-/** 造一个宿主替身：捕获路由、定时器、以及 followup 消息。 */
+// Capturer les routes, les minuteurs et les messages followup dans un contexte de test.
 async function boot({ tag }) {
-  const stateDir = mkdtempSync(join(tmpdir(), 'zhuli-smoke-' + tag + '-'))
+  const stateDir = mkdtempSync(join(root, tag + '-'))
   process.env.DSH_SUPERAGENT_STATE = stateDir
   globalThis.setInterval = () => ({ unref() {} })
   globalThis.clearInterval = () => {}
 
-  // 每个场景重新加载模块，避免 STATE_DIR 在上一个场景里被算死
+  // Recharger le module pour que chaque scénario bénéficie de son propre répertoire d’état.
   const mod = await import('../lib/index.js?smoke=' + tag)
   const routes = new Map()
   const followups = []
@@ -62,8 +63,8 @@ async function boot({ tag }) {
 
   const call = (path, { method = 'GET', body } = {}) => {
     const route = routes.get(path)
-    if (!route) throw new Error('route missing: ' + path)
-    return new Promise((resolve) => {
+    if (!route) throw new Error('Route introuvable : ' + path)
+    return new Promise((resolve, reject) => {
       const payload = body === undefined ? '' : JSON.stringify(body)
       const req = {
         method,
@@ -82,98 +83,111 @@ async function boot({ tag }) {
         setHeader() {},
         end(text) { resolve({ status, text: text || '' }) },
       }
-      route.handler(req, res)
+      Promise.resolve(route.handler(req, res)).catch(reject)
     })
   }
 
   return { stateDir, call, followups }
 }
 
-const readState = (stateDir) => JSON.parse(readFileSync(join(stateDir, 'watchers.json'), 'utf8'))
-
-// ── 场景 A：只观察 + 严格过滤 ────────────────────────────────────────────────
-console.log('== 场景 A：只观察 + 标签白名单过滤（不该唤醒任何东西）==')
-{
-  const host = await boot({ tag: 'a' })
-  await host.call('/session-superagent/watch', {
+// Le premier sondage est décalé. Une fois le worktree créé, il reste encore
+// des lectures sur la forge et la fenêtre de regroupement avant le réveil.
+async function firstCycle(host, options) {
+  const response = await host.call('/session-superagent/watch', {
     method: 'POST',
     body: {
       repo: REPO,
       sessionId: 'smoke-session',
       intervalSec: 3600,
-      observe: true,
-      // 白名单标签必然不存在 → 全部被过滤
-      filters: { labels: ['ai-fix'], skipClosed: false, skipBots: false, skipDrafts: false },
+      ...options,
+      filters: { skipClosed: false, skipBots: false, skipDrafts: false, ...options.filters },
     },
   })
-  // startWatcher 会立刻跑一轮 tick（异步），等它跑完
-  await new Promise((resolve) => realSetTimeout(resolve, 7000))
+  const { ok, id } = JSON.parse(response.text)
+  if (response.status !== 200 || !ok || !id) throw new SmokeError('Création de la veille impossible.')
 
-  const entry = Object.values(readState(host.stateDir).watchers)[0]
-  const projected = JSON.parse((await host.call('/session-superagent/state')).text).watchers[0] || {}
-  report('观模式仍未唤醒', host.followups.length === 0, 'followups=' + host.followups.length)
-  report('filteredLog 已落盘', (entry.filteredLog || []).length > 0, '条数=' + (entry.filteredLog || []).length)
-  report('过滤原因可读', (entry.filteredLog || []).every((e) => typeof e.reason === 'string' && e.reason.length > 0))
-  report('/state 能读到过滤记录', (projected.filteredLog || []).length > 0)
-  report('空轮询清掉了过期的 lastDeferred', !projected.lastDeferred)
-  rmSync(host.stateDir, { recursive: true, force: true })
+  while (true) {
+    const state = JSON.parse(readFileSync(join(host.stateDir, 'watchers.json'), 'utf8'))
+    const entry = state.watchers[id]
+    if (!entry || entry.lastError || entry.history?.at(-1)?.ok === false) {
+      throw new SmokeError('Échec du premier sondage ou de la remise.')
+    }
+    if (options.observe && entry.lastPoll) {
+      if (!entry.filteredLog?.length) throw new SmokeError('Aucun filtrage enregistré au premier sondage.')
+      return entry
+    }
+    if (!options.observe && host.followups.length && entry.history?.at(-1)?.ok === true && Number.isFinite(Date.parse(entry.lastWake))) {
+      return entry
+    }
+    await wait(100)
+  }
 }
 
-// ── 场景 B：真唤醒 + 隔离执行 ────────────────────────────────────────────────
-console.log('')
-console.log('== 场景 B：真唤醒 + 隔离 worktree（消息要能直接用）==')
-{
-  const workdir = mkdtempSync(join(tmpdir(), 'zhuli-repo-'))
+async function observe() {
+  const host = await boot({ tag: 'a' })
+  // Une étiquette propre à cet essai évite de dépendre de celles du dépôt.
+  const label = 'smoke-' + randomUUID().slice(0, 12)
+  const entry = await firstCycle(host, { observe: true, filters: { labels: [label] } })
+  const response = await host.call('/session-superagent/state')
+  const projected = JSON.parse(response.text).watchers.find(w => w.id === entry.id)
+  const silent = entry.observe && !entry.lastWake && !entry.lastBatch?.length && host.followups.length === 0
+  const filtered = entry.filterCounts?.['étiquettes attendues : ' + label] > 0
+  report('Aucun réveil pendant l’observation.', silent, 'followups=' + host.followups.length)
+  report('Journal de filtrage enregistré', filtered, 'Total = ' + entry.filteredLog.length)
+  report('Motif de filtrage lisible', entry.filteredLog.every(e => typeof e.reason === 'string' && e.reason.length > 0))
+  report('Lecture du journal par /state', response.status === 200 && projected?.filteredLog?.length > 0)
+  report('Vérification vide, ancien report effacé', projected?.lastDeferred === null)
+}
+
+async function deliver() {
+  const workdir = mkdtempSync(join(root, 'repo-'))
   const git = (...args) => execFileSync('git', ['-C', workdir, ...args], { stdio: 'pipe' })
   git('init', '-q')
   git('-c', 'user.name=smoke', '-c', 'user.email=smoke@test', 'commit', '-q', '--allow-empty', '-m', 'init')
 
   const host = await boot({ tag: 'b' })
-  await host.call('/session-superagent/watch', {
-    method: 'POST',
-    body: {
-      repo: REPO,
-      sessionId: 'smoke-session',
-      intervalSec: 3600,
-      isolated: true,
-      workdir,
-      goal: '把 widget 的 issue 都处理完',
-      filters: { skipClosed: false, skipBots: false, skipDrafts: false },
-    },
-  })
-  await new Promise((resolve) => realSetTimeout(resolve, 9000))
+  const goal = 'Traiter les tickets de widget'
+  const entry = await firstCycle(host, { isolated: true, workdir, goal })
+  const text = host.followups[0]?.content?.[0]?.text || ''
+  const lines = text.split('\n')
 
-  const entry = Object.values(readState(host.stateDir).watchers)[0]
-  const first = host.followups[0]
-  const text = (first && first.content && first.content[0] && first.content[0].text) || ''
-
-  report('唤醒了一次', host.followups.length === 1, 'followups=' + host.followups.length)
-  report('消息带【主理鱼】抬头', text.includes('【主理鱼】'), text.slice(0, 24).replace(/\n/g, ' '))
-  report('消息带条目编号', /#\d+/.test(text))
-  report('消息带本条目主理目标', text.includes('本条目主理目标：把 widget 的 issue 都处理完'))
-  report('消息带隔离路径', /\.dsh-zhuli/.test(text))
-  report('worktree 真的建了', !!(entry.lastWorktree && existsSync(entry.lastWorktree)), String(entry.lastWorktree || ''))
-  report('.dsh-zhuli 下正好一个副本', (() => {
+  report('Un réveil confirmé', host.followups.length === 1 && entry.history.length === 1, 'followups=' + host.followups.length)
+  report('Titre du réveil conforme', text.startsWith('[SuperAgent] ' + entry.repo + ' '))
+  report('Numéro présent', lines.some(line => line.startsWith('#' + entry.lastWakeItem?.number + ' [')))
+  report('Objectif présent', lines.includes('Objectif : ' + goal))
+  report('Chemin de travail présent', !!entry.lastWorktree && text.includes(entry.lastWorktree))
+  report('Copie de travail créée', !!entry.lastWorktree && existsSync(entry.lastWorktree))
+  report('Une copie sous .dsh-zhuli', (() => {
     try { return readdirSync(join(workdir, '.dsh-zhuli')).length === 1 } catch { return false }
   })())
-
-  console.log('  消息预览：')
-  for (const line of text.split(String.fromCharCode(10))) console.log('    ' + line.slice(0, 100))
-
-  // 清理：worktree + 分支 + 临时仓库
-  try {
-    if (entry.lastWorktree) git('worktree', 'remove', '--force', entry.lastWorktree)
-    for (const line of execFileSync('git', ['-C', workdir, 'branch', '--list', 'zhuli/*'], { encoding: 'utf8' }).split(String.fromCharCode(10))) {
-      const name = line.replace('*', '').trim()
-      if (name) git('branch', '-D', name)
-    }
-  } catch {}
-  rmSync(host.stateDir, { recursive: true, force: true })
-  rmSync(workdir, { recursive: true, force: true })
 }
 
-globalThis.setInterval = realSetInterval
-globalThis.clearInterval = realClearInterval
+// Le preflight accorde 180 s à l’ensemble. Borner chaque scénario, y compris
+// les routes asynchrones. Ne jamais afficher le message ni les données de la forge.
+async function runScenario(title, scenario) {
+  console.log(title)
+  let timer
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new SmokeError('Scénario non confirmé sous 70 s.')), 70000)
+  })
+  try {
+    await Promise.race([scenario(), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+try {
+  await runScenario('A. Observation avec filtrage par étiquette', observe)
+  await runScenario('B. Réveil et copie de travail isolée', deliver)
+} catch (error) {
+  report(error instanceof SmokeError ? error.message : 'Erreur pendant le scénario.', false)
+} finally {
+  globalThis.setInterval = realSetInterval
+  globalThis.clearInterval = realClearInterval
+  // Le dépôt jetable, sa branche, le worktree et les deux états sont dans ce dossier.
+  rmSync(root, { recursive: true, force: true })
+}
 console.log('')
-console.log(failures === 0 ? '全部通过' : failures + ' 项失败')
+console.log(failures === 0 ? 'Tous les contrôles ont réussi' : failures + ' échecs')
 if (failures > 0) process.exit(1)

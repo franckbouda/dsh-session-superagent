@@ -1,10 +1,6 @@
 #!/usr/bin/env node
-// 0.9.272 真机回归：只解析官方 DSH CLI 并执行 desktop-host cli.js --help。
-// 不执行 plugin add，不安装、不重启，也不读取或打印凭证。
-//
-// 用法：node scripts/verify-update-cli.mjs [--json] [--timeout-ms 30000]
-// stdout 始终是一行 JSON；人类可读 PASS/FAIL/SKIP 写到 stderr。
-// PASS=0，FAIL=1，SKIP=2。SKIP 不是通过，CI 必须失败关闭。
+// Vérifier la résolution du CLI officiel de DSH avec desktop-host cli.js --help. La sonde ne lance aucune
+// installation et aucun redémarrage. Elle ne lit ni n’affiche les identifiants.
 
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -23,19 +19,20 @@ const STARTED_AT = new Date(STARTED).toISOString()
 const ELECTRON_NAME = 'DeepSeek Harness.exe'
 const OFFICIAL_HOST_CLI_SUFFIX = join('app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
 const USAGE = [
-  '用法：node scripts/verify-update-cli.mjs [--json] [--timeout-ms 30000] [--output-limit-bytes 16384]',
-  '定位 DeepSeek Harness.exe：DSH_ELECTRON_PATH → resourcesPath → DSH_PROFILE_DIR → DSH_HOME。',
-  '找不到 exe 时输出 SKIP 并以 2 退出；这不是通过，CI 不应忽略。',
-  '可显式指定：DSH_ELECTRON_PATH="D:/DeepSeek Harness/Desktop/DeepSeek Harness.exe" node scripts/verify-update-cli.mjs',
-  '也可用真实 Electron 直接运行：ELECTRON_RUN_AS_NODE=1 "D:/DeepSeek Harness/Desktop/DeepSeek Harness.exe" scripts/verify-update-cli.mjs',
-  '只调用 resolveDshCommand({}) 与官方 desktop-host cli.js --help；不会执行 plugin add、安装或重启。',
+  'Usage, node scripts/verify-update-cli.mjs [--json] [--timeout-ms 30000] [--output-limit-bytes 16384]',
+  'Recherche de DeepSeek Harness.exe via DSH_ELECTRON_PATH, resourcesPath, DSH_PROFILE_DIR puis DSH_HOME.',
+  'Exécutable absent, SKIP et code 2. La CI doit signaler ce cas.',
+  'Commande possible DSH_ELECTRON_PATH="D:/DeepSeek Harness/Desktop/DeepSeek Harness.exe" node scripts/verify-update-cli.mjs',
+  'Autre commande ELECTRON_RUN_AS_NODE=1 "D:/DeepSeek Harness/Desktop/DeepSeek Harness.exe" scripts/verify-update-cli.mjs',
+  'Seuls resolveDshCommand({}) et cli.js --help sont exécutés. Aucune installation ni relance.',
 ].join('\n')
 
 let cliOptions = { json: false, nested: false }
 
 function sanitize(value) {
   let text = redact(String(value ?? ''))
-  // 本探针额外覆盖 DeepSeek/OpenAI 常见 sk-*，以及错误回显中的键值形凭证。
+  // Inclure les formats sk-* employés par DeepSeek et OpenAI et les identifiants reproduits sous forme de paires
+  // clé-valeur.
   text = text
     .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, '***')
     .replace(/\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|token)\s*[:=]\s*["']?[^\s,"']{6,}/gi, (match) => match.slice(0, match.search(/[:=]/) + 1) + ' ***')
@@ -51,7 +48,7 @@ function capUtf8(value, limit) {
 }
 
 function collector(limit) {
-  // 多留 4 KiB 给跨 chunk 的凭证匹配；最终返回仍严格 capped + redacted。
+  // Garder 4 Kio de marge pour détecter les identifiants répartis entre deux blocs avant de limiter le résultat.
   const captureLimit = limit + 4096
   const chunks = []
   let bytes = 0
@@ -69,7 +66,8 @@ function collector(limit) {
       const capped = capUtf8(sanitized, limit)
       let text = capped.text
       if (truncated || capped.truncated) {
-        // 截断点可能恰好落在尚未匹配完整的前缀型 token 中，尾部一律保守遮蔽。
+        // Un jeton partiel à la limite du texte peut échapper aux expressions complètes. Masquer aussi son
+        // préfixe.
         text = text.replace(/[A-Za-z0-9_+/.=-]{20,}$/, '***')
       }
       return { text, truncated: truncated || capped.truncated }
@@ -143,8 +141,8 @@ function errorInfo(error) {
 }
 
 function sanitizeJson(value) {
-  // 先逐字段脱敏再序列化；不能直接正则扫整段 JSON，否则 Authorization 等
-  // 模式可能连同引号、逗号一起吃掉，反而破坏机器可读输出。
+  // Nettoyer les champs avant la sérialisation JSON. Un remplacement global risquerait d’absorber les guillemets
+  // ou les virgules à proximité d’un en-tête Authorization.
   if (typeof value === 'string') return sanitize(value)
   if (Array.isArray(value)) return value.map(sanitizeJson)
   if (value && typeof value === 'object') {
@@ -164,18 +162,18 @@ function emit(report, human) {
     process.stderr.write(`${row.pass ? 'PASS' : 'FAIL'} ${row.name}${detail}\n`)
   }
   const summary = safeReport.status === 'PASS'
-    ? `PASS 真实 DSH CLI 探针 profile=${safeReport.profile?.name || '-'} source=${safeReport.resolution?.source || '-'} helpExit=${safeReport.help?.exitCode}`
+    ? `PASS Sonde DSH, profil=${safeReport.profile?.name || '-'} source=${safeReport.resolution?.source || '-'} helpExit=${safeReport.help?.exitCode}`
     : safeReport.status === 'SKIP'
-      ? `SKIP 未找到 ${ELECTRON_NAME}；没有运行解析或 --help，exit=2，CI 不得记为通过`
-      : `FAIL 真实 DSH CLI 探针 ${safeReport.error ? `${safeReport.error.code}: ${safeReport.error.message}` : '一项或多项检查失败'}`
+      ? `SKIP Introuvable, ${ELECTRON_NAME}. Aucune commande exécutée, code 2.`
+      : `FAIL Sonde de la commande DSH ${safeReport.error ? `${safeReport.error.code}: ${safeReport.error.message}` : 'Un ou plusieurs contrôles ont échoué.'}`
   process.stderr.write(summary + '\n')
   if (safeReport.status === 'SKIP') process.stderr.write(USAGE + '\n')
 }
 
 function parsePositiveInteger(name, value, minimum, maximum) {
-  if (!/^\d+$/.test(String(value || ''))) throw new Error(`${name} 必须是整数`)
+  if (!/^\d+$/.test(String(value || ''))) throw new Error(`${name} doit être un entier`)
   const number = Number(value)
-  if (number < minimum || number > maximum) throw new Error(`${name} 必须在 ${minimum}..${maximum} 之间`)
+  if (number < minimum || number > maximum) throw new Error(`${name} doit être dans ${minimum}..${maximum} inclus`)
   return number
 }
 
@@ -196,7 +194,7 @@ function parseArgs(argv) {
     else if (arg.startsWith('--timeout-ms=')) options.timeoutMs = parsePositiveInteger('--timeout-ms', arg.slice(13), 1, 300_000)
     else if (arg === '--output-limit-bytes') options.outputLimitBytes = parsePositiveInteger(arg, argv[++index], 32, 65_536)
     else if (arg.startsWith('--output-limit-bytes=')) options.outputLimitBytes = parsePositiveInteger('--output-limit-bytes', arg.slice(21), 32, 65_536)
-    else throw new Error(`未知参数 ${arg}；本探针不接受 CLI 子命令或版本参数`)
+    else throw new Error(`Argument inconnu ${arg}. Indiquer uniquement les options de la sonde.`)
   }
   return options
 }
@@ -290,13 +288,13 @@ async function runElectronProbe(options) {
   report.mode = 'electron'
   report.discovery = { source: 'process.execPath', path: process.execPath }
   report.profile = profileInfo()
-  check(report, '真实 Electron 运行时', Boolean(process.versions.electron), `electron=${process.versions.electron || '-'}`)
+  check(report, 'Moteur Electron réel', Boolean(process.versions.electron), `electron=${process.versions.electron || '-'}`)
   check(report, 'ELECTRON_RUN_AS_NODE=1', process.env.ELECTRON_RUN_AS_NODE === '1')
-  check(report, '官方 DeepSeek Harness.exe', basename(process.execPath).toLowerCase() === ELECTRON_NAME.toLowerCase(), process.execPath)
+  check(report, 'DeepSeek Harness.exe officiel', basename(process.execPath).toLowerCase() === ELECTRON_NAME.toLowerCase(), process.execPath)
 
   let command
   try {
-    // 必须保留空调用：这里验证生产默认路径，不注入 mock/env/platform/fileExists。
+    // Appeler sans argument afin de vérifier la résolution par défaut avec les vrais paramètres de la plateforme.
     const { resolveDshCommand } = await import('../lib/update.js')
     command = resolveDshCommand({})
     report.resolution = {
@@ -312,15 +310,15 @@ async function runElectronProbe(options) {
   }
 
   const entry = typeof command.args?.[1] === 'string' ? command.args[1] : null
-  check(report, '解析结果 file/args/source 完整', typeof command.file === 'string' && Array.isArray(command.args) && typeof command.source === 'string')
-  check(report, '解析文件就是当前官方 Electron', typeof command.file === 'string' && samePath(command.file, process.execPath) && isFile(command.file), command.file)
-  check(report, 'argv 为 --expose-internals + 官方 desktop-host cli.js', Array.isArray(command.args) && command.args.length === 2
+  check(report, 'Résolution complète des champs file, args et source', typeof command.file === 'string' && Array.isArray(command.args) && typeof command.source === 'string')
+  check(report, 'Exécutable Electron courant', typeof command.file === 'string' && samePath(command.file, process.execPath) && isFile(command.file), command.file)
+  check(report, 'Arguments --expose-internals et cli.js de desktop-host', Array.isArray(command.args) && command.args.length === 2
     && command.args[0] === '--expose-internals' && entry && normalizedPath(entry).endsWith('/' + normalizedSuffix(OFFICIAL_HOST_CLI_SUFFIX)), command.args)
-  check(report, '来源是安装布局 CLI JS', command.source === 'DSH installation CLI JS', command.source)
-  check(report, '解析环境含 ELECTRON_RUN_AS_NODE=1', command.env?.ELECTRON_RUN_AS_NODE === '1', command.env)
+  check(report, 'Origine du fichier CLI installé', command.source === 'DSH installation CLI JS', command.source)
+  check(report, 'Environnement avec ELECTRON_RUN_AS_NODE=1', command.env?.ELECTRON_RUN_AS_NODE === '1', command.env)
 
   if (report.checks.some((row) => !row.pass) || !entry) {
-    report.error = { code: 'invalid_resolution', message: '解析结果不是预期的官方 desktop-host cli.js；为避免执行非官方入口，未启动 --help' }
+    report.error = { code: 'invalid_resolution', message: 'Commande non reconnue. Exécution de --help annulée.' }
     return finishReport(report, 'FAIL', 1)
   }
 
@@ -331,25 +329,25 @@ async function runElectronProbe(options) {
       bytes: body.length,
       sha256: createHash('sha256').update(body).digest('hex'),
     }
-    check(report, '官方 desktop-host cli.js 可由 Electron 从 asar 读取并哈希', body.length > 0, report.entry)
+    check(report, 'Lecture et empreinte de cli.js dans asar par Electron', body.length > 0, report.entry)
   } catch (error) {
     report.error = errorInfo(error)
-    check(report, '官方 desktop-host cli.js 可由 Electron 从 asar 读取并哈希', false, report.error.message)
+    check(report, 'Lecture et empreinte de cli.js dans asar par Electron', false, report.error.message)
     return finishReport(report, 'FAIL', 1)
   }
 
   report.help = await runOfficialHelp(command, options)
   report.help.firstLine = report.help.stdout.split(/\r?\n/, 1)[0].trim()
-  check(report, '官方 desktop-host cli.js --help 退出码为 0', !report.help.timedOut && !report.help.error && report.help.exitCode === 0, {
+  check(report, 'Code 0 pour cli.js --help', !report.help.timedOut && !report.help.error && report.help.exitCode === 0, {
     exitCode: report.help.exitCode,
     signal: report.help.signal,
     timedOut: report.help.timedOut,
     error: report.help.error,
   })
-  check(report, 'CLI 帮助首行非空', Boolean(report.help.firstLine), report.help.firstLine || '(empty)')
-  if (report.help.timedOut) report.error = { code: 'timeout', message: `官方 desktop-host cli.js --help 超过 ${options.timeoutMs}ms，已终止该子进程` }
+  check(report, 'Première ligne d’aide renseignée', Boolean(report.help.firstLine), report.help.firstLine || '(empty)')
+  if (report.help.timedOut) report.error = { code: 'timeout', message: `Délai de cli.js --help dépassé après ${options.timeoutMs} ms. Processus enfant arrêté.` }
   else if (report.help.error) report.error = report.help.error
-  else if (report.help.exitCode !== 0) report.error = { code: 'help_exit_nonzero', message: `官方 desktop-host cli.js --help 实际退出码 ${report.help.exitCode}` }
+  else if (report.help.exitCode !== 0) report.error = { code: 'help_exit_nonzero', message: `Code de sortie de cli.js --help, ${report.help.exitCode}` }
   const pass = report.checks.every((row) => row.pass)
   return finishReport(report, pass ? 'PASS' : 'FAIL', pass ? 0 : 1)
 }
@@ -360,7 +358,7 @@ function runLauncher(options) {
     const report = baseReport('SKIP', 2)
     report.mode = 'launcher'
     report.discovery = discovery.candidates
-    report.error = { code: 'electron_not_found', message: `未找到 ${ELECTRON_NAME}；未调用 resolveDshCommand({})，也未执行 --help` }
+    report.error = { code: 'electron_not_found', message: `Introuvable, ${ELECTRON_NAME}. Résolution et --help ignorés.` }
     report.usage = USAGE
     return Promise.resolve(finishReport(report, 'SKIP', 2))
   }
@@ -384,7 +382,7 @@ function runLauncher(options) {
       try {
         const lines = String(stdout).trim().split(/\r?\n/).filter(Boolean)
         report = JSON.parse(lines.at(-1))
-        if (report.schemaVersion !== SCHEMA_VERSION || !['PASS', 'FAIL', 'SKIP'].includes(report.status)) throw new Error('探针 JSON schema 不符')
+        if (report.schemaVersion !== SCHEMA_VERSION || !['PASS', 'FAIL', 'SKIP'].includes(report.status)) throw new Error('Schéma JSON de la sonde invalide.')
         report.launcher = {
           file: discovery.selected.path,
           source: discovery.selected.source,
@@ -395,7 +393,7 @@ function runLauncher(options) {
         if (report.exitCode !== actualExitCode) {
           const jsonExitCode = report.exitCode
           report = finishReport(report, 'FAIL', 1)
-          report.error = { code: 'launcher_exit_mismatch', message: `探针 JSON exitCode=${jsonExitCode}，Electron 实际 exitCode=${actualExitCode}` }
+          report.error = { code: 'launcher_exit_mismatch', message: `Code de la sonde JSON=${jsonExitCode}, code Electron=${actualExitCode}` }
         }
       } catch (error) {
         report = baseReport('FAIL', 1)
@@ -404,7 +402,7 @@ function runLauncher(options) {
         report.launcher = { file: discovery.selected.path, args: childArgs, exitCode: actualExitCode }
         report.error = launcherError && !String(stdout).trim()
           ? errorInfo(launcherError)
-          : { code: 'invalid_probe_output', message: `无法解析 Electron 探针 JSON：${sanitize(error.message)}` }
+          : { code: 'invalid_probe_output', message: `Réponse JSON de la sonde Electron illisible, ${sanitize(error.message)}` }
         const out = capUtf8(sanitize(stdout), options.outputLimitBytes)
         const err = capUtf8(sanitize(stderr), options.outputLimitBytes)
         report.output = { stdout: out.text, stderr: err.text, stdoutTruncated: out.truncated, stderrTruncated: err.truncated }

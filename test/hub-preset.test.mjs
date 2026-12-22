@@ -331,9 +331,9 @@ test('Preset Hub : skill-filesystem doit être raccordé au répertoire officiel
 test('Preset Hub : le persona doit écrire « dispatcher seulement, pas exécuter » et « interdit de choisir en force »', () => {
   // Ces deux phrases sont l’unique rempart contre la « mauvaise session destinataire » : mal dispatcher envoie les événements de A vers B, alors que le fil de A a déjà avancé = perte définitive.
   const persona = byId.get('persona').config.suffix
-  assert.match(persona, /只做分派|不做执行/, 'Le persona doit écrire qu’il ne fait que dispatcher, sans exécuter')
+  assert.match(persona, /Tes outils servent au routage.*commandes relèvent de la session destinataire/, 'Le persona doit écrire qu’il ne fait que dispatcher, sans exécuter')
   assert.match(persona, /hub_route/, 'Le persona doit clairement indiquer d’utiliser hub_route pour juger élément par élément')
-  assert.match(persona, /unrouted|不许硬挑/, 'Le persona doit interdire de « choisir un au jugé quand rien ne correspond »')
+  assert.match(persona, /unrouted.*laisse l’événement/, 'Le persona doit interdire de « choisir un au jugé quand rien ne correspond »')
   assert.match(persona, /labels/, 'Le persona doit rappeler que le subject transporte les labels — sans cela, le routage par label ne correspond jamais')
 })
 
@@ -439,7 +439,7 @@ test('Script de redémarrage : cherche le pid par port, ne tue pas par nom de pr
 test('Script de redémarrage : sauvegarde de l’état + vérification par hash + instructions de retour arrière', () => {
   assert.match(RESTART, /Copy-Item.*StateFile/, 'Doit sauvegarder le fichier d’état')
   assert.match(RESTART, /Get-FileHash/, 'Doit vérifier le hash de la sauvegarde')
-  assert.match(RESTART, /回滚/, 'Doit afficher les instructions de retour arrière')
+  assert.match(RESTART, /Retour arrière/, 'Doit afficher les instructions de retour arrière')
 })
 
 test('Script de redémarrage : ne touche pas cordis.patch.yml, ne modifie pas le profil', () => {
@@ -448,11 +448,11 @@ test('Script de redémarrage : ne touche pas cordis.patch.yml, ne modifie pas le
   assert.ok(!/pnpm\s+add|npm\s+install/.test(exec), 'Ne doit pas profiter du passage pour modifier les dépendances')
 })
 
-test('Script de redémarrage : le fichier doit être en UTF-8 avec BOM (sinon PowerShell 5.1 lit mal le chinois)', () => {
+test('Script de redémarrage : le fichier doit être en UTF-8 avec BOM (sinon PowerShell 5.1 lit mal les accents)', () => {
   const raw = readFileSync(join(ROOT, 'scripts', 'restart-dsh.ps1'))
   assert.equal(raw[0], 0xEF, 'Doit commencer par EF')
   assert.equal(raw[1], 0xBB, 'Doit commencer par BB')
-  assert.equal(raw[2], 0xBF, 'Doit commencer par BF (mesuré : sans BOM, le chinois fusionne avec les noms de variables et toute la syntaxe casse)')
+  assert.equal(raw[2], 0xBF, 'Doit commencer par BF (mesuré : sans BOM, le texte accentué fusionne avec les noms de variables et toute la syntaxe casse)')
 })
 // ── sat_presets : la liste des presets doit être lue à la volée, pas figée ─────────────
 // Exigence de l’utilisateur du 4 décembre 2026 : « les choix ne doivent pas être figés mais lus
@@ -558,9 +558,9 @@ test('watch_doctor : doit dire clairement quand la version de l’hôte est illi
   const doctor = bag.find((t) => t.name === 'watch_doctor')
   assert.ok(doctor, 'watch_doctor doit être enregistré')
   const out = String(await doctor.execute({}))
-  const line = out.split('\n').find((l) => l.includes('宿主版本'))
+  const line = out.split('\n').find((l) => l.includes('Version de l’hôte'))
   assert.ok(line, 'Doit signaler le niveau de version de l’hôte :' + out.slice(0, 200))
-  assert.ok(line.includes('读不到'), 'Doit le dire clairement quand c’est illisible :' + line)
+  assert.ok(line.includes('indisponible'), 'Doit le dire clairement quand c’est illisible :' + line)
   assert.ok(line.includes('>=0.2.2-rc.1'), 'Doit donner la plage de compatibilité déclarée pour juger :' + line)
   // Inversement : aucun numéro de version inventé ne doit apparaître
   assert.equal(/\d+\.\d+\.\d+/.test(line.replace('0.2.2-rc.1', '').replace(/0\.3\.0/g, '').replace('0.4.0', '')), false,
@@ -636,12 +636,12 @@ test('sat_presets : la source patch doit être marquée partial:true et explique
   if (out.ok && Array.isArray(out.sources) && out.sources.some((x) => String(x).startsWith('patch:'))) {
     assert.equal(out.partial, true, 'La source patch doit être marquée partial:true, sinon le modèle croira à une liste complète')
     assert.ok(out.note, 'En cas de partial, doit expliquer ce qui manque')
-    assert.ok(String(out.note).includes('asar'), 'La note doit clarifier la cause du trou :' + String(out.note).slice(0, 80))
+    assert.ok(String(out.note).includes('fichiers de configuration lisibles') && String(out.note).includes('ceux de l’hôte'), 'La note doit clarifier la cause du trou :' + String(out.note).slice(0, 80))
   }
   // La sortie texte doit aussi avertir
   const text = String(await tool.execute({}))
   if (out.partial) {
-    assert.ok(text.includes('不完整'), 'Le texte doit aussi dire clairement que c’est incomplet :' + text.slice(0, 120))
+    assert.ok(text.includes('Liste partielle'), 'Le texte doit aussi dire clairement que c’est incomplet :' + text.slice(0, 120))
   }
 })
 
@@ -650,7 +650,7 @@ test('sat_presets : la source patch doit être marquée partial:true et explique
 // ① Un `- id: preset-phantom` apparu dans le corps d’un scalaire en bloc (suffix: |) est pris
 //    pour un véritable preset ; l’utilisateur qui s’y fie créerait une session vide ou une mauvaise
 //    session
-// ② Le commentaire en ligne `name: Real   # 显示名` (nom affiché) est pris pour une partie de la valeur
+// ② Le commentaire en ligne `name: Real   # nom affiché` (nom affiché) est pris pour une partie de la valeur
 // ③ Le marqueur de style du scalaire en bloc `|` / `>-` est pris pour la valeur de description
 test('sat_presets : le corps des scalaires en bloc et les commentaires en ligne ne doivent pas être pris pour la structure', async () => {
   const { tempDir } = await import('./fixtures/tmpdir.mjs')
@@ -668,13 +668,13 @@ test('sat_presets : le corps des scalaires en bloc et les commentaires en ligne 
     "  name: '@deepseek-ai/dsh-agent-preset'",
     '  config:',
     '    id: real',
-    '    name: Real   # 显示名',
+    '    name: Real   # nom affiché',
     '    description: |',
-    '      文档示例：',
+    '      Exemple de documentation',
     '      - id: preset-phantom',
     '        config:',
     '          id: phantom',
-    '          name: 幻觉预设',
+    '          name: Faux préréglage',
   ].join('\n'), 'utf8')
   process.env.DSH_HOME = home
   const mod = await import('../lib/index.js?yaml-scan=' + Date.now())
@@ -739,7 +739,7 @@ test('Les paramètres d’outil mentionnés dans le persona doivent réellement 
   // delegatePreset est l’exemple type du « déclaré mais sans consommateur » : il doit être
   // clairement marqué comme sans effet, sinon le modèle croira que le passer sert à quelque chose.
   if (yml.includes('delegatePreset')) {
-    const notEffective = /delegatePreset[^\n]{0,100}(无消费者|不会生效|没有它|不存在)/.test(yml)
+    const notEffective = /delegatePreset[^\n]{0,100}est sans effet/.test(yml)
     assert.ok(notEffective,
       'delegatePreset n’existe pas dans watch_start ; le persona doit dire clairement qu’il est sans effet')
   }

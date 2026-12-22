@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// 独立 ESM 适配器与 client.js 内联 UMD 适配器的结构化同源审计。
-// 不依赖第三方 parser：先按词法边界抽取函数/调用/对象实参，再比较语义字段。
-// 因此注释、格式化以及 h/hostH、React/HostReact 等合法 UMD 适配差异不会误报。
+// Comparer les adaptateurs ESM aux implémentations UMD intégrées à client.js.
+// Extraire les fonctions, les appels et leurs arguments avant de comparer les champs utiles.
+// Ignorer la mise en forme, les commentaires et les alias UMD h/hostH et React/HostReact.
 
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -13,8 +13,8 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-// 把注释与字符串内容打空，但保留长度和换行；所有括号/调用定位都在 mask 上进行。
-// 模板字符串整体视为字面量；目标适配器不把待审计调用藏在模板插值中。
+// Masquer commentaires et littéraux en conservant les positions et les sauts de ligne.
+// Aucun appel à vérifier ne figure dans une interpolation des adaptateurs.
 function maskSource(source) {
   const output = source.split('')
   let state = 'code'
@@ -110,7 +110,7 @@ function matchingDelimiter(source, openIndex) {
   const pairs = { '(': ')', '{': '}', '[': ']' }
   const open = source[openIndex]
   const close = pairs[open]
-  if (!close) throw new Error(`位置 ${openIndex} 不是支持的左括号`)
+  if (!close) throw new Error(`Position ${openIndex} sans délimiteur ouvrant reconnu`)
   const masked = maskSource(source)
   let depth = 0
   for (let index = openIndex; index < source.length; index += 1) {
@@ -120,7 +120,7 @@ function matchingDelimiter(source, openIndex) {
       if (depth === 0) return index
     }
   }
-  throw new Error(`位置 ${openIndex} 的 ${open}${close} 不成对`)
+  throw new Error(`Position ${openIndex} pour ${open}${close} sans fermeture`)
 }
 
 function splitTopLevel(source, separator = ',') {
@@ -159,9 +159,9 @@ function cleanKey(value) {
 
 function parseObject(source) {
   const text = source.trim()
-  if (!text.startsWith('{')) throw new Error(`不是对象字面量：${text.slice(0, 80)}`)
+  if (!text.startsWith('{')) throw new Error(`Objet littéral attendu · ${text.slice(0, 80)}`)
   const close = matchingDelimiter(text, 0)
-  if (text.slice(close + 1).trim()) throw new Error(`对象字面量后有多余内容：${text.slice(close + 1, close + 81)}`)
+  if (text.slice(close + 1).trim()) throw new Error(`Contenu inattendu après l’objet · ${text.slice(close + 1, close + 81)}`)
   const properties = new Map()
   for (const rawEntry of splitTopLevel(text.slice(1, close))) {
     const entry = stripComments(rawEntry).trim()
@@ -213,7 +213,7 @@ function extractFunction(source, name) {
     const open = masked.indexOf('(', declaration.index)
     const close = matchingDelimiter(source, open)
     const bodyOpen = masked.indexOf('{', close + 1)
-    if (bodyOpen < 0) throw new Error(`${name} 缺少函数体`)
+    if (bodyOpen < 0) throw new Error(`${name} ne définit aucun corps de fonction`)
     const bodyClose = matchingDelimiter(source, bodyOpen)
     return {
       name,
@@ -224,11 +224,11 @@ function extractFunction(source, name) {
   }
 
   const assignment = new RegExp(`\\b(?:const|let|var)\\s+${escapeRegExp(name)}\\s*=`).exec(masked)
-  if (!assignment) throw new Error(`找不到 function ${name} 或 ${name} = … =>`)
+  if (!assignment) throw new Error(`Fonction introuvable · function ${name} ou ${name} = … =>`)
   const arrow = masked.indexOf('=>', assignment.index + assignment[0].length)
-  if (arrow < 0) throw new Error(`${name} 不是可识别的箭头函数`)
+  if (arrow < 0) throw new Error(`${name} ne correspond pas à une fonction fléchée reconnue`)
   const bodyOpen = masked.indexOf('{', arrow + 2)
-  if (bodyOpen < 0) throw new Error(`${name} 缺少箭头函数体`)
+  if (bodyOpen < 0) throw new Error(`${name} ne définit aucun corps de fonction fléchée`)
   const bodyClose = matchingDelimiter(source, bodyOpen)
   return {
     name,
@@ -264,7 +264,7 @@ function findPropsCall(source, markers) {
     const props = parseObject(call.args[1])
     if (markers.every((marker) => props.has(marker))) return { call, props }
   }
-  throw new Error(`找不到带 ${markers.join('/')} 的 React.createElement 实参对象`)
+  throw new Error(`Aucun objet contenant ${markers.join('/')} dans les arguments de React.createElement`)
 }
 
 function findIfStatements(source) {
@@ -384,7 +384,7 @@ function sameValue(left, right) {
 }
 
 function printable(value) {
-  if (value === MISSING || value === undefined) return '<缺失>'
+  if (value === MISSING || value === undefined) return '<absent>'
   if (typeof value === 'string') return value
   return JSON.stringify(value)
 }
@@ -404,10 +404,10 @@ function makeAuditor() {
         !sameValue(standalone, expected[0]) || !sameValue(inline, expected[0])
       )
       if (!sameValue(standalone, inline) || expectedMismatch) {
-        push(path, standalone, inline, expected[0], '独立适配器与 client.js 内联实现不一致')
+        push(path, standalone, inline, expected[0], 'Écart entre les implémentations autonome et intégrée à client.js')
       }
     },
-    value(path, actual, expected, detail = 'client.js 回退条件不符合约定') {
+    value(path, actual, expected, detail = 'Les conditions de repli de client.js divergent du contrat') {
       checks += 1
       if (!sameValue(actual, expected)) push(path, actual, MISSING, expected, detail)
     },
@@ -478,7 +478,7 @@ function auditHost(hostSource, clientSource, audit) {
     for (const key of expectedParams.filter((key) => key !== 'children')) {
       audit.parity(`host.Modal.${key}`, canonical(property(callA.props, key)), canonical(property(callB.props, key)), key)
     }
-    audit.parity('host.Modal.closeLabel', canonical(property(callA.props, 'closeLabel')), canonical(property(callB.props, 'closeLabel')), canonical("localize('关闭', 'Fermer')"))
+    audit.parity('host.Modal.closeLabel', canonical(property(callA.props, 'closeLabel')), canonical(property(callB.props, 'closeLabel')), canonical("'Fermer'"))
     audit.parity('host.Modal.children', canonical(callA.call.args[2]), canonical(callB.call.args[2]), 'children')
   })
 
@@ -503,7 +503,7 @@ function auditHost(hostSource, clientSource, audit) {
     const callA = findPropsCall(standalone.body, ['label', 'side'])
     const callB = findPropsCall(inline.body, ['label', 'side'])
     for (const [key, expected] of [
-      ['key', 'remountKey'], ['label', 'text'], ['side', "'top'"], ['portal', 'true'],
+      ['key', 'remountKey'], ['label', 'text'], ['side', "below?'bottom':'top'"], ['portal', 'true'],
       ['openOnClick', 'true'], ['gap', '8'],
     ]) {
       audit.parity(`host.Tooltip.${key}`, canonical(property(callA.props, key)), canonical(property(callB.props, key)), expected)
@@ -565,7 +565,7 @@ function orbitParts(source) {
   const popover = extractFunction(factory.body, 'OrbitPopover')
   const params = parseDestructuredParam(popover.params)
   const anchor = findCalls(popover.body, 'useAnchoredPosition')[0]
-  if (!anchor?.args[0]) throw new Error('OrbitPopover 缺少 useAnchoredPosition 实参')
+  if (!anchor?.args[0]) throw new Error('OrbitPopover ne fournit aucun argument à useAnchoredPosition')
   const outside = findCalls(popover.body, 'useDismissOnOutsidePointer')[0]
   const surface = findPropsCall(popover.body, ['role', 'style'])
   const style = parseObject(property(surface.props, 'style'))
@@ -598,6 +598,9 @@ function auditOrbit(orbitSource, clientSource, audit) {
   audit.section('orbit.OrbitPopover', () => {
     const a = orbitParts(orbitSource)
     const b = orbitParts(clientSource)
+    audit.parity('orbit.anchor.compatibility',
+      canonical(extractFunction(orbitSource, 'anchorOrbit').body),
+      canonical(extractFunction(clientSource, 'anchorOrbit').body))
     const expectedParams = ['anchorRef', 'ariaLabel', 'children', 'className', 'onClose', 'open', 'orbitRef', 'panelRef', 'portalTarget', 'style', 'width', 'zIndex']
     audit.parity('orbit.props', a.params.keys.sort(), b.params.keys.sort(), expectedParams)
     audit.parity('orbit.zIndex.defaultName', canonical(a.params.defaults.zIndex), canonical(b.params.defaults.zIndex), 'DEFAULT_ORBIT_Z_INDEX')
@@ -685,16 +688,16 @@ function auditConfirm(orbitSource, clientSource, audit) {
 }
 
 function confirmOrder(parts) {
-  if (!parts.restore || !parts.closeOrbit || !parts.requestConfirm) return '<缺失>'
+  if (!parts.restore || !parts.closeOrbit || !parts.requestConfirm) return '<absent>'
   if (!(parts.restore.start < parts.closeOrbit.start && parts.closeOrbit.start < parts.requestConfirm.start)) {
-    return '顺序错误'
+    return 'Ordre incorrect'
   }
   return 'markRestoreFocus<closeOrbit<requestConfirm'
 }
 
 export function auditAdapterParity({ hostSource, orbitSource, clientSource }) {
   for (const [name, value] of Object.entries({ hostSource, orbitSource, clientSource })) {
-    if (typeof value !== 'string') throw new TypeError(`${name} 必须是源码字符串`)
+    if (typeof value !== 'string') throw new TypeError(`${name} doit contenir le code source sous forme de chaîne`)
   }
   const audit = makeAuditor()
   auditHost(hostSource, clientSource, audit)
@@ -705,13 +708,13 @@ export function auditAdapterParity({ hostSource, orbitSource, clientSource }) {
 }
 
 export function formatAdapterDifferences(result) {
-  if (result.ok) return `适配器同源审计通过：${result.checks} 项结构化断言，0 处漂移。`
-  const lines = [`适配器同源审计失败：${result.checks} 项结构化断言，${result.differences.length} 处差异。`]
+  if (result.ok) return `Parité des adaptateurs validée · ${result.checks} contrôles, aucun écart.`
+  const lines = [`Échec de la parité des adaptateurs · ${result.checks} contrôles, ${result.differences.length} écart(s).`]
   for (const difference of result.differences) {
-    lines.push(`- ${difference.path}: ${difference.detail || '语义不一致'}`)
-    if (Object.hasOwn(difference, 'standalone')) lines.push(`  独立/实际：${printable(difference.standalone)}`)
-    if (Object.hasOwn(difference, 'inline') && difference.inline !== MISSING) lines.push(`  UMD/对照：${printable(difference.inline)}`)
-    if (difference.expected !== undefined) lines.push(`  应为：${printable(difference.expected)}`)
+    lines.push(`- ${difference.path}: ${difference.detail || 'Comportement divergent'}`)
+    if (Object.hasOwn(difference, 'standalone')) lines.push(`  Autonome · ${printable(difference.standalone)}`)
+    if (Object.hasOwn(difference, 'inline') && difference.inline !== MISSING) lines.push(`  Intégré · ${printable(difference.inline)}`)
+    if (difference.expected !== undefined) lines.push(`  Attendu · ${printable(difference.expected)}`)
   }
   return lines.join('\n')
 }

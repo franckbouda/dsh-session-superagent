@@ -1,4 +1,5 @@
-// 仅供旧用例/迁移对照，不在发布包内。生产轮询使用 lib/rooms/*。
+// Référence pour les tests de migration des anciens curseurs, exclue du paquet publié. Le suivi courant utilise
+// lib/rooms/.
 export function partitionItems(items, state = {}, options = {}) {
   const { now = Date.now(), cooldownMs = 0 } = options
   if (!Array.isArray(items)) return { fresh: [], absorbed: [] }

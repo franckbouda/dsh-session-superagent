@@ -24,7 +24,7 @@ const HOST = Object.freeze({
   IconWarningOutlineMedium: 'dsh-host-warning-icon',
 })
 const { Tooltip: _tooltip, ...HOST_WITHOUT_TOOLTIP } = HOST
-const JUDGE_HINT = '每轮判定都会记一条：唤醒、仅观察，或跳过及其原因。只存最近若干条。'
+const JUDGE_HINT = 'Chaque vérification indique sa décision : réveil, observation seule ou passage ignoré avec son motif. Seules les décisions récentes sont conservées.'
 
 function response(body, ok = true, status = 200) {
   return { ok, status, headers: { get: () => null }, text: async () => JSON.stringify(body) }
@@ -137,7 +137,7 @@ function loadClient(options = {}) {
     layout: { selectPanel() {} },
     sidebarRight: { openTab() {} },
     sidebarRightTabs: { register() { return () => {} } },
-    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: '当前项目会话' } } }) }, refresh: async () => {} },
+    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: { s1: { title: 'Session du projet' } } }) }, refresh: async () => {} },
   }
   const ctx = {
     effect: (fn) => fn(),
@@ -244,7 +244,7 @@ test('chemin réel du panneau principal : InfoTip utilise les paramètres DSH et
   const tooltip = hostTooltip(nodes)
   assert.equal(tooltip.key, 0)
   assert.equal(tooltip.props.label, JUDGE_HINT)
-  assert.equal(tooltip.props.side, 'top')
+  assert.equal(tooltip.props.side, 'bottom', 'L’aide du journal doit laisser les onglets visibles')
   assert.equal(tooltip.props.portal, true)
   assert.equal(tooltip.props.openOnClick, true)
   assert.equal(tooltip.props.gap, 8)
@@ -261,7 +261,7 @@ test('chemin réel du panneau principal : InfoTip utilise les paramètres DSH et
 
 test('InfoTip({text,icon,warn}) : le texte warn/trigger est conservé, aria-expanded est mappé vers le describedby DSH, les événements et la ref sont repris par l’hôte', () => {
   const client = loadClient({ primitives: HOST })
-  const text = '风险说明原文'
+  const text = 'Risques initiaux'
   const { nodes } = client.renderInfoTip({ text, icon: 'alert', warn: true })
   const tooltip = hostTooltip(nodes)
   const trigger = one(infoButtons(nodes, text), 'trigger InfoTip warn manquant')
@@ -334,7 +334,7 @@ test('fallback : quand le require est absent ou quand seule la Tooltip manque, l
     assert.ok(client.desk, 'main#session-superagent doit être enregistré')
     assert.ok(client.registrations.some((item) => item.opts.id === 'session-superagent-orbit'), 'le composer dock doit être conservé')
     assert.equal(client.registrations.some((item) => item.opts.name === 'conversation.view'), false, 'l’ancienne colonne centrale doit être absente')
-    const text = '原样保留的说明'
+    const text = 'Explication sans modification'
     const first = client.renderInfoTip({ text, icon: 'alert', warn: true })
     assert.equal(first.nodes.filter((node) => node.type === HOST.Tooltip).length, 0)
     const closed = one(infoButtons(first.nodes, text), 'button d’origine manquant en fallback')
@@ -368,4 +368,18 @@ test('quand seul la Tooltip manque, le panneau principal passe par l’InfoTip l
   assert.equal(one(infoButtons(nodes, JUDGE_HINT), 'InfoTip local manquant dans le panneau principal').props['aria-expanded'], false)
   assert.equal(localBubbles(nodes).length, 0, 'le bubble local doit rester fermé initialement')
   assert.equal(one(nodes.filter((node) => node.type === HOST.Modal), 'la DSH Modal doit rester utilisable').props.open, true)
+})
+
+test('Le journal explique que les deux préfixes ne filtrent pas les résultats, même sans primitives DSH', () => {
+  const client = loadClient({ primitives: HOST_WITHOUT_TOOLTIP })
+  const { nodes } = client.renderDesk(judgeQueue())
+  assert.ok(nodes.some(node => nodeText(node).includes('# et ! ne changent pas le résultat.')))
+  const props = { text: JUDGE_HINT, below: true }
+  const first = client.renderInfoTip(props)
+  one(infoButtons(first.nodes, JUDGE_HINT), 'Bouton d’aide absent').props.onClick()
+  const opened = client.renderInfoTip(props, first.queue)
+  const bubble = one(localBubbles(opened.nodes), 'Aide invisible')
+  assert.equal(bubble.props.style.top, '130%')
+  assert.equal(bubble.props.style.right, 0)
+  assert.equal(bubble.props.style.bottom, undefined)
 })

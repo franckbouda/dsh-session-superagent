@@ -18,6 +18,26 @@
       ]
     },
     {
+      "name": "gitlab",
+      "params": [
+        "action",
+        "body",
+        "confirm",
+        "format",
+        "kind",
+        "label",
+        "number",
+        "page",
+        "pipelineId",
+        "projectId",
+        "watcherId"
+      ],
+      "required": [
+        "action",
+        "watcherId"
+      ]
+    },
+    {
       "name": "hub_inbox",
       "params": [
         "clear",
@@ -119,6 +139,7 @@
     {
       "name": "watch_pr_status",
       "params": [
+        "cursor",
         "format"
       ],
       "required": []
@@ -157,6 +178,7 @@
         "onlyNewComments",
         "priority",
         "repo",
+        "repositoryRule",
         "resume",
         "sessionMaxWakes",
         "targetSessionId",
@@ -168,6 +190,7 @@
     {
       "name": "watch_status",
       "params": [
+        "cursor",
         "format"
       ],
       "required": []

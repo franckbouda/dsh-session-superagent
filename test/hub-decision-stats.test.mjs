@@ -23,7 +23,7 @@ const boot = async (tag) => {
     tools: { register: (t) => bag.push(t) },
     webServer: { register: () => () => {} },
     get: (n) => (n === 'agents'
-      ? { currentInitiator: () => ({ id: 'SELF' }), get: () => ({ id: 'SELF', status: 'idle' }) }
+      ? { currentInitiator: () => ({ id: 'SELF' }), get: (id) => ({ id, status: 'idle' }) }
       : null),
     effect: (f) => f(), inject: () => {}, on() {},
   })

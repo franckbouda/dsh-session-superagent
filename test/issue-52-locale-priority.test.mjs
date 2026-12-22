@@ -1,28 +1,5 @@
-// Issue #52 (régression de locale) — priorité documentée du panneau :
-//
-//   1. locale explicite de la config plugin (« fr ») ;
-//   2. locale hôte/navigateur (navigator.language) ;
-//   3. repli « zh ».
-//
-// Pourquoi le serveur ne peut pas affirmer « zh » : le schéma Config porte
-// `locale: Schema.string().default('zh')` et cordis/schemastery remplit ce
-// défaut avant apply() — vérifié empiriquement :
-// `Config['~standard'].validate({})` renvoie `{ locale: 'zh' }`. « Non défini »
-// et « zh explicite » sont donc indissociables sans toucher au contrat de
-// configuration (interdit : territory version majeure, AGENTS.md §5). La
-// projection ne devient donc « fr » que pour la seule préférence explicite
-// non ambiguë ; sinon aucun(locale absent) et le composant retombe sur la
-// locale navigateur, puis « zh ».
-//
-// Côté état : createModularRuntimeState n'écrit plus de « zh » implicite quand
-// le moteur crée le premier ticket — sinon la locale stockée écrasait la config
-// explicite et la locale navigateur (le « zh » legacy déjà persisté devient
-// inerte : la projection ne le lit plus).
-//
-// Décision signalée (voir PR) : un navigateur français avec `locale: zh`
-// explicite en config obtient le panneau en français — « zh » explicite et
-// « non défini » étant la même donnée pour le plugin. Les utilisateurs en
-// navigateur non français gardent le comportement actuel (zh partout).
+// #52 · Les anciens profils et les navigateurs non francophones reçoivent aussi le panneau en français.
+// Le moteur conserve la compatibilité des états existants. La projection publique reste en français.
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -70,13 +47,10 @@ test('#52 serveur : le runtime modulaire n’écrit plus de locale « zh » impl
   assert.equal(createModularRuntimeState({ locale: 'zh' }).locale, 'zh')
 })
 
-test('#52 serveur : état vierge — /state n’affirme aucune locale panneau sans config « fr »', async () => {
+test('#52 serveur · la langue du panneau est le français par défaut', async () => {
   const body = await stateBody(mountRoutes({}))
-  // Contrat serveur conservé : la locale de service reste « zh » (copies serveur).
-  assert.equal(body.locale, 'zh')
-  // Mais la projection panneau n’affirme aucune locale : le composant décidera
-  // avec la locale navigateur, puis « zh » en repli.
-  assert.equal(body.modular.locale, undefined)
+  assert.equal(body.locale, 'fr')
+  assert.equal(body.modular.locale, 'fr')
 })
 
 test('#52 serveur : hydratation par un ticket du moteur — aucune locale implicite persistée', async () => {
@@ -91,7 +65,7 @@ test('#52 serveur : hydratation par un ticket du moteur — aucune locale implic
   assert.equal(__test.readState().locale, undefined, 'l’état persisté ne doit pas contenir de locale implicite')
   const body = await stateBody(mountRoutes({}))
   assert.equal(body.modular.records.total, 1)
-  assert.equal(body.modular.locale, undefined, 'l’hydratation ne doit pas épingler une locale implicite')
+  assert.equal(body.modular.locale, 'fr', 'la projection garde sa langue après hydratation')
 })
 
 test('#52 serveur : la config « fr » explicite prime sur une locale stockée héritée', async () => {
@@ -105,13 +79,10 @@ test('#52 serveur : la config « fr » explicite prime sur une locale stockée h
   assert.equal(body.modular.locale, 'fr', 'la config explicite doit primer sur la locale stockée')
 })
 
-test('#52 serveur : la config « zh » explicite est traitée comme absence de préférence panneau', async () => {
-  // Décision documentée : le défaut du schéma rend « zh » explicite et « non
-  // défini » indissociables. Le serveur garde « zh » pour ses copies mais
-  // n’affirme aucune locale panneau ; le navigateur décide, repli « zh ».
+test('#52 serveur · une configuration héritée ne change pas la langue du panneau', async () => {
   const body = await stateBody(mountRoutes({ locale: 'zh' }))
-  assert.equal(body.locale, 'zh')
-  assert.equal(body.modular.locale, undefined)
+  assert.equal(body.locale, 'fr')
+  assert.equal(body.modular.locale, 'fr')
 })
 
 // ---------- client : lecture par le composant (onglet, filtres, navigation) ----------
@@ -212,8 +183,7 @@ test('#52 client : navigateur fr + config sans locale + état vierge → onglet 
   assert.deepEqual(tabLabels(nodes), ['Vue d’ensemble', 'Décisions', 'Déclencheurs', 'Réglages', 'Salles'])
   const text = flatText(nodes)
   assert.ok(text.includes('Exécution en cours'), 'vue modulaire en français attendue')
-  assert.ok(!text.includes('房间'))
-  assert.ok(!text.includes('当前执行'))
+  assert.doesNotMatch(text, /\p{Script=Han}/u)
 })
 
 test('#52 client : navigateur fr + ticket hydraté + config sans locale → toujours « Salles »', () => {
@@ -228,9 +198,7 @@ test('#52 client : navigateur fr + ticket hydraté + config sans locale → touj
   for (const expected of ['Liste des tickets', 'Exécution en cours', 'Déploiement et état des services', 'demo/engine#1']) {
     assert.ok(text.includes(expected), 'modular view missing: ' + expected)
   }
-  assert.ok(!text.includes('房间'))
-  assert.ok(!text.includes('当前执行'))
-  assert.ok(!text.includes('全部'), 'les filtres chinois ne doivent plus apparaître')
+  assert.doesNotMatch(text, /\p{Script=Han}/u)
 })
 
 test('#52 client : config « fr » explicite → français partout, même navigateur zh', () => {
@@ -241,22 +209,22 @@ test('#52 client : config « fr » explicite → français partout, même naviga
   assert.equal(tabLabels(nodes)[4], 'Salles')
   const text = flatText(nodes)
   assert.ok(text.includes('Liste des tickets'))
-  assert.ok(!text.includes('房间'))
+  assert.doesNotMatch(text, /\p{Script=Han}/u)
 })
 
-test('#52 client : navigateur zh + config « zh » → chinois partout (pas de régression)', () => {
+test('#52 client · le panneau reste en français avec la configuration héritée et un navigateur zh', () => {
   const client = loadClient({ navigator: { language: 'zh-CN' } })
   const nodes = renderMain(client, { locale: 'zh', modular: modularProjection({}) })
-  assert.deepEqual(tabLabels(nodes), ['总览', '判定', '触发', '设置', '房间'])
+  assert.deepEqual(tabLabels(nodes), ['Vue d’ensemble', 'Décisions', 'Déclencheurs', 'Réglages', 'Salles'])
   const text = flatText(nodes)
-  assert.ok(text.includes('当前执行'))
-  assert.ok(text.includes('全部'))
+  assert.ok(text.includes('Exécution en cours'))
+  assert.doesNotMatch(text, /\p{Script=Han}/u)
 })
 
-test('#52 client : navigateur non-fr + config non définie → comportement actuel (zh) préservé', () => {
+test('#52 client · un navigateur allemand sans préférence reçoit les onglets français', () => {
   const client = loadClient({ navigator: { language: 'de-DE' } })
   const nodes = renderMain(client, { locale: 'zh', modular: modularProjection({}) })
-  assert.equal(tabLabels(nodes)[4], '房间', 'décision documentée : sans navigateur fr, le repli zh reste')
+  assert.equal(tabLabels(nodes)[4], 'Salles')
   const text = flatText(nodes)
-  assert.ok(text.includes('总览'))
+  assert.ok(text.includes('Vue d’ensemble'))
 })

@@ -146,7 +146,7 @@ test('en l’absence du portal hôte, d’un hook ou d’une primitive DSH, sign
   for (const name of ['useAnchoredPosition', 'useDismissOnOutsidePointer', 'MenuSurface']) {
     assert.throws(
       () => createOrbitPopover({ React, primitives: { ...primitives, [name]: undefined } }),
-      new RegExp(`DSH primitives\\.${name} 不可用`),
+      new RegExp(`Le composant DSH ${name} requis par le menu Orbit est indisponible`),
     )
   }
   assert.ok(createPortal, 'le fake portal hôte lui-même devrait exister')
@@ -166,7 +166,7 @@ test('positionnement figé top/end/8/8, la MenuSurface principale part en portal
     zIndex: 1234,
     portalTarget: fakeDom.body,
     className: 'dt-card sa-dock-panel',
-    ariaLabel: '主理鱼',
+    ariaLabel: 'SuperAgent',
     style: { padding: 12, position: 'absolute', left: 999, top: 999, width: 1, zIndex: 1 },
     children: child,
   })
@@ -174,7 +174,7 @@ test('positionnement figé top/end/8/8, la MenuSurface principale part en portal
   assert.strictEqual(portal.containerInfo, fakeDom.body)
   assert.strictEqual(surface.type, primitives.MenuSurface)
   assert.equal(surface.props.role, 'dialog')
-  assert.equal(surface.props['aria-label'], '主理鱼')
+  assert.equal(surface.props['aria-label'], 'SuperAgent')
   assert.equal(surface.props['aria-modal'], undefined)
   assert.equal(surface.props.tabIndex, -1)
   assert.equal(surface.props.className, 'dt-card sa-dock-panel')
@@ -477,12 +477,12 @@ test('la width métier doit venir de l’appelant ; sans target de portal, pas d
   for (const width of [undefined, 0, -1, Number.NaN, '368']) {
     assert.throws(
       () => ui.OrbitPopover({ open: true, anchorRef, onClose() {}, width, portalTarget: fakeDom.body }),
-      /正数 width.*不推导业务宽度/,
+      /OrbitPopover requiert une largeur positive/,
     )
   }
   assert.throws(
     () => ui.OrbitPopover({ open: true, anchorRef, onClose() {}, width: 368, portalTarget: null }),
-    /portal target 不可用/,
+    /Le portail du menu Orbit est indisponible/,
   )
 })
 

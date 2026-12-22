@@ -1,12 +1,229 @@
 {
-  "_comment": "JSON 输出字段的稳定性清单。stable = 不会无故改名/删除；experimental = 可能变；optional = 只在特定状态出现，出现时名称固定。新增字段必须在这里登记，否则用例会红。",
+  "_comment": "Un champ stable conserve son sens et son nom. Les champs expérimentaux peuvent changer. Les champs facultatifs dépendent du contexte.",
+  "_watchPanel": {
+    "previewAccess": {
+      "request": {
+        "action": "stable",
+        "sessionId": "stable",
+        "repo": "stable",
+        "watchKind": "optional",
+        "repositoryRule": "optional",
+        "id": "optional",
+        "createdAt": "optional",
+        "expectedProjectId": "optional",
+        "expectedAccountId": "optional",
+        "expectedTarget": "optional"
+      },
+      "response": {
+        "ok": "stable",
+        "provider": "stable",
+        "host": "stable",
+        "repo": "stable",
+        "projectId": "stable",
+        "forgeAccount": "stable",
+        "forgeRights": "stable",
+        "limits": "stable",
+        "expectedProjectId": "stable",
+        "expectedAccountId": "stable",
+        "expectedTarget": "stable"
+      },
+      "forgeAccount": {
+        "provider": "stable",
+        "host": "stable",
+        "status": "stable",
+        "id": "optional",
+        "login": "optional"
+      },
+      "forgeRights": {
+        "read": "stable",
+        "comment": "stable",
+        "label": "stable",
+        "ci": "stable"
+      },
+      "failure": {
+        "ok": "stable",
+        "code": "stable",
+        "error": "stable"
+      }
+    },
+    "save": {
+      "request": {
+        "sessionId": "stable",
+        "repo": "stable",
+        "watchKind": "stable",
+        "createOnly": "optional",
+        "id": "optional",
+        "createdAt": "optional",
+        "repositoryRule": "optional",
+        "expectedRepositoryRule": "optional",
+        "expectedProjectId": "optional",
+        "expectedAccountId": "optional",
+        "expectedTarget": "optional",
+        "enabled": "optional",
+        "intervalSec": "optional"
+      },
+      "response": {
+        "ok": "stable",
+        "id": "stable",
+        "repo": "stable",
+        "intervalSec": "stable",
+        "enabled": "stable",
+        "warnings": "stable"
+      },
+      "failure": {
+        "error": "stable",
+        "ok": "optional",
+        "code": "optional",
+        "id": "optional"
+      }
+    },
+    "simulate": {
+      "request": {
+        "action": "stable",
+        "event": "stable",
+        "repositoryRule": "optional",
+        "previousFailure": "optional",
+        "sessionId": "optional"
+      },
+      "response": {
+        "ok": "stable",
+        "decision": "stable"
+      },
+      "decision": {
+        "matched": "stable",
+        "delivery": "stable",
+        "reason": "stable",
+        "action": "optional"
+      },
+      "failure": {
+        "ok": "stable",
+        "error": "stable"
+      }
+    },
+    "mark-read": {
+      "request": {
+        "action": "stable",
+        "sessionId": "stable",
+        "id": "stable",
+        "createdAt": "stable",
+        "notificationIds": "stable"
+      },
+      "response": {
+        "ok": "stable",
+        "read": "stable",
+        "unread": "stable"
+      },
+      "failure": {
+        "ok": "stable",
+        "code": "stable",
+        "error": "stable"
+      }
+    },
+    "watcherAction": {
+      "request": {
+        "action": "stable",
+        "id": "stable",
+        "sessionId": "optional",
+        "createdAt": "optional",
+        "expectedActionRevision": "optional",
+        "catchUp": "optional"
+      }
+    },
+    "state": {
+      "watchers[]": {
+        "actionRevision": "optional",
+        "migrationPending": "optional"
+      },
+      "response": {
+        "sharing": "optional",
+        "shared": "optional"
+      },
+      "sharing": {
+        "ownerProfile": "stable",
+        "readerProfile": "stable"
+      }
+    },
+    "share-preview": {
+      "request": {
+        "action": "stable",
+        "sessionId": "stable",
+        "id": "stable",
+        "createdAt": "stable",
+        "viewer": "stable"
+      },
+      "response": {
+        "ok": "stable",
+        "operation": "stable",
+        "ownerProfile": "stable",
+        "readerProfile": "stable",
+        "applied": "stable",
+        "confirmation": "stable"
+      },
+      "failure": {
+        "ok": "stable",
+        "code": "stable",
+        "error": "stable"
+      }
+    },
+    "share-apply": {
+      "request": {
+        "action": "stable",
+        "sessionId": "stable",
+        "id": "stable",
+        "createdAt": "stable",
+        "viewer": "stable",
+        "operation": "stable",
+        "confirmation": "stable",
+        "confirm": "stable"
+      },
+      "response": {
+        "ok": "stable",
+        "operation": "stable",
+        "ownerProfile": "stable",
+        "readerProfile": "stable",
+        "applied": "stable"
+      },
+      "failure": {
+        "ok": "stable",
+        "code": "stable",
+        "error": "stable"
+      }
+    }
+  },
   "watch_status": {
     "root": {
       "schemaVersion": "stable",
       "session": "stable",
       "watchers": "stable",
+      "shared": "optional",
       "prWatchersOnly": "optional",
-      "hint": "optional"
+      "hint": "optional",
+      "page": "optional",
+      "ok": "optional",
+      "error": "optional"
+    },
+    "page": {
+      "offset": "stable",
+      "totalWatchers": "stable",
+      "totalShared": "stable",
+      "nextCursor": "stable",
+      "detailOffset": "optional",
+      "detailTotal": "optional",
+      "collection": "optional",
+      "fragmentOffset": "optional",
+      "fragmentTotal": "optional",
+      "fragment": "optional"
+    },
+    "shared[]": {
+      "ownerProfile": "stable",
+      "readOnly": "stable",
+      "provider": "stable",
+      "host": "stable",
+      "repo": "stable",
+      "kind": "stable",
+      "status": "stable",
+      "lastPoll": "stable",
+      "lastCompleteAt": "stable"
     },
     "session": {
       "id": "stable",
@@ -23,6 +240,7 @@
       "sessionId": "stable",
       "enabled": "stable",
       "intervalSec": "stable",
+      "nextPollAt": "optional",
       "observe": "stable",
       "isolated": "stable",
       "activeHours": "stable",
@@ -48,7 +266,58 @@
       "poll": "optional",
       "lastWake": "stable",
       "lastError": "stable",
-      "lastErrorKind": "stable"
+      "lastErrorKind": "stable",
+      "id": "optional",
+      "kind": "optional",
+      "repositoryRule": "optional",
+      "repositoryStatus": "optional",
+      "forgeAccount": "optional",
+      "forgeRights": "optional"
+    },
+    "repositoryRule": {
+      "trustedBots": "optional",
+      "priorities": "optional",
+      "jobNames": "optional",
+      "stages": "optional",
+      "pushKinds": "optional"
+    },
+    "repositoryStatus.decisions[]": {
+      "pushKind": "optional",
+      "commits": "optional"
+    },
+    "repositoryStatus": {
+      "unread": "optional",
+      "notifications": "optional",
+      "lastNotifiedAt": "optional",
+      "sources": "optional",
+      "coverageGaps": "optional"
+    },
+    "repositoryStatus.coverageGaps[]": {
+      "code": "stable",
+      "source": "stable",
+      "from": "stable",
+      "to": "stable",
+      "reason": "stable"
+    },
+    "repositoryStatus.sources[]": {
+      "key": "stable",
+      "label": "stable",
+      "families": "stable",
+      "status": "stable",
+      "reason": "stable",
+      "httpStatus": "optional"
+    },
+    "repositoryStatus.notifications[]": {
+      "id": "stable",
+      "notificationId": "stable",
+      "at": "stable",
+      "notifiedAt": "stable",
+      "title": "stable",
+      "action": "stable",
+      "family": "stable",
+      "type": "stable",
+      "branch": "optional",
+      "url": "optional"
     }
   },
   "watch_doctor": {
@@ -107,7 +376,8 @@
       "observe": "stable",
       "isolated": "stable",
       "activeHours": "stable",
-      "repos": "stable"
+      "repos": "stable",
+      "repositoryRule": "optional"
     },
     "reposItem": {
       "repo": "stable",
@@ -132,6 +402,7 @@
       "acked": "stable",
       "at": "stable",
       "labelNote": "stable",
+      "commented": "optional",
       "failed": "optional"
     },
     "failed": {
@@ -209,7 +480,22 @@
     "root": {
       "schemaVersion": "stable",
       "session": "stable",
-      "watchers": "stable"
+      "watchers": "stable",
+      "page": "optional",
+      "ok": "optional",
+      "error": "optional"
+    },
+    "page": {
+      "offset": "stable",
+      "totalWatchers": "stable",
+      "totalShared": "stable",
+      "nextCursor": "stable",
+      "detailOffset": "optional",
+      "detailTotal": "optional",
+      "collection": "optional",
+      "fragmentOffset": "optional",
+      "fragmentTotal": "optional",
+      "fragment": "optional"
     },
     "session": {
       "id": "stable",
@@ -241,7 +527,10 @@
       "lastWakeCount": "stable",
       "consecutiveFailures": "stable",
       "nextAt": "optional",
-      "lastError": "optional"
+      "lastError": "optional",
+      "forgeAccount": "optional",
+      "forgeRights": "optional",
+      "host": "optional"
     }
   },
   "watch_pr_start": {
@@ -303,6 +592,39 @@
       "title": "stable",
       "history": "stable",
       "historyCount": "stable"
+    },
+    "assignment": {
+      "id": "stable",
+      "ticketId": "stable",
+      "sessionId": "stable",
+      "workdir": "stable",
+      "status": "stable",
+      "attempts": "stable"
+    },
+    "ackChannel": {
+      "assignmentId": "optional"
+    },
+    "ackReceipt": {
+      "cursor": "stable"
+    },
+    "handled": {
+      "cursor": "stable",
+      "round": "stable",
+      "at": "stable",
+      "ackSource": "optional"
+    },
+    "workerResumeFailure": {
+      "error": "stable"
+    }
+  },
+  "gitlab": {
+    "root": {
+      "schemaVersion": "stable",
+      "ok": "stable",
+      "action": "optional",
+      "data": "optional",
+      "nextPage": "optional",
+      "error": "optional"
     }
   }
 }

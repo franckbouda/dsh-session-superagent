@@ -1,8 +1,5 @@
-// 生成 docs/regressions.fr.md：最容易退化的五项 + 每项的"改坏会红"验证。
-//
-// 清单来自 scripts/regression-list.mjs（regression-cases.mjs 也读它）。
-//
-// 用法：--write / --check / 无参数打印
+// Générer docs/regressions.fr.md à partir des cas de scripts/regression-list.mjs, également exécutés par
+// scripts/regression-cases.mjs. Chaque cas documente le défaut injecté et la vérification attendue.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,15 +24,15 @@ const lines = [
 const body = lines.join('\n')
 if (process.argv.includes('--write')) {
   writeFileSync(OUT, body)
-  console.log('已写入 docs/regressions.fr.md（' + CASES.length + ' 项）')
+  console.log('Mise à jour de docs/regressions.fr.md (' + CASES.length + ' cas)')
 } else if (process.argv.includes('--check')) {
   let current = ''
   try { current = readFileSync(OUT, 'utf8') } catch {}
   if (current !== body) {
-    console.log('FAIL 回归清单与用例清单不一致 —— 跑 node scripts/render-regression-doc.mjs --write')
+    console.log('FAIL Régénérez le document avec node scripts/render-regression-doc.mjs --write')
     process.exitCode = 1
   } else {
-    console.log('PASS 回归清单与用例一致（' + CASES.length + ' 项）')
+    console.log('PASS Liste des régressions conforme (' + CASES.length + ' cas)')
   }
 } else {
   console.log(body)

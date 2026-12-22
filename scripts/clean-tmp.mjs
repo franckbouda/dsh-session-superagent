@@ -1,10 +1,10 @@
-// 清理测试留下的临时目录（只删我们自己的前缀）。
-// 用法：node scripts/clean-tmp.mjs [--dry]
+// Nettoyer uniquement les répertoires temporaires créés par les outils du dépôt. Utiliser --dry pour les recenser
+// sans les supprimer.
 import { readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// 前缀来自各个脚本的 mkdtemp 命名；漏一个就会在 tmpdir 里越攒越多
+// Tenir ces préfixes à jour avec les appels à mkdtemp des tests et des scripts.
 const PREFIX = /^(superagent-|zhuli-|preflight-)/
 const dry = process.argv.includes('--dry')
 const root = tmpdir()
@@ -18,8 +18,8 @@ for (const name of names) {
     if (!statSync(full).isDirectory()) continue
     if (!dry) rmSync(full, { recursive: true, force: true })
     removed += 1
-  } catch { /* 被占用就跳过 */ }
+  } catch { /* Laisser les dossiers en cours d’utilisation. */ }
 }
 
-console.log((dry ? '（演练，不删）' : '') + '清理 ' + removed + ' 个临时目录：' + root)
+console.log((dry ? ' (simulation sans suppression)' : '') + 'Nettoyage de ' + removed + ' répertoires temporaires.' + root)
 if (dry) for (const name of names.slice(0, 5)) console.log('  ' + name)

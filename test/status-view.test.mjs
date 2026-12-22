@@ -2,6 +2,19 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_ACK_LABEL, DEFAULT_PRIORITY, statusView } from '../lib/watch.js'
 
+test('watch_status distingue deux veilles de tickets GitLab sur des instances différentes', () => {
+  const entry = { repo: 'equipe/projet', sessionId: 's1', provider: 'gitlab' }
+  const publicId = 'gitlab:equipe/projet#s1'
+  const customId = 'gitlab:git.exemple.fr/equipe/projet#s1'
+  const { watchers } = statusView([
+    { ...entry, id: publicId },
+    { ...entry, host: 'git.exemple.fr', id: customId },
+    { ...entry, kind: 'pr', id: 'pr:' + customId },
+  ])
+  assert.deepEqual(watchers.map((w) => w.id), [publicId, customId])
+  assert.equal(watchers[1].host, 'git.exemple.fr')
+})
+
 const configurableFields = (watcher) => ({
   batchLimit: watcher.batchLimit,
   maxWakesPerHour: watcher.maxWakesPerHour,

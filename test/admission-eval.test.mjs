@@ -5,7 +5,7 @@ import { evaluateAdmission } from '../lib/rooms/admission-eval.js'
 
 const gateAccept = { disposition: 'accept', reason: 'gate-accept' }
 const noTimers = {
-  setTimeout: () => { throw new Error('short-circuit must not create a timer') },
+  setTimeout: () => { throw new Error('Un arrêt anticipé ne doit pas créer de minuterie.') },
   clearTimeout: () => {},
 }
 
@@ -24,7 +24,7 @@ function manualTimers() {
     },
     fire() {
       const callback = state.callback
-      assert.equal(typeof callback, 'function', 'timeout must be armed')
+      assert.equal(typeof callback, 'function', 'La minuterie doit être activée.')
       callback()
     },
   }
@@ -73,6 +73,7 @@ test('Admission : gate unknown et retour invalide ne passent pas, et le modèle 
   assert.equal(invalid.reason, 'gate-invalid')
   assert.equal(invalid.error.name, 'AdmissionResultError')
   assert.equal(invalid.error.code, 'GATE_INVALID_RESULT')
+  assert.match(invalid.error.message, /gate doit renvoyer accept, reject, unknown/)
   assert.equal(modelCalls, 0)
 })
 
@@ -183,7 +184,7 @@ test('Admission : un retour invalide du modèle ne fabrique pas un accept ; la r
   assert.equal(out.reason, 'assessment-invalid')
   assert.equal(out.error.name, 'AdmissionResultError')
   assert.equal(out.error.code, 'ASSESSMENT_INVALID_RESULT')
-  assert.match(out.error.message, /assessment must return/)
+  assert.match(out.error.message, /assessment doit renvoyer accept, reject, unknown ou un objet contenant allowed, allow ou disposition/)
 })
 
 test('Admission : le timeout renvoie unknown + TimeoutError, émet l’annulation et nettoie la minuterie', async () => {
@@ -212,7 +213,7 @@ test('Admission : le timeout renvoie unknown + TimeoutError, émet l’annulatio
   assert.deepEqual(out.assessment, { disposition: 'unknown', reason: 'assessment-timeout' })
   assert.deepEqual(out.error, {
     name: 'TimeoutError',
-    message: 'assessment timed out after 25 ms',
+    message: 'L’évaluation a dépassé le délai de 25 ms.',
     code: 'ASSESSMENT_TIMEOUT',
   })
   assert.equal(signal.aborted, true)
@@ -229,5 +230,5 @@ test('Admission : gate passé mais port modèle manquant — rétrogradation exp
   assert.equal(out.disposition, 'unknown')
   assert.equal(out.reason, 'assessment-error')
   assert.equal(out.error.code, 'ASSESSMENT_ERROR')
-  assert.match(out.error.message, /requires assessment/)
+  assert.match(out.error.message, /Après acceptation par gate, evaluateAdmission exige une fonction assessment/)
 })

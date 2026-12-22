@@ -1,117 +1,114 @@
 #!/usr/bin/env node
-// Issue #59 : mesure le coût des polls sur un repo DÉDIÉ (GitHub), pattern conditionnel ETag
-// identique à celui du plugin (GET conditionné + If-None-Match).
-//
-// Phases mesurées : baseline (200 plein), steady (304 attendus avec ETag en cache),
-// burst (rafale d'événements), ack (acquittement), restart (reprise après « redémarrage » :
-// ETag vidé). Appels/cycle = delta X-RateLimit-Remaining autour de chaque phase ;
-// 304/page = statuts relevés par cycle ; quota = remaining avant/après.
-//
-// Usage : node scripts/measure-poll-cost.mjs --repo owner/name [--write]
-//   --write active les phases à écritures réelles (3 commentaires + 1 label sur le repo dédié)
-//   — sans lui, lecture seule (reçus d'écriture absents, phase burst/ack simulées en lecture).
+// Ticket #59. Relever le quota GitHub autour des lectures conditionnelles du plugin.
+// La commande reste en lecture seule par défaut. --write crée trois tickets et ajoute une étiquette au
+// dernier ticket créé par cette mesure. Utiliser uniquement un dépôt de test réservé à cet effet.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+import { parseGhInclude } from '../lib/gh-format.js'
+import { isValidRepoName } from '../lib/repo-scan.js'
 
-const args = process.argv.slice(2)
-const repoAt = args.indexOf('--repo')
-const repo = repoAt >= 0 ? args[repoAt + 1] : ''
-const WRITE = args.includes('--write')
-if (!repo || repo.includes(' ')) {
-  console.error('usage: node scripts/measure-poll-cost.mjs --repo owner/name [--write]')
-  process.exit(2)
-}
+const usage = 'Usage  node scripts/measure-poll-cost.mjs --repo propriétaire/dépôt [--write]'
 
-const GH = (argv, opts = {}) => execFileSync('gh', ['api', ...argv], { encoding: 'utf8', maxBuffer: 1 << 26, ...opts })
-const GH_RAW = (argv) => {
-  // --include : en-têtes + corps ; le séparateur peut être CRLF (坑 #3 du AGENTS.md).
-  // gh sort en NON-ZÉRO sur 304 (« gh: HTTP 304 ») alors que les en-têtes sont dans stdout :
-  // on le capture au lieu de laisser le cycle conditionné planter.
-  let out = ''
-  let failed = null
+// gh peut quitter avec un code non nul pour HTTP 304. Les en-têtes restent alors sur stdout.
+// Le parseur du plugin accepte les lignes LF et CRLF sans lire un éventuel faux ETag dans le corps.
+function conditionalRead(gh, path, etag) {
+  const headers = etag ? ['-H', 'If-None-Match: ' + etag] : []
+  let parsed
   try {
-    out = execFileSync('gh', ['api', '--include', ...argv], { encoding: 'utf8', maxBuffer: 1 << 26 })
+    parsed = parseGhInclude(gh(['--include', path, ...headers]))
   } catch (error) {
-    failed = error
-    const so = error.stdout
-    out = Array.isArray(so) ? so.join('') : String(so || '')
+    parsed = parseGhInclude(error.stdout)
+    if (!parsed.status && /\bHTTP\s+304\b/.test(String(error.stderr || ''))) parsed.status = 304
+    if (parsed.status !== 304) throw new Error('Échec de la lecture des tickets GitHub.')
   }
-  const sep = out.indexOf(String.fromCharCode(13) + String.fromCharCode(13)) >= 0
-    ? out.indexOf(String.fromCharCode(13) + String.fromCharCode(13))
-    : out.indexOf(String.fromCharCode(10) + String.fromCharCode(10))
-  const head = sep < 0 ? out : out.slice(0, sep)
-  let status = Number((head.match(/HTTP\/[0-9.]+\s+(\d{3})/) || [])[1] || 0)
-  if (!status && failed) {
-    const m = String(failed.stderr || '').match(/HTTP\s+(\d{3})/) || String(failed.message || '').match(/\b(\d{3})\b/)
-    status = Number((m || [])[1] || 0)
+  if (parsed.status !== 200 && !(etag && parsed.status === 304)) {
+    throw new Error('Réponse GitHub inattendue pendant la mesure (HTTP ' + (parsed.status || 'inconnu') + ').')
   }
-  const etag = (head.match(/etag:\s*([^\r\n]+)/i) || [])[1]?.trim() || null
-  return { status, etag }
-}
-const rateRemaining = () => {
-  try { return Number(JSON.parse(GH(['rate_limit'])).resources.core.remaining) } catch { return null }
+  return parsed
 }
 
-const dir = join(tmpdir(), 'zhuli-poll-cost-' + process.pid)
-mkdirSync(dir, { recursive: true })
-const etagFile = join(dir, 'etag.txt')
-const rows = []
-const receipts = []
+export function measurePollCost({ repo, write = false, run = execFileSync, log = console.log } = {}) {
+  if (!isValidRepoName(repo) || typeof write !== 'boolean') throw new Error(usage)
+  const gh = (argv) => run('gh', ['api', ...argv], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: 'pipe' })
+  const rateRemaining = () => {
+    try {
+      const remaining = JSON.parse(gh(['rate_limit']))?.resources?.core?.remaining
+      return Number.isSafeInteger(remaining) && remaining >= 0 ? remaining : null
+    } catch { return null }
+  }
+  const issues = 'repos/' + repo + '/issues'
+  const created = []
+  const rows = []
+  let etag = null
 
-function phase(name, fn) {
-  const before = rateRemaining()
-  const extra = fn()
-  const after = rateRemaining()
-  rows.push({ phase: name, calls: before !== null && after !== null ? before - after : null, remaining_after: after, ...(extra || {}) })
-}
+  function phase(name, fn) {
+    const before = rateRemaining()
+    const status = fn?.()
+    const after = rateRemaining()
+    const calls = before !== null && after !== null ? before - after : null
+    rows.push({ phase: name, calls, remaining: after, status })
+  }
 
-function conditionalCycle(label) {
-  phase(label, () => {
-    const headers = []
-    if (existsSync(etagFile)) headers.push('-H', 'If-None-Match: ' + readFileSync(etagFile, 'utf8').trim())
-    const r = GH_RAW(['repos/' + repo + '/issues?state=all&per_page=30', ...headers])
-    if (r.etag) writeFileSync(etagFile, r.etag)
-    return { status: r.status }
-  })
-}
+  function cycle(label) {
+    phase(label, () => {
+      const response = conditionalRead(gh, issues + '?state=all&per_page=30', etag)
+      if (response.status === 200) etag = response.etag
+      else if (response.etag) etag = response.etag
+      return response.status
+    })
+  }
 
-try {
-  conditionalCycle('baseline (plein, pas d\'ETag)')
-  conditionalCycle('steady-1 (ETag en cache)')
-  conditionalCycle('steady-2 (ETag en cache)')
-  if (WRITE) {
-    phase('burst (3 commentaires réels)', () => {
+  cycle('Lecture initiale')
+  cycle('Lecture conditionnelle 1')
+  cycle('Lecture conditionnelle 2')
+  if (write) {
+    phase('Création de trois tickets', () => {
       for (let i = 1; i <= 3; i += 1) {
-        const url = GH(['repos/' + repo + '/issues', '-X', 'POST', '-f', 'title=e2e burst ' + i, '-f', 'body=issue #59 receipt ' + i]).match(/html_url[^\n]*/)
-        receipts.push('comment-issue:' + i)
+        const response = gh([issues, '-X', 'POST', '-f', 'title=Mesure SuperAgent ' + i,
+          '-f', 'body=Test du coût des requêtes GitHub de SuperAgent.'])
+        const number = JSON.parse(response)?.number
+        if (!Number.isSafeInteger(number) || number <= 0 || created.includes(number)) {
+          throw new Error('Numéro de ticket créé absent ou invalide. Mesure interrompue.')
+        }
+        created.push(number)
+        // Conserver les références même si une requête ultérieure échoue.
+        log('Ticket de mesure créé dans ' + repo + ' #' + number)
       }
-      return {}
     })
-    conditionalCycle('post-burst (détection changement)')
-    phase('ack (label réel)', () => {
-      const issue = JSON.parse(GH(['repos/' + repo + '/issues?state=all&per_page=1&sort=created&direction=desc']))[0]
-      if (issue) {
-        GH(['repos/' + repo + '/issues/' + issue.number + '/labels', '-X', 'POST', '-f', 'labels[]=' + encodeURIComponent('DSH - SuperAgent')])
-        receipts.push('label:' + issue.number)
-      }
-      return {}
+  } else phase('Création simulée')
+  cycle('Après création')
+  if (write) {
+    phase('Ajout de l’étiquette', () => {
+      // Une création concurrente dans le dépôt ne doit jamais devenir la cible de cette écriture.
+      const number = created.at(-1)
+      gh([issues + '/' + number + '/labels', '-X', 'POST', '-f', 'labels[]=DSH - SuperAgent'])
+      log('Étiquette ajoutée au ticket de mesure #' + number)
     })
-    conditionalCycle('post-ack')
+  } else phase('Étiquetage simulé')
+  cycle('Après étiquetage')
+  etag = null
+  cycle('Reprise sans ETag')
+
+  log('| Phase | Appels par cycle | Quota restant | Statut HTTP |')
+  log('|---|---|---|---|')
+  for (const row of rows) log(`| ${row.phase} | ${row.calls ?? 'inconnu'} | ${row.remaining ?? 'inconnu'} | ${row.status ?? ''} |`)
+  return { rows, created }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const args = process.argv.slice(2)
+  const write = args.includes('--write')
+  const rest = args.filter((arg) => arg !== '--write')
+  if (args.length !== (write ? 3 : 2) || rest[0] !== '--repo' || !isValidRepoName(rest[1])) {
+    console.error(usage)
+    process.exitCode = 2
   } else {
-    phase('burst (simulé : lecture seule)', () => ({}))
-    conditionalCycle('post-burst (simulé)')
-    phase('ack (simulé : lecture seule)', () => ({}))
-    conditionalCycle('post-ack (simulé)')
+    try { measurePollCost({ repo: rest[1], write }) } catch (error) {
+      // Les erreurs de gh peuvent contenir des informations de l’environnement local.
+      console.error(error.code || error instanceof SyntaxError || error.status !== undefined
+        ? 'Mesure GitHub interrompue. Vérifiez gh auth status et les droits sur le dépôt.'
+        : error.message)
+      process.exitCode = 1
+    }
   }
-  rmSync(etagFile)
-  conditionalCycle('restart (ETag vidé = reprise)')
-  console.log('| phase | appels/cycle | remaining après | statut |')
-  console.log('|---|---|---|---|')
-  for (const r of rows) console.log(`| ${r.phase} | ${r.calls} | ${r.remaining_after} | ${r.status ?? ''} |`)
-  if (receipts.length) console.log('reçus écritures réelles : ' + receipts.join(', '))
-  console.log('quota core remaining final : ' + rateRemaining())
-} finally {
-  rmSync(dir, { recursive: true, force: true })
 }

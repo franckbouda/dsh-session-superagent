@@ -29,7 +29,7 @@ async function withFakeGitee(run) {
     const method = String(init.method || 'GET').toUpperCase()
     calls.push({ url: String(url), method, body: init.body ? JSON.parse(init.body) : null })
     const payload = method === 'GET' && String(url).includes('/labels')
-      ? [{ name: '主理鱼-已处理' }]
+      ? [{ name: 'SuperAgent-traite' }]
       : method === 'GET' && String(url).includes('/comments') ? [] : { ok: true }
     return { ok: true, status: 200, text: async () => JSON.stringify(payload) }
   }
@@ -39,26 +39,26 @@ async function withFakeGitee(run) {
 test('comment:true renvoie la note sur l’issue Gitee et conserve l’enregistrement d’ack local', async () => {
   await start.execute({ repo: 'gitee:acme/delivery' })
   const result = await withFakeGitee(async (calls) => {
-    const out = JSON.parse(await ack.execute({ repo: 'acme/delivery', number: 7, note: '已修，见 #57', comment: true, format: 'json' }))
+    const out = JSON.parse(await ack.execute({ repo: 'acme/delivery', number: 7, note: 'Résolu, voir #57', comment: true, format: 'json' }))
     const comment = calls.find((call) => call.method === 'POST' && call.url.includes('/issues/7/comments'))
     assert.ok(comment, 'Le commentaire doit vraiment être posté : ' + calls.map((call) => call.method + ' ' + call.url).join('\n'))
-    assert.ok(comment.body.body.startsWith('已修，见 #57\n\n<!-- dsh-outbox:'), 'le corps doit conserver la note et porter le marker de déduplication après crash')
+    assert.ok(comment.body.body.startsWith('Résolu, voir #57\n\n<!-- dsh-outbox:'), 'le corps doit conserver la note et porter le marker de déduplication après crash')
     return out
   })
   assert.equal(result.ok, true)
   assert.equal(result.commented, true)
   const state = JSON.parse(readFileSync(join(STATE_DIR, 'watchers.json'), 'utf8'))
   const entry = state.watchers['gitee:acme/delivery#session-delivery']
-  assert.equal(entry.acked['7'].note, '已修，见 #57')
+  assert.equal(entry.acked['7'].note, 'Résolu, voir #57')
 })
 
 test('kind:pull écrit en retour sur l’endpoint pulls de Gitee ; comment=false par défaut n’envoie pas de commentaire', async () => {
   await withFakeGitee(async (calls) => {
-    await ack.execute({ repo: 'acme/delivery', number: 8, note: '已处理', comment: true, kind: 'pull' })
+    await ack.execute({ repo: 'acme/delivery', number: 8, note: 'Traité', comment: true, kind: 'pull' })
     assert.ok(calls.some((call) => call.method === 'POST' && call.url.includes('/pulls/8/comments')), 'la PR doit passer par l’endpoint pulls')
   })
   await withFakeGitee(async (calls) => {
-    await ack.execute({ repo: 'acme/delivery', number: 9, note: '只本地记录' })
+    await ack.execute({ repo: 'acme/delivery', number: 9, note: 'Enregistrer localement' })
     assert.ok(!calls.some((call) => call.url.includes('/comments')), 'par défaut, l’envoi de commentaire est interdit')
   })
 })
@@ -77,7 +77,7 @@ test('L’ID d’ack contient la sémantique de l’opération : un comment:true
 test('comment:true sans note est refusé avant de poser ou de créer un label', async () => {
   await withFakeGitee(async (calls) => {
     const out = String(await ack.execute({ repo: 'acme/delivery', number: 10, comment: true }))
-    assert.match(out, /需要同时提供 note/)
+    assert.match(out, /renseignez note/)
     assert.equal(calls.length, 0, 'en cas d’erreur de paramètre, aucune écriture externe ni sonde de label ne doit avoir lieu')
   })
 })
@@ -85,7 +85,7 @@ test('comment:true sans note est refusé avant de poser ou de créer un label', 
 // ── Issu du 2e commit de la PR #81 (@Woisol), cas conservé tel quel ────────────────────────
 test('Note longue : le corps du commentaire est complet, l’état ne garde qu’une copie de 200 caractères ; deux notes longues de même préférence ne collisionnent pas l’ack id', async () => {
   await start.execute({ repo: 'gitee:acme/longnote' })
-  const long = 'A'.repeat(260) + '结束'
+  const long = 'A'.repeat(260) + 'fin'
   await withFakeGitee(async (calls) => {
     await ack.execute({ repo: 'acme/longnote', number: 11, note: long, comment: true, format: 'json' })
     const comment = calls.find((call) => call.method === 'POST' && call.url.includes('/issues/11/comments'))
@@ -100,8 +100,8 @@ test('Note longue : le corps du commentaire est complet, l’état ne garde qu�
 
   // L’idempotence de l’id utilise la note complète : deux notes de même préférence, différentes seulement après le 200e caractère, doivent chacune en envoyer une.
   await withFakeGitee(async (calls) => {
-    await ack.execute({ repo: 'acme/longnote', number: 12, note: 'B'.repeat(260) + '一', comment: true, format: 'json' })
-    await ack.execute({ repo: 'acme/longnote', number: 12, note: 'B'.repeat(260) + '二', comment: true, format: 'json' })
+    await ack.execute({ repo: 'acme/longnote', number: 12, note: 'B'.repeat(260) + 'A', comment: true, format: 'json' })
+    await ack.execute({ repo: 'acme/longnote', number: 12, note: 'B'.repeat(260) + 'B', comment: true, format: 'json' })
     const comments = calls.filter((call) => call.method === 'POST' && call.url.includes('/issues/12/comments'))
     assert.equal(comments.length, 2, 'deux notes longues de même préférence sont deux ack distincts : chacun doit envoyer son commentaire')
   })
@@ -132,17 +132,17 @@ test('L’idempotence de la note longue utilise la note complète : tant que le 
 
   await withFakeGitee(async (calls) => {
     const first = JSON.parse(await ack.execute({
-      repo: 'acme/longnote-pending', number: 30, note: 'C'.repeat(260) + '【结论一】', comment: true, format: 'json',
+      repo: 'acme/longnote-pending', number: 30, note: 'C'.repeat(260) + '[Conclusion 1]', comment: true, format: 'json',
     }))
     const second = JSON.parse(await ack.execute({
-      repo: 'acme/longnote-pending', number: 30, note: 'C'.repeat(260) + '【结论二】', comment: true, format: 'json',
+      repo: 'acme/longnote-pending', number: 30, note: 'C'.repeat(260) + '[Conclusion 2]', comment: true, format: 'json',
     }))
     assert.equal(first.ok, true)
     assert.equal(second.ok, true)
     const comments = calls.filter((call) => call.method === 'POST' && call.url.includes('/issues/30/comments'))
     assert.equal(comments.length, 2,
       'les deux notes sont deux conclusions de traitement distinctes : chacune exige son commentaire (envoyer un seul = la seconde avalée en silence par duplicate)')
-    assert.ok(String(comments[0].body.body).includes('【结论一】'))
-    assert.ok(String(comments[1].body.body).includes('【结论二】'))
+    assert.ok(String(comments[0].body.body).includes('[Conclusion 1]'))
+    assert.ok(String(comments[1].body.body).includes('[Conclusion 2]'))
   })
 })

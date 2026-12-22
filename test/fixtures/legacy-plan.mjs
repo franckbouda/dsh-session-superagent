@@ -1,4 +1,5 @@
-// 旧唤醒结算，仅供历史用例；生产使用 lib/watch.js 的 v2 结算。
+// Ancien calcul du bilan des réveils, réservé aux cas historiques. Le plugin utilise le calcul v2 de
+// lib/watch.js.
 import { advanceSeen, recordReported, newestUpdatedAt } from './legacy-watermark.mjs'
 import { silentStreak, bumpDailyWakes, pushHistory } from '../../lib/watch.js'
 
@@ -16,7 +17,7 @@ export function planWakeSettlement(entry, { ok, reason, busy: busyFlag = false, 
     return {
       lastWake, history, lastBatch: numbers, lastWakeCount: Number(entry.lastWakeCount) || 0,
       commitEtag: false, advanceWatermark: false, deferReason: 'busy',
-      lastDeferred: busy ? '会话正忙，下一轮重试' : (entry.lastDeferred || null),
+      lastDeferred: busy ? 'Session occupée. Nouvelle tentative au prochain cycle.' : (entry.lastDeferred || null),
       bumpBackoff: !busy, baseMs, error: busy ? null : 'wake: ' + String(reason || ''),
     }
   }
@@ -35,7 +36,7 @@ export function planWakeSettlement(entry, { ok, reason, busy: busyFlag = false, 
     deferReason: null,
     ackedRecovered: Boolean(entry.prevWakeAt && silentStreak({ previousWakeAt: entry.prevWakeAt, lastAckedAt: entry.lastAcked && entry.lastAcked.at, previousStreak: entry.silentWakes }) === 0),
     eventKind: firstSync ? 'baseline' : 'wake',
-    eventText: (firstSync ? '首次同步（存量 ' : '唤醒了 ') + numbers.length + ' 条' + (firstSync ? '）' : '') + '：' + numbers.map((n) => '#' + n).join(' '),
+    eventText: (firstSync ? 'Première synchronisation (' : 'Notification de ') + numbers.length + ' éléments' + (firstSync ? ')' : '') + ': ' + numbers.map((n) => '#' + n).join(' '),
     error: null,
   }
 }

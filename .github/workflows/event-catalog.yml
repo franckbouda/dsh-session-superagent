@@ -1,0 +1,35 @@
+name: Vérification des catalogues de webhooks
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalogues-${{ github.ref }}
+
+jobs:
+  catalogues:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Comparer les sources publiques aux inventaires classés
+        run: node scripts/check-event-catalog.mjs --online --output "$RUNNER_TEMP/catalogues.json"
+      - name: Conserver le rapport même si un examen est nécessaire
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: catalogues
+          path: ${{ runner.temp }}/catalogues.json
+          retention-days: 30
+          if-no-files-found: error

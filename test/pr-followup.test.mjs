@@ -90,12 +90,12 @@ test('pickNewReviews : reviews et commentaires ont chacun leur espace d’id', (
   assert.deepEqual(reviews.map((r) => r.id), [7, 9])
 })
 
-test('buildPrWakeText : avec seulement des commentaires, identique mot à mot à l’ancienne version (régression)', () => {
+test('buildPrWakeText : avec seulement des commentaires, titre français au singulier (régression)', () => {
   const text = buildPrWakeText({
     base: 'o/r', number: 48, title: 'fix: x', branch: 'b',
-    comments: [{ author: 'alice', body: '这里漏了边界', createdAt: '2026-12-01T00:00:00Z' }],
+    comments: [{ author: 'alice', body: 'Il manque ce cas limite', createdAt: '2026-12-01T00:00:00Z' }],
   })
-  assert.equal(text.split('\n')[0], '【PR 响应】o/r#48 有 1 条新评论')
+  assert.equal(text.split('\n')[0], '[Suivi PR] o/r#48 — 1 nouveau commentaire')
 })
 
 test('buildPrWakeText : avec seulement une nouvelle review, doit aussi clarifier la conclusion de revue et le nombre de commentaires en ligne', () => {
@@ -105,9 +105,9 @@ test('buildPrWakeText : avec seulement une nouvelle review, doit aussi clarifier
     reviews: [{ author: 'alice', state: 'CHANGES_REQUESTED', submittedAt: '2026-12-01T01:00:00Z', inlineCount: 2 }],
   })
   const lines = text.split('\n')
-  assert.equal(lines[0], '【PR 响应】o/r#48 有 1 条新 review')
-  assert.ok(lines.includes('评审: alice（非本人） 要求修改'), 'L’état anglais doit être traduit en chinois : ' + text)
-  assert.ok(lines.some((line) => line.startsWith('行内评论: 2 条')), 'Il doit donner le nombre, pour que la session sache aller voir la page Files changed')
+  assert.equal(lines[0], '[Suivi PR] o/r#48 — 1 nouvelle revue')
+  assert.ok(lines.includes('Revue de alice — modifications demandées'), 'L’état de la revue doit être traduit en français : ' + text)
+  assert.ok(lines.some((line) => line.startsWith('Commentaires sur les lignes modifiées : 2')), 'Il doit donner le nombre, pour que la session sache aller voir la page Files changed')
 })
 
 test('buildPrWakeText : avec seulement un nouveau commit, donne le sha court et l’indication de synchronisation', () => {
@@ -116,19 +116,19 @@ test('buildPrWakeText : avec seulement un nouveau commit, donne le sha court et 
     comments: [], commit: 'abcdef1234567',
   })
   const lines = text.split('\n')
-  assert.equal(lines[0], '【PR 响应】o/r#48 有 commit abcdef1')
-  assert.ok(lines.some((line) => line.startsWith('新 commit: abcdef1')), text)
-  assert.match(text, /先同步/)
+  assert.equal(lines[0], '[Suivi PR] o/r#48 — commit abcdef1')
+  assert.ok(lines.some((line) => line.startsWith('Nouveau commit : abcdef1')), text)
+  assert.match(text, /Synchronise la branche/)
 })
 
 test('buildPrWakeText : quand les trois canaux se mélangent, le titre les liste tous dans l’ordre', () => {
   const text = buildPrWakeText({
     base: 'o/r', number: 48, title: 'fix: x', branch: 'b',
-    comments: [{ author: 'alice', body: '看一眼' }],
+    comments: [{ author: 'alice', body: 'À vérifier' }],
     reviews: [{ author: 'bob', state: 'APPROVED', submittedAt: 'x', inlineCount: 0 }],
     commit: 'abcdef1',
   })
-  assert.equal(text.split('\n')[0], '【PR 响应】o/r#48 有 1 条新评论、1 条新 review、commit abcdef1')
+  assert.equal(text.split('\n')[0], '[Suivi PR] o/r#48 — 1 nouveau commentaire, 1 nouvelle revue, commit abcdef1')
 })
 
 // ── Intégration du sondage ──────────────────────────────────────────────────────────────
@@ -236,7 +236,7 @@ test('L’autre pousse un nouveau commit (commentaires inchangés) → réveil ;
   const second = [{ number: 7, headOid: 'bbb2222', headAuthor: 'alice', comments: [comment(5, 'alice')] }]
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(second), wake })
   assert.equal(wake.calls.length, 2, 'Un changement de commit seul doit aussi réveiller')
-  assert.match(wake.calls[1], /新 commit/, 'Le message doit écrire clairement que l’autre a poussé du code : ' + wake.calls[1])
+  assert.match(wake.calls[1], /Nouveau commit/, 'Le message doit écrire clairement que l’autre a poussé du code : ' + wake.calls[1])
   assert.match(wake.calls[1], /bbb2222/)
   assert.equal(parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor).headOid, 'bbb2222')
 
@@ -279,8 +279,8 @@ test('Seulement une nouvelle review (Request changes, sans commentaire) → rév
   }]
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(withReview), wake })
   assert.equal(wake.calls.length, 2, 'Une review doit aussi réveiller')
-  assert.match(wake.calls[1], /要求修改/, wake.calls[1])
-  assert.match(wake.calls[1], /行内评论: 3 条/, wake.calls[1])
+  assert.match(wake.calls[1], /modifications demandées/, wake.calls[1])
+  assert.match(wake.calls[1], /Commentaires sur les lignes modifiées : 3/, wake.calls[1])
   assert.equal(parsePrCursor(entry.obs['pr:7/comment'].delivered.cursor).reviewId, 88)
 
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(withReview), wake })
@@ -355,7 +355,7 @@ test('PR sans commentaire ni review : la première souscription ne fait qu’ét
     wake,
   })
   assert.equal(wake.calls.length, 1, 'Un changement de commit seul doit aussi réveiller (c’est le point corrigé du P0)')
-  assert.match(wake.calls[0], /新 commit/)
+  assert.match(wake.calls[0], /Nouveau commit/)
 })
 
 test('Une nouvelle review arrivée au tour de la mise à niveau ne doit pas être avalée comme base', async () => {
@@ -384,7 +384,7 @@ test('Une nouvelle review arrivée au tour de la mise à niveau ne doit pas êtr
     wake,
   })
   assert.equal(wake.calls.length, 1, 'La review arrivée au tour de la mise à niveau doit réveiller')
-  assert.match(wake.calls[0], /已批准/, wake.calls[0])
+  assert.match(wake.calls[0], /approbation/, wake.calls[0])
 })
 
 test('Ligne v1 legacy (traitée) + nouveau commentaire du tour de la mise à niveau : doit réveiller, avalé par handled interdit', async () => {
@@ -444,7 +444,7 @@ test('Après la mise à niveau, watch_pr_ack puis sondage : le canal commit doit
     wake,
   })
   assert.equal(wake.calls.length, 1, 'Après que la base est complétée, un nouveau commit de l’autre doit pouvoir réveiller')
-  assert.match(wake.calls[0], /新 commit/)
+  assert.match(wake.calls[0], /Nouveau commit/)
 })
 
 test('itemTrace n’expose pour une ligne PR que l’id du commentaire, pas la chaîne composite p1 (la chronologie du panneau doit pouvoir l’afficher)', async () => {
@@ -482,19 +482,19 @@ test('Scénario de troncature : commit et review déjà écrits en entier dans l
   // Deuxième tour : il ne reste que les 11/12 non dépliés, review / commit ne doivent plus réapparaître
   await mod.__test.pollPrOnce({}, entry, 300_000, null, { ...deps(rows), wake })
   assert.equal(wake.calls.length, 2)
-  assert.doesNotMatch(wake.calls[1], /新 review/, 'La review est livrée, ne pas re-signaler')
-  assert.doesNotMatch(wake.calls[1], /新 commit/, 'Le sha est livré, ne pas re-signaler')
+  assert.doesNotMatch(wake.calls[1], /nouvelle revue/, 'La review est livrée, ne pas re-signaler')
+  assert.doesNotMatch(wake.calls[1], /Nouveau commit/, 'Le sha est livré, ne pas re-signaler')
   assert.match(wake.calls[1], /body 11/)
 })
 test('Le suivi GitHub transmet en français le commentaire original, les consignes personnalisées et les métadonnées de routage', async () => {
   const wake = fakeWake()
-  const goal = 'Respecter la convention 团队 et le ticket T-17.'
+  const goal = 'Respecter la convention Équipe et le ticket T-17.'
   const entry = entryOf({ id: 'pr:o/r#fr', goal, audit: true, adversarialAudit: true, auditMode: 'inline' })
   const rows = [{ number: 8, headOid: 'aaa1111', comments: [comment(22, 'alice', 'Please keep this quoted line.')] }]
   await mod.__test.pollPrOnce({}, entry, 300_000, { locale: 'fr-FR' }, { ...deps(rows), wake })
   assert.equal(wake.calls.length, 1)
   const text = wake.calls[0]
-  assert.equal(text.split('\n')[0], '【Suivi PR】o/r#8 — 1 nouveau commentaire')
+  assert.equal(text.split('\n')[0], '[Suivi PR] o/r#8 — 1 nouveau commentaire')
   assert.ok(text.includes('> Please keep this quoted line.'))
   assert.ok(text.includes('Objectif : ' + goal))
   assert.ok(text.includes('Contrôles demandés : audit et audit contradictoire dans cette session.'))

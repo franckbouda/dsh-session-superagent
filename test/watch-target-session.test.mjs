@@ -33,62 +33,62 @@ function makeCtx({ self = 'session-self', live = ['session-self'] } = {}) {
   }
 }
 
-test('Sans targetSessionId : la cible est l’appelant lui-même, routed=false', () => {
-  const r = __test.resolveSessionTarget(makeCtx(), {})
+test('Sans targetSessionId : la cible est l’appelant lui-même, routed=false', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx(), {})
   assert.equal(r.error, undefined)
   assert.equal(r.target, 'session-self')
   assert.equal(r.owner, 'session-self')
   assert.equal(r.routed, false, 'le chemin sans configuration ne doit jamais être marqué « délégué »')
 })
 
-test('Avec son propre id : équivalent à ne rien passer (l’écrire explicitement ne doit pas le rendre routed)', () => {
-  const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-self' })
+test('Avec son propre id : équivalent à ne rien passer (l’écrire explicitement ne doit pas le rendre routed)', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-self' })
   assert.equal(r.routed, false)
   assert.equal(r.target, 'session-self')
 })
 
-test('Avec une autre session vivante : la cible la désigne, le owner reste l’appelant', () => {
-  const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: 'session-other' })
+test('Avec une autre session vivante : la cible la désigne, le owner reste l’appelant', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: 'session-other' })
   assert.equal(r.error, undefined)
   assert.equal(r.target, 'session-other')
   assert.equal(r.owner, 'session-self', 'le créateur de la veille doit rester, sinon elle sera impossible à arrêter après création')
   assert.equal(r.routed, true)
 })
 
-test('La cible n’est pas dans l’hôte : refus, aucune cible exploitable en retour', () => {
-  const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-gone' })
+test('La cible n’est pas dans l’hôte : refus, aucune cible exploitable en retour', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'session-gone' })
   assert.ok(r.error, 'une erreur doit être renvoyée')
-  assert.match(r.error, /不在宿主里|#80/)
+  assert.match(r.error, /absente de l’hôte/)
   assert.equal(r.target, undefined, 'ne pas retomber sur l’appelant lui-même — cela enverrait la tâche à la mauvaise personne')
 })
 
-test('Les sous-sessions worker- sont refusées (elles entrent en concurrence avec executor/assignment sur la même session)', () => {
-  const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'worker-abc'] }), { targetSessionId: 'worker-abc' })
+test('Les sous-sessions worker- sont refusées (elles entrent en concurrence avec executor/assignment sur la même session)', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'worker-abc'] }), { targetSessionId: 'worker-abc' })
   assert.ok(r.error)
   assert.match(r.error, /worker-/)
 })
 
-test('Le préfixe worker- est refusé quelle que soit la casse (le critère de refus ne doit pas dépendre de la casse)', () => {
+test('Le préfixe worker- est refusé quelle que soit la casse (le critère de refus ne doit pas dépendre de la casse)', async () => {
   for (const id of ['worker-abc', 'WORKER-abc', 'Worker-abc']) {
-    const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', id] }), { targetSessionId: id })
+    const r = await __test.resolveSessionTarget(makeCtx({ live: ['session-self', id] }), { targetSessionId: id })
     assert.ok(r.error, id + ' doit être refusé')
     assert.match(r.error, /worker-/i)
   }
 })
 
-test('Un targetSessionId trop long est refusé (éviter de gonfler le fichier d’état)', () => {
-  const r = __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'x'.repeat(201) })
+test('Un targetSessionId trop long est refusé (éviter de gonfler le fichier d’état)', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx(), { targetSessionId: 'x'.repeat(201) })
   assert.ok(r.error)
-  assert.match(r.error, /太长|200/)
+  assert.match(r.error, /200 caractères/)
 })
 
-test('Refus quand aucune session active (l’outil ne peut être appelé que depuis un tour de session)', () => {
-  const r = __test.resolveSessionTarget(makeCtx({ self: null }), {})
+test('Refus quand aucune session active (l’outil ne peut être appelé que depuis un tour de session)', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx({ self: null }), {})
   assert.ok(r.error)
 })
 
-test('Les espaces autour sont coupés : le modèle entoure souvent l’id d’espaces', () => {
-  const r = __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: '  session-other  ' })
+test('Les espaces autour sont coupés : le modèle entoure souvent l’id d’espaces', async () => {
+  const r = await __test.resolveSessionTarget(makeCtx({ live: ['session-self', 'session-other'] }), { targetSessionId: '  session-other  ' })
   assert.equal(r.target, 'session-other')
 })
 // ── Équivalence du fichier d’état : voici la preuve dure du « zéro changement pour l’utilisateur léger » ─────────────────────
@@ -149,7 +149,7 @@ async function bootTools(sessionId, watchers) {
 
 const entryOf = (id, repo, sessionId, extra = {}) => ({
   id, repo, provider: 'github', sessionId, kind: 'issue', enabled: true, intervalSec: 60,
-  cursor: null, seen: {}, lastReported: {}, cooldownMs: 0, ackLabel: '主理鱼:已处理',
+  cursor: null, seen: {}, lastReported: {}, cooldownMs: 0, ackLabel: 'SuperAgent:traité',
   priority: {}, executionMode: 'inline', ...extra,
 })
 
@@ -159,7 +159,7 @@ test('cas 8 : un tiers (ni destinataire ni créateur de la veille) ne doit pas m
   })
   const start = t.find('watch_start')
   const out = String(await start.execute({ repo: 'acme/x', targetSessionId: 'target-x', intervalSec: 600, format: 'json' }))
-  assert.match(out, /无权修改/, 'doit refuser et expliquer la propriété')
+  assert.match(out, /session propriétaire/, 'doit refuser et expliquer la propriété')
   const w = JSON.parse(t.readFileSync(t.join(t.dir, 'watchers.json'), 'utf8')).watchers['acme/x#target-x']
   assert.equal(w.intervalSec, 60, 'intervalSec ne doit pas être modifié — c’est un dépassement de droits confirmé en pratique')
   assert.equal(w.ownerSessionId, 'hub-a')
@@ -171,7 +171,7 @@ test('cas 7 : le créateur de la veille (owner) peut modifier la veille qu’il 
   })
   const start = t.find('watch_start')
   const out = String(await start.execute({ repo: 'acme/x', targetSessionId: 'target-x', intervalSec: 600, format: 'json' }))
-  assert.doesNotMatch(out, /无权修改/)
+  assert.doesNotMatch(out, /session propriétaire/)
   const w = JSON.parse(t.readFileSync(t.join(t.dir, 'watchers.json'), 'utf8')).watchers['acme/x#target-x']
   assert.equal(w.intervalSec, 600, 'le owner doit pouvoir modifier')
 })
@@ -222,7 +222,7 @@ test('visibilité de watch_status : le créateur voit la veille qu’il a délé
     writeFileSync(join(dir, 'watchers.json'), JSON.stringify({ watchers: extra }), 'utf8')
   }
   const base = { provider: 'github', enabled: true, intervalSec: 60, cursor: null, seen: {},
-    lastReported: {}, cooldownMs: 0, ackLabel: '主理鱼:已处理', priority: {}, executionMode: 'inline', kind: 'issue' }
+    lastReported: {}, cooldownMs: 0, ackLabel: 'SuperAgent:traité', priority: {}, executionMode: 'inline', kind: 'issue' }
   const watchers = {
     'acme/x#target-x': { ...base, id: 'acme/x#target-x', repo: 'acme/x', sessionId: 'target-x', ownerSessionId: 'hub-a' },
   }
@@ -259,7 +259,7 @@ test('boucle d’accusé de réception : le destinataire peut acker la veille qu
         id: 'acme/rx#target-x', repo: 'acme/rx', provider: 'github', sessionId: 'target-x',
         ownerSessionId: 'hub-a', kind: 'issue', enabled: true, intervalSec: 60,
         cursor: null, seen: {}, lastReported: {}, cooldownMs: 0,
-        ackLabel: '主理鱼:已处理', priority: {}, executionMode: 'inline',
+        ackLabel: 'SuperAgent:traité', priority: {}, executionMode: 'inline',
       },
     } }), 'utf8')
   }
@@ -289,5 +289,5 @@ test('boucle d’accusé de réception : le destinataire peut acker la veille qu
   process.env.DSH_SUPERAGENT_STATE = dirB
   const bagB = await boot('stranger', dirB)
   const badOut = String(await bagB.find((t) => t.name === 'watch_ack').execute({ repo: 'acme/rx', number: 1, format: 'json' }))
-  assert.ok(/error|无权|没有|no /i.test(badOut), 'un tiers ne doit pas pouvoir acker la veille d’un autre : ' + badOut.slice(0, 200))
+  assert.ok(/error|autre session|aucune|no /i.test(badOut), 'un tiers ne doit pas pouvoir acker la veille d’un autre : ' + badOut.slice(0, 200))
 })

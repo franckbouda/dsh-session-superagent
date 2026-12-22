@@ -1,12 +1,8 @@
 #!/usr/bin/env node
-// 接口契约快照：把「挂上去之后长什么样」固化成 JSON，改形状就让测试红。
-//
-// 为什么：0.8.87 的挂载冒烟只验「数量对不对」。如果哪天路由改名、工具参数少了一个字段，
-// 数量可能还是 8 / 7，但客户那边的调用会全废 —— 形状要单独守。
-//
-// 用法：
-//   node scripts/contract.mjs            # 打印当前契约
-//   node scripts/contract.mjs --update   # 覆盖 test/fixtures/contract.json（改完记得看 diff）
+// Capturer en JSON les interfaces réellement enregistrées par le plugin. Un simple décompte ne détecterait ni une
+// route renommée ni un paramètre supprimé.
+// node scripts/contract.mjs imprime le contrat. Avec --update, la commande régénère test/fixtures/contract.json
+// pour relecture des différences.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -15,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const FIXTURE = join(ROOT, 'test', 'fixtures', 'contract.json')
 
-/** 用假 ctx 真跑一遍 apply()，把外在可见的形状抽出来。 */
+// Exécuter apply avec un contexte simulé pour observer les déclarations publiques.
 export async function buildContract() {
   const stateDir = mkdtempSync(join(tmpdir(), 'zhuli-contract-'))
   const prevState = process.env.DSH_SUPERAGENT_STATE
@@ -43,12 +39,12 @@ export async function buildContract() {
     const mod = await import('../lib/index.js?contract=' + Date.now())
     await mod.apply(ctx)
     const shape = {
-      // 版本号故意不进快照：它本来就每次发版都变，放进来等于强制手工 --update
+      // Exclure la version de publication du contrat pour éviter un changement à chaque livraison.
       inject: [...(mod.inject || [])].sort(),
       tools: tools
         .map((tool) => ({
           name: tool.name,
-          // 只记「有哪些参数名」，不记描述文案（文案改动不该让契约红）
+          // Relever les noms des paramètres. Les descriptions peuvent évoluer indépendamment du contrat.
           params: Object.keys((tool.parameters && tool.parameters.properties) || {}).sort(),
           required: [...((tool.parameters && tool.parameters.required) || [])].sort(),
         }))
@@ -74,7 +70,7 @@ if (isMain) {
   const shape = await buildContract()
   if (process.argv.includes('--update')) {
     writeFileSync(FIXTURE, JSON.stringify(shape, null, 2) + String.fromCharCode(10))
-    console.log('已更新契约快照：' + FIXTURE)
+    console.log('Instantané du contrat mis à jour dans ' + FIXTURE)
   } else {
     console.log(JSON.stringify(shape, null, 2))
   }

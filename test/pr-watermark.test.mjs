@@ -4,7 +4,7 @@
 // `if (fresh.length === 0 && Object.keys(entry.pending || {}).length === 0)` —
 // quand `pendingRetry` revient vide à cause de la période de rafraîchissement de 10 minutes ou de `tries >= maxTries`,
 // `listed` reste vide mais la condition ne bloque pas ; on finit par `formatWatchText`, qui émet un réveil vide
-// « 有 0 条新动态 » (0 nouveauté) (`advanceWatermark: true`, `cursor: null`, `history.numbers: []`).
+// « 0 nouvelle activité » (`advanceWatermark: true`, `cursor: null`, `history.numbers: []`).
 //
 // Ce cas garde la règle « ce qui a été retiré ne doit pas revenir » : on fabrique un tour
 // « pending non vide + tous les éléments pas plus neufs que seen », puis on affirme : aucun réveil émis
@@ -51,7 +51,7 @@ apply(ctx, {})
 
 const issue = (number, extra = {}) => ({
   number,
-  title: '条目 ' + number,
+  title: 'Ticket ' + number,
   state: 'open',
   html_url: 'https://github.com/acme/repo/issues/' + number,
   updated_at: '2026-01-01T00:00:00Z',

@@ -1,0 +1,315 @@
+{
+  "version": 1,
+  "date": "2026-12-19",
+  "events": {
+    "deployment": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Deployment Hook",
+        "object_kind:deployment"
+      ]
+    },
+    "duo_flow_callback": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Duo Flow Callback",
+        "object_kind:duo_workflow"
+      ]
+    },
+    "emoji": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Emoji Hook",
+        "object_kind:emoji"
+      ]
+    },
+    "feature_flag": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Feature Flag Hook",
+        "object_kind:feature_flag"
+      ]
+    },
+    "issue": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Issue Hook",
+        "object_kind:issue"
+      ]
+    },
+    "job": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Job Hook",
+        "object_kind:build"
+      ]
+    },
+    "member": {
+      "scopes": [
+        "group"
+      ],
+      "operations": [
+        "event_name:user_access_request_denied_for_group",
+        "event_name:user_access_request_to_group",
+        "event_name:user_add_to_group",
+        "event_name:user_remove_from_group",
+        "event_name:user_update_for_group",
+        "header:Member Hook"
+      ]
+    },
+    "merge_request": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Merge Request Hook",
+        "object_kind:merge_request"
+      ]
+    },
+    "milestone": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Milestone Hook",
+        "object_kind:milestone"
+      ]
+    },
+    "note": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Note Hook",
+        "object_kind:note"
+      ]
+    },
+    "pipeline": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Pipeline Hook",
+        "object_kind:pipeline"
+      ]
+    },
+    "project": {
+      "scopes": [
+        "group"
+      ],
+      "operations": [
+        "event_name:project_create",
+        "event_name:project_destroy",
+        "header:Project Hook"
+      ]
+    },
+    "push": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "event_name:push",
+        "header:Push Hook",
+        "object_kind:push"
+      ]
+    },
+    "release": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Release Hook",
+        "object_kind:release"
+      ]
+    },
+    "resource_access_token": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "event_name:expiring_access_token",
+        "header:Resource Access Token Hook",
+        "object_kind:access_token"
+      ]
+    },
+    "resource_deploy_token": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "event_name:expiring_deploy_token",
+        "header:Resource Deploy Token Hook",
+        "object_kind:deploy_token"
+      ]
+    },
+    "subgroup": {
+      "scopes": [
+        "group"
+      ],
+      "operations": [
+        "event_name:subgroup_create",
+        "event_name:subgroup_destroy",
+        "header:Subgroup Hook"
+      ]
+    },
+    "tag_push": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "event_name:tag_push",
+        "header:Tag Push Hook",
+        "object_kind:tag_push"
+      ]
+    },
+    "vulnerability": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Vulnerability Hook",
+        "object_kind:vulnerability"
+      ]
+    },
+    "wiki_page": {
+      "scopes": [
+        "group",
+        "project"
+      ],
+      "operations": [
+        "header:Wiki Page Hook",
+        "object_kind:wiki_page"
+      ]
+    }
+  },
+  "classification": {
+    "deployment": {
+      "status": "direct",
+      "family": "releases",
+      "reason": "État du déploiement et décisions d’approbation identifiables."
+    },
+    "duo_flow_callback": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Un rappel de session GitLab Duo ne doit pas être partagé avec les lecteurs du projet."
+    },
+    "emoji": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Réaction signalée sans le détail de la cible."
+    },
+    "feature_flag": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Changement de fonctionnalité signalé sans ses paramètres."
+    },
+    "issue": {
+      "status": "direct",
+      "family": "issues",
+      "reason": "Ticket dont le caractère non confidentiel est explicite."
+    },
+    "job": {
+      "status": "direct",
+      "family": "ci",
+      "reason": "Tâche identifiée avec son état et son pipeline."
+    },
+    "member": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Adhésion ou demande d’accès à un groupe."
+    },
+    "merge_request": {
+      "status": "direct",
+      "family": "reviews",
+      "reason": "Demande de fusion avec ses données de revue disponibles."
+    },
+    "milestone": {
+      "status": "direct",
+      "family": "issues",
+      "reason": "Jalon identifié par son numéro ou son identifiant."
+    },
+    "note": {
+      "status": "direct",
+      "family": "comments",
+      "reason": "Commentaire autorisé sur ticket, demande de fusion, commit ou extrait."
+    },
+    "pipeline": {
+      "status": "direct",
+      "family": "ci",
+      "reason": "Pipeline identifié avec son état et sa référence disponibles."
+    },
+    "project": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Création ou suppression d’un projet dans un groupe."
+    },
+    "push": {
+      "status": "direct",
+      "family": "git",
+      "reason": "Mise à jour de la référence de branche reçue."
+    },
+    "release": {
+      "status": "direct",
+      "family": "releases",
+      "reason": "Version identifiée par sa référence de publication."
+    },
+    "resource_access_token": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Avis d’expiration d’un jeton d’accès rattaché au projet."
+    },
+    "resource_deploy_token": {
+      "status": "generique",
+      "family": "activity",
+      "reason": "Avis d’expiration d’un jeton de déploiement rattaché au projet."
+    },
+    "subgroup": {
+      "status": "hors-projet",
+      "family": null,
+      "reason": "Création ou suppression d’un sous-groupe."
+    },
+    "tag_push": {
+      "status": "direct",
+      "family": "git",
+      "reason": "Création ou suppression d’une étiquette Git."
+    },
+    "vulnerability": {
+      "status": "filtre",
+      "family": null,
+      "reason": "Le relais partagé écarte les données de vulnérabilité."
+    },
+    "wiki_page": {
+      "status": "direct",
+      "family": "activity",
+      "reason": "Page du wiki identifiée par son chemin, sinon activité générique."
+    }
+  }
+}

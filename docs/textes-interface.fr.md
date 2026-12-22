@@ -4,7 +4,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 
 ## Vue d’ensemble
 
-57 libellés.
+60 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -36,19 +36,21 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 3
 - 3 incidents · 1 suivi concerné
 - acme/widgets · échec de la vérification : Requête API GitHub : EOF
-- acme/widgets : 2 réveils consécutifs sans action (aucune étiquette watch_ack). Vérifiez que la session suit les consignes du dépôt.
+- acme/widgets : 2 réveils consécutifs sans action (aucun traitement confirmé). Vérifiez que la session suit les consignes du dépôt.
 - Voir la règle suggérée
 - Accès à acme/widgets en lecture seule : vous pouvez consulter le dépôt et recevoir les réveils, mais pas publier de commentaires ni d’étiquettes. Utilisez un jeton avec accès en écriture ou consignez le résultat localement ou dans la description de la PR.
 - Suivis
 - Tout suspendre
 - En erreur
+- github.com · Tickets
+- Modifier
 - En attente · Cette session a déjà reçu 12 réveils en une heure.
 - Lecture seule
 - Étiquette de traitement : traité
 - Vérifier maintenant
 - Suspendre
 - Supprimer
-- Maintenance des composants · acme/wid · toutes les 30 s · dernière vérification : 68 h plus tôt
+- Maintenance des composants · acme/widgets · toutes les 30 s · dernière vérification : 68 h plus tôt
 - Réveil : 47 h plus tôt
 - Requête API GitHub : EOF
 - Par dépôt
@@ -59,6 +61,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - 1 suivi suspendu par la limite horaire
 - Sur 3 jours : 9 réveils (moyenne par jour : 3)
 - L’activité du jour dépasse la normale. La limite risque d’être insuffisante.
+- github.com/acme/widgets
 - 1 suivi (actif : 1)
 - Dernier réveil : 47 h plus tôt
 - Sans réponse : 2 fois
@@ -75,20 +78,20 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Décisions
 - Déclencheurs
 - Réglages
-- Journal des décisions (5 derniers réveils)
+- Journal des décisions
 - 0
-- Après le réveil, la session suit AGENTS.md pour corriger, répondre ou différer. Elle rend compte du résultat et marque les éléments traités avec watch_ack, sans sortir de la liste.
+- Le journal affiche les 5 dernières décisions de chaque suivi en heure locale, y compris les observations sans réveil. La session suit AGENTS.md pour corriger, répondre ou différer, sans sortir de la liste. Elle confirme le traitement avec watch_ack.
 - Historique d’un élément
-- Dans la recherche en haut à droite, saisissez son numéro (par exemple 42 pour GitHub ou IKSQJH pour Gitee) pour savoir s’il a été filtré, a déclenché un réveil ou n’a pas encore été examiné.
-- Motif de suspension :
+- Dans « Rechercher », saisissez son numéro. # et ! ne changent pas le résultat.
+- Dernier résultat ·
 - Limite de la session atteinte × 1
 - Événements récents (20 derniers)
 - Retrouvez les réveils, les mises en attente, les limites atteintes et les nettoyages. Le journal précédent présente uniquement les décisions.
-- Aucun événement pour l’instant. Les résultats apparaîtront après une vérification.
+- Aucun événement pour l’instant. Revenez après la prochaine vérification.
 
 ## Déclencheurs
 
-52 libellés.
+106 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -102,19 +105,20 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Choisir la session cible
 - Session de maintenance · s1
 - Session A · session-a
-- Ce choix concerne uniquement les nouveaux suivis. Il ne modifie ni la lecture globale ni les actions groupées.
+- Ce choix concerne uniquement le nouveau suivi.
 - Dépôt
-- owner/name, gitlab:groupe/projet ou gitee:owner/name
+- Sur GitHub, indiquez organisation/projet. Pour GitLab, collez l’adresse du projet. Les sous-groupes sont acceptés. Sur Gitee, indiquez gitee:organisation/projet.
 - Type de suivi
-- Tickets et pull requests reçus
-- Pull requests envoyées
+- Tickets et demandes de fusion reçus
+- Mes demandes de fusion
+- Activité du dépôt
 - Intervalle (secondes)
 - Étiquettes à inclure
 - Séparez les étiquettes par des virgules. Laissez vide pour tout inclure.
 - Étiquettes à exclure
 - Séparez les étiquettes par des virgules. Laissez vide pour ne rien exclure.
 - Limiter le suivi à ces auteurs
-- Identifiants GitHub séparés par des virgules. Laissez vide pour accepter tous les auteurs.
+- Identifiants séparés par des virgules. Laissez vide pour tous les auteurs.
 - Plages horaires
 - →
 - Laissez vide pour couvrir toute la journée.
@@ -142,10 +146,63 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Limites et priorités
 - Modifications non enregistrées
 - Abandonner
+- Vérifier mes accès
+- Cette vérification consulte le compte et les droits sans créer de suivi ni écrire dans le dépôt.
+- 1. Choisir les événements
+- Disponible pour GitHub et GitLab, selon les droits d’accès au dépôt.
+- Modèle de surveillance
+- Toutes les familles
+- Tickets et commentaires
+- Demandes de fusion et revues
+- Versions et déploiements
+- Incidents des pipelines sur main
+- Sélection personnalisée
+- Tickets · Commentaires · Demandes de fusion et revues · Commits, branches et tags · Pipelines et tâches · Versions et déploiements · Autres activités du dépôt
+- Après la première collecte, vérifiez la couverture dans la vue d’ensemble.
+- 2. Affiner la sélection
+- Séparez par des virgules. * remplace du texte. Un champ vide accepte tout.
+- Branches
+- Exemple · main, version/*
+- Inclure les robots
+- Inclure les brouillons
+- Autres filtres
+- 3. Choisir la réaction et la fréquence
+- Pour chaque événement retenu
+- Consigner dans le journal uniquement
+- Afficher dans le panneau
+- Réveiller la session
+- Résumé quotidien
+- Réaction choisie · Consigner dans le journal uniquement
+- Collecte continue sans réveil. Vos horaires de notification sont conservés.
+- Des vérifications fréquentes risquent d’épuiser le quota de la forge.
+- Intervalle entre les vérifications (secondes)
+- 4. Tester la règle
+- Exemple fictif, sans enregistrement ni réveil de la session. Seuls les filtres de cette règle sont testés, sans accès à la forge ni contrôle des droits et horaires.
+- Dépôt à préciser · Session de maintenance · Session s1 · Toutes les activités accessibles · Journal uniquement, sans réveil
+- Ce modèle inclut toutes les familles. Ajoutez un filtre pour écarter certains événements.
+- Famille à tester
+- Tickets
+- Commentaires
+- Commits, branches et tags
+- Pipelines et tâches
+- Autres activités du dépôt
+- Branche à tester
+- Action à tester
+- Échec
+- Réussite après un échec
+- Réussite sans échec préalable
+- Annulation
+- En cours
+- En attente
+- Intervention manuelle
+- Ignoré
+- Détails de l’événement
+- Simuler cet événement
+- Vérifier avant d’ajouter
 
 ## Réglages
 
-28 libellés.
+29 libellés.
 
 - SuperAgent
 - Vue globale : suivis, tickets, exécutions, boîte d’envoi et état de toutes les sessions du projet
@@ -162,12 +219,13 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Objectif de la session
 - · Glossaire
 - Dépôts
-- 1 : acme/widgets
-- gh CLI
+- 1 · github.com/acme/widgets
+- Commande GitHub (gh)
 - Vérification en cours…
 - GitLab
+- Aucun dépôt GitLab suivi
 - Identifiants GitHub
-- Jeton du panneau (gh login n’est plus nécessaire)
+- Jeton du panneau, sans connexion supplémentaire
 - Autorisations du jeton
 - Dossiers d’isolation
 - L’exécution isolée n’est pas activée
@@ -196,7 +254,7 @@ Cette référence est générée par `scripts/render-panel-copy.mjs` à partir d
 - Suivre un dépôt depuis cette session en trois étapes
 - 1
 - Indiquez le dépôt à suivre
-- GitHub : owner/name. GitLab : gitlab:groupe/projet.
+- GitHub : organisation/projet. GitLab : gitlab:groupe/projet.
 - 2
 - Choisissez l’intervalle entre les vérifications
 - Pour commencer, choisissez 300 secondes (5 minutes). L’intervalle par défaut de 60 secondes permet un suivi plus rapproché, mais un dépôt public risque d’atteindre la limite de requêtes.

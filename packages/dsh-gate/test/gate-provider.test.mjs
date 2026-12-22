@@ -10,11 +10,11 @@ const customConfig = (extra = {}) => ({
   rules: [
     {
       id: 'banana',
-      label: '禁止香蕉',
+      label: 'Éviter la banane',
       type: 'contains',
       value: 'banana',
       triggers: ['issue.reply', 'merge', 'release'],
-      message: '不要提香蕉',
+      message: 'Ne citez pas la banane.',
     },
   ],
   ...extra,
@@ -38,7 +38,7 @@ test('createGate expose un GateProvider de structure stable', async () => {
   assert.equal(gate.id, 'dsh-gate')
   assert.equal(gate.version, '0.1.5')
   assert.equal(typeof gate.check, 'function')
-  const result = await gate.check({ trigger: 'issue.reply', text: '干净回复' })
+  const result = await gate.check({ trigger: 'issue.reply', text: 'Réponse conforme' })
   assert.deepEqual(result, { ok: true, hits: [], semantic: { skipped: true } })
 })
 
@@ -51,10 +51,10 @@ test('check utilise issue.reply par défaut et la règle de réponse vide bloque
 
 test('check utilise la configuration personnalisée et conserve la structure de hits', async () => {
   const gate = createGate({ config: customConfig() })
-  const result = await gate.check({ trigger: 'issue.reply', text: '我要 banana' })
+  const result = await gate.check({ trigger: 'issue.reply', text: 'Je choisis banana' })
   assert.equal(result.ok, false)
   assert.deepEqual(result.hits, [
-    { id: 'banana', label: '禁止香蕉', severity: 'error', message: '不要提香蕉' },
+    { id: 'banana', label: 'Éviter la banane', severity: 'error', message: 'Ne citez pas la banane.' },
   ])
 })
 
@@ -67,16 +67,16 @@ test('check lit le fichier .superagent/gates.json du dépôt', async () => {
     rules: [
       {
         id: 'no-pineapple',
-        label: '禁止菠萝',
+        label: 'Éviter l’ananas',
         type: 'contains',
         value: 'pineapple',
         triggers: ['issue.reply'],
-        message: '不要提菠萝',
+        message: 'Ne citez pas l’ananas.',
       },
     ],
   })
   const gate = createGate({ repo, home, env: {} })
-  const result = await gate.check({ trigger: 'issue.reply', text: 'pineapple 出现了' })
+  const result = await gate.check({ trigger: 'issue.reply', text: 'Présence de pineapple' })
   assert.equal(result.ok, false)
   assert.equal(result.hits[0].id, 'no-pineapple')
 })
@@ -85,9 +85,9 @@ test('check prend en charge current pour repérer les références hors sujet', 
   const home = tempDir('gate-provider-home-')
   const repo = tempDir('gate-provider-repo-')
   const gate = createGate({ home, env: {} })
-  const clean = await gate.check({ trigger: 'issue.reply', text: '本 issue #15 已修复。', current: 15, repo })
+  const clean = await gate.check({ trigger: 'issue.reply', text: 'Le ticket #15 est corrigé.', current: 15, repo })
   assert.equal(clean.ok, true)
-  const foreign = await gate.check({ trigger: 'issue.reply', text: '另见 #13。', current: 15, repo })
+  const foreign = await gate.check({ trigger: 'issue.reply', text: 'Voir aussi #13.', current: 15, repo })
   assert.equal(foreign.ok, false)
   assert.ok(foreign.hits.some((hit) => hit.id === 'foreign-ref'))
 })
@@ -99,11 +99,11 @@ test('La revue sémantique ne s’applique qu’à merge et release : issue.repl
     semanticOptions: {
       fetchImpl: async () => {
         calls += 1
-        throw new Error('不该调用')
+        throw new Error('Appel inattendu')
       },
     },
   })
-  const result = await gate.check({ trigger: 'issue.reply', text: '正文' })
+  const result = await gate.check({ trigger: 'issue.reply', text: 'Texte soumis' })
   assert.equal(result.ok, true)
   assert.deepEqual(result.semantic, { skipped: true })
   assert.equal(calls, 0)
@@ -115,11 +115,11 @@ test('merge en mode warn : un problème sémantique produit un avertissement san
     semanticOptions: {
       fetchImpl: async () => ({
         ok: true,
-        json: async () => ({ choices: [{ message: { content: '{"pass":false,"issues":[{"rule":"scope","reason":"答非所问"}]}' } }] }),
+        json: async () => ({ choices: [{ message: { content: '{"pass":false,"issues":[{"rule":"scope","reason":"Réponse hors sujet"}]}' } }] }),
       }),
     },
   })
-  const result = await gate.check({ trigger: 'merge', text: '正文' })
+  const result = await gate.check({ trigger: 'merge', text: 'Texte soumis' })
   assert.equal(result.ok, true)
   assert.equal(result.semantic.skipped, false)
   assert.equal(result.hits.length, 1)
@@ -132,11 +132,11 @@ test('release en mode block : un problème sémantique est classé error et bloq
     semanticOptions: {
       fetchImpl: async () => ({
         ok: true,
-        json: async () => ({ choices: [{ message: { content: '{"pass":false,"issues":[{"rule":"evidence","reason":"没有验证"}]}' } }] }),
+        json: async () => ({ choices: [{ message: { content: '{"pass":false,"issues":[{"rule":"evidence","reason":"Vérification absente"}]}' } }] }),
       }),
     },
   })
-  const result = await gate.check({ trigger: 'release', text: '正文' })
+  const result = await gate.check({ trigger: 'release', text: 'Texte soumis' })
   assert.equal(result.ok, false)
   assert.equal(result.hits[0].severity, 'error')
 })
@@ -149,11 +149,11 @@ test('semantic:false désactive la revue sémantique même si la configuration l
     semanticOptions: {
       fetchImpl: async () => {
         calls += 1
-        throw new Error('不该调用')
+        throw new Error('Appel inattendu')
       },
     },
   })
-  const result = await gate.check({ trigger: 'merge', text: '正文' })
+  const result = await gate.check({ trigger: 'merge', text: 'Texte soumis' })
   assert.equal(result.ok, true)
   assert.deepEqual(result.semantic, { skipped: true })
   assert.equal(calls, 0)
@@ -186,13 +186,13 @@ test('Si la revue sémantique est indisponible, la réponse passe quand les cont
       },
     },
   })
-  const result = await gate.check({ trigger: 'merge', text: '干净回复，没有命中任何硬规则。' })
+  const result = await gate.check({ trigger: 'merge', text: 'Réponse conforme aux contrôles déterministes.' })
   assert.equal(result.ok, true)
   assert.equal(result.semantic.ok, true)
-  assert.match(result.semantic.warning, /语义复审不可用/)
+  assert.match(result.semantic.warning, /Revue indisponible/)
 })
 
 test('check rejette une valeur inconnue de trigger', async () => {
   const gate = createGate({ config: customConfig() })
-  await assert.rejects(() => gate.check({ trigger: 'push', text: 'x' }), /trigger 必须是/)
+  await assert.rejects(() => gate.check({ trigger: 'push', text: 'x' }), /Le déclencheur doit appartenir/)
 })

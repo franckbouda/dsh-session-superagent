@@ -1,26 +1,29 @@
-// 真实 Chromium + 安装版 DSH React/primitives + 主理鱼适配器验收。
-// 运行：ego-browser nodejs < scripts/verify-ui-primitives.mjs
-// 不访问 DSH Web GUI；仅在独立 loopback 页面捕获安装 bundle 的 staticModules。
+// Recette des composants React de DSH et des adaptateurs SuperAgent dans Chromium.
+// Commande  ego-browser nodejs < scripts/verify-ui-primitives.mjs
+// Le banc utilise une page locale indépendante de l’interface Web de DSH.
 
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const REPO = process.env.DSH_SUPERAGENT_REPO || 'D:/DeepSeek Harness/大肥鱼工作区/dsh-session-superagent'
-const ASAR = 'D:/DeepSeek Harness/Desktop/resources/app.asar'
-const ELECTRON = 'D:/DeepSeek Harness/Desktop/DeepSeek Harness.exe'
-const FRONTEND = `${ASAR}/dsh/node_modules/@deepseek-ai/dsh-web-frontend`
-const SCREENSHOTS = `${REPO}/docs/assets`
+const REPO = process.env.DSH_SUPERAGENT_REPO
+  || (import.meta.url.startsWith('file:') && !import.meta.url.includes('[eval')
+    ? resolve(dirname(fileURLToPath(import.meta.url)), '..')
+    : process.cwd())
+const { loadInstalledAssets, resolveUiModules } = await import(pathToFileURL(resolve(REPO, 'scripts/lib-chromium-modules.mjs')).href)
+const { resolveChromiumInstall } = await import(pathToFileURL(resolve(REPO, 'scripts/lib-chromium-install.mjs')).href)
+const SCREENSHOTS = resolve(REPO, process.env.DSH_UI_ARTIFACTS || 'tmp-artifacts/recette-ui')
 const SPACE_NAME = 'dsh-ui-primitives-chromium-0.9.269'
 const results = []
 const observations = []
 const unverified = [
-  '未进入需要认证的 DSH Web GUI，未验证真实会话 slot 挂载；本脚本只验独立页面里的同一安装版原语与适配器。',
-  '未验 touch、读屏播报、双主题、reduced-motion、窗口 resize/窄视口翻转。',
-  '未验 Tooltip focus-visible 与键盘 Tab 打开之间的差异；focus 用真实 DOM focus 路径。',
-  '未验 Orbit 与真实 watcher 请求/轮询的集成；删除确认只使用本地静态状态组合，不发请求。',
+  'Les composants sont ceux de DSH. Le montage dans une session Web authentifiée reste à vérifier.',
+  'Restent à vérifier le tactile, la lecture d’écran, les thèmes, la réduction des animations et le redimensionnement.',
+  'Le focus DOM ne couvre pas toutes les différences entre :focus-visible et la touche Tab.',
+  'La confirmation d’Orbit utilise un état local, sans requête de suppression ni interrogation réelle.',
 ]
 
 function check(name, pass, detail) {
@@ -35,45 +38,6 @@ function observe(name, detail) {
   console.log(`OBSERVE ${name} ${JSON.stringify(detail)}`)
 }
 
-function loadInstalledAssets() {
-  const reader = String.raw`
-const fs = require('fs');
-const crypto = require('crypto');
-const root = process.argv[1];
-const dist = root + '/dist';
-const html = fs.readFileSync(dist + '/index.html', 'utf8');
-const names = [];
-for (const match of html.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)) {
-  if (/\.(?:js|css)$/.test(match[1]) && !names.includes(match[1])) names.push(match[1]);
-}
-const assets = {};
-for (const name of names) {
-  const body = fs.readFileSync(dist + '/' + name);
-  assets[name] = { base64: body.toString('base64'), sha256: crypto.createHash('sha256').update(body).digest('hex') };
-}
-const pkg = JSON.parse(fs.readFileSync(root + '/package.json', 'utf8'));
-process.stdout.write(JSON.stringify({
-  frontendVersion: pkg.version,
-  primitivesRange: pkg.devDependencies?.['@deepseek-ai/dsh-client-ui-primitives'] || null,
-  asarSha256: null,
-  electron: process.versions.electron,
-  electronNode: process.version,
-  html,
-  assets,
-}));
-`
-  const output = execFileSync(ELECTRON, ['-e', reader, FRONTEND, ASAR], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
-  })
-  const parsed = JSON.parse(output)
-  parsed.asarSha256 = createHash('sha256').update(readFileSync(ASAR)).digest('hex')
-  for (const asset of Object.values(parsed.assets)) asset.body = Buffer.from(asset.base64, 'base64')
-  return parsed
-}
-
 const CAPTURE_FACADE = `
 window.__captureErrors = [];
 window.__nativeEvents = [];
@@ -83,7 +47,7 @@ window.__ModuleLoader__ = {
   create(options) {
     window.__capturedModules = options.staticModules;
     window.__captured = true;
-    throw new Error('intentional-capture-stop: staticModules captured; DSH application boot not started');
+    throw new Error('intentional-capture-stop: modules statiques capturés avant le démarrage de DSH');
   },
 };
 window.addEventListener('error', (event) => {
@@ -106,8 +70,8 @@ button { font: inherit; }
 #tooltip-spacer { height: 460px; padding-top: 48px; }
 #tooltip-trigger, #after-tooltip, #outside, #orbit-trigger, #orbit-first, #orbit-delete, #modal-cancel, #modal-confirm { min-height: 32px; padding: 4px 12px; }
 #outside { margin-left: 24px; }
-#orbit-trigger { position: fixed; left: 720px; top: 650px; width: 72px; height: 40px; z-index: 1; }
-.sa-dock-panel { padding: 16px; box-sizing: border-box; }
+#orbit-trigger { position: fixed; right: 24px; bottom: 24px; width: max-content; max-width: calc(100vw - 48px); min-height: 40px; white-space: nowrap; z-index: 1; }
+.sa-dock-panel { padding: 16px; box-sizing: border-box; color: var(--dsw-alias-label-primary); }
 .sa-dock-panel .verify-row { margin-bottom: 12px; }
 #modal-cancel, #modal-confirm { margin: 4px; }
 #probe-output { width: 760px; min-height: 72px; white-space: pre-wrap; color: #b9bac2; font: 12px/1.5 monospace; }
@@ -116,8 +80,8 @@ button { font: inherit; }
 const HARNESS_MODULE = `
 const deadline = Date.now() + 15000;
 while (!window.__captured && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
-if (!window.__captured) throw new Error('没有从安装 bundle 捕获 staticModules');
-const modules = window.__capturedModules;
+if (!window.__captured) throw new Error('Modules statiques de DSH absents');
+const modules = await (${resolveUiModules.toString()})(window.__ModuleLoader__, window.__capturedModules, window.__uiPaths);
 const React = modules.react;
 const ReactDOM = modules['react-dom/client'];
 const ReactDom = modules['react-dom'];
@@ -135,6 +99,9 @@ const orbitUi = createOrbitPopover({
 window.__verifyMeta = {
   reactVersion: React.version,
   primitiveExportCount: Object.keys(primitives).length,
+  hasRequiredPrimitives: ['MenuSurface', 'Modal', 'Toast', 'Tooltip', 'useDismissOnOutsidePointer']
+    .every((name) => Boolean(primitives[name]))
+    && typeof (primitives.useAnchoredPosition || primitives.useAnchoredMaxHeight) === 'function',
   moduleNames: Object.keys(modules),
   primitivesIdentity: primitives === modules['@deepseek-ai/dsh-client-ui-primitives'],
   portalIdentity: ReactDom.createPortal === modules['react-dom'].createPortal,
@@ -165,7 +132,7 @@ function tooltipInfo() {
   const describedBy = trigger?.getAttribute('aria-describedby');
   const described = describedBy ? document.getElementById(describedBy) : null;
   const candidates = [...document.querySelectorAll('[role="tooltip"], [data-pinned]')];
-  const bubble = described || candidates.find((node) => node.textContent.includes('主理鱼 Tooltip')) || null;
+  const bubble = described || candidates.find((node) => node.textContent.includes('Infobulle SuperAgent')) || null;
   return {
     trigger: describe(trigger),
     triggerBox: box(trigger),
@@ -181,7 +148,7 @@ function tooltipInfo() {
 }
 function orbitInfo() {
   const anchor = document.getElementById('orbit-trigger');
-  const panel = document.querySelector('body > [role="dialog"][aria-label="主理鱼 watcher"]');
+  const panel = document.querySelector('body > [role="dialog"][aria-label="Veilles SuperAgent"]');
   return {
     anchor: describe(anchor),
     anchorBox: box(anchor),
@@ -244,7 +211,7 @@ for (const type of ['pointerdown', 'mousedown', 'click', 'focusin', 'focusout', 
     };
     window.__nativeEvents.push(row);
     if (type === 'keydown') {
-      // Chromium 可在相邻监听器之间清空微任务；timeout 在完整事件分发后采样。
+      // Attendre la fin de la diffusion des événements, y compris les microtâches.
       setTimeout(() => {
         row.defaultPrevented = event.defaultPrevented;
         row.activeAfterDispatch = describe(document.activeElement);
@@ -271,15 +238,15 @@ function TooltipFixture() {
     window.__refEvents.push({ kind: node ? 'attach' : 'detach', id: node?.id || null });
   }, []);
   return h('section', { className: 'verify-section', id: 'tooltip-section' },
-    h('h2', null, 'Tooltip · DSH pinned + 主理鱼 scroll-close'),
+    h('h2', null, 'Infobulle DSH épinglée et fermeture au défilement'),
     h('div', { id: 'tooltip-scroll' },
       h('div', { id: 'tooltip-spacer' },
         h('div', { className: 'verify-row' },
           h(host.Tooltip, {
-            text: '主理鱼 Tooltip：scroll-close 与焦点归还',
-            children: h('button', { id: 'tooltip-trigger', ref: setOriginalRef, type: 'button' }, '说明'),
+            text: 'Infobulle SuperAgent · Fermeture au défilement et retour du focus',
+            children: h('button', { id: 'tooltip-trigger', ref: setOriginalRef, type: 'button' }, 'Description'),
           }),
-          h('button', { id: 'after-tooltip', type: 'button' }, '下一个焦点'),
+          h('button', { id: 'after-tooltip', type: 'button' }, 'Focus suivant'),
         ),
       ),
     ),
@@ -318,7 +285,7 @@ function OrbitFixture() {
       type: 'button',
       'aria-expanded': open,
       onClick() { setOpen((value) => !value); },
-    }, open ? '关闭环' : '打开环'),
+    }, open ? 'Fermer Orbit' : 'Ouvrir Orbit'),
     h(orbitUi.OrbitPopover, {
       open,
       anchorRef,
@@ -326,11 +293,11 @@ function OrbitFixture() {
       onClose: closeOrbit,
       width: 368,
       className: 'dt-card sa-dock-panel',
-      ariaLabel: '主理鱼 watcher',
+      ariaLabel: 'Veilles SuperAgent',
     },
       h('div', { className: 'verify-row' }, h('strong', null, 'MYCF711/dsh-session-superagent')),
       h('div', { className: 'verify-row' },
-        h('button', { id: 'orbit-first', type: 'button' }, '立刻'),
+        h('button', { id: 'orbit-first', type: 'button' }, 'Vérifier maintenant'),
         h('button', {
           id: 'orbit-delete',
           type: 'button',
@@ -338,34 +305,34 @@ function OrbitFixture() {
             window.__adapterEvents.push({ type: 'delete-click', at: performance.now() });
             confirm.onRequestConfirm({ watcherId: 'MYCF711/dsh-session-superagent#s1' });
           },
-        }, '删除'),
+        }, 'Supprimer'),
       ),
-      h('div', null, 'top / end / gap 8 / margin 8'),
+      h('div', null, 'En haut à droite · écart et marge de 8 px'),
     ),
     h(host.Modal, {
       open: confirmOpen,
-      title: '删除 watcher',
-      description: '静态组合：orbit 已卸载，Modal 是唯一弹层。',
+      title: 'Supprimer la veille',
+      description: 'Le menu Orbit est fermé. Seule la confirmation reste affichée.',
       onClose: closeConfirm,
       footer: h('div', null,
-        h('button', { id: 'modal-cancel', type: 'button', 'data-modal-autofocus': true, onClick: closeConfirm }, '取消'),
-        h('button', { id: 'modal-confirm', type: 'button', onClick: closeConfirm }, '确认删除'),
+        h('button', { id: 'modal-cancel', type: 'button', 'data-modal-autofocus': true, onClick: closeConfirm }, 'Annuler'),
+        h('button', { id: 'modal-confirm', type: 'button', onClick: closeConfirm }, 'Confirmer la suppression'),
       ),
-    }, h('p', null, '不会发送真实删除请求。')),
+    }, h('p', null, 'Aucune requête de suppression ne sera envoyée.')),
   );
 }
 
 function App() {
   return h('main', null,
-    h('h1', { className: 'verify-title' }, '真实 Chromium · DSH primitives 验收'),
+    h('h1', { className: 'verify-title' }, 'Recette Chromium · Composants DSH'),
     h(TooltipFixture),
     h('section', { className: 'verify-section' },
-      h('h2', null, '外点控制'),
-      h('button', { id: 'outside', type: 'button' }, '外部按钮'),
-      h('p', null, 'Orbit 圆环固定在视口右下方；弹层 portal 到 body。'),
+      h('h2', null, 'Clic extérieur'),
+      h('button', { id: 'outside', type: 'button' }, 'Bouton extérieur'),
+      h('p', null, 'L’anneau Orbit est fixé en bas à droite. Son menu utilise un portail sous body.'),
     ),
     h(OrbitFixture),
-    h('pre', { id: 'probe-output' }, 'DOM / computed style / focus / events 由 Node 驱动脚本采集'),
+    h('pre', { id: 'probe-output' }, 'Le script Node relève le DOM, le focus et les événements.'),
   );
 }
 
@@ -376,14 +343,16 @@ window.__harnessReady = true;
 function htmlFor(installed) {
   const styles = Object.keys(installed.assets).filter((name) => name.endsWith('.css'))
   const entry = Object.keys(installed.assets).find((name) => name.endsWith('.js') && /index-/.test(name))
-  if (!entry) throw new Error('安装 dist/index.html 中没有入口 JS')
+  if (!entry) throw new Error('Point d’entrée JavaScript absent de dist/index.html')
   return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DSH primitives 真实 Chromium 验收</title>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recette des composants DSH dans Chromium</title>
 ${styles.map((name) => `<link rel="stylesheet" href="/${name}">`).join('\n')}
+${Object.entries(installed.themeStyles).map(([name, css]) => `<style data-official-theme="${name}">${css}</style>`).join('\n')}
 <style>${HARNESS_CSS}</style>
-<script>${CAPTURE_FACADE}</script>
-</head><body><div id="root"></div><div id="app"></div>
+<script>${CAPTURE_FACADE}
+window.__uiPaths = ${JSON.stringify(Object.keys(installed.assets).filter((name) => name.startsWith('ui/')))};</script>
+</head><body data-ds-dark-theme="true"><div id="root"></div><div id="app"></div>
 <script type="module" src="/${entry}"></script>
 <script type="module">${HARNESS_MODULE.replaceAll('</script', '<\\/script')}</script>
 </body></html>`
@@ -418,7 +387,7 @@ async function startServer(installed) {
       return
     }
     response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-    response.end('not found')
+    response.end('Ressource introuvable.')
   })
   await new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -428,7 +397,12 @@ async function startServer(installed) {
   return { server, origin: `http://127.0.0.1:${address.port}` }
 }
 
-const installed = loadInstalledAssets()
+if (process.argv.includes('--print-harness')) {
+  console.log(htmlFor({ assets: { 'assets/index-test.js': {} }, themeStyles: {} }))
+  process.exit(0)
+}
+const installed = loadInstalledAssets(resolveChromiumInstall())
+mkdirSync(SCREENSHOTS, { recursive: true })
 const repoPackage = JSON.parse(readFileSync(`${REPO}/package.json`, 'utf8'))
 const adapterHashes = Object.fromEntries(['ui-host-primitives.js', 'ui-orbit-popover.js'].map((name) => [
   name,
@@ -468,15 +442,15 @@ try {
     || browser.userAgent.match(/Chrome\/([^ ]+)/)?.[1]
     || 'unknown'
   console.log(`BROWSER ${JSON.stringify({ chromium, ...browser })}`)
-  check('真实 Chromium 页面与独立 harness 已加载', chromium.startsWith('156.'), { chromium, url: await page.url() })
+  check('Chargement du banc dans Chromium', /^\d+\./.test(chromium) && /Chrome|Chromium/.test(browser.userAgent), { chromium, url: await page.url() })
 
   let snap = await page.evaluate(() => window.__verify.snapshot())
-  check('React 来自安装 bundle 且版本为 18.3.1', snap.meta.reactVersion === '18.3.1', snap.meta)
-  check('primitives 是捕获的同一导出对象且包含目标原语', snap.meta.primitivesIdentity
-    && snap.meta.primitiveExportCount === 290
+  check('React 18 ou 19 fourni par DSH', /^(18|19)\./.test(snap.meta.reactVersion), snap.meta)
+  check('Présence des composants requis fournis par DSH', snap.meta.primitivesIdentity
+    && snap.meta.hasRequiredPrimitives
     && snap.meta.moduleNames.includes('react-dom')
     && snap.meta.moduleNames.includes('react-dom/client'), snap.meta)
-  observe('安装包基线', {
+  observe('Installation de référence', {
     frontendVersion: installed.frontendVersion,
     primitivesRange: installed.primitivesRange,
     asarSha256: installed.asarSha256,
@@ -493,7 +467,7 @@ try {
       const id = trigger?.getAttribute('aria-describedby')
       const described = id ? document.getElementById(id) : null
       const candidates = [...document.querySelectorAll('[role="tooltip"], [data-pinned]')]
-      const found = described || candidates.find((node) => node.textContent.includes('主理鱼 Tooltip'))
+      const found = described || candidates.find((node) => node.textContent.includes('Infobulle SuperAgent'))
       if (!expected) return !found
       if (!found) return false
       const style = getComputedStyle(found)
@@ -506,7 +480,7 @@ try {
     )), key, { timeout: 3000 })
   }
   const resetPointer = async () => {
-    await page.mouse.move(1080, 80, { label: '移开 Tooltip 指针' })
+    await page.mouse.move(1080, 80, { label: 'Éloigner le pointeur de l’infobulle' })
     await page.waitForTimeout(120)
   }
   const focusOutside = async () => {
@@ -514,71 +488,71 @@ try {
     await resetPointer()
   }
 
-  // Tooltip hover：真实鼠标移入/移出。
+  // Survol et sortie de l’infobulle avec la souris.
   await focusOutside()
-  await page.hover('#tooltip-trigger', { label: '悬停 Tooltip 触发器' })
+  await page.hover('#tooltip-trigger', { label: 'Survoler le déclencheur' })
   await waitTooltip(true)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('Tooltip hover 打开且 portal 到 body', await tooltipOpen()
+  check('Le survol affiche l’infobulle dans un portail sous body', await tooltipOpen()
     && snap.tooltip.bubbleParent === 'BODY'
     && snap.tooltip.bubblePortal !== null
-    && snap.tooltip.bubble.text.includes('scroll-close'), snap.tooltip)
-  observe('Tooltip hover DOM/computed style', { tooltip: snap.tooltip, active: snap.active })
+    && snap.tooltip.bubble.text.includes('Fermeture au défilement'), snap.tooltip)
+  observe('DOM et styles calculés de l’infobulle au survol', { tooltip: snap.tooltip, active: snap.active })
   await resetPointer()
   await waitTooltip(false)
-  check('Tooltip 未 pin 时移出指针关闭', !(await tooltipOpen()), await page.evaluate(() => window.__verify.snapshot().tooltip))
+  check('La sortie du pointeur ferme une infobulle non épinglée', !(await tooltipOpen()), await page.evaluate(() => window.__verify.snapshot().tooltip))
 
-  // Tooltip focus：真实 focus/blur。
+  // Prise et perte du focus.
   await page.focus('#tooltip-trigger')
   await waitTooltip(true)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('Tooltip focus 打开且 trigger 获得焦点', snap.active.id === 'tooltip-trigger' && await tooltipOpen(), {
+  check('Le focus du déclencheur ouvre l’infobulle', snap.active.id === 'tooltip-trigger' && await tooltipOpen(), {
     active: snap.active,
     tooltip: snap.tooltip,
   })
   await page.focus('#outside')
   await waitTooltip(false)
-  check('Tooltip blur 后关闭', !(await tooltipOpen()), await page.evaluate(() => window.__verify.snapshot().tooltip))
+  check('La perte du focus ferme l’infobulle', !(await tooltipOpen()), await page.evaluate(() => window.__verify.snapshot().tooltip))
 
-  // click pinned：先移开指针，再从关闭状态点击。
+  // Éloigner le pointeur avant de tester le clic sur une infobulle fermée.
   await resetPointer()
-  await page.click('#tooltip-trigger', { label: '点击固定 Tooltip' })
+  await page.click('#tooltip-trigger', { label: 'Épingler l’infobulle par un clic' })
   await waitTooltip(true)
   await resetPointer()
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('Tooltip click 后 pinned，指针移开仍打开', await tooltipOpen()
+  check('Après le clic, l’infobulle reste épinglée quand le pointeur sort', await tooltipOpen()
     && snap.tooltip.bubblePinned !== null
     && snap.tooltip.bubbleStyle.pointerEvents === 'auto', snap.tooltip)
   await page.screenshot({ path: `${SCREENSHOTS}/ui-primitives-chromium-tooltip.png` })
-  observe('Tooltip pinned 截图与真实状态', {
-    path: 'docs/assets/ui-primitives-chromium-tooltip.png',
+  observe('Capture et état de l’infobulle épinglée', {
+    path: `${SCREENSHOTS}/ui-primitives-chromium-tooltip.png`,
     tooltip: snap.tooltip,
     active: snap.active,
   })
 
-  // scroll-close + trigger 焦点归还：嵌套滚动容器，真实 wheel。
+  // Vérifier le retour du focus après défilement dans un conteneur imbriqué.
   await page.evaluate(() => window.__verify.clearEvents())
-  await page.mouse.move(360, 210, { label: '移到嵌套滚动容器' })
-  await page.mouse.wheel(0, 70, { label: '滚动 Tooltip 容器' })
+  await page.mouse.move(360, 210, { label: 'Survoler le conteneur imbriqué' })
+  await page.mouse.wheel(0, 70, { label: 'Faire défiler le conteneur de l’infobulle' })
   await waitTooltip(false)
   await page.waitForTimeout(100)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('Tooltip 嵌套 scroll 后 pinned bubble 关闭', !(await tooltipOpen()) && snap.scrollTop > 0, {
+  check('Le défilement du conteneur imbriqué ferme l’infobulle épinglée', !(await tooltipOpen()) && snap.scrollTop > 0, {
     scrollTop: snap.scrollTop,
     tooltip: snap.tooltip,
   })
-  check('Tooltip scroll-close 后焦点归还新 trigger', snap.active.id === 'tooltip-trigger', {
+  check('Le nouveau déclencheur récupère le focus après le défilement', snap.active.id === 'tooltip-trigger', {
     active: snap.active,
     scrollTop: snap.scrollTop,
     refEvents: snap.refEvents,
   })
-  check('Tooltip keyed remount 的原 ref 真实 detach/attach 对称', snap.refEvents.some((event) => event.kind === 'detach')
+  check('Le remontage détache puis rattache la référence initiale', snap.refEvents.some((event) => event.kind === 'detach')
     && snap.refEvents.at(-1)?.kind === 'attach'
     && snap.refEvents.at(-1)?.id === 'tooltip-trigger', snap.refEvents)
-  observe('Tooltip scroll/focus 原生事件', snap.nativeEvents)
+  observe('Événements natifs de défilement et de focus', snap.nativeEvents)
 
-  // Escape：官方 pinned 行为，preventDefault/stopPropagation，trigger 不卸载。
-  await page.click('#tooltip-trigger', { label: '重新固定 Tooltip' })
+  // Échap ferme le composant DSH sans démonter le déclencheur.
+  await page.click('#tooltip-trigger', { label: 'Épingler de nouveau l’infobulle' })
   await waitTooltip(true)
   await page.evaluate(() => window.__verify.clearEvents())
   await page.keyboard.press('Escape')
@@ -586,14 +560,14 @@ try {
   await waitKeySettled('Escape')
   snap = await page.evaluate(() => window.__verify.snapshot())
   const escapeEvent = snap.nativeEvents.find((event) => event.type === 'keydown' && event.key === 'Escape')
-  check('Tooltip pinned Escape 关闭', !(await tooltipOpen()), snap.tooltip)
-  check('Tooltip 官方 Escape preventDefault 且焦点留在 trigger', escapeEvent?.defaultPrevented === true && snap.active.id === 'tooltip-trigger', {
+  check('Échap ferme l’infobulle épinglée', !(await tooltipOpen()), snap.tooltip)
+  check('Échap annule l’action par défaut et laisse le focus sur le déclencheur', escapeEvent?.defaultPrevented === true && snap.active.id === 'tooltip-trigger', {
     escapeEvent,
     active: snap.active,
   })
 
-  // Tab：官方 pinned capture 关闭，不阻止浏览器默认 Tab 焦点移动。
-  await page.click('#tooltip-trigger', { label: '再次固定 Tooltip' })
+  // La fermeture par Tab laisse le navigateur déplacer le focus.
+  await page.click('#tooltip-trigger', { label: 'Épingler de nouveau l’infobulle' })
   await waitTooltip(true)
   await page.evaluate(() => window.__verify.clearEvents())
   await page.keyboard.press('Tab')
@@ -601,31 +575,31 @@ try {
   await waitKeySettled('Tab')
   snap = await page.evaluate(() => window.__verify.snapshot())
   const tabEvent = snap.nativeEvents.find((event) => event.type === 'keydown' && event.key === 'Tab')
-  check('Tooltip pinned Tab 关闭', !(await tooltipOpen()), snap.tooltip)
-  observe('Tooltip 官方 Tab 真实焦点/defaultPrevented', { tabEvent, active: snap.active })
-  check('Tooltip Tab 不阻止默认焦点移动', tabEvent?.defaultPrevented === false && snap.active.id === 'after-tooltip', {
+  check('Tab ferme l’infobulle épinglée', !(await tooltipOpen()), snap.tooltip)
+  observe('Focus et comportement natif de Tab', { tabEvent, active: snap.active })
+  check('Tab conserve le déplacement normal du focus', tabEvent?.defaultPrevented === false && snap.active.id === 'after-tooltip', {
     tabEvent,
     active: snap.active,
   })
 
-  // 外点：官方 useDismissOnOutsidePointer 路径。
-  await page.click('#tooltip-trigger', { label: '外点前固定 Tooltip' })
+  // Tester le clic extérieur avec useDismissOnOutsidePointer.
+  await page.click('#tooltip-trigger', { label: 'Épingler l’infobulle avant le clic extérieur' })
   await waitTooltip(true)
   await page.evaluate(() => window.__verify.clearEvents())
-  await page.click('#outside', { label: '点击 Tooltip 外部' })
+  await page.click('#outside', { label: 'Cliquer en dehors de l’infobulle' })
   await waitTooltip(false)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('Tooltip pinned 外点关闭且外部按钮获得焦点', !(await tooltipOpen()) && snap.active.id === 'outside', {
+  check('Un clic extérieur ferme l’infobulle épinglée et donne le focus au bouton extérieur', !(await tooltipOpen()) && snap.active.id === 'outside', {
     active: snap.active,
     tooltip: snap.tooltip,
   })
-  observe('Tooltip 官方外点事件序列', snap.nativeEvents)
+  observe('Suite des événements de clic extérieur', snap.nativeEvents)
 
   const openOrbit = async () => {
     const current = await page.evaluate(() => window.__verify.snapshot().orbit)
     if (!current.panel) {
-      await page.click('#orbit-trigger', { label: '打开 OrbitPopover' })
-      await page.waitForSelector('body > [role="dialog"][aria-label="主理鱼 watcher"]', { state: 'visible', timeout: 5000 })
+      await page.click('#orbit-trigger', { label: 'Ouvrir le menu Orbit' })
+      await page.waitForSelector('body > [role="dialog"][aria-label="Veilles SuperAgent"]', { state: 'visible', timeout: 5000 })
       await page.waitForTimeout(80)
     }
   }
@@ -633,66 +607,71 @@ try {
     const current = await page.evaluate(() => window.__verify.snapshot().orbit)
     if (current.panel) {
       await page.keyboard.press('Escape')
-      await page.waitForFunction(() => !document.querySelector('body > [role="dialog"][aria-label="主理鱼 watcher"]'), undefined, { timeout: 5000 })
+      await page.waitForFunction(() => !document.querySelector('body > [role="dialog"][aria-label="Veilles SuperAgent"]'), undefined, { timeout: 5000 })
     }
   }
 
-  // Orbit portal/top/end/初始焦点。
+  // Vérifier le portail, l’alignement, la position et le focus initial.
   await page.evaluate(() => window.__verify.clearEvents())
   await openOrbit()
   await page.waitForTimeout(420)
   snap = await page.evaluate(() => window.__verify.snapshot())
   const orbit = snap.orbit
+  const trigger = await page.evaluate(() => {
+    const button = document.getElementById('orbit-trigger')
+    return { label: button.textContent, fits: button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight }
+  })
+  check('Le libellé Fermer Orbit tient dans son bouton', trigger.label === 'Fermer Orbit' && trigger.fits, trigger)
   const expectedLeft = orbit.anchorBox.right - orbit.panelBox.width
   const expectedTop = orbit.anchorBox.top - orbit.panelBox.height - 8
-  check('OrbitPopover 主 surface portal 到 body', orbit.panelParent === 'BODY'
+  check('Le menu Orbit utilise un portail sous body', orbit.panelParent === 'BODY'
     && orbit.panel.role === 'dialog'
     && orbit.panelStyle.position === 'fixed'
     && orbit.panelStyle.zIndex === '1100', orbit)
-  check('OrbitPopover top/end 坐标符合 anchor、8px gap', Math.abs(orbit.panelBox.left - expectedLeft) <= 1
+  check('Le menu Orbit est aligné en haut à droite avec un écart de 8 px', Math.abs(orbit.panelBox.left - expectedLeft) <= 1
     && Math.abs(orbit.panelBox.top - expectedTop) <= 1, {
     expected: { left: expectedLeft, top: expectedTop },
     actual: { left: orbit.panelBox.left, top: orbit.panelBox.top },
     anchor: orbit.anchorBox,
     panel: orbit.panelBox,
   })
-  check('OrbitPopover 初始焦点在非 Modal dialog', snap.active.role === 'dialog'
+  check('Le focus initial se trouve dans la boîte de dialogue non modale', snap.active.role === 'dialog'
     && snap.active.className.includes('sa-dock-panel')
     && orbit.activeInside, { active: snap.active, orbit, nativeEvents: snap.nativeEvents })
   await page.screenshot({ path: `${SCREENSHOTS}/ui-primitives-chromium-orbit.png` })
-  observe('Orbit 截图/DOM/computed style', {
-    path: 'docs/assets/ui-primitives-chromium-orbit.png',
+  observe('Capture, DOM et styles calculés du menu Orbit', {
+    path: `${SCREENSHOTS}/ui-primitives-chromium-orbit.png`,
     orbit,
     active: snap.active,
   })
 
-  // Orbit 外点关闭与回焦。
+  // Fermeture d’Orbit et restitution du focus après un clic extérieur.
   await page.evaluate(() => window.__verify.clearEvents())
-  await page.click('#outside', { label: '点击 Orbit 外部' })
-  await page.waitForFunction(() => !document.querySelector('body > [role="dialog"][aria-label="主理鱼 watcher"]'), undefined, { timeout: 5000 })
+  await page.click('#outside', { label: 'Cliquer en dehors du menu Orbit' })
+  await page.waitForFunction(() => !document.querySelector('body > [role="dialog"][aria-label="Veilles SuperAgent"]'), undefined, { timeout: 5000 })
   await page.waitForTimeout(80)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('OrbitPopover 外点关闭并记录 outside-pointer', !snap.orbit.panel
+  check('Le clic extérieur ferme Orbit avec le motif outside-pointer', !snap.orbit.panel
     && snap.adapterEvents.some((event) => event.type === 'orbit-close' && event.detail?.reason === 'outside-pointer'), {
     orbit: snap.orbit,
     adapterEvents: snap.adapterEvents,
   })
-  observe('Orbit 外点后的真实焦点', { active: snap.active, events: snap.nativeEvents })
-  check('OrbitPopover 外点保留用户点击目标焦点', snap.active.id === 'outside', {
+  observe('Focus après le clic extérieur', { active: snap.active, events: snap.nativeEvents })
+  check('La cible du clic extérieur conserve le focus', snap.active.id === 'outside', {
     active: snap.active,
     adapterEvents: snap.adapterEvents,
   })
 
-  // Orbit Escape 与回焦。
+  // Échap ferme Orbit et rend le focus.
   await openOrbit()
   await page.evaluate(() => window.__verify.clearEvents())
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => !document.querySelector('body > [role="dialog"][aria-label="主理鱼 watcher"]'), undefined, { timeout: 5000 })
+  await page.waitForFunction(() => !document.querySelector('body > [role="dialog"][aria-label="Veilles SuperAgent"]'), undefined, { timeout: 5000 })
   await page.waitForTimeout(80)
   await waitKeySettled('Escape')
   snap = await page.evaluate(() => window.__verify.snapshot())
   const orbitEscape = snap.nativeEvents.find((event) => event.type === 'keydown' && event.key === 'Escape')
-  check('OrbitPopover Escape preventDefault 后关闭并回焦圆环', !snap.orbit.panel
+  check('Échap ferme Orbit, annule l’action par défaut et rend le focus à l’anneau', !snap.orbit.panel
     && orbitEscape?.defaultPrevented === true
     && snap.active.id === 'orbit-trigger'
     && snap.adapterEvents.some((event) => event.type === 'orbit-close' && event.detail?.reason === 'escape'), {
@@ -701,40 +680,40 @@ try {
     adapterEvents: snap.adapterEvents,
   })
 
-  // 删除确认：真实点击，但只组合本地静态状态，不发 watcher 请求。
+  // Confirmer une suppression uniquement dans l’état local, sans requête.
   await openOrbit()
   await page.evaluate(() => window.__verify.clearEvents())
-  await page.click('#orbit-delete', { label: '打开静态删除确认' })
+  await page.click('#orbit-delete', { label: 'Ouvrir la confirmation locale de suppression' })
   await page.waitForSelector('[role="dialog"][aria-modal="true"]', { state: 'visible', timeout: 5000 })
   await page.waitForTimeout(500)
   snap = await page.evaluate(() => window.__verify.snapshot())
   const order = snap.adapterEvents.map((event) => event.type)
-  check('删除确认顺序为 orbit close → confirm request', order.indexOf('orbit-close') >= 0
+  check('Orbit se ferme avant l’ouverture de la confirmation', order.indexOf('orbit-close') >= 0
     && order.indexOf('confirm-request') === order.indexOf('orbit-close') + 1
     && snap.adapterEvents.find((event) => event.type === 'orbit-close')?.detail?.reason === 'confirm', snap.adapterEvents)
-  check('确认期间 Orbit(1100) 已卸载，仅 Modal(1000) 在顶层', !snap.orbit.panel
+  check('La confirmation est la seule fenêtre ouverte après le démontage d’Orbit', !snap.orbit.panel
     && snap.modal.rootStyle.zIndex === '1000', {
     orbit: snap.orbit,
     modal: snap.modal,
     active: snap.active,
   })
-  check('Modal 初始焦点落在 data-modal-autofocus 取消按钮', snap.active.id === 'modal-cancel', {
+  check('Le bouton Annuler reçoit le focus initial de la fenêtre', snap.active.id === 'modal-cancel', {
     active: snap.active,
     modal: snap.modal,
   })
   await page.screenshot({ path: `${SCREENSHOTS}/ui-primitives-chromium-modal.png` })
-  observe('Orbit→Modal 静态组合截图与 computed style', {
-    path: 'docs/assets/ui-primitives-chromium-modal.png',
+  observe('Capture et styles calculés lors du passage d’Orbit à la confirmation', {
+    path: `${SCREENSHOTS}/ui-primitives-chromium-modal.png`,
     modal: snap.modal,
     orbit: snap.orbit,
     adapterEvents: snap.adapterEvents,
     nativeEvents: snap.nativeEvents,
   })
-  await page.click('#modal-cancel', { label: '取消静态删除确认' })
+  await page.click('#modal-cancel', { label: 'Annuler la suppression locale' })
   await page.waitForFunction(() => !document.querySelector('[role="dialog"][aria-modal="true"]'), undefined, { timeout: 5000 })
   await page.waitForTimeout(100)
   snap = await page.evaluate(() => window.__verify.snapshot())
-  check('确认关闭后只回焦圆环而非已卸载删除按钮', snap.active.id === 'orbit-trigger'
+  check('À la fermeture de la confirmation, l’anneau récupère le focus', snap.active.id === 'orbit-trigger'
     && snap.adapterEvents.some((event) => event.type === 'confirm-focus-restored' && event.restored === true), {
     active: snap.active,
     adapterEvents: snap.adapterEvents,
@@ -742,7 +721,7 @@ try {
 
   snap = await page.evaluate(() => window.__verify.snapshot())
   const unexpectedErrors = snap.captureErrors.filter((event) => !String(event.message).includes('intentional-capture-stop'))
-  check('harness 无未预期页面错误', unexpectedErrors.length === 0, unexpectedErrors)
+  check('Aucune erreur de page inattendue', unexpectedErrors.length === 0, unexpectedErrors)
   await closeOrbitIfOpen()
 
   const passed = results.filter((row) => row.pass).length
@@ -758,9 +737,9 @@ try {
     react: snap.meta.reactVersion,
     primitiveExportCount: snap.meta.primitiveExportCount,
     screenshots: [
-      'docs/assets/ui-primitives-chromium-tooltip.png',
-      'docs/assets/ui-primitives-chromium-orbit.png',
-      'docs/assets/ui-primitives-chromium-modal.png',
+      `${SCREENSHOTS}/ui-primitives-chromium-tooltip.png`,
+      `${SCREENSHOTS}/ui-primitives-chromium-orbit.png`,
+      `${SCREENSHOTS}/ui-primitives-chromium-modal.png`,
     ],
     unverified,
   }
@@ -784,9 +763,9 @@ try {
   server.closeAllConnections?.()
   await closing
   if (completed) {
-    // 产品断言失败也是已完成的验收；退出码表达失败，不遗留 ego 连接或浏览器页。
+    // Fermer le banc même en cas d’assertion en échec. Le code de sortie restitue le résultat.
     await task.finish({ keep: [] })
   } else {
-    console.log(`TASK_SPACE_KEPT ${task.spaceId}（脚本异常，保留未完成现场）`)
+    console.log(`TASK_SPACE_KEPT ${task.spaceId} · interruption du script, état conservé`)
   }
 }

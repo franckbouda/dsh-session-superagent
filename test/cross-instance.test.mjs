@@ -82,6 +82,6 @@ test('contexte déjà libéré : POST /watch refuse immédiatement (ne pas crée
   })
 
   assert.equal(result.status, 503, 'doit refuser, pas créer en silence')
-  assert.match(result.text, /重载 DSH/, 'doit dire à l’utilisateur quoi faire')
+  assert.match(result.text, /Rechargez DSH/, 'doit dire à l’utilisateur quoi faire')
   rmSync(STATE_DIR, { recursive: true, force: true })
 })

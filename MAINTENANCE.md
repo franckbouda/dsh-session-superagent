@@ -10,10 +10,16 @@ Consultez d’abord ce registre puis les instructions du dépôt. Actualisez l�
 | Projet amont | `MYCF711/dsh-session-superagent`, remote `upstream` |
 | Ancien dépôt expérimental | `MYCF711/dsh-session-superagent-refactor`, photographie du travail modulaire à `95b5a72` |
 | Paquet du fork | `dabou-dsh-superagent`. Le nom historique de l’amont est `dsh-session-superagent`. |
-| Version de référence | 0.0.29 pour ce registre (tag `v0.0.29` / Release `v0.0.29`). Publication npm : Trusted Publisher opérationnel (issue #86) — 0.0.28 publié, 0.0.29 suit le tag. La version effective du checkout se lit dans `package.json`. |
+| Version de référence | 1.0.87 en préparation sur le fork. Cette version reste locale et non publiée. |
 | Origine de la lignée | L’amont 0.11.0 constitue le point de départ du fork. |
 | Distribution | Plugin DSH avec outils de session, routes HTTP, panneau et indicateur de barre d’état. |
 | Hôte | DeepSeek Harness `>=0.2.2-rc.1 <0.3.0-0 \|\| >=0.3.0-rc.1 <0.4.0-0` (0.3.0-rc.1 vérifié), Node.js 22.19 ou supérieur. GitHub peut utiliser le compte connecté à `gh`. |
+
+### Contrôles de la version en préparation
+
+La reprise discrète des revues GitHub utilise la date de modification fournie par la forge ou, à défaut, la dernière lecture de la revue. Pour les règles de notification et les limites des sources, consultez le [guide du suivi de dépôt](docs/flux-depot.fr.md). Après une mise à niveau, rechargez le serveur de recette et, si vous l’utilisez, le relais.
+
+Avant de créer un tag, exécutez `node scripts/check-maintenance.mjs --pending-release` pour comparer les versions du paquet, du journal, du badge, du serveur, du client et de ce registre. La [procédure de publication](UPDATING.md) prévoit un nouveau contrôle après création du tag.
 
 ## 2. État de la refonte au 23 novembre 2026
 

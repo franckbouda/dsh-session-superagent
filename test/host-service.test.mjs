@@ -45,5 +45,5 @@ test('optionalHostService : hôtes à objet simple et ctx null/undefined', () =>
 test('requireHostService : nomme la capacité manquante au lieu d’une exception du proxy', () => {
   const ctx = cordisLike({ sessionController: { create() {} } })
   assert.ok(requireHostService(ctx, 'sessionController'))
-  assert.throws(() => requireHostService(ctx, 'workspaceRegistry'), /DSH host capability missing: workspaceRegistry/)
+  assert.throws(() => requireHostService(ctx, 'workspaceRegistry'), /Service DSH indisponible · workspaceRegistry/)
 })

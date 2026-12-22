@@ -1,19 +1,9 @@
 #!/usr/bin/env node
-/**
- * 把 CHANGELOG 里的版本同步成 git tag + GitHub Release。
- *
- * 为什么需要它：我们每轮 `npm publish` 都发了新版本，但 GitHub 的 Releases 面板
- * 一直停在 v0.8.11 —— 客户点「发布」看到的是三天前的版本，等于假装没在更新。
- *
- * 用法：
- *   node scripts/release-gh.mjs --latest      # 只处理 CHANGELOG 里最新那个版本（发版默认用这个）
- *   node scripts/release-gh.mjs               # 回填所有缺失的 tag + release（按批次慢慢来）
- *   node scripts/release-gh.mjs --tag-only    # 只补 tag
- *   node scripts/release-gh.mjs --dry-run     # 只打印将要做什么
- *
- * 约定（本仓库）：**Release 标题只写版本号**（`v0.9.168`），说明放正文。
- * 早年那批标题写成「v0.8.11 —— 官方 GUI 移植…」，已在 0.9.168 那次统一改成纯版本号。
- */
+// Synchroniser les versions de CHANGELOG.md avec les étiquettes Git et les publications GitHub. Les notes vont
+// dans le corps de la publication et seul le numéro préfixé par v figure dans son titre.
+// Avec --latest, traiter uniquement la dernière version. Sans cette option, parcourir l’historique pour compléter
+// les éléments absents. Utiliser --tag-only pour les seules étiquettes et --dry-run pour prévisualiser les
+// actions.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -27,12 +17,9 @@ const args = new Set(process.argv.slice(2))
 const DRY = args.has('--dry-run')
 const TAG_ONLY = args.has('--tag-only')
 const LATEST_ONLY = args.has('--latest')
-// --limit N：按 CHANGELOG 顺序只回填前 N 个（"之前的慢慢改"用这个，别一次造几百个 Release）
-// --max-create N：最多新建 N 个 Release（已存在的不算）——回填时用这个，别让「跳过」吃掉额度
-// #135 : une option de limite PRÉSENTE mais à la valeur absente, non numérique ou < 1 doit
-// être REFUSÉE avant toute écriture — pas assimilée à « aucune limite » (`--limit abc`
-// sélectionnait tout l'historique, --max-create abc la même convention). Omettre l'option
-// (i < 0) reste « pas de limite ».
+// --limit N retient les N premières entrées du journal. --max-create N borne les créations effectives, sans
+// consommer cette limite pour les versions déjà publiées. Exiger un entier positif si une de ces options est
+// présente. Une erreur de saisie ne doit jamais provoquer une publication de tout l’historique (#135).
 const MAX_CREATE = (() => {
   const i = process.argv.indexOf('--max-create')
   if (i < 0) return 0
@@ -73,7 +60,7 @@ const releaseExists = (tag) => {
   }
 }
 
-/** CHANGELOG → [{ version, subtitle, body }]，最新在前。 */
+// Extraire le numéro, le sous-titre et les notes de chaque version, en commençant par la plus récente.
 function readChangelog() {
   const lines = readFileSync('CHANGELOG.md', 'utf8').split(/\r?\n/)
   const entries = []
@@ -92,17 +79,15 @@ function readChangelog() {
   return entries.map((e) => ({ ...e, body: e.body.join(LF).trim() }))
 }
 
-/** 版本 → 引入它的那个 commit（最早出现 `"version": "x"` 的提交）。 */
+// Rechercher le premier commit qui déclare cette version du paquet.
 function commitFor(version) {
   const out = quiet('git', ['log', '--format=%H', '-S', `"version": "${version}"`, '--', 'package.json'])
   const list = out.trim().split(LF).filter(Boolean)
   return list[list.length - 1] || ''
 }
 
-// 审核 T22 B2：以前只看**本地** tag（`git tag -l`）—— 换一台机器或 clone 浅一点，
-// 就会以为「没有 tag」，于是去重复建已经存在的 Release（或漏掉远端有、本地没有的）。
-// #122 : « publié » = tag SUR LE DISTANT (T22 B2 préservé) ; un tag local absent du distant
-// est poussé au lieu d'être skip à tort (reprise après push échoué).
+// Tenir compte des étiquettes distantes. Un clone récent ou superficiel peut ignorer des références déjà
+// publiées.
 const localTags = new Set(quiet('git', ['tag', '-l']).trim().split(LF).filter(Boolean))
 const remoteTags = new Set()
 try {
@@ -112,22 +97,22 @@ try {
     if (name) remoteTags.add(name)
   }
 } catch (error) {
-  console.error('读不到远端 tag（离线？）：', String(error.message || error).split(LF)[0])
+  console.error('Lecture du tag distant impossible. Vérifier la connexion. ', String(error.message || error).split(LF)[0])
 }
 const existingReleases = new Set()
 try {
   const json = run('gh', ['release', 'list', '--repo', REPO, '--limit', '400', '--json', 'tagName'])
   for (const r of JSON.parse(json)) existingReleases.add(r.tagName)
 } catch (error) {
-  console.error('读不到 release 列表（gh 没登录？）：', String(error.message || error).split(LF)[0])
+  console.error('Liste des publications inaccessible. Vérifier gh auth status. ', String(error.message || error).split(LF)[0])
   process.exit(1)
 }
 
 const entries = readChangelog()
 const todo = LATEST_ONLY ? entries.slice(0, 1) : (LIMIT > 0 ? entries.slice(0, LIMIT) : entries)
-  // --max-create 与 --limit 可以叠加：先按 CHANGELOG 顺序取窗口，再在里面建到 N 个为止
+  // Appliquer d’abord la fenêtre du journal et ensuite la limite de créations.
 const createdTags = []
-// 审核 T28 M3：推送失败的 tag 单独记账 —— 它们既不算「已存在」也不算「已创建」。
+// Tenir un décompte distinct des échecs d’envoi d’étiquettes.
 const failedTags = []
 // #23 : les releases dont la création a réellement échoué (après revérification) —
 // elles sortent en exit ≠ 0 au lieu d'un exit 0 trompeur.
@@ -159,15 +144,13 @@ for (const entry of todo) {
       } else {
         run('git', ['tag', tag, sha])
       }
-      // 只推新建的这一个：`git push --tags` 会把历史遗留 tag 一起推，
-      // 远端已有同名不同 sha 的会整批 reject（v0.2.0 就这样挡过一次）。
-      //
-      // 审核 T28 M3：以前推送失败只打一行日志，然后**照样** remoteTags.add + createdTags.push ——
-      // 报告里写「已创建」，而远端其实没有这个 tag，用户 checkout 会落到错版本。
+      // Envoyer seulement l’étiquette créée pour cette version. Un envoi global pourrait échouer à cause d’une
+      // référence historique divergente, comme v0.2.0. Si l’envoi échoue, consigner l’erreur et renoncer à
+      // publier cette version.
       try { run('git', ['push', 'origin', tag]) } catch (error) {
-        console.error('tag 推送失败', tag, String(error.stderr || '').slice(0, 200))
+        console.error('Échec de l’envoi du tag', tag, String(error.stderr || '').slice(0, 200))
         failedTags.push(tag)
-        continue // 不记账：既不算「已存在」，也不算「已创建」
+        continue // Ne pas compter cet échec parmi les versions présentes ou créées.
       }
     }
     remoteTags.add(tag)
@@ -177,7 +160,7 @@ for (const entry of todo) {
   if (existingReleases.has(tag)) { skipped.push(tag); continue }
   if (DRY) { createdReleases.push(tag); continue }
 
-  // 临时目录用完即删：preflight 有一条「只建不删」的体检
+  // Nettoyer le répertoire temporaire après utilisation, y compris si la publication échoue.
   const dir = mkdtempSync(join(tmpdir(), 'rel-'))
   const file = join(dir, 'notes.md')
   const notes = (entry.subtitle ? entry.subtitle + LF + LF : '') + entry.body
@@ -186,13 +169,12 @@ for (const entry of todo) {
     run('gh', ['release', 'create', tag, '--repo', REPO, '--title', tag, '--notes-file', file])
     createdReleases.push(tag)
   } catch (error) {
-    // #23 : plus seulement journaliser — revérifier d'abord si la release existe
-    // (course / 422 « already exists » → skipped, idempotence). Sinon : échec réel,
-    //记账 dans failedReleases → exit ≠ 0 en fin de script.
+    // Vérifier si une publication concurrente a déjà créé cette version après un refus, notamment en cas de
+    // réponse 422. Sinon, comptabiliser l’échec pour le code de sortie (#23).
     if (releaseExists(tag)) {
       skipped.push(tag)
     } else {
-      console.error('创建失败', tag, String(error.stderr || error.message).slice(0, 160))
+      console.error('Création impossible', tag, String(error.stderr || error.message).slice(0, 160))
       failedReleases.push(tag)
     }
   } finally {
@@ -215,17 +197,16 @@ console.log(JSON.stringify({
   noCommit: noCommit.length ? noCommit : undefined,
 }, null, 2))
 if (createdReleases.length) {
-  console.log('新建 release:', createdReleases.slice(0, 5).join(' '), createdReleases.length > 5 ? '…' : '')
+  console.log('Nouvelle publication ', createdReleases.slice(0, 5).join(' '), createdReleases.length > 5 ? '…' : '')
 }
 
-// 审核 T28 M3：有 tag 推送失败就非零退出 —— 以前吞掉失败后 exit 0，自动化会以为发版成功。
-// #23 : idem pour les releases dont la création a échoué (après revérification).
+// Signaler par un code non nul toute étiquette ou publication dont l’envoi a réellement échoué (#23).
 if (failedTags.length > 0) {
-  console.error('有 ' + failedTags.length + ' 个 tag 推送失败：' + failedTags.join(' '))
+  console.error('Nombre de tags en échec, ' + failedTags.length + ' au total.' + failedTags.join(' '))
   process.exitCode = 1
 }
 if (failedReleases.length > 0) {
-  console.error('création de ' + failedReleases.length + ' release(s) échouée(s)：' + failedReleases.join(' '))
+  console.error('création de ' + failedReleases.length + ' release(s) échouée(s) · ' + failedReleases.join(' '))
   process.exitCode = 1
 }
 // #123 : une version du champ de traitement sans commit rattachable (commitFor vide — la

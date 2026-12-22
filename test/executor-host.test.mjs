@@ -22,6 +22,19 @@ function fixture() {
   return { calls, ctx }
 }
 
+test('La session dédiée masque le texte externe et sa ponctuation sans modifier la cible', async () => {
+  const { ctx, calls } = fixture()
+  const executor = createDshExecutor(ctx)
+  const ticket = { id: 'ticket:github:o/r#1' }
+  await executor.start({ ticket, assignment: { workdir: '/tmp/ticket-1' } })
+  const prompt = 'Objet ' + String.fromCodePoint(0x6f22, 0x5b57, 0xff01) + ' · Été'
+  await executor.prompt({ ticket, prompt, messageId: 'message:7' })
+  const [, message] = calls.at(-1)
+  assert.equal(message.id, 'message:7')
+  assert.equal(message.content[0].text, 'Objet [Texte externe masqué, voir la source] · Été')
+  assert.equal(calls.at(-2)[1], workerSessionId(ticket.id))
+})
+
 test('executor-host : crée une session worker indépendante et réutilise le preset standard', async () => {
   const { ctx, calls } = fixture()
   const executor = createDshExecutor(ctx)
@@ -34,7 +47,9 @@ test('executor-host : crée une session worker indépendante et réutilise le pr
   await executor.prompt({ ticket, prompt: 'continue', messageId: 'outbox:abc' })
   assert.equal(calls.at(-1)[0], 'followup')
   assert.equal(calls.at(-1)[1].id, 'outbox:abc')
-  assert.equal((await executor.prompt({ ticket, prompt: 'busy probe' })).busy, true)
+  const busy = await executor.prompt({ ticket, prompt: 'busy probe' })
+  assert.equal(busy.busy, true)
+  assert.equal(busy.error, 'Session dédiée occupée · running')
   assert.deepEqual(await executor.status({ ticket }), { sessionId: started.sessionId, status: 'assigned', hostStatus: 'running' })
   await executor.stop({ ticket, reason: 'done' })
   assert.equal(calls.at(-1)[0], 'cancel')
@@ -44,8 +59,11 @@ test('executor-host : capacités manquantes et workdir relatif échouent explici
   await assert.rejects(createDshExecutor({}).start({ ticket: { id: 't' }, assignment: { workdir: '/tmp/t' } }), /sessionController/)
   await assert.rejects(
     createDshExecutor({ sessionController: {}, workspaceRegistry: {} }).start({ ticket: { id: 't' }, assignment: { workdir: 'relative/t' } }),
-    /absolute/,
+    /workdir\) doit être un chemin absolu/,
   )
+  const executor = createDshExecutor({ sessionController: { resolveAgent: async () => ({ agent: { status: 'idle' } }) } })
+  await assert.rejects(executor.prompt({ ticket: { id: 't' }, prompt: 'Suite' }), /Aucune méthode d’envoi vers la session dédiée n’est disponible \(followup, steer, inbox\)/)
+  await assert.rejects(executor.stop({ ticket: { id: 't' } }), /La session dédiée ne propose pas de méthode d’annulation \(cancel\)/)
   assert.equal(workerSessionId('ticket:x'), 'worker-ticket:x')
 })
 

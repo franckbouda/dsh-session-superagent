@@ -66,7 +66,7 @@ function runScript(repo, bin, args = ['--latest']) {
     encoding: 'utf8',
     env: { ...process.env, PATH: bin + ':' + process.env.PATH },
   })
-  // Le script imprime le JSON puis éventuellement une ligne « 新建 release: … ».
+  // Le script imprime le JSON puis éventuellement une ligne « Créer release: … ».
   const start = res.stdout.indexOf('{')
   let depth = 0
   let end = -1
@@ -87,7 +87,7 @@ function runScript(repo, bin, args = ['--latest']) {
 
 test.after(() => { /* les répertoires temp sont dans tmpdir — nettoyage OS */ })
 
-test('#23 : refus de création → exit ≠ 0 + failedReleases记账', () => {
+test('#23 : refus de création → exit ≠ 0 + failedReleasesJournaliser', () => {
   const { root, repo, bin } = setup({ ghMode: 'deny' })
   try {
     const { status, report } = runScript(repo, bin)

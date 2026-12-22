@@ -3,7 +3,7 @@
 // Pourquoi : un guide qui pointe vers un fichier non packagé donne un lien mort
 // à l'installation (npm pack ne prend que les fichiers du champ `files`).
 // La sonde #57 en a trouvé un : packages/dsh-gate/README.fr.md → gates/default.json
-// (seul lib/display-fr.js est packé depuis ce sous-dossier).
+// (à l’époque, seul lib/display-fr.js était publié depuis ce sous-dossier).
 //
 // `findBrokenLinks` est pur : on lui donne les fichiers packagés (chemin + texte),
 // il résout chaque lien relatif par rapport à l'arbre du TARBALL (pas du dépôt) —

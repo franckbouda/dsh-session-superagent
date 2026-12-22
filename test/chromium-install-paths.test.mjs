@@ -84,7 +84,7 @@ test('DSH_ASAR seul sans DSH_ELECTRON doit remonter une erreur (pas de vérifica
     err = String(error.stderr || '')
   }
   assert.notEqual(code, 0)
-  assert.match(err, /必须同时给/)
+  assert.match(err, /doivent être définis ensemble/)
 })
 
 function fakeMacInstall(parent, name, mtimeMs = Date.now()) {
@@ -132,7 +132,7 @@ test('#98 : les deux bancs donnent priorité à la paire explicite et signalent 
     const explicit = printPaths({ ...CLEAR, DSH_INSTALL_ROOT: win.root, DSH_ASAR: mac.asar, DSH_ELECTRON: mac.electron }, script)
     assert.deepEqual([explicit.installRoot, explicit.asar, explicit.electron], [mac.root, mac.asar, mac.electron])
     for (const [env, expected] of [
-      [{ DSH_INSTALL_ROOT: win.root, DSH_ASAR: mac.asar }, /必须同时给/],
+      [{ DSH_INSTALL_ROOT: win.root, DSH_ASAR: mac.asar }, /doivent être définis ensemble/],
       [{ DSH_INSTALL_ROOT: missing }, /app\.asar.*(?:Electron|DeepSeek Harness)/s],
     ]) {
       const args = { ...process.env, ...CLEAR, DSH_INSTALL_SCAN: base, ...env }

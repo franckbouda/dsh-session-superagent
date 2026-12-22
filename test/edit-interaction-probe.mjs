@@ -1,6 +1,6 @@
-// T55 只读探针：不改生产代码；Node 中跑真实 client.js，静态 HTML 仅在内存捕获。
-// 运行：node test/edit-interaction-probe.mjs
-// 浏览器复验时可 import { captureStaticPreview }，把返回 HTML 写入空白页（不写磁盘）。
+// T55. Tester le client dans Node et conserver l’aperçu statique en mémoire.
+// Commande  node test/edit-interaction-probe.mjs
+// Le navigateur peut charger directement le HTML renvoyé par captureStaticPreview.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { readFileSync } from 'node:fs'
@@ -32,7 +32,7 @@ function all(node, predicate, out = []) {
 
 function one(node, predicate, message) {
   const found = all(node, predicate)
-  assert.equal(found.length, 1, message + '；实际 ' + found.length)
+  assert.equal(found.length, 1, message + ' · Nombre trouvé : ' + found.length)
   return found[0]
 }
 
@@ -54,20 +54,20 @@ function applyCalls(queue, calls) {
 function fieldInput(tree, label) {
   const field = one(tree, (node) => hasClass(node, 'dt-field')
     && all(node, (child) => child.type === 'label' && text(child) === label).length === 1,
-  '找不到字段 ' + label)
-  const labelNode = one(field, (node) => node.type === 'label', '字段缺 label ' + label)
+  'Champ introuvable · ' + label)
+  const labelNode = one(field, (node) => node.type === 'label', 'Libellé absent du champ · ' + label)
   return one(field, (node) => node.type === 'input' && node.props.id === labelNode.props.htmlFor,
-    'label 未关联 input ' + label)
+    'Libellé non associé à la saisie · ' + label)
 }
 
-/** 用真实标题 onClick 展开，再输入并用新 /state 快照模拟轮询。 */
+/** Ouvrir la carte depuis son titre, effectuer une saisie et simuler une réponse de /state. */
 export function runHarnessProbe() {
   const item = watcher('a/b', {
     id: EDIT_ID,
     sessionId: SESSION_ID,
     intervalSec: 30,
-    note: '原始目标',
-    goal: { objective: '原始目标' },
+    note: 'Objectif initial',
+    goal: { objective: 'Objectif initial' },
     filters: { labels: ['bug'], ignoreLabels: [], onlyAssigned: false, allowAuthors: [] },
   })
   const snap = {
@@ -82,7 +82,7 @@ export function runHarnessProbe() {
   }
   const client = loadClient()
   const desk = client.registrations.find((entry) => entry.opts.name === 'main' && entry.opts.key === 'session-superagent')
-  assert.ok(desk, '找不到主面板')
+  assert.ok(desk, 'Panneau principal introuvable')
   const render = (queue) => {
     const raw = client.render(desk, queue, { sessionId: SESSION_ID })
     const tree = materialize(raw)
@@ -91,63 +91,63 @@ export function runHarnessProbe() {
   }
 
   let queue = deskQueue(snap)
-  queue[7] = null // deskQueue 的兼容占位是 []；本探针明确模拟“当前无 Toast”。
+  queue[7] = null // Forcer l’absence de notification malgré la valeur [] laissée par deskQueue.
   const closed = render(queue)
   const opener = one(closed, (node) => node.type === 'button' && hasClass(node, 'dt-open') && text(node) === 'a/b',
-    '找不到仓库标题按钮')
+    'Bouton du titre de dépôt introuvable')
   assert.equal(opener.props['aria-expanded'], false)
   client.resetStateCalls()
   opener.props.onClick()
   queue = applyCalls(queue, client.stateCalls())
-  assert.equal(queue[8], EDIT_ID, '标题 onClick 未打开目标编辑器')
+  assert.equal(queue[8], EDIT_ID, 'Le clic sur le titre ne modifie pas la bonne veille')
 
   const opened = render(queue)
-  const form = one(opened, (node) => node.type === 'form' && node.props['data-mode'] === 'edit', '展开后缺编辑 form')
-  const goal = fieldInput(form, '目标/规则')
-  assert.equal(goal.props.value, '原始目标')
-  assert.notEqual(goal.props.disabled, true, '静态 input 不得 disabled')
-  assert.notEqual(goal.props.readOnly, true, '静态 input 不得 readOnly')
-  assert.notEqual(one(form, (node) => node.type === 'fieldset', '编辑 form 缺 fieldset').props.disabled, true,
-    '非保存态 fieldset 不得 disabled')
-  assert.equal(goal.props.inert, undefined, 'input 不得 inert')
-  assert.equal(all(opened, (node) => node.props.inert !== undefined).length, 0, '编辑树不得有 inert 祖先')
+  const form = one(opened, (node) => node.type === 'form' && node.props['data-mode'] === 'edit', 'Formulaire d’édition absent après ouverture')
+  const goal = fieldInput(form, 'Objectif ou règles')
+  assert.equal(goal.props.value, 'Objectif initial')
+  assert.notEqual(goal.props.disabled, true, 'Le champ doit rester actif')
+  assert.notEqual(goal.props.readOnly, true, 'Le champ doit rester modifiable')
+  assert.notEqual(one(form, (node) => node.type === 'fieldset', 'Groupe de champs absent du formulaire').props.disabled, true,
+    'Seul un enregistrement en cours peut désactiver le groupe')
+  assert.equal(goal.props.inert, undefined, 'Le champ ne doit pas être inerte')
+  assert.equal(all(opened, (node) => node.props.inert !== undefined).length, 0, 'Aucun ancêtre du formulaire ne doit être inerte')
   assert.equal(all(opened, (node) => hasClass(node, 'dt-modal-root') || hasClass(node, 'dt-toast')).length, 0,
-    '无弹层/通知时编辑树不得出现覆盖层 DOM')
-  assert.equal(typeof goal.props.onChange, 'function', '受控 input 缺 onChange')
-  assert.equal(goal.props.onInput, undefined, '生产控件没有另一套 onInput 状态链')
+    'Aucune couche de superposition en l’absence de fenêtre et de notification')
+  assert.equal(typeof goal.props.onChange, 'function', 'Le champ contrôlé doit définir onChange')
+  assert.equal(goal.props.onInput, undefined, 'Le champ ne doit pas aussi gérer les saisies via onInput')
 
   const ticket = one(opened, (node) => node.type === 'li' && hasClass(node, 'dt-ticket')
-    && all(node, (child) => child === form).length === 1, '编辑 form 必须位于原 ticket 内')
-  const titleInTicket = one(ticket, (node) => node.type === 'button' && hasClass(node, 'dt-open'), 'ticket 缺标题按钮')
+    && all(node, (child) => child === form).length === 1, 'Le formulaire doit rester dans la carte du ticket')
+  const titleInTicket = one(ticket, (node) => node.type === 'button' && hasClass(node, 'dt-open'), 'Bouton de titre absent du ticket')
   assert.equal(titleInTicket.props['aria-expanded'], true)
-  assert.equal(ticket.props.onClick, undefined, 'ticket 自身没有 onClick')
-  assert.equal(form.props.onClick, undefined, 'form 自身没有 onClick')
-  assert.equal(one(ticket, (node) => hasClass(node, 'dt-ticket-body'), '缺 ticket body').props.onClick, undefined,
-    'ticket body 自身没有 onClick')
-  assert.equal(all(ticket, (node) => node.type === 'form').length, 1, 'ticket 内不得嵌套第二份 form')
-  const fieldset = one(form, (node) => node.type === 'fieldset', '缺 fieldset')
-  assert.equal(fieldset.props.onClick, undefined, 'fieldset 自身没有 onClick')
+  assert.equal(ticket.props.onClick, undefined, 'Le ticket ne doit pas intercepter le clic')
+  assert.equal(form.props.onClick, undefined, 'Le formulaire ne doit pas intercepter le clic')
+  assert.equal(one(ticket, (node) => hasClass(node, 'dt-ticket-body'), 'Contenu du ticket absent').props.onClick, undefined,
+    'Le contenu du ticket ne doit pas intercepter le clic')
+  assert.equal(all(ticket, (node) => node.type === 'form').length, 1, 'Un seul formulaire par ticket')
+  const fieldset = one(form, (node) => node.type === 'fieldset', 'Groupe de champs absent')
+  assert.equal(fieldset.props.onClick, undefined, 'Le groupe de champs ne doit pas intercepter le clic')
 
   client.resetStateCalls()
-  goal.props.onChange({ target: { value: '轮询不应覆盖的草稿' } })
+  goal.props.onChange({ target: { value: 'Brouillon à conserver pendant la vérification' } })
   queue = applyCalls(queue, client.stateCalls())
-  assert.equal(queue[9].goal, '轮询不应覆盖的草稿', 'onChange 未更新 draft')
+  assert.equal(queue[9].goal, 'Brouillon à conserver pendant la vérification', 'Le gestionnaire onChange doit mettre à jour le brouillon')
 
-  // 保留 editing/draft，仅替换 snap：这是 load() 在真实 React 中所做的状态更新。
+  // Comme load(), ne remplacer que les données reçues et conserver le brouillon en cours.
   queue = [...queue]
   queue[0] = {
     ...snap,
     body: {
       ...snap.body,
-      watchers: [{ ...item, lastPoll: new Date().toISOString(), title: '轮询后的新标题' }],
+      watchers: [{ ...item, lastPoll: new Date().toISOString(), title: 'Nouveau titre après vérification' }],
     },
   }
   const polled = render(queue)
-  const polledGoal = fieldInput(polled, '目标/规则')
-  assert.equal(polledGoal.props.value, '轮询不应覆盖的草稿', '轮询 snap 更新覆盖了 draft')
-  assert.notEqual(polledGoal.props.disabled, true, '轮询后 input 意外 disabled')
-  assert.equal(one(polled, (node) => node.type === 'button' && hasClass(node, 'dt-open'), '轮询后缺标题按钮')
-    .props['aria-expanded'], true, '轮询后 editor 被收起')
+  const polledGoal = fieldInput(polled, 'Objectif ou règles')
+  assert.equal(polledGoal.props.value, 'Brouillon à conserver pendant la vérification', 'La vérification périodique a écrasé le brouillon')
+  assert.notEqual(polledGoal.props.disabled, true, 'Le champ est désactivé après la vérification')
+  assert.equal(one(polled, (node) => node.type === 'button' && hasClass(node, 'dt-open'), 'Titre absent après la vérification')
+    .props['aria-expanded'], true, 'Le formulaire a été replié par la vérification')
 
   const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   const marker = 'const PORTED_CSS = "'
@@ -155,17 +155,17 @@ export function runHarnessProbe() {
   let end = start
   while (end < source.length && source[end] !== '"') end += source[end] === '\\' ? 2 : 1
   const css = JSON.parse('"' + source.slice(start, end) + '"')
-  assert.match(css, /\.dt-row\s*\{[^}]*position:\s*relative/, '行容器不是定位包含块，探针前提改变')
-  assert.match(css, /\.dt-open::after\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0/, '标题伪元素不再铺满定位包含块')
+  assert.match(css, /\.dt-row\s*\{[^}]*position:\s*relative/, 'La ligne doit définir le cadre de positionnement')
+  assert.match(css, /\.dt-open::after\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0/, 'Le pseudo-élément du titre doit couvrir le bloc')
   const stackingProtection = /\.dt-ticket-body(?:\s*>\s*|\s+)\.dt-form\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*[1-9]/.test(css)
-  assert.doesNotMatch(css, /\.dt-form[^{]*\{[^}]*pointer-events:\s*none/, 'form 自身不得 pointer-events:none')
+  assert.doesNotMatch(css, /\.dt-form[^{]*\{[^}]*pointer-events:\s*none/, 'Le formulaire doit rester accessible au pointeur')
 
-  // 静态预览没有 React 事件；在 harness 中补齐“命中标题后会收起”的这一环。
-  const polledTitle = one(polled, (node) => node.type === 'button' && hasClass(node, 'dt-open'), '轮询后缺标题按钮')
+  // Simuler le clic de fermeture dans le banc qui gère les événements React.
+  const polledTitle = one(polled, (node) => node.type === 'button' && hasClass(node, 'dt-open'), 'Titre absent après la vérification')
   client.resetStateCalls()
   polledTitle.props.onClick()
   const closedAgain = applyCalls(queue, client.stateCalls())
-  assert.equal(closedAgain[8], null, '展开状态点击标题应收起编辑器')
+  assert.equal(closedAgain[8], null, 'Un second clic sur le titre doit replier le formulaire')
 
   return {
     editId: EDIT_ID,
@@ -186,12 +186,12 @@ export function runHarnessProbe() {
 }
 
 /**
- * 在 ego-browser 的 Page 上做同一静态 DOM 的 A/B：删掉唯一叠层规则即复现，恢复即可输入。
- * 不在页面里伪造 React onClick；只给标题加计数器，直接观察真实指针命中与焦点。
+ * Rejouer les deux variantes dans une page Chromium en retirant puis en restaurant la règle de superposition.
+ * Un compteur sur le titre indique la cible du clic réel sans simuler les événements React.
  */
 export async function runBrowserAbProbe(page, fixedHtml) {
   const guard = '.dt-ticket-body .dt-form { position: relative; z-index: 1; }'
-  assert.ok(fixedHtml.includes(guard), '当前预览缺少待 A/B 的叠层保护规则')
+  assert.ok(fixedHtml.includes(guard), 'Règle de superposition absente de l’aperçu')
   const bugHtml = fixedHtml.replace(guard, '')
   await page.goto('about:blank')
   await page.evaluate((source) => {
@@ -200,11 +200,11 @@ export async function runBrowserAbProbe(page, fixedHtml) {
     document.close()
   }, bugHtml)
   const before = await page.evaluate(() => {
-    const heading = [...document.querySelectorAll('h2.preview-title')].find((node) => node.textContent === '行内编辑')
-    if (!heading) throw new Error('找不到行内编辑静态场景')
+    const heading = [...document.querySelectorAll('h2.preview-title')].find((node) => node.textContent === 'Édition sur place')
+    if (!heading) throw new Error('Scène d’édition sur place introuvable')
     const form = heading.nextElementSibling.querySelector('form.dt-form')
     form.id = 'probe-edit-form'
-    const field = [...form.querySelectorAll('.dt-field')].find((node) => node.querySelector('label')?.textContent === '目标/规则')
+    const field = [...form.querySelectorAll('.dt-field')].find((node) => node.querySelector('label')?.textContent === 'Objectif ou règles')
     const input = field.querySelector('input')
     input.id = 'probe-goal-input'
     const opener = form.closest('li.dt-ticket').querySelector('button.dt-open')
@@ -233,9 +233,9 @@ export async function runBrowserAbProbe(page, fixedHtml) {
   assert.equal(before.disabled, false)
   assert.equal(before.readOnly, false)
   assert.equal(before.formPosition, 'static')
-  assert.equal(before.hit, 'probe-row-opener', '删掉保护后，input 中心应被标题伪元素截获')
-  assert.ok(before.rect.y >= 0 && before.rect.y <= before.viewport.height, '滚动后 input 仍不在视口')
-  await page.mouse.click(before.rect.x, before.rect.y, { label: '点击被覆盖目标输入框' })
+  assert.equal(before.hit, 'probe-row-opener', 'Sans protection, le pseudo-élément du titre doit intercepter le clic au centre du champ')
+  assert.ok(before.rect.y >= 0 && before.rect.y <= before.viewport.height, 'Champ hors écran après défilement')
+  await page.mouse.click(before.rect.x, before.rect.y, { label: 'Cliquer dans le champ recouvert' })
   const badClick = await page.evaluate(() => ({
     active: document.activeElement?.id || document.activeElement?.tagName,
     openerClicks: window.__probeOpenerClicks,
@@ -263,8 +263,8 @@ export async function runBrowserAbProbe(page, fixedHtml) {
       formZIndex: getComputedStyle(form).zIndex,
     }
   }, guard)
-  assert.equal(repaired.hit, 'probe-goal-input', '恢复保护后仍没有命中 input')
-  await page.mouse.click(repaired.x, repaired.y, { label: '点击修复后的目标输入框' })
+  assert.equal(repaired.hit, 'probe-goal-input', 'La protection restaurée ne rend pas le champ accessible')
+  await page.mouse.click(repaired.x, repaired.y, { label: 'Cliquer dans le champ après correction' })
   await page.keyboard.insertText('X')
   const goodClick = await page.evaluate(() => ({
     active: document.activeElement?.id || document.activeElement?.tagName,
@@ -272,21 +272,21 @@ export async function runBrowserAbProbe(page, fixedHtml) {
     value: document.querySelector('#probe-goal-input').value,
   }))
   assert.equal(goodClick.active, 'probe-goal-input')
-  assert.equal(goodClick.openerClicks, 1, '修复后点击 input 不应再触发标题')
+  assert.equal(goodClick.openerClicks, 1, 'Le clic dans le champ ne doit plus atteindre le titre')
   assert.equal(goodClick.value, before.value + 'X')
   return { guard, withoutGuard: { ...before, click: badClick }, withGuard: { ...repaired, click: goodClick } }
 }
 
 /**
- * 复用现有 scripts/render-preview.mjs，只拦截它的最后一次 writeFileSync。
- * 预览脚本、client.js 与 CSS 都按当前工作树执行，但不落 preview-panel.html。
+ * Réutiliser le générateur et intercepter son dernier appel à writeFileSync.
+ * Le rendu utilise le code et les styles courants sans écrire de page HTML sur disque.
  */
 export async function captureStaticPreview() {
   const originalArgv = process.argv
   const originalWrite = fs.writeFileSync
   let html = ''
   try {
-    process.argv = [originalArgv[0] || 'node', originalArgv[1] || 'edit-interaction-probe', '--only=行内编辑']
+    process.argv = [originalArgv[0] || 'node', originalArgv[1] || 'edit-interaction-probe', '--only=Édition sur place']
     fs.writeFileSync = (_path, content) => { html = String(content) }
     syncBuiltinESMExports()
     await import('../scripts/render-preview.mjs?edit-interaction-probe=' + Date.now())
@@ -295,8 +295,8 @@ export async function captureStaticPreview() {
     syncBuiltinESMExports()
     process.argv = originalArgv
   }
-  assert.ok(html.includes('行内编辑'), '静态预览没有行内编辑场景')
-  assert.ok(html.includes('.dt-open::after'), '静态预览没有当前 PORTED_CSS')
+  assert.ok(html.includes('Édition sur place'), 'Scène d’édition sur place absente de l’aperçu')
+  assert.ok(html.includes('.dt-open::after'), 'Styles PORTED_CSS absents de l’aperçu')
   return html
 }
 

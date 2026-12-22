@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { families, repositoryRule } from '../lib/repository-rules.js'
+import { gitlabParameters } from '../lib/gitlab-actions.js'
 
 import {
   GITHUB_SKILL_NAME,
@@ -55,7 +57,7 @@ test('skill-pack : la lecture disque passe par un port injecté explicitement, l
     assert.equal(error.cause.message, 'ENOENT')
     return true
   })
-  assert.throws(() => loadSkillPack('x'), /requires readFile/)
+  assert.throws(() => loadSkillPack('x'), /exige une fonction readFile/)
 })
 
 test('skill-pack : les références d’outils sont dédupliquées et validées contre les outils disponibles ; un nom inexistant échoue bruyamment', () => {
@@ -79,7 +81,7 @@ test('skill-pack : les références d’outils sont dédupliquées et validées 
 
 test('Skill GitHub : le vrai texte embarqué ne référence que les outils réellement enregistrés par lib/index.js', () => {
   const available = registeredToolNames()
-  for (const name of ['github', 'repo_here', 'watch_ack', 'watch_pr_ack', 'watch_status', 'watch_trace']) {
+  for (const name of ['github', 'gitlab', 'repo_here', 'watch_start', 'watch_pr_start', 'watch_ack', 'watch_pr_ack', 'watch_status', 'watch_pr_status', 'watch_trace', 'watch_doctor']) {
     assert.equal(available.has(name), true, 'La sonde de test doit découvrir l’outil enregistré ' + name)
   }
   const pack = loadSkillPack(GITHUB_SKILL_PATH, (path, encoding) => {
@@ -88,7 +90,7 @@ test('Skill GitHub : le vrai texte embarqué ne référence que les outils réel
   const checked = validateGithubSkillPack(pack, available)
   assert.equal(checked.ok, true)
   assert.equal(pack.name, GITHUB_SKILL_NAME)
-  assert.deepEqual([...checked.tools].sort(), ['github', 'repo_here', 'watch_ack', 'watch_pr_ack', 'watch_status', 'watch_trace'].sort())
+  assert.deepEqual([...checked.tools].sort(), ['github', 'gitlab', 'repo_here', 'watch_start', 'watch_pr_start', 'watch_ack', 'watch_pr_ack', 'watch_status', 'watch_pr_status', 'watch_trace', 'watch_doctor'].sort())
 })
 
 test('Skill GitHub : le contrat de nom ne peut pas être brouillé par un autre skill', () => {
@@ -105,6 +107,44 @@ test('Les instructions françaises renvoient à la version originale avec le mê
   const original = loadSkillPack(GITHUB_SKILL_PATH.replace('SKILL.md', 'SKILL.en.md'),
     (path, encoding) => readFileSync(new URL('../' + path, import.meta.url), encoding))
   assert.equal(original.name, pack.name)
-  assert.equal(original.description, 'Read and handle GitHub issues, pull requests, reviews, and watcher state with the session superagent tools.')
+  assert.match(original.description, /GitHub and GitLab/)
+  assert.match(pack.description, /GitHub ou GitLab/)
+  assert.match(original.content, /\[Version française\]\(\.\/SKILL\.md\)/)
+  assert.equal(validateGithubSkillPack(original, registeredToolNames()).ok, true)
   assert.deepEqual(skillToolReferences(original), skillToolReferences(pack))
+})
+
+test('Une URL ou un identifiant de veille ne remplace jamais la référence à un outil de forge', () => {
+  const content = 'https://github.com/acme/demo et repo:gitlab:acme/demo#session'
+  assert.deepEqual(skillToolReferences(content), [])
+  const pack = parseSkillPack(sourceWith(content + ' Utiliser repo_here, github et watch_start.'))
+  assert.throws(() => validateGithubSkillPack(pack, registeredToolNames()), (error) => {
+    assert.equal(error.code, 'SKILL_TOOL_UNREFERENCED')
+    assert.deepEqual(error.requiredTools, ['gitlab'])
+    return true
+  })
+})
+
+test('Les exemples des deux langues respectent les paramètres de surveillance et de lecture GitLab', () => {
+  const examples = ['SKILL.md', 'SKILL.en.md'].map((file) => {
+    const path = GITHUB_SKILL_PATH.replace('SKILL.md', file)
+    const pack = loadSkillPack(path, (relative, encoding) => readFileSync(new URL('../' + relative, import.meta.url), encoding))
+    for (const word of ['repositoryRule', 'repositoryStatus.coverage', 'check-runs', 'action', 'pipelines', 'jobs', 'nextPage', 'confirm: true']) {
+      assert.ok(pack.content.includes(word), file + ' · ' + word)
+    }
+    return [...pack.content.matchAll(/^\x60{3}json\n([\s\S]*?)\n\x60{3}$/gm)].map((match) => JSON.parse(match[1]))
+  })
+  assert.deepEqual(examples[1], examples[0])
+  assert.equal(examples[0].length, 3)
+  const [all, incidents, jobs] = examples[0]
+  assert.equal(all.repo, 'gitlab:acme/widgets')
+  assert.equal(repositoryRule(all.repositoryRule).delivery, 'observe')
+  assert.deepEqual(repositoryRule(all.repositoryRule).families, families)
+  const rule = repositoryRule(incidents.repositoryRule)
+  assert.equal(rule.delivery, 'notify')
+  assert.deepEqual(rule.actions, ['failed', 'recovered'])
+  assert.deepEqual(rule.families, ['ci'])
+  assert.deepEqual(rule.branches, ['main'])
+  assert.deepEqual(jobs, { watcherId: 'repo:gitlab:acme/widgets#session-demo', action: 'jobs', pipelineId: 312, format: 'json' })
+  for (const key of Object.keys(jobs)) assert.equal(typeof jobs[key], gitlabParameters[key].type)
 })

@@ -1,16 +1,13 @@
-// 守跑了一个月会长到多大？—— 用真实的时间推进模拟，不靠推理。
-//
-// 判据：20 条守跑满 30 天，watchers.json 不超过 200 KB（约等于 10 KB/守）。
-// 超过就说明有数组没封顶。
-//
-// 用法：node scripts/measure-growth.mjs [天数]
+// Simuler la croissance du fichier watchers.json sur plusieurs jours avec les calculs du suivi. Une croissance
+// persistante signale notamment un historique insuffisamment borné.
+// node scripts/measure-growth.mjs [jours]
 import { pruneWakeTimes, pushEvent, pushFiltered, pushHistory } from '../lib/watch.js'
 import { bumpDailyWakes, pruneSeen, pushAbsorbed } from '../test/fixtures/legacy-watermark.mjs'
 
 const DAYS = Number(process.argv[2]) || 30
 const WATCHERS = 20
-// 为了能在几秒内跑完，按「每 10 分钟一次」模拟（真实默认是 60 秒）；
-// 各数组都封顶，轮询次数只影响到达上限的速度，不影响最终体积。
+// Un cycle simulé toutes les dix minutes suffit pour atteindre rapidement les plafonds des historiques. La
+// fréquence influence surtout la vitesse de remplissage.
 const POLLS_PER_DAY = 144
 const DAY_MS = 24 * 3600 * 1000
 const now0 = Date.now() - DAYS * DAY_MS
@@ -31,7 +28,7 @@ function row(label) {
   console.log(label.padEnd(7), (kb(state) + ' KB').padStart(9), JSON.stringify(sizes))
 }
 
-row('第0天')
+row('Jour 0')
 let issue = 1000
 for (let day = 1; day <= DAYS; day += 1) {
   for (let poll = 0; poll < POLLS_PER_DAY; poll += 1) {
@@ -39,35 +36,35 @@ for (let day = 1; day <= DAYS; day += 1) {
     const at = new Date(now).toISOString()
     for (const key of Object.keys(state)) {
       const entry = state[key]
-      entry.events = pushEvent(entry.events, { kind: 'poll', text: '每轮一条事件（模拟）', at })
-      // 真实的推进方式是"新条目入水"，这里每 30 轮造一条新条目
+      entry.events = pushEvent(entry.events, { kind: 'poll', text: 'Un événement simulé par cycle', at })
+      // Introduire un nouvel élément toutes les trente itérations pour faire avancer le curseur.
       if (poll % 30 === 0) {
         issue += 1
         entry.seen[String(issue)] = at
       }
       entry.seen = pruneSeen(entry.seen, { now })
-      if (poll % 20 === 0) entry.filteredLog = pushFiltered(entry.filteredLog, { at, number: issue, title: '标题', reason: '已关闭' })
-      if (poll % 30 === 0) entry.absorbedLog = pushAbsorbed(entry.absorbedLog, [{ number: issue, title: '标题' }], at)
+      if (poll % 20 === 0) entry.filteredLog = pushFiltered(entry.filteredLog, { at, number: issue, title: 'Titre', reason: 'fermé' })
+      if (poll % 30 === 0) entry.absorbedLog = pushAbsorbed(entry.absorbedLog, [{ number: issue, title: 'Titre' }], at)
       if (poll % 60 === 0) {
         entry.history = pushHistory(entry.history, { at, numbers: [issue], ok: true })
         entry.dailyWakes = bumpDailyWakes(entry.dailyWakes, at)
         entry.wakeTimes = pruneWakeTimes([...entry.wakeTimes, at], at)
-        // 每次唤醒覆盖成最新一条（恒定单条，不随天数增长）
-        entry.lastWakeItem = { number: String(issue), title: '汉'.repeat(60), kind: 'issue' }
+        // Le dernier réveil remplace le précédent. Sa taille reste indépendante de la durée de la simulation.
+        entry.lastWakeItem = { number: String(issue), title: '€'.repeat(60), kind: 'issue' }
       }
     }
   }
-  if ([1, 7, 30].includes(day) || day === DAYS) row('第' + day + '天')
+  if ([1, 7, 30].includes(day) || day === DAYS) row('Jour ' + day + ' ')
 }
 
 const totalKb = Number(kb(state))
 const LIMIT_KB = 200
 if (totalKb > LIMIT_KB) {
   console.log('---')
-  console.log('FAIL ' + WATCHERS + ' 条守跑 ' + DAYS + ' 天 = ' + totalKb + ' KB，超过 ' + LIMIT_KB + ' KB —— 有数组没封顶')
+  console.log('FAIL ' + WATCHERS + ' surveillances pendant ' + DAYS + ' jours, ' + totalKb + ' ko, plus de ' + LIMIT_KB + ' ko. Vérifiez les limites des listes.')
   process.exitCode = 1
 } else {
   console.log('---')
-  console.log('PASS ' + WATCHERS + ' 条守跑 ' + DAYS + ' 天 = ' + totalKb + ' KB ≤ ' + LIMIT_KB + ' KB（' +
-    (totalKb / WATCHERS).toFixed(1) + ' KB/守）')
+  console.log('PASS ' + WATCHERS + ' surveillances pendant ' + DAYS + ' jours, ' + totalKb + ' KB ≤ ' + LIMIT_KB + ' KB (' +
+    (totalKb / WATCHERS).toFixed(1) + ' ko par surveillance)')
 }

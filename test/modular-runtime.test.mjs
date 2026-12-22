@@ -49,7 +49,7 @@ test('Runtime : une session indépendante n’est créée qu’avec worker expli
   assert.equal(calls[1][0], 'prompt')
   assert.equal(calls[1][1].messageId, 'outbox:1')
   const inline = ensureTicket({}, { ...base, sessionId: 'session-a' })
-  await assert.rejects(startRuntimeAssignment(inline.state, { ticketId: inline.ticket.id, executor: executorPort() }), /worker assignment/)
+  await assert.rejects(startRuntimeAssignment(inline.state, { ticketId: inline.ticket.id, executor: executorPort() }), /startRuntimeAssignment exige une affectation explicite à une session dédiée/)
 })
 
 test('Runtime : les événements suivants sont livrés au worker d’origine ; un événement répété n’est pas réexécuté', async () => {

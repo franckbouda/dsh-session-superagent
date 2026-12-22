@@ -20,6 +20,17 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const client = readFileSync(join(root, 'client.js'), 'utf8')
 const preview = readFileSync(join(root, 'scripts', 'render-preview.mjs'), 'utf8')
 
+test('Les aperçus par défaut du panneau et de l’anneau sont en français et chaque état de l’anneau possède deux tailles', () => {
+  const dir = tempDir('sa-apercus-')
+  for (const [command, file] of [['render-preview', 'preview-panel.html'], ['preview-orbit', 'orbit-preview.html']]) {
+    execFileSync(process.execPath, [join(root, 'scripts', command + '.mjs'), file], { cwd: dir })
+    const output = readFileSync(join(dir, file), 'utf8')
+    assert.match(output, /<html lang="fr">/)
+    assert.doesNotMatch(output, /\p{Script=Han}/u)
+    if (command === 'preview-orbit') assert.equal((output.match(/<svg\b/g) || []).length, 12)
+  }
+})
+
 const readBodyFields = () => [...new Set([...client.matchAll(/\bbody\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]))].sort()
 
 const snapshotFields = () => {
@@ -99,16 +110,27 @@ test('#129 : l’aperçu conserve le contexte de session (data-scope, ARIA, labe
   assert.ok(dtPages.some((tag) => /\bdata-scope="session"/.test(tag)), 'aucune racine .dt-page ne conserve data-scope="session"')
 
   // États ARIA : les tabpanels et leurs onglets restent associés (aria-labelledby / aria-controls / id).
-  assert.match(desktop, /aria-labelledby="sa-main-tab-[a-z]+"/, 'l’aperçu perd aria-labelledby')
-  assert.match(desktop, /aria-controls="sa-main-panel-[a-z]+"/, 'l’aperçu perd aria-controls')
-  assert.match(desktop, / id="sa-main-panel-[a-z]+"/, 'l’aperçu perd les id de tabpanel')
-  assert.match(desktop, / id="sa-main-tab-[a-z]+"/, 'l’aperçu perd les id d’onglets')
+  assert.match(desktop, /aria-labelledby="preview-frame-\d+-sa-main-tab-[a-z]+"/, 'l’aperçu perd aria-labelledby')
+  assert.match(desktop, /aria-controls="preview-frame-\d+-sa-main-panel-[a-z]+"/, 'l’aperçu perd aria-controls')
+  assert.match(desktop, / id="preview-frame-\d+-sa-main-panel-[a-z]+"/, 'l’aperçu perd les id de tabpanel')
+  assert.match(desktop, / id="preview-frame-\d+-sa-main-tab-[a-z]+"/, 'l’aperçu perd les id d’onglets')
 
   // Liens label/champ : htmlFor devient for= et le contrôle garde son id.
   const fors = [...desktop.matchAll(/<label[^>]* for="([^"]+)"/g)].map((m) => m[1])
   assert.ok(fors.length > 0, 'aucun label avec une association for=')
   const ids = new Set([...desktop.matchAll(/[\s"]id="([^"]+)"/g)].map((m) => m[1]))
   for (const target of fors) assert.ok(ids.has(target), 'le label for="' + target + '" n’a pas de champ correspondant')
+
+  const targets = [...desktop.matchAll(/ id="([^"]+)"/g)].map(match => match[1])
+  for (const id of new Set(fors)) {
+    assert.equal(targets.filter(target => id === target).length, 1, 'Champ ambigu dans les aperçus · ' + id)
+  }
+  for (const frame of desktop.split(/(?=<div id="preview-frame-\d+" class="preview-frame)/).slice(1)) {
+    const prefix = frame.match(/^<div id="(preview-frame-\d+)"/)[1]
+    for (const [, ref] of frame.matchAll(/<label[^>]* for="([^"]+)"/g)) {
+      assert.ok(ref.startsWith(prefix + '-') && frame.includes(' id="' + ref + '"'), 'Lien de libellé hors du cadre · ' + ref)
+    }
+  }
 
   // Identifiants distincts pour chaque cadre.
   const frameIds = [...desktop.matchAll(/<div id="(preview-frame-\d+)" class="preview-frame/g)].map((m) => m[1])
@@ -140,8 +162,8 @@ test('#145 : le conteneur adaptable du Type de suivi est dans les deux thèmes',
   assert.ok(wrappers.length >= 2, 'attendu un conteneur adaptable par thème : ' + wrappers.length)
 
   // Les deux libellés français complets sont rendus dans la vue Déclencheurs.
-  assert.ok(desktop.includes('Tickets et pull requests reçus'), 'le premier libellé doit être complet')
-  assert.ok(desktop.includes('Pull requests envoyées'), 'le second libellé doit être complet')
+  assert.ok(desktop.includes('Tickets et demandes de fusion reçus'), 'le premier libellé doit être complet')
+  assert.ok(desktop.includes('Mes demandes de fusion'), 'le second libellé doit être complet')
 
   // Sous 430 px : retour à la ligne et pas de défilement horizontal.
   assert.match(desktop, /@container \(max-width: 430px\)/, 'la règle 430 px manque')
@@ -201,19 +223,19 @@ test('#158 : l’aide « Exécution isolée » occupe sa propre ligne dans les f
   const helps = nodes.filter((node) => classesOf(node).includes('dt-switch-help'))
   assert.equal(helps.length, 1, 'le formulaire doit rendre exactement une aide dédiée « Exécution isolée »')
   const help = helps[0]
-  assert.ok(textOf(help).includes('临时副本'), 'l’aide dédiée doit porter le texte de l’option isolée')
+  assert.ok(textOf(help).includes('copie de travail temporaire'), 'l’aide dédiée doit porter le texte de l’option isolée')
   const row = nodes.find((node) => classesOf(node).includes('dt-switch-row') && containsNode(node, help))
   assert.ok(row, 'l’aide dédiée doit vivre dans la ligne du commutateur')
   const rowNodes = walk(row)
   const helpIndex = rowNodes.indexOf(help)
   const switchIndex = rowNodes.findIndex((node) => node.props?.role === 'switch')
-  const labelIndex = rowNodes.findIndex((node) => node.type === 'label' || (node.type === 'span' && textOf(node).includes('隔离执行')))
+  const labelIndex = rowNodes.findIndex((node) => node.type === 'label' || (node.type === 'span' && textOf(node).includes('Exécution isolée')))
   assert.ok(switchIndex >= 0 && switchIndex < helpIndex, 'le commutateur reste sur la première ligne, avant l’aide')
   assert.ok(labelIndex >= 0 && labelIndex < helpIndex, 'le libellé reste sur la première ligne, avant l’aide')
 
   // 2) Artefact généré : les DEUX thèmes contiennent l’élément dédié, et la règle étroite
   //    (query de conteneur) lui réserve sa propre ligne sans couleur en dur.
-  const html = await capturePreviewHtml(['--only=触发'])
+  const html = await capturePreviewHtml(['--only=Déclencheurs'])
   const sections = html.split('<section>').slice(1)
   assert.equal(sections.length, 2, 'le preview doit couvrir les deux thèmes (clair + sombre)')
   for (const [index, section] of sections.entries()) {

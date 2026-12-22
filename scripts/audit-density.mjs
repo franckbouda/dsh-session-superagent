@@ -1,11 +1,10 @@
-// Count the Section components users see when they enter each tab. The three
-// columns within the Hub summary are layout columns, outside this component metric.
+// Compter les composants Section visibles à l’ouverture de chaque onglet.
+// Les trois colonnes du résumé du tableau global servent uniquement à la mise en page.
 import assert from 'node:assert/strict'
 import { deskQueue, loadClient, walk, watcher } from '../test/fixtures/panel-harness.mjs'
 
 const limit = 6
 const tabLabels = {
-  zh: { overview: '总览', judge: '判定', trigger: '触发', settings: '设置', modular: '房间' },
   fr: { overview: 'Vue d’ensemble', judge: 'Décisions', trigger: 'Déclencheurs', settings: 'Réglages', modular: 'Salles' },
 }
 
@@ -37,18 +36,18 @@ function sectionsInTab(locale, tab, label) {
   const queue = deskQueue({ loading: false, error: null, body }, null, {}, tab)
   const nodes = walk(render(desk, queue))
   const selected = nodes.filter((n) => n.props?.role === 'tab' && n.props['aria-selected'] === true)
-  assert.equal(selected.length, 1, 'Expected exactly one selected tab')
-  assert.equal(textOf(selected[0]), label, 'Unexpected tab or locale')
+  assert.equal(selected.length, 1, 'Un seul onglet doit être sélectionné.')
+  assert.equal(textOf(selected[0]), label, 'Onglet ou langue inattendus')
   const panels = nodes.filter((n) => n.props?.role === 'tabpanel' && n.props.id === selected[0].props['aria-controls'])
-  assert.equal(panels.length, 1, 'Missing or ambiguous active panel')
+  assert.equal(panels.length, 1, 'Aucun panneau actif ou plusieurs panneaux actifs pour le même onglet.')
 
   const sections = visibleSections(panels[0])
-  assert.ok(sections.length, 'No rendered sections found')
+  assert.ok(sections.length, 'Aucune section visible dans le panneau actif.')
   return sections.map((section) => {
     const heading = section.props.children.find((n) => n.type === 'h2')
     const name = heading?.props.children.find((n) => n.props?.className === 'dt-section-name')
     const title = textOf(name)
-    assert.ok(title, 'Missing section title')
+    assert.ok(title, 'Une section ne comporte aucun titre.')
     return title
   })
 }
@@ -59,7 +58,7 @@ for (const [locale, tabs] of Object.entries(tabLabels)) {
     const key = locale + '/' + tab
     try {
       const titles = sectionsInTab(locale, tab, label)
-      // Settings contains the operator's complete configuration and is reported without a cap.
+      // L’onglet Réglages regroupe toute la configuration. Le décompte y est indicatif.
       if (tab !== 'settings') {
         worst = Math.max(worst, titles.length)
         if (titles.length > limit) {
@@ -75,5 +74,5 @@ for (const [locale, tabs] of Object.entries(tabLabels)) {
     }
   }
 }
-// Kept for the existing preflight summary parser.
-console.log('最密集的一页有 ' + worst + ' 个区块（上限 ' + limit + '）')
+// Le contrôle préalable extrait le maximum observé de cette ligne.
+console.log('Maximum observé de ' + worst + ' sections (limite de ' + limit + ')')

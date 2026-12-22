@@ -19,8 +19,8 @@ test('sessionIdForRepo : le même nom de dépôt donne le même id (reproductibl
   assert.equal(sessionIdForRepo('MYCF711/dsh-session-superagent'), 'agent-mycf711-dsh-session-superagent')
   assert.equal(sessionIdForRepo('gitee:o/r'), 'agent-gitee-o-r')
   // Vide / composé uniquement de séparateurs : doit lever une erreur, pas renvoyer silencieusement un id vide
-  assert.throws(() => sessionIdForRepo(''), /repo is required/)
-  assert.throws(() => sessionIdForRepo('///'), /没有可用字符/)
+  assert.throws(() => sessionIdForRepo(''), /Indiquez le dépôt dans repo/)
+  assert.throws(() => sessionIdForRepo('///'), /aucun caractère utilisable/)
 })
 
 test('sessionIdForRepo : tronque quand c’est trop long, tout en restant légal', () => {
@@ -31,7 +31,7 @@ test('sessionIdForRepo : tronque quand c’est trop long, tout en restant légal
 
 test('planCreateSession : workdir doit être un chemin absolu (un chemin relatif se résout par rapport au cwd de l’hôte)', () => {
   assert.throws(() => planCreateSession({ repo: 'o/r', workdir: 'some/rel' }),
-    /必须是绝对路径/)
+    /doit être un chemin absolu/)
   // Les trois formes de chemin absolu sont reconnues
   for (const dir of ['D:\\a\\b', 'D:/a/b', '/posix/a', '\\\\server\\share']) {
     const plan = planCreateSession({ repo: 'o/r', workdir: dir })
@@ -48,8 +48,8 @@ test('planCreateSession : le preset par défaut est standard (qui travaille, pas
 })
 
 test('planCreateSession : les caractères illégaux dans sessionId doivent être rejetés', () => {
-  assert.throws(() => planCreateSession({ repo: 'o/r', workdir: 'D:/x', sessionId: 'a b' }), /不合法/)
-  assert.throws(() => planCreateSession({ repo: 'o/r', workdir: 'D:/x', sessionId: '-lead' }), /不合法/)
+  assert.throws(() => planCreateSession({ repo: 'o/r', workdir: 'D:/x', sessionId: 'a b' }), /Identifiant de session invalide/)
+  assert.throws(() => planCreateSession({ repo: 'o/r', workdir: 'D:/x', sessionId: '-lead' }), /Identifiant de session invalide/)
 })
 
 test('interpretCreateResult : s’il existe déjà, dit « il était déjà là », sans feindre une création réussie', () => {
@@ -66,22 +66,22 @@ test('interpretCreateResult : créé mais introuvable ⇒ pas un succès (le fau
   const r = interpretCreateResult({
     sessionId: 'x',
     createResult: { ok: true, workspaceId: 'ws' },
-    resolveResult: { error: { code: 'session/not-found', message: '没有' } },
+    resolveResult: { error: { code: 'session/not-found', message: 'absente' } },
   })
   assert.equal(r.ok, false, 'S’il n’obtient pas l’agent, ne surtout pas compter comme un succès')
   assert.equal(r.code, 'created-but-unresolvable')
-  assert.match(r.reason, /不算成功/)
+  assert.match(r.reason, /session reste introuvable/)
 })
 
-test('interpretCreateResult : quand l’hôte refuse la création, renvoie le code et la raison tels quels', () => {
+test('interpretCreateResult conserve le code et le motif français de dépassement du quota', () => {
   const r = interpretCreateResult({
     sessionId: 'x',
-    createResult: { error: { code: 'session/quota', message: '会话数到上限' } },
+    createResult: { error: { code: 'session/quota', message: 'Nombre maximal de sessions atteint' } },
   })
   assert.equal(r.ok, false)
   assert.equal(r.code, 'session/quota')
-  assert.match(r.reason, /会话数到上限/)
-  assert.match(r.reason, /配置没有改动/)
+  assert.match(r.reason, /Nombre maximal de sessions atteint/)
+  assert.match(r.reason, /création refusée par l’hôte/)
 })
 
 test('createSessionCreator : nomme le service manquant quand l’hôte n’en a pas, sans échec silencieux', async () => {
@@ -147,7 +147,7 @@ test('createSessionCreator : les erreurs non not-found de la phase de résolutio
   const ctx = {
     workspaceRegistry: { async create() { return { id: 'ws' } } },
     sessionController: {
-      async resolveAgent() { return { error: { code: 'auth/denied', message: '没权限' } } },
+      async resolveAgent() { return { error: { code: 'auth/denied', message: 'Accès refusé' } } },
       async create() { throw new Error('Ne devrait jamais arriver ici') },
     },
   }
@@ -155,6 +155,44 @@ test('createSessionCreator : les erreurs non not-found de la phase de résolutio
   const r = interpretCreateResult({ sessionId: 'x', ...out })
   assert.equal(r.ok, false)
   assert.equal(r.code, 'auth/denied')
+})
+
+test('Les refus et exceptions de l’hôte gardent leur code sans reprendre le détail distant', async () => {
+  for (const [step, code, expected] of [
+    ['workspace', 'workspace-create-failed', /espace de travail.*accès refusé/i],
+    ['create', 'session-create-threw', /création de session.*délai/i],
+    ['quota', 'session/quota', /Nombre maximal de sessions atteint/],
+    ['other', 'session/other', /création refusée par l’hôte/],
+    ['resolve', 'created-but-unresolvable', /session reste introuvable/],
+  ]) {
+    const message = 'Permission denied PriveTemoin'
+    let created = false
+    const ctx = {
+      workspaceRegistry: { create() {
+        if (step === 'workspace') throw Object.assign(new Error(message), { code: 'EPERM' })
+        return { id: 'ws' }
+      } },
+      sessionController: {
+        resolveAgent() {
+          if (!created) return { error: { code: 'session/not-found' } }
+          throw new Error(message)
+        },
+        create() {
+          if (step === 'create') throw Object.assign(new Error(message), { code: 'ETIMEDOUT' })
+          if (step !== 'resolve') return { local: true, error: { code: 'session/' + step, message } }
+          created = true
+          return { ok: true }
+        },
+      },
+    }
+    const out = await createSessionCreator(ctx).create({ sessionId: 'x', workdir: '/exemple' })
+    const result = interpretCreateResult({ sessionId: 'x', ...out })
+    assert.equal(result.ok, false)
+    assert.equal(result.code, code)
+    assert.match(result.reason, expected)
+    assert.doesNotMatch(result.reason, /Permission denied|PriveTemoin/)
+    if (step === 'resolve') assert.equal(result.detail, 'resolve-threw')
+  }
 })
 
 test('missingServiceReason : une chaîne vide renvoie une chaîne vide, pas une demi-phrase', () => {

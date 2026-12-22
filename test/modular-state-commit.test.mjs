@@ -30,7 +30,7 @@ test('CAS modulaire : commit dans le verrou sur le dernier instantané, l’écr
   assert.equal(written.watchers['o/r#s'].enabled, false)
   const disk = mod.__test.readState()
   assert.equal(disk.modularVersion, 2)
-  assert.deepEqual(disk.drafts, drafts, 'a stale watcher snapshot must not overwrite ticket drafts')
+  assert.deepEqual(disk.drafts, drafts, 'un ancien état du suivi ne doit pas écraser les brouillons')
   assert.equal(disk.watchers['o/r#s'].enabled, false)
 })
 
@@ -38,7 +38,8 @@ test('CAS modulaire : le conflit est visible explicitement et n’écrit pas sur
   const mod = await load('modular-conflict')
   mod.__test.commitModularState(0, (disk) => ({ ...disk, tickets: { kept: { id: 'kept' } } }))
   const conflict = mod.__test.commitModularState(0, (disk) => ({ ...disk, tickets: { lost: { id: 'lost' } } }))
-  assert.match(conflict.writeError.message, /MODULAR_CAS_CONFLICT|CAS conflict/)
+  assert.equal(conflict.writeError.code, 'MODULAR_CAS_CONFLICT')
+  assert.match(conflict.writeError.message, /Conflit de révision.*attendue 0.*actuelle 1/)
   const disk = mod.__test.readState()
   assert.equal(disk.modularVersion, 1)
   assert.deepEqual(Object.keys(disk.tickets), ['kept'])

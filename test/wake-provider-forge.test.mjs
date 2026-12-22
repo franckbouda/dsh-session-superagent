@@ -3,7 +3,7 @@
 //
 // Bug d'origine : wakeOptions ne portait `provider` que quand la locale était `fr`
 // (`provider: normalizeWakeLocale(brand?.locale) === 'fr' ? entry.provider : undefined`).
-// En zh (ou sans brand), une issue GitLab/Gitee recevait « 写回 GitHub » alors que le
+// En zh (ou sans brand), une issue GitLab/Gitee recevait « réponds sur GitHub » alors que le
 // canal de livraison était GitLab/Gitee — texte et canal de forges différentes.
 // Le builder zh sait déjà produire les trois variantes (lib/watch.js) et, pour GitHub,
 // `provider: 'github'` produit la chaîne identique à `undefined` : le passage
@@ -44,7 +44,7 @@ function makeCtx(tools) {
   }
 }
 
-// pollWithItems relit le disque (jugement pause/suppression) : la守 doit être persistée.
+// pollWithItems relit le disque (jugement pause/suppression) : la veille doit être persistée.
 function makeEntry(id, repo, provider) {
   const state = __test.readState()
   state.watchers = state.watchers || {}
@@ -78,14 +78,14 @@ function captureWake(sent) {
 
 // Les connecteurs Gitee/GitLab tentent des appels REST (fetchLastComments, viewerLogin)
 // avant le réveil : on les fait échouer vite et hors ligne (le try/catch du chemin
-// « 少一行信息，不阻断唤醒 » absorbe l'échec).
+// « Un détail manquant ne bloque pas le réveil » absorbe l'échec).
 const originalFetch = globalThis.fetch
 test.beforeEach(() => {
   globalThis.fetch = async () => ({ ok: false, status: 500, text: async () => '{}', json: async () => ({}) })
 })
 test.after(() => { globalThis.fetch = originalFetch })
 
-test('#38 zh : le réveil GitLab nomme GitLab, pas GitHub (zh)', async () => {
+test('#38 sans configuration : le réveil GitLab nomme GitLab, pas GitHub (par défaut)', async () => {
   const sent = []
   const tools = []
   const ctx = makeCtx(tools)
@@ -93,11 +93,11 @@ test('#38 zh : le réveil GitLab nomme GitLab, pas GitHub (zh)', async () => {
   await __test.pollWithItems(ctx, entry, 60000, parsed([issue(1)]), null, { wake: captureWake(sent) })
   await wait(60)
   assert.equal(sent.length, 1, 'le réveil doit partir une fois')
-  assert.match(sent[0], /写回 GitLab/, 'le texte zh doit nommer la forge GitLab')
-  assert.doesNotMatch(sent[0], /写回 GitHub/, 'le texte ne doit pas retomber sur GitHub')
+  assert.match(sent[0], /réponds sur GitLab/, 'le texte français par défaut doit nommer la forge GitLab')
+  assert.doesNotMatch(sent[0], /réponds sur GitHub/, 'le texte ne doit pas retomber sur GitHub')
 })
 
-test('#38 zh : le réveil Gitee nomme Gitee (zh)', async () => {
+test('#38 sans configuration : le réveil Gitee nomme Gitee (par défaut)', async () => {
   const sent = []
   const tools = []
   const ctx = makeCtx(tools)
@@ -105,11 +105,11 @@ test('#38 zh : le réveil Gitee nomme Gitee (zh)', async () => {
   await __test.pollWithItems(ctx, entry, 60000, parsed([issue(1)]), null, { wake: captureWake(sent) })
   await wait(60)
   assert.equal(sent.length, 1, 'le réveil doit partir une fois')
-  assert.match(sent[0], /写回 Gitee/, 'le texte zh doit nommer la forge Gitee')
-  assert.doesNotMatch(sent[0], /写回 GitHub/, 'le texte ne doit pas retomber sur GitHub')
+  assert.match(sent[0], /réponds sur Gitee/, 'le texte français par défaut doit nommer la forge Gitee')
+  assert.doesNotMatch(sent[0], /réponds sur GitHub/, 'le texte ne doit pas retomber sur GitHub')
 })
 
-test('#38 garde : le réveil GitHub zh reste inchangé (写回 GitHub)', async () => {
+test('#38 garde : le réveil GitHub par défaut reste inchangé (réponds sur GitHub)', async () => {
   const sent = []
   const tools = []
   const ctx = makeCtx(tools)
@@ -117,7 +117,7 @@ test('#38 garde : le réveil GitHub zh reste inchangé (写回 GitHub)', async (
   await __test.pollWithItems(ctx, entry, 60000, parsed([issue(1)]), null, { wake: captureWake(sent) })
   await wait(60)
   assert.equal(sent.length, 1, 'le réveil doit partir une fois')
-  assert.match(sent[0], /写回 GitHub/, 'la garde GitHub zh ne change pas')
+  assert.match(sent[0], /réponds sur GitHub/, 'la garde GitHub par défaut ne change pas')
 })
 
 test('#38 fr : le réveil GitLab nomme GitLab (locale fr)', async () => {

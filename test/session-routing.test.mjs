@@ -229,7 +229,7 @@ test('hub_route : les candidats incluent automatiquement « les sessions déjà 
   mkdirSync(dir, { recursive: true })
   // Déjà dans l’état : une veille à soi (sessionId=a) + une veille déléguée (sessionId=b, owner=c)
   const base = { provider: 'github', enabled: true, intervalSec: 60, cursor: null, seen: {},
-    lastReported: {}, cooldownMs: 0, ackLabel: '主理鱼:已处理', priority: {}, executionMode: 'inline', kind: 'issue' }
+    lastReported: {}, cooldownMs: 0, ackLabel: 'SuperAgent:traité', priority: {}, executionMode: 'inline', kind: 'issue' }
   writeFileSync(join(dir, 'watchers.json'), JSON.stringify({ watchers: {
     'o/a#session-a': { ...base, id: 'o/a#session-a', repo: 'o/a', sessionId: 'session-a' },
     'o/b#session-b': { ...base, id: 'o/b#session-b', repo: 'o/b', sessionId: 'session-b', ownerSessionId: 'session-c' },
@@ -284,10 +284,10 @@ test('stalenessNote utilise le now fourni, sans retomber sur l’horloge réelle
   const item = { state: 'open', updated_at: '2026-01-01T00:00:00.000Z' }
   const fixedNow = Date.parse('2026-03-02T00:00:00.000Z') // exactement 60 jours
   const withNow = stalenessNote(item, { now: fixedNow })
-  assert.match(withNow, /躺了 60 天/, 'Quand un now est fourni, il doit servir au calcul :' + withNow)
+  assert.match(withNow, /Inactif depuis 60 jours/, 'Quand un now est fourni, il doit servir au calcul :' + withNow)
   // Même entrée, now différent ⇒ le résultat doit changer (preuve que le paramètre est utilisé, pas le hasard)
   const laterNow = Date.parse('2026-03-12T00:00:00.000Z') // 70 jours
-  assert.match(stalenessNote(item, { now: laterNow }), /躺了 70 天/)
+  assert.match(stalenessNote(item, { now: laterNow }), /Inactif depuis 70 jours/)
 })
 
 test('La génération d’instantanés passe le NOW fixe au rendu (sans dépendre du jour courant)', async () => {
@@ -314,8 +314,8 @@ test('Les raisons précises de decideWake doivent être distinguables (pas d’�
   assert.equal(subagentBusy.ok, false)
   // Les deux raisons doivent différer, sinon la couche supérieure ne peut donner qu’un vague « session occupée »
   assert.notEqual(agentBusy.reason, subagentBusy.reason, 'Les deux causes d’occupation doivent être discernables')
-  assert.match(subagentBusy.reason, /子任务/, 'Dire que des sous-tâches tournent')
-  assert.match(agentBusy.reason, /busy|正忙/, 'Dire l’état de l’agent')
+  assert.match(subagentBusy.reason, /Sous-tâches/, 'Dire que des sous-tâches tournent')
+  assert.match(agentBusy.reason, /Session occupée \(running\)/, 'Dire l’état de l’agent')
   // Libres tous les deux, on laisse passer
   assert.equal(decideWake('idle', { known: true, running: 0 }).ok, true)
   // Échec de la sonde de sous-tâches (known:false) ne doit pas bloquer la porte
@@ -761,7 +761,7 @@ test('wake : pendant l’occupation, decideWake bloque et steer n’est jamais a
   const wake = mod.__test && mod.__test.wake
   assert.equal(typeof wake, 'function', 'wake doit être exposé via __test, sinon cette assertion ne peut pas être vérifiée')
 
-  const r = wake({ get: (n) => (n === 'agents' ? { get: () => busy } : undefined) }, 'busy-1', '【主理鱼】a/b 有 1 条新动态')
+  const r = wake({ get: (n) => (n === 'agents' ? { get: () => busy } : undefined) }, 'busy-1', '[SuperAgent] a/b — 1 nouvelle activité.')
   assert.equal(r.ok, false, 'Pendant l’occupation, doit refuser')
   assert.equal(r.busy, true)
   assert.deepEqual(calls, [], 'Pendant l’occupation, aucun canal de livraison ne devrait être appelé (steer non plus)')
@@ -785,7 +785,7 @@ test('wake : à l’état libre, privilégie followup (steer n’est qu’un rep
     get: (n) => (n === 'agents' ? { currentInitiator: () => ({ id: 's1' }), get: () => idle } : undefined),
     effect: (fn) => fn(), inject: () => {}, on() {},
   })
-  const r = mod.__test.wake({ get: (n) => (n === 'agents' ? { get: () => idle } : undefined) }, 's1', '【主理鱼】a/b 有 1 条新动态')
+  const r = mod.__test.wake({ get: (n) => (n === 'agents' ? { get: () => idle } : undefined) }, 's1', '[SuperAgent] a/b — 1 nouvelle activité.')
   assert.equal(r.ok, true)
   assert.equal(r.via, 'followup', 'Quand les deux canaux sont là, choisit followup (il déclenche le moteur et devient un vrai tour utilisateur)')
   assert.deepEqual(calls, ['followup'], 'steer ne devrait pas être appelé')
@@ -864,8 +864,8 @@ test('Routage par label de bout en bout : les labels du corps atteignent la corr
   // niveaux d’échappement du fichier de test
   const BS = String.fromCharCode(92)
 
-  const body = '【主理鱼】acme/widgets 有 1 条新动态\n'
-    + '- #42 (issue) 标签: p1, bug 指派: @x https://github.com/acme/widgets/issues/42'
+  const body = '[SuperAgent] acme/widgets — 1 nouvelle activité.\n'
+    + '- #42 (issue) Étiquettes : p1, bug Assignés : @x https://github.com/acme/widgets/issues/42'
   const src = facts(body, 'github')
   assert.equal(src.labels, 'p1,bug', 'Le côté source doit pouvoir extraire les labels')
 
@@ -903,15 +903,15 @@ test('setEntryError : met à jour deferReason quand un code est fourni, efface l
 
   // Avec code : remplace l’ancienne classification douce
   const e1 = { deferReason: 'etag-stale', lastError: null }
-  setErr(e1, '会话已不在', 'session-missing')
+  setErr(e1, 'Session introuvable', 'session-missing')
   assert.equal(e1.deferReason, 'session-missing', 'L’erreur doit remplacer le deferReason du tour précédent')
-  assert.equal(e1.lastError, '会话已不在')
+  assert.equal(e1.lastError, 'Session introuvable')
   assert.ok(e1.lastErrorAt, 'Doit enregistrer l’heure')
 
   // Sans code : l’ancienne valeur ne doit pas rester active au tour suivant (sinon elle s’affiche
 // de nouveau comme « en attente »)
   const e2 = { deferReason: 'etag-stale' }
-  setErr(e2, '其它错误')
+  setErr(e2, 'Autre erreur')
   assert.equal(e2.deferReason, undefined, 'L’ancien deferReason doit être effacé, sinon il masque la vraie panne')
 })
 
@@ -948,7 +948,7 @@ test('hub_route : boîte pleine, doit signaler le nombre d’entrées chassées 
 
   // Le mode texte doit aussi l’expliquer, pas seulement répondre « rien ne sera perdu »
   const txt = await route.execute({ subject: 'e-51', rules: [], candidates: [] })
-  assert.match(String(txt), /被上限挤掉|另有/, 'La sortie texte doit signaler qu’une entrée a été chassée, réel : ' + txt)
+  assert.match(String(txt), /entrées plus anciennes évincées/, 'La sortie texte doit signaler qu’une entrée a été chassée, réel : ' + txt)
 
   // Sans être pleine, ne rien inventer
   const dir2 = tempDir('zhuli-cap2-')
@@ -1003,11 +1003,11 @@ test('hub_route : cible inaccessible, renvoie rejectedTarget qui explique pourqu
   assert.equal(r.recorded, true, 'Après rétrogradation, doit laisser une trace, pas disparaître sans raison')
   assert.ok(r.rejectedTarget, 'Doit signaler la cible rejetée, sinon l’appelant ignore ce qui s’est passé')
   assert.equal(r.rejectedTarget.sessionId, 'gone')
-  assert.match(String(r.rejectedTarget.reason), /不在宿主/, 'Doit clarifier pourquoi la cible est inaccessible')
+  assert.match(String(r.rejectedTarget.reason), /Session cible introuvable dans DSH/, 'Doit clarifier pourquoi la cible est inaccessible')
 
   // Le mode texte doit aussi l’expliquer
   const txt = await route.execute({ subject: 'e2', rules: [{ kind: 'explicit', sessionId: 'gone' }], candidates: ['alive'] })
-  assert.match(String(txt), /不可达/, 'La sortie texte doit expliquer la raison de la rétrogradation, réel : ' + txt)
+  assert.match(String(txt), /est inaccessible/, 'La sortie texte doit expliquer la raison de la rétrogradation, réel : ' + txt)
 })
 
 // ── ack ne vaut pas classement (conclusion centrale de l’issue #82) ──────────
@@ -1035,7 +1035,7 @@ test('receiptState : un nouveau réveil après ack doit revenir à delivered-wai
     'Si acked était un état final, un seul accusé et les événements suivants ne réveilleraient plus jamais — ce qui viole directement « jamais de perte silencieuse »')
 
   // 4) L’échec de livraison est un état à part, mélangeable avec « en attente »
-  assert.equal(receiptState({ lastWake: 'failed: 网络错误' }, now).state, 'not-delivered')
+  assert.equal(receiptState({ lastWake: 'failed: Erreur réseau' }, now).state, 'not-delivered')
 })
 
 // ── « Confier le choix au LLM » n’est pas « non routé » : ne doit pas aller dans la boîte ──
@@ -1189,7 +1189,7 @@ test('unroutedExplain : les quatre cas « non délégué » donnent des raisons 
   // (ajouter une règle, pas configurer une veille)
   const b = unroutedExplain({ reason: 'unrouted', candidates: ['s1', 's2'] }, { knownSessions: 2, liveSessions: 2 })
   assert.equal(b.code, 'rule-missed')
-  assert.match(b.text, /补规则/, 'Doit dire à l’utilisateur d’ajouter une règle')
+  assert.match(b.text, /Ajoutez une règle/, 'Doit dire à l’utilisateur d’ajouter une règle')
   assert.equal(b.pool.candidates, 2)
 
   // ③ La règle correspond mais la session cible est inaccessible — différent des deux précédents

@@ -6,7 +6,7 @@
 //   posé ensuite par `release-gh.mjs` ; dans cette fenêtre, « pas de tag » est un état intermédiaire normal.
 //
 //   et preflight concatène **tous** les sous-éléments FAIL sur la même ligne :
-//     FAIL 维护一致性   不一致：当前版本有 git tag；tag 指向已提交的 commit
+//     FAIL Vérification de la publication   Tag Git de la version courante et Tag lié à un commit
 //   quand on ne détend que ④, ③ traîne quand même l’élément entier en rouge, exit 1 — la raison directe de l’existence de ce cas est
 //   le faux diagnostic de ce jour-là, où « le regard seul sur la sortie ne disait pas combien d’éléments étaient rouges ».
 //
@@ -96,15 +96,15 @@ const parse = (out) => {
   const items = {}
   for (const line of String(out).split('\n')) {
     // le format de sortie est `PASS <nom>  <détail>` (deux espaces entre le nom et le détail). Les noms contenant des espaces
-    // (« 当前版本有 git tag »), on ne peut pas capturer avec `\S+` — il faut un appariement paresseux jusqu’à ces deux espaces.
+    // (« Tag Git de la version courante »), on ne peut pas capturer avec `\S+` — il faut un appariement paresseux jusqu’à ces deux espaces.
     const match = line.match(/^(PASS|FAIL) (.*?) {2}(.*)$/)
     if (match) items[match[2]] = { ok: match[1] === 'PASS', detail: match[3] }
   }
   return items
 }
 
-const TAG_ITEM = '当前版本有 git tag'
-const SHA_ITEM = 'tag 指向已提交的 commit'
+const TAG_ITEM = 'Tag Git de la version courante'
+const SHA_ITEM = 'Tag lié à un commit'
 
 test('pas de tag + CI : ③④ passent tous les deux (état intermédiaire de pré-publication), l’élément entier n’est plus faussement rouge', () => {
   const { repo, tag } = makeRepo({ withTag: false })
@@ -113,8 +113,8 @@ test('pas de tag + CI : ③④ passent tous les deux (état intermédiaire de pr
   assert.equal(r.items[TAG_ITEM].ok, true, '③ doit PASSER : ' + JSON.stringify(r.items[TAG_ITEM]))
   assert.equal(r.items[SHA_ITEM].ok, true, '④ doit PASSER : ' + JSON.stringify(r.items[SHA_ITEM]))
   // le texte doit expliquer « pourquoi ça peut passer », sinon la personne suivante verra PASS en croyant que le tag existe vraiment
-  assert.match(r.items[TAG_ITEM].detail, /中间态/, 'le PASS de ③ doit préciser qu’il s’agit d’un état intermédiaire : ' + r.items[TAG_ITEM].detail)
-  assert.match(r.items[SHA_ITEM].detail, /中间态/, 'le PASS de ④ doit préciser qu’il s’agit d’un état intermédiaire : ' + r.items[SHA_ITEM].detail)
+  assert.match(r.items[TAG_ITEM].detail, /état intermédiaire/, 'le PASS de ③ doit préciser qu’il s’agit d’un état intermédiaire : ' + r.items[TAG_ITEM].detail)
+  assert.match(r.items[SHA_ITEM].detail, /état intermédiaire/, 'le PASS de ④ doit préciser qu’il s’agit d’un état intermédiaire : ' + r.items[SHA_ITEM].detail)
   assert.doesNotMatch(r.out, /FAIL /, 'aucun FAIL ne doit apparaître :\n' + r.out)
   assert.equal(tag, 'v' + JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version)
 })
@@ -139,29 +139,29 @@ test("#136 : --pending-release en local détend ③④ pour un candidat non tagu
   assert.equal(r.code, 0, "--pending-release en local sans tag doit passer : " + r.out)
   assert.equal(r.items[TAG_ITEM].ok, true, "③ doit PASS avec --pending-release")
   assert.equal(r.items[SHA_ITEM].ok, true, "④ doit PASS avec --pending-release")
-  assert.match(r.items[TAG_ITEM].detail, /中间态/, "③ doit signaler l'état intermédiaire")
+  assert.match(r.items[TAG_ITEM].detail, /état intermédiaire/, "③ doit signaler l'état intermédiaire")
   assert.doesNotMatch(r.out, /FAIL /, "le drapeau ne doit pas masquer un autre FAIL")
 })
 
-test("#124 : ⑦ lit la ligne de référence française/chinoise, échoue si absente ou incohérente", () => {
+test("#124 : ⑦ lit la ligne de référence française, échoue si absente ou incohérente", () => {
   const { repo, version } = makeRepo({ withTag: true })
   const MAINT = join(repo, 'MAINTENANCE.md')
   // Ligne française correcte (le fork) → ⑦ PASS.
   writeFileSync(MAINT, '| Version de référence | ' + version + ' pour ce registre |\n')
   let r = runScript(repo)
-  assert.equal(r.items['文档版本行'].ok, true, 'ligne française correcte → ⑦ PASS')
+  assert.equal(r.items['Version de référence'].ok, true, 'ligne française correcte → ⑦ PASS')
   // Version française absurde → ⑦ FAIL (le bug #124 : avant, libellé chinois absent → vert).
   writeFileSync(MAINT, '| Version de référence | 9.9.9 pour ce registre |\n')
   r = runScript(repo)
-  assert.equal(r.items['文档版本行'].ok, false, 'version française incohérente → ⑦ FAIL')
-  // Ligne chinoise correcte (amont) → ⑦ PASS.
-  writeFileSync(MAINT, '| 当前版本 | ' + version + ' |\n')
+  assert.equal(r.items['Version de référence'].ok, false, 'version française incohérente → ⑦ FAIL')
+  // Ligne avec un préfixe de version et une casse différente → ⑦ PASS.
+  writeFileSync(MAINT, '| Version de Référence | v' + version + ' |\n')
   r = runScript(repo)
-  assert.equal(r.items['文档版本行'].ok, true, 'ligne chinoise correcte → ⑦ PASS')
+  assert.equal(r.items['Version de référence'].ok, true, 'préfixe de version accepté → ⑦ PASS')
   // Aucune ligne de référence → ⑦ FAIL (champ absent, au lieu du saut silencieux d avant).
   writeFileSync(MAINT, '| Autre chose | rien |\n')
   r = runScript(repo)
-  assert.equal(r.items['文档版本行'].ok, false, 'ligne de référence absente → ⑦ FAIL')
+  assert.equal(r.items['Version de référence'].ok, false, 'ligne de référence absente → ⑦ FAIL')
 })
 
 test('CI=1 et CI=true sont équivalents (ne pas manquer les écritures hors Actions)', () => {
@@ -192,7 +192,7 @@ test('tag présent mais commit non résoluble (dangling) : la CI ne doit pas lai
   assert.equal(r.code, 1, 'un tag dangling doit aussi être rouge en CI :\n' + r.out)
   assert.equal(r.items[TAG_ITEM].ok, true, '③ ne demande que « y en a-t-il un », et le tag est là')
   assert.equal(r.items[SHA_ITEM].ok, false, '④ doit ÉCHOUER : ' + JSON.stringify(r.items[SHA_ITEM]))
-  assert.match(r.items[SHA_ITEM].detail, /解析不出 commit/)
+  assert.match(r.items[SHA_ITEM].detail, /Commit introuvable/)
 })
 
 test('clone superficiel + zéro tag : pas reconnu comme état intermédiaire, rapporte la cause racine fetch-depth', () => {

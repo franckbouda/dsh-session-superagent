@@ -109,9 +109,9 @@ test('watch_doctor : après un redémarrage sans sondage, il doit signaler que l
     state.server = { ...(state.server || {}), startedAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString() }
     mod.__test.writeState(state)
     const text = String(await tools.find((tool) => tool.name === 'watch_doctor').execute({}))
-    assert.ok(text.includes('重启后还没轮询过'), text.slice(0, 400))
-    assert.ok(!text.includes('刚重启'), text.slice(0, 400))
-    assert.ok(!text.includes('定时器可能丢了'), text.slice(0, 400))
+    assert.ok(text.includes('n’a pas été interrogé depuis le redémarrage'), text.slice(0, 400))
+    assert.ok(!text.includes('vient de redémarrer'), text.slice(0, 400))
+    assert.ok(!text.includes('Vérifiez le minuteur'), text.slice(0, 400))
   } finally {
     restoreBoot()
   }
@@ -158,21 +158,48 @@ function nodeText(node) {
   return nodeText(node.props && node.props.children)
 }
 
-test('une veille à l’arrêt doit entrer dans les filtres « 异常 » / « 有问题 » au lieu de continuer à n’afficher que « 主理中 »', () => {
+test('une veille à l’arrêt doit entrer dans les filtres « En erreur » / « Problèmes » au lieu de continuer à n’afficher que « Suivi actif »', () => {
   const client = loadClient()
   const desk = client.registrations.find((registration) => registration.opts.name === 'main' && registration.opts.key === 'session-superagent')
   const snap = { loading: false, error: null, body: { credentials: {}, watchers: [watcher('acme/stall', {
-    id: 'acme/stall#s1', title: '无头守', enabled: true, poll: 'stalled', lastPoll: '2026-11-21T00:00:00Z',
+    id: 'acme/stall#s1', title: 'Veille sans interface', enabled: true, poll: 'stalled', lastPoll: '2026-11-21T00:00:00Z',
   })] } }
   const queue = deskQueue(snap)
   const hasOpen = (nodes) => nodes.some((node) => String(node.props && node.props.className || '').includes('dt-open') && nodeText(node).includes('acme/stall'))
   queue[18] = 'error'
   const errorNodes = walk(client.render(desk, queue, { sessionId: 's1' }))
-  assert.equal(hasOpen(errorNodes), true, 'le filtre « 异常 » doit conserver la veille à l’arrêt')
-  assert.ok(errorNodes.some((node) => String(node.props && node.props.className || '').includes('dt-tag') && nodeText(node) === '异常'), 'le tag d’état doit être « 异常 »')
+  assert.equal(hasOpen(errorNodes), true, 'le filtre « En erreur » doit conserver la veille à l’arrêt')
+  const states = errorNodes.filter(node => node.props?.className === 'dt-stage')
+  assert.deepEqual(states.map(node => [node.props['data-state'], nodeText(node)]), [['error', 'En erreur']],
+    'la ligne porte une seule indication d’erreur, visible et conforme à son état')
   assert.ok(errorNodes.some((node) => String(node.props && node.props.className || '').includes('dt-state-dot') && node.props && node.props['data-state'] === 'error'), 'l’agrégation par dépôt doit aussi être un point d’erreur : ' + JSON.stringify(errorNodes.filter((node) => node.props && node.props['data-state']).map((node) => ({ type: node.type, className: node.props.className, state: node.props['data-state'] }))))
   queue[18] = null
   queue[17] = true
   const problemNodes = walk(client.render(desk, queue, { sessionId: 's1' }))
-  assert.equal(hasOpen(problemNodes), true, 'le filtre « 有问题 » doit aussi conserver la veille à l’arrêt')
+  assert.equal(hasOpen(problemNodes), true, 'le filtre « Problèmes » doit aussi conserver la veille à l’arrêt')
+})
+
+test('Le rechargement annule le premier sondage et les rappels, même sans interface Web', async () => {
+  const dir = tempDir('arret-minuteurs-')
+  process.env.DSH_SUPERAGENT_STATE = dir
+  process.env.DSH_SUPERAGENT_OFFLINE = '1'
+  delete process.env.DSH_SUPERAGENT_NO_POLL
+  const id = 'o/live#session-boot'
+  writeFileSync(join(dir, 'watchers.json'), JSON.stringify({ watchers: { [id]: enabledEntry(id, 'o/live') } }))
+  const open = async () => {
+    const mod = await import(nextImport())
+    let dispose
+    mod.apply({ ...headlessCtx([]), on(name, cb) { if (name === 'dispose') dispose = cb } })
+    assert.equal(mod.__test.bootTimerPending(id), true)
+    return { mod, release: () => dispose() }
+  }
+  const old = await open()
+  const current = await open()
+  assert.equal(old.mod.__test.bootTimerPending(id), false)
+  old.release()
+  assert.equal(current.mod.__test.bootTimerPending(id), true)
+  assert.equal(current.mod.__test.watchTimerPending(id), true)
+  current.release()
+  assert.equal(current.mod.__test.bootTimerPending(id), false)
+  assert.equal(current.mod.__test.watchTimerPending(id), false)
 })

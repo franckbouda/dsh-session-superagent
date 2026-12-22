@@ -8,6 +8,7 @@
     ".": "./lib/index.js",
     "./semantic": "./lib/semantic.js",
     "./redact": "./lib/redact.js",
+    "./display-fr": "./lib/display-fr.js",
     "./lib/index.js": "./lib/index.js",
     "./lib/config-lock.js": "./lib/config-lock.js",
     "./lib/semantic.js": "./lib/semantic.js",
@@ -31,7 +32,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check lib/index.js && node --check lib/config-lock.js && node --check lib/semantic.js && node --check lib/redact.js && node --check bin/gate.mjs"
+    "check": "node --check lib/index.js && node --check lib/config-lock.js && node --check lib/semantic.js && node --check lib/redact.js && node --check lib/imported.js && node --check lib/display-fr.js && node --check bin/gate.mjs"
   },
   "keywords": [
     "dsh",
