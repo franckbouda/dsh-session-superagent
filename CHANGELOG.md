@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.87] - 2026-12-22
+
+Version en préparation, non publiée.
+
+- Si la réponse de GitHub ou de GitLab se perd après la publication du commentaire, la reprise confirme l’envoi en lecture seule. Elle respecte le retrait de l’étiquette et les changements de droits.
+- La reprise vérifie l’identifiant du compte auteur. Une copie du marqueur par un autre compte ne valide aucun envoi.
+- Une suspension ou un passage en observation pendant la reprise interrompt la clôture avant l’annulation de la session dédiée. Le reçu reste disponible pour la prochaine tentative.
+- Le serveur réutilise les connecteurs existants sans modifier les intervalles de surveillance. Son rechargement est nécessaire pour activer le correctif.
+
 ## [1.0.86] - 2026-12-22
 
 Version en préparation, non publiée.

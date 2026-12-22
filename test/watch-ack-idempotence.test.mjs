@@ -39,7 +39,7 @@ function fixture(t) {
   const issue = () => ({ id: 70, project_id: 11, iid: 7, state: 'opened', title: 'Ticket', labels: [...labels],
     user_notes_count: notes.length, updated_at: '2026-10-01T10:00:00Z' })
   function addNote(login, body) {
-    const note = { id: 500 + notes.length, body, author: { username: login }, created_at: '2026-10-01T10:00:00Z' }
+    const note = { id: 500 + notes.length, body, author: { username: login, id: login === 'essai' ? 57 : 73 }, created_at: '2026-10-01T10:00:00Z' }
     notes.push(note)
     return note
   }
@@ -78,7 +78,7 @@ function fixture(t) {
     assert.deepEqual(answer.acked, ['7'])
     return answer
   }
-  return { issue, notes, writes, get, current, decide, markDelivery, ack, addNote, ctx }
+  return { issue, notes, labels, writes, get, current, decide, markDelivery, ack, addNote, ctx }
 }
 
 test('Deux demandes manuelles identiques sans livraison préalable publient une seule note', async t => {
@@ -166,6 +166,56 @@ test('Après échec de la clôture locale, la reprise ne consomme pas la nouvell
   assert.equal(h.decide().fresh.length, 1)
 })
 
+for (const stage of ['relecture', 'résolution de la session']) {
+  test('Reçu conservé après échec local · suspension pendant la ' + stage, async t => {
+    const h = fixture(t)
+    h.markDelivery()
+    const { ticket } = await mod.__test.recordRuntimeDelivery({ ...h.get(), executionMode: 'worker' },
+      { number: 7, key, title: 'Ticket' }, h.ctx)
+    let retry = false
+    let cancelled = 0
+    function suspend() {
+      const mode = stage === 'relecture' ? { enabled: false } : { observe: true }
+      assert.ok(!writeState({ watchers: { [id]: { ...h.get(), ...mode } } }).writeError)
+    }
+    h.ctx.sessionController = {
+      async resolveAgent() {
+        if (retry && stage !== 'relecture') suspend()
+        return { agent: { cancel() {
+          if (!retry) throw new Error('Annulation impossible')
+          cancelled++
+        } } }
+      },
+    }
+    await h.ack({}, false)
+    const receipt = readState().outbox[0].receipt
+    assert.equal(receipt.cursor, h.current())
+    retry = true
+    const send = globalThis.fetch
+    globalThis.fetch = async (url, options) => {
+      const response = await send(url, options)
+      if (stage === 'relecture' && new URL(url).pathname.endsWith('/issues/7')) suspend()
+      return response
+    }
+    const result = await h.ack({}, false)
+    assert.equal(result.failed.phase, 'local')
+    assert.ok(h.get().enabled === false || h.get().observe === true)
+    assert.equal(cancelled, 0)
+    assert.equal(readState().tickets[ticket.id].status, 'assigned')
+    assert.equal(h.get().obs[key].handled, null)
+    assert.deepEqual(readState().outbox[0].receipt, receipt)
+    assert.deepEqual(h.writes, ['PUT', 'POST'])
+    globalThis.fetch = send
+    h.ctx.sessionController.resolveAgent = async () => ({ agent: { cancel() { cancelled++ } } })
+    assert.ok(!writeState({ watchers: { [id]: { ...h.get(), enabled: true, observe: false } } }).writeError)
+    await h.ack()
+    assert.equal(cancelled, 1)
+    assert.equal(readState().tickets[ticket.id].status, 'ended')
+    assert.equal(h.get().obs[key].handled.cursor, receipt.cursor)
+    assert.deepEqual(h.writes, ['PUT', 'POST'])
+  })
+}
+
 test('Une livraison pendant l’envoi reste en attente même si le serveur la renvoie à la relecture', async t => {
   const h = fixture(t)
   h.markDelivery()
@@ -235,7 +285,7 @@ for (const delivered of [true, false]) {
       assert.equal(saved.status, 'sent')
       assert.equal(saved.attempts, lost ? 2 : 1)
       assert.equal(saved.receipt.cursor, h.get().obs[key].handled.cursor)
-      assert.equal(h.writes.filter(method => method === 'POST').length, 1)
+      assert.deepEqual(h.writes, ['PUT', 'POST'])
       assert.equal(h.notes.length, 1 + expected)
       assert.equal(h.decide().fresh.length, expected)
 
@@ -259,6 +309,73 @@ for (const delivered of [true, false]) {
     })
   }
 }
+
+async function lostReply(t) {
+  const h = fixture(t)
+  h.markDelivery()
+  const send = globalThis.fetch
+  globalThis.fetch = async (...args) => {
+    const response = await send(...args)
+    if (args[1]?.method === 'POST') throw new Error('Réponse perdue après publication')
+    return response
+  }
+  await h.ack({}, false)
+  assert.deepEqual(h.writes, ['PUT', 'POST'])
+  assert.equal(h.notes.length, 1)
+  globalThis.fetch = send
+  makeRetryDue()
+  return h
+}
+
+test('GitLab · la reprise respecte le retrait de l’étiquette et le changement de nom du même compte', async t => {
+  const h = await lostReply(t)
+  h.labels.delete(label)
+  h.notes[0].author.username = 'ancien-nom'
+  h.addNote('collègue', 'Une question en attente')
+  await h.ack()
+  assert.deepEqual(h.issue().labels, [])
+  assert.deepEqual(h.writes, ['PUT', 'POST'])
+  assert.equal(h.decide().fresh.length, 1)
+})
+
+test('GitLab · la perte du droit d’écriture après publication ne bloque pas la confirmation du reçu', async t => {
+  const h = await lostReply(t)
+  const send = globalThis.fetch
+  const refused = []
+  globalThis.fetch = async (url, options) => {
+    if (!options?.method || options.method === 'GET') return send(url, options)
+    refused.push(options.method)
+    return Response.json({}, { status: 403 })
+  }
+  await h.ack()
+  assert.deepEqual(refused, [])
+  assert.equal(readState().outbox[0].status, 'sent')
+  assert.equal(h.decide().fresh.length, 0)
+})
+
+for (const author of [{ username: 'essai', id: 73 }, { username: 'essai' }]) {
+  test('GitLab · un marqueur avec auteur ' + (author.id ? 'différent' : 'inconnu') + ' ne vaut pas reçu', async t => {
+    const h = await lostReply(t)
+    h.notes[0].author = author
+    const reply = await h.ack({}, false)
+    assert.equal(reply.failed.phase, 'comment')
+    assert.match(reply.failed.text, /auteur/i)
+    assert.deepEqual(h.writes, ['PUT', 'POST'])
+    assert.equal(readState().outbox[0].status, 'failed')
+    assert.equal(h.get().obs[key].handled, null)
+  })
+}
+
+test('GitLab · même avec le bon commentaire, une autre identité de projet interdit la confirmation', async t => {
+  const h = await lostReply(t)
+  const send = globalThis.fetch
+  globalThis.fetch = async (url, options) => new URL(url).pathname.endsWith('/projects/acme%2Fdemo')
+    ? Response.json({ id: 88, path_with_namespace: repo, archived: false }) : send(url, options)
+  await h.ack({}, false)
+  assert.deepEqual(h.writes, ['PUT', 'POST'])
+  assert.equal(readState().outbox[0].status, 'failed')
+  assert.equal(h.get().obs[key].handled, null)
+})
 
 test('GitLab · la pose de la seule étiquette ne traite pas la réponse arrivée entre-temps', async t => {
   const h = fixture(t)

@@ -6,6 +6,7 @@ process.env.DSH_SUPERAGENT_STATE = tempDir('zhuli-outbox-marker-')
 process.env.DSH_SUPERAGENT_NO_POLL = '1'
 process.env.DSH_SUPERAGENT_OFFLINE = '1'
 assertTempStateDir('outbox-marker')
+const githubEntry = { provider: 'github', repo: 'o/r', forgeAccount: { status: 'verified', id: '57' } }
 
 test('Outbox marker : dédoublonnage récupérable sans polluer le corps visible', async () => {
   process.env.DSH_SUPERAGENT_NO_POLL = '1'
@@ -22,9 +23,9 @@ test('Outbox marker : dédoublonnage récupérable sans polluer le corps visible
 
 test('Outbox marker distant : le dédoublonnage renvoie found ; l’échec de lecture échoue explicitement', async () => {
   const mod = await import('../lib/index.js?outbox-marker-read=' + Date.now())
-  const entry = { provider: 'github', repo: 'o/r' }
+  const entry = githubEntry
   const found = await mod.__test.findOutboxComment(entry, 7, 'issue', 'outbox:abc', {
-    run: async () => ({ code: 0, stdout: JSON.stringify([{ body: 'ok\n\n<!-- dsh-outbox:outbox:abc -->' }]), stderr: '' }),
+    run: async () => ({ code: 0, stdout: JSON.stringify([{ user: { id: 57 }, body: 'ok\n\n<!-- dsh-outbox:outbox:abc -->' }]), stderr: '' }),
   })
   assert.deepEqual(found, { ok: true, found: true })
   const failed = await mod.__test.findOutboxComment(entry, 7, 'issue', 'outbox:abc', {
@@ -43,15 +44,42 @@ test('GitHub · pour reprendre une commande manuelle, compter les dates antérie
   const later = { body: 'Après', created_at: '2026-01-02T03:04:06Z' }
   const pages = [
     [...Array(96).fill(earlier), simultaneous, later, { body: 'Sans date' }, { body: 'Date illisible', created_at: '?' }],
-    [earlier, { body: mod.__test.outboxMarker('outbox:abc'), created_at: when }, later],
+    [earlier, { user: { id: 57 }, body: mod.__test.outboxMarker('outbox:abc'), created_at: when }, later],
   ]
   let reads = 0
-  const result = await mod.__test.findOutboxComment({ provider: 'github', repo: 'o/r' }, 7, 'issue', 'outbox:abc', {
+  const result = await mod.__test.findOutboxComment(githubEntry, 7, 'issue', 'outbox:abc', {
     withLimit: true,
     run: async () => ({ code: 0, stdout: JSON.stringify(pages[reads++]) }),
   })
   assert.equal(reads, 2)
   assert.deepEqual(result, { ok: true, found: true, limit: 98 })
+})
+
+test('GitHub · une citation du marqueur ne masque pas l’original sur une page suivante', async () => {
+  const { findOutboxComment, outboxMarker } = (await import('../lib/index.js')).__test
+  const body = outboxMarker('ack:reprise')
+  const pages = [
+    [{ user: { id: 98 }, body }, ...Array.from({ length: 99 }, () => ({ body: 'autre' }))],
+    [{ user: { id: '57' }, body }],
+  ]
+  let reads = 0
+  const result = await findOutboxComment(githubEntry, 7, 'issue', 'ack:reprise', {
+    run: async () => ({ code: 0, stdout: JSON.stringify(pages[reads++]) }),
+  })
+  assert.equal(reads, 2)
+  assert.deepEqual(result, { ok: true, found: true })
+})
+
+test('GitHub · refuser de conclure sur un auteur non vérifié, même si le nom ou le texte concorde', async () => {
+  const { findOutboxComment, outboxMarker } = (await import('../lib/index.js')).__test
+  const body = outboxMarker('ack:reprise')
+  for (const id of [null, 93, ['57'], '057', 0]) {
+    const result = await findOutboxComment(githubEntry, 7, 'issue', 'ack:reprise', {
+      run: async () => ({ code: 0, stdout: JSON.stringify([{ body, user: { id, login: 'essai' } }]) }),
+    })
+    assert.equal(result.ok, false)
+    assert.match(result.error, /auteur/i)
+  }
 })
 
 test('GitHub/Gitee : le marker de la deuxième page est aussi dédoublonné, sans faux « non envoyé »', async () => {
@@ -60,10 +88,10 @@ test('GitHub/Gitee : le marker de la deuxième page est aussi dédoublonné, san
   const run = async (_file, args) => {
     const page = Number((args.join(' ').match(/[?&]page=(\d+)/) || [])[1] || 1)
     pages.push(page)
-    const body = page === 2 ? [{ body: '<!-- dsh-outbox:outbox:paged -->' }] : Array.from({ length: 100 }, () => ({ body: 'other' }))
+    const body = page === 2 ? [{ user: { id: 57 }, body: '<!-- dsh-outbox:outbox:paged -->' }] : Array.from({ length: 100 }, () => ({ body: 'other' }))
     return { code: 0, stdout: JSON.stringify(body), stderr: '' }
   }
-  const github = await mod.__test.findOutboxComment({ provider: 'github', repo: 'o/r' }, 7, 'issue', 'outbox:paged', { run })
+  const github = await mod.__test.findOutboxComment(githubEntry, 7, 'issue', 'outbox:paged', { run })
   assert.deepEqual(github, { ok: true, found: true })
   assert.deepEqual(pages, [1, 2])
 
