@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { checkPath, read, write, lock } from '../lib/profile-files.js'
-import { parseArgs } from 'node:util'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { migrateState, CURRENT_STATE_SCHEMA } from '../lib/state-migration.js'
 import { migrateV1Watermark } from '../lib/rooms/watermark-state.js'
 import { gitlabWatcherLabel, isWatcherEnabled, migrationKeys, migrationPause, MIGRATION_PAUSE as paused } from '../lib/watch.js'
@@ -181,7 +181,7 @@ function unsafeDesktopBackup(raw, protectedKeys) {
     migrationKeys(w).some(key => protectedKeys.has(key)))
 }
 
-function convert(raw, web, gitlabHosts, backup) {
+function convert(raw, web, gitlabHosts, backup, rewritePlanned) {
   const state = parseState(raw)
   const { conflicts, webDuplicates } = duplicates(state.watchers, web?.watchers, gitlabHosts)
   // Le serveur peut relire le secours si le fichier principal est illisible.
@@ -261,12 +261,14 @@ function convert(raw, web, gitlabHosts, backup) {
   }
   state.profileMigration = { version: 1, owner: 'desktop' }
   if (reserved.size) state.profileMigration.reserved = [...reserved].sort()
-  const serialize = () => JSON.stringify(state, null, 2) + '\n'
-  if (serialize() !== raw) {
-    if (state.modularVersion === Number.MAX_SAFE_INTEGER) throw new Error('Révision maximale de l’état atteinte.')
-    state.modularVersion = (state.modularVersion || 0) + 1
+  // L’hôte et le convertisseur n’utilisent pas la même indentation. Comparer
+  // au JSON d’origine, avant les migrations de schéma et de curseurs.
+  if (!rewritePlanned && isDeepStrictEqual(state, JSON.parse(raw))) {
+    return { text: raw, counters, protectedKeys }
   }
-  return { text: serialize(), counters, protectedKeys }
+  if (state.modularVersion === Number.MAX_SAFE_INTEGER) throw new Error('Révision maximale de l’état atteinte.')
+  state.modularVersion = (state.modularVersion || 0) + 1
+  return { text: JSON.stringify(state, null, 2) + '\n', counters, protectedKeys }
 }
 
 export function migrateProfiles({ home, gitlabHosts = [], apply = false, restore = '' } = {}) {
@@ -299,6 +301,7 @@ export function migrateProfiles({ home, gitlabHosts = [], apply = false, restore
     if (pending && restore && restore !== pending.id) throw new Error('Une autre migration attend la reprise.')
     let before = current
     let hosts = gitlabHosts
+    let rewritePlanned = false
     if (checkpoint) {
       const file = read(archive(checkpoint))
       if (digest(file) !== checkpoint) throw new Error('Sauvegarde introuvable ou altérée.')
@@ -318,6 +321,9 @@ export function migrateProfiles({ home, gitlabHosts = [], apply = false, restore
       }
       before = [...snapshot.before, snapshot.web === null ? null : current[2]]
       hosts = snapshot.hosts
+      // Une conversion interrompue en 1.0.85 pouvait réécrire le seul format.
+      // Reproduire sa sortie, toujours soumise au contrôle intégral de l’archive.
+      rewritePlanned = digest(before[0]) !== snapshot.hashes[0]
       // Les empreintes de sortie de l'archive font foi pour la restauration,
       // même si une version plus récente du convertisseur produirait d'autres octets.
       if (current.some((data, i) => digest(data) !== snapshot.hashes[i] && !(pending && data === before[i]))) {
@@ -332,7 +338,8 @@ export function migrateProfiles({ home, gitlabHosts = [], apply = false, restore
     let backupId = checkpoint
     let counters = { watchers: summary(before[0]).watchers, suspended: 0, threads: 0, held: 0, preserved: 0, duplicates: 0, webDuplicates: 0, backupConflicts: 0, reservedKeys: 0 }
     if (!restoring) {
-      const plan = convert(before[0], existing, hosts, webBackup === null ? null : parseState(webBackup, 'web'))
+      const backup = webBackup === null ? null : parseState(webBackup, 'web')
+      const plan = convert(before[0], existing, hosts, backup, rewritePlanned)
       counters = plan.counters
       const refreshBackup = plan.text !== before[0] ||
         (before[1] !== plan.text && unsafeDesktopBackup(before[1], plan.protectedKeys))

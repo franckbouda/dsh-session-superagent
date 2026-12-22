@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -66,6 +67,99 @@ test('Simulation sans écriture, migration isolée, relance et restauration des 
   assert.equal(readFileSync(desktop, 'utf8'), raw)
   assert.equal(readFileSync(desktop + '.bak', 'utf8'), 'copie existante')
   assert.equal(existsSync(web), false)
+})
+
+function reopened() {
+  const h = setup({ modularVersion: 4, outbox: [{ status: 'sent', id: 'm1' }] })
+  migrateProfiles({ home: h.home, apply: true })
+  const state = JSON.parse(readFileSync(h.desktop))
+  // L’hôte persiste le JSON avec un espace, sans saut de ligne final.
+  writeFileSync(h.desktop, JSON.stringify(state, null, 1))
+  writeFileSync(h.desktop + '.bak', JSON.stringify({ ...state, modularVersion: 4 }) + '\r\n')
+  writeFileSync(h.web + '.bak', readFileSync(h.web))
+  return { ...h, state }
+}
+
+test('Après redémarrage, ni la simulation ni deux applications ne réécrivent les états ou leurs secours', () => {
+  const { home, root, desktop, web } = reopened()
+  const capture = () => [desktop, desktop + '.bak', web, web + '.bak'].map(file =>
+    [readFileSync(file, 'utf8'), statSync(file).ino, statSync(file).mtimeMs])
+  const contents = capture()
+  const names = readdirSync(root)
+  for (const apply of [false, true, true]) {
+    const report = migrateProfiles({ home, apply })
+    assert.equal(report.changed, false)
+    assert.equal(report.applied, false)
+    assert.equal(report.backupId, null)
+    assert.equal(report.preserved, 1)
+    assert.equal(report.before.modularVersion, 5)
+    assert.deepEqual(report.after, report.before)
+    assert.deepEqual(capture(), contents)
+    assert.deepEqual(readdirSync(root), names)
+  }
+})
+
+test('Un ordre différent des champs JSON ne consomme pas la dernière révision', () => {
+  const { home, desktop, state } = reopened()
+  state.modularVersion = Number.MAX_SAFE_INTEGER
+  state.profileMigration = { owner: 'desktop', version: 1 }
+  const raw = JSON.stringify(state) + '\r\n'
+  writeFileSync(desktop, raw)
+  assert.equal(migrateProfiles({ home, apply: true }).changed, false)
+  assert.equal(readFileSync(desktop, 'utf8'), raw)
+  delete state.watchers[basic.id].kind
+  writeFileSync(desktop, JSON.stringify(state))
+  assert.throws(() => migrateProfiles({ home, apply: true }), /maximale/)
+  assert.equal(readFileSync(desktop, 'utf8'), JSON.stringify(state))
+})
+
+test('Un schéma incomplet au format du serveur est réellement converti et restaurable', () => {
+  const { home, desktop, state } = reopened()
+  delete state.watchers[basic.id].kind
+  const raw = JSON.stringify(state, null, 1)
+  writeFileSync(desktop, raw)
+  const report = migrateProfiles({ home, apply: true })
+  assert.equal(report.applied, true)
+  assert.equal(report.after.modularVersion, 6)
+  assert.equal(JSON.parse(readFileSync(desktop)).watchers[basic.id].kind, 'issue')
+  assert.equal(migrateProfiles({ home }).changed, false)
+  assert.equal(migrateProfiles({ home, apply: true, restore: report.backupId }).applied, true)
+  assert.equal(readFileSync(desktop, 'utf8'), raw)
+})
+
+test('Un profil Web manquant est initialisé sans remplacer l’état Desktop déjà converti', () => {
+  const { home, desktop, web, raw } = setup({
+    watchers: {}, schemaVersion: 1, profileMigration: { version: 1, owner: 'desktop' }, modularVersion: 9,
+  })
+  const report = migrateProfiles({ home, apply: true })
+  assert.equal(report.applied, true)
+  assert.equal(report.web, 'vierge')
+  assert.equal(report.after.modularVersion, 9)
+  assert.equal(readFileSync(desktop, 'utf8'), raw)
+  assert.equal(readFileSync(desktop + '.bak', 'utf8'), 'copie existante')
+  assert.deepEqual(JSON.parse(readFileSync(web)), { schemaVersion: 1, watchers: {} })
+  assert.equal(migrateProfiles({ home, apply: true, restore: report.backupId }).applied, true)
+  assert.equal(existsSync(web), false)
+})
+
+test('Une conversion de format interrompue en 1.0.85 termine le plan archivé et reste restaurable', () => {
+  const { home, root, desktop, web, state } = reopened()
+  const before = [desktop, desktop + '.bak'].map(file => readFileSync(file, 'utf8'))
+  const digest = data => createHash('sha256').update(data).digest('hex')
+  const output = JSON.stringify({ ...state, modularVersion: 6 }, null, 2) + '\n'
+  const other = digest(readFileSync(web))
+  const archive = JSON.stringify({ version: 1, before, web: other, webBackup: digest(readFileSync(web + '.bak')),
+    hosts: [], hashes: [digest(output), digest(output), other] })
+  const id = digest(archive)
+  const pointer = join(root, '.migration-en-cours')
+  writeFileSync(join(root, 'migration-' + id + '.json'), archive)
+  writeFileSync(pointer, JSON.stringify({ id, restore: false }))
+  writeFileSync(desktop + '.bak', output)
+  assert.equal(migrateProfiles({ home, apply: true }).backupId, id)
+  assert.equal(readFileSync(desktop, 'utf8'), output)
+  assert.equal(existsSync(pointer), false)
+  assert.equal(migrateProfiles({ home, apply: true, restore: id }).applied, true)
+  assert.deepEqual([desktop, desktop + '.bak'].map(file => readFileSync(file, 'utf8')), before)
 })
 
 test('Un fil GitLab sans instance reste consultable mais suspendu avec les envois ambigus', () => {

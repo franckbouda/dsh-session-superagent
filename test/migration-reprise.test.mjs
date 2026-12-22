@@ -131,8 +131,9 @@ test('Un ancien secours Desktop ne peut pas réactiver une veille en conflit ave
   }
 })
 
-test('Corriger seulement le secours Desktop permet deux relances et une restauration exacte', () => {
+function checkBackupOnly(compact) {
   const h = setup([issue])
+  if (compact) h.save(h.get())
   const file = h.file + '.bak'
   const backup = JSON.stringify({ watchers: rows([issue]), drafts: { note: 'historique' } }) + '\r\n'
   writeFileSync(file, backup)
@@ -158,7 +159,10 @@ test('Corriger seulement le secours Desktop permet deux relances et une restaura
   assert.equal(readFileSync(file, 'utf8'), backup)
   assert.equal(h.raw(), before)
   assert.equal(h.web(), web)
-})
+}
+
+test('Corriger seulement le secours Desktop permet deux relances et une restauration exacte', () => checkBackupOnly(false))
+test('Le secours dangereux reste corrigé quand le fichier principal est compact', () => checkBackupOnly(true))
 
 test('Un secours Desktop sans risque garde ses propres données et sa révision', () => {
   const h = setup([issue])

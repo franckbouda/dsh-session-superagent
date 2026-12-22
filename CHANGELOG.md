@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.86] - 2026-12-22
+
+Version en préparation, non publiée.
+
+- La simulation de migration distingue les changements de données des différences de présentation du JSON après redémarrage. Elle conserve la révision et les copies de secours sans risque.
+- Les conversions interrompues restent soumises aux empreintes enregistrées. Les contrôles des conflits entre Desktop et Web sont inchangés.
+- Seul l’outil de migration change de comportement. Aucune nouvelle migration des profils à jour n’est nécessaire.
+
 ## [1.0.85] - 2026-12-22
 
 Version en préparation, non publiée.
