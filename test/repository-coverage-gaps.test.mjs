@@ -472,3 +472,46 @@ test('Interruption · les pages en attente, l’absence de tâche et un quota ne
   const restored = pass(next, 'active', 9)
   assert.deepEqual(restored.coverageGaps, [{ code: 'interruption', source: 'issue', from: instant(6), to: instant(9) }])
 })
+
+function scheduledScan(previous, start, { end = start, interval = 30, relay = false } = {}) {
+  const result = {
+    events: [], state: { projectId: '23', streams: { issue: {} } },
+    coverage: { issues: { status: 'active' } }, sources: [{ key: 'issue', status: 'active' }],
+    pollIntervalMs: interval * 1000, relayConfigured: relay, relayCheck: relay ? { complete: true } : undefined,
+  }
+  return repositoryBatch(previous, result, rule, instant(end), instant(0), instant(start))
+}
+
+test('Sondage retardé · conserver une seule période après reprise sans créer de notification', () => {
+  const initial = scheduledScan({}, 1, { end: 5 })
+  const resumed = scheduledScan(initial, 76, { end: 80 })
+  const stable = scheduledScan(JSON.parse(JSON.stringify(resumed)), 106)
+  const status = repositoryStatus({ repositoryJournal: stable })
+  assert.equal(status.coverage.issues.status, 'active')
+  assert.equal(status.lastCompleteAt, instant(106))
+  assert.equal(status.coverageGaps?.length, 1)
+  assert.deepEqual(stable.coverageGaps, [{ code: 'delay', from: instant(1), to: instant(80), source: 'all' }])
+  assert.match(status.coverageGaps[0].reason, /retardé.*annulés/)
+  assert.equal(status.pending, 0)
+  assert.deepEqual(status.decisions, [])
+  assert.equal(initial.coverageGaps, undefined)
+})
+
+test('Sondage retardé · distinguer un relais continu d’un relais ajouté à la reprise ou retiré', () => {
+  for (const before of [true, false]) for (const after of [true, false]) {
+    const initial = scheduledScan({}, 1, { relay: before })
+    const resumed = scheduledScan(initial, 76, { relay: after })
+    assert.deepEqual(resumed.coverageGaps?.map(gap => gap.code) || [], before && after ? [] : ['delay'])
+  }
+})
+
+test('Sondage retardé · tolérer une lecture lente, la marge prévue et un changement de cadence', () => {
+  const initial = scheduledScan({}, 1, { end: 41 })
+  assert.equal(scheduledScan(initial, 86).coverageGaps, undefined)
+  assert.equal(scheduledScan(initial, 87).coverageGaps?.length, 1)
+  assert.equal(scheduledScan(initial, 100, { interval: 60 }).coverageGaps, undefined)
+  assert.equal(scheduledScan(scheduledScan({}, 1, { interval: 120 }), 121).coverageGaps, undefined)
+  assert.equal(scheduledScan({ ...initial, selectionChanged: true }, 200).coverageGaps, undefined)
+  assert.equal(scheduledScan({ ...initial, accessSuspended: true }, 200).coverageGaps.length, 1)
+  assert.equal(scheduledScan({ ...initial, accessSuspended: true }, 200).coverageGaps[0].code, 'interruption')
+})

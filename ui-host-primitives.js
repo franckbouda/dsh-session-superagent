@@ -56,7 +56,9 @@ export function createHostUi({ React, primitives } = {}) {
       tone: item.tone,
       holdMs: 3000,
       // DSH fournit la coche de succès. Une erreur nécessite une icône d’alerte explicite.
-      icon: item.tone === 'error' ? h(primitive('IconWarningOutlineMedium')) : undefined,
+      icon: item.tone === 'error' ? h(primitive('IconWarningOutlineMedium'))
+        : item.tone === 'info' && primitives.IconInfoOutlineRegular
+          ? h(primitives.IconInfoOutlineRegular, { className: 'sa-toast-symbol' }) : undefined,
       // Le rappel DSH ne reçoit aucun argument. L’identifiant désigne la notification terminée.
       onDone: () => onDone(item.id),
     })

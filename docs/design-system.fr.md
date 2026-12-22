@@ -283,3 +283,11 @@ Le volet de couverture conserve les éléments natifs `details`, `summary` et la
 ### Reconnaissance du dépôt et de la session en 1.0.83
 
 Le panneau conserve la notification et les boutons de DSH 0.3.0-rc.4. La notification reprend la même destination que la description accessible de la commande. Les comptes des commentaires sont affichés comme texte dans la ligne existante. Le résumé dépliable natif réserve six pixels de chaque côté pour séparer le triangle du contour de focus. La présentation de l’hôte ne change pas. Vérifier les thèmes clair et sombre en largeur étroite, le clavier et deux projets homonymes dans des sessions différentes. Les essais humains restent nécessaires pour apprécier la durée de lecture des confirmations.
+
+### Confirmation de la session et lecture des onglets en 1.0.84
+
+Les descriptions des commandes et les confirmations donnent l’identifiant complet de la session. Le dialogue de suppression sépare le nom de la forge et du dépôt de la ligne qui identifie la session. Dans les listes, deux sessions ne peuvent pas partager la même abréviation, même si elles ont le même titre. Les descriptions longues passent à la ligne dans les fenêtres de confirmation.
+
+Un espace invisible pour les lecteurs d’écran suit la hauteur du message sous les onglets avec `ResizeObserver`. Seul le message natif annonce le résultat. Le démontage du message libère la place et déconnecte l’observateur. L’adaptation de `Toast` conserve le portail, l’annonce, la durée de lecture et les animations de DSH 0.3.0-rc.4. L’icône `IconInfoOutlineRegular` identifie les confirmations de SuperAgent dans le portail. Elle reprend la couleur du texte de la notification, `--dsw-alias-toast-label`. Le message suit le défilement de la barre d’onglets et se place en dessous ou, si l’espace manque, au-dessus. Le bas de la fenêtre sert de repli. Une fenêtre modale masque la confirmation précédente. Les avertissements d’erreur conservent leur emplacement et leur icône d’origine.
+
+Les sources consultées sont `Toast.tsx`, `Toast.module.css`, `Modal.tsx`, `Modal.module.css` et les icônes du paquet officiel dont l’empreinte figure plus haut. Vérifier la lisibilité et le focus dans les deux thèmes, avant et après défilement, avec deux identifiants longs qui diffèrent au milieu. Contrôler le retour à la ligne au zoom et la lecture vocale dans l’hôte.

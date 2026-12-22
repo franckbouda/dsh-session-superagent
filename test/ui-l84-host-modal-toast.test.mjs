@@ -11,6 +11,7 @@ const PRIMITIVES_MODULE = '@deepseek-ai/dsh-client-ui-primitives'
 const HOST = Object.freeze({
   Modal: 'dsh-host-modal',
   Toast: 'dsh-host-toast',
+  IconInfoOutlineRegular: 'dsh-host-info-icon',
   IconWarningOutlineMedium: 'dsh-host-warning-icon',
 })
 
@@ -361,6 +362,19 @@ test('DSH Toast : key/holdMs/tone corrects, error avec explicitement l’icône 
   assert.equal(error.key, 'err-2')
   assert.equal(error.props.holdMs, 3000)
   assert.equal(error.props.icon.type, HOST.IconWarningOutlineMedium)
+})
+
+test('La confirmation du panneau porte un repère de positionnement propre au plugin dans le portail DSH', () => {
+  const client = loadClient({ primitives: HOST })
+  const item = { id: 2, text: 'Suspendu · github.com/a/b · Tickets · Recette · session-support', tone: 'info' }
+  const nodes = walk(client.render(deskOf(client), mainQueue(stateWith(), { item })))
+  const toast = one(nodes.filter(node => node.type === HOST.Toast), 'confirmation native')
+  assert.equal(toast.props.text, item.text)
+  assert.equal(toast.props.icon.type, HOST.IconInfoOutlineRegular)
+  assert.equal(toast.props.icon.props.className, 'sa-toast-symbol')
+  const space = one(nodes.filter(node => hasClass(node, 'sa-toast-space')), 'réservation de la confirmation')
+  assert.equal(space.props['aria-hidden'], 'true')
+  assert.equal(client.timers.length, 0)
 })
 
 test('la surface d’appel notify(text,tone) est inchangée : des notifications consécutives ne remplacent qu’un seul item, le chemin DSH n’a pas de timer propre', async () => {

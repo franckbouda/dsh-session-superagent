@@ -552,3 +552,108 @@ for (const provider of ['github', 'gitlab']) {
     assert.equal(local.decisions[0].action, 'success')
   })
 }
+
+// L’API et le relais doivent ouvrir et fermer le même incident, même lorsque
+// plusieurs processus ont reçu le même nom dans la configuration GitLab.
+function gitlabRun(id, source, status, name = 'build') {
+  return { id, source, status, name, ref: 'main', sha: 'a'.repeat(40),
+    updated_at: instant(id), web_url: 'https://gitlab.com/demo/app/-/pipelines/' + id }
+}
+
+function pipelineHook(row) {
+  const target = { provider: 'gitlab', host: 'gitlab.com', repo: 'demo/app', projectId: '5' }
+  return normalizeRepositoryHook({ target, key: 'pipeline', row, delivery: 'avis-' + row.id,
+    receivedAt: instant(row.id + 10), incidents: {} })
+}
+
+for (const other of ['parent_pipeline', 'schedule', 'web']) {
+  test('GitLab · un succès homonyme de source ' + other + ' ne clôt pas un échec dû à un envoi', async () => {
+    const config = rule()
+    const rows = [gitlabRun(1, 'push', 'success'), gitlabRun(2, 'push', 'failed'),
+      gitlabRun(3, other, 'success'), gitlabRun(4, 'push', 'success')]
+    let journal = {}
+    for (let turn = 1; turn <= 4; turn++) {
+      const now = instant(20 + turn)
+      const request = async path => {
+        const [route, query] = path.slice('projects/demo%2Fapp'.length).split('?')
+        const ok = data => ({ status: 200, data, headers: {} })
+        if (!route) return ok({ id: 5, path_with_namespace: 'demo/app' })
+        if (/^\/pipelines\/\d+\/jobs$/.test(route)) return ok([])
+        assert.equal(route, '/pipelines')
+        const child = new URLSearchParams(query).get('source') === 'parent_pipeline'
+        return ok(rows.slice(0, turn).reverse().filter(row => (row.source === 'parent_pipeline') === child))
+      }
+      const result = await collectRepositoryEvents({ provider: 'gitlab', repo: 'demo/app', accountId: '5',
+        families: config.families, comparisonRule: config, state: journal.state, request, now: Date.parse(now) })
+      const expected = [[2, 'failed'], [4, 'recovered']].filter(([id]) => id <= turn)
+      const transitions = result.events.filter(e => e.type === 'pipeline')
+      assert.equal(transitions.length, turn === 1 ? 0 : 1)
+      if (turn > 1) {
+        const hook = pipelineHook(rows[turn - 1])
+        assert.equal(hook.incidentKey, transitions[0].incidentKey)
+        if (turn % 2 === 0) result.events.unshift(hook)
+        else result.events.push(hook)
+      }
+      journal = JSON.parse(JSON.stringify(repositoryBatch(journal, result, config, now)))
+      assert.deepEqual(journal.pending.map(e => [Number(e.url.split('/').at(-1)), e.action]), expected)
+    }
+    assert.equal(journal.pending[0].incidentKey, journal.pending[1].incidentKey)
+  })
+}
+
+test('GitLab · la page des enfants retient le relais nommé, celle des parents le laisse passer', () => {
+  const child = pipelineHook(gitlabRun(2, 'parent_pipeline', 'failed'))
+  const main = pipelineHook(gitlabRun(3, 'push', 'failed', 'parent_pipeline'))
+  const events = [child, main]
+  const previous = { hookSince: instant(1) }
+  const parents = repositoryBatch(previous, incomplete(events), rule(), instant(16))
+  assert.deepEqual(parents.pending.map(e => e.id), [child.id])
+  assert.deepEqual(parents.pipelineHold.rows.map(e => e.id), [main.id])
+  const children = repositoryBatch(previous, { ...incomplete(events),
+    state: { streams: { pipeline: { page: 1 }, child: { page: 2 } } } }, rule(), instant(16))
+  assert.deepEqual(children.pending.map(e => e.id), [main.id])
+  assert.deepEqual(children.pipelineHold.rows.map(e => e.id), [child.id])
+})
+
+test('GitLab · le nom complet et la source distinguent les incidents, y compris les noms de source', () => {
+  const key = (source, name) => pipelineHook(gitlabRun(2, source, 'failed', name)).incidentKey
+  const prefix = 'x'.repeat(205)
+  assert.notEqual(key('push', prefix + '1'), key('push', prefix + '2'))
+  assert.notEqual(key('schedule', 'push'), key('push', null))
+  assert.notEqual(key('push', 'build'), key('schedule', 'build'))
+  assert.notEqual(key('push', 'build'), key(undefined, 'build'))
+  assert.equal(key('push', null), key('push', ''))
+})
+
+
+test('GitLab · un incident nommé antérieur à la mise à jour reste lié au pipeline relu, sans rejouer son échec', async () => {
+  const config = rule()
+  const rows = [gitlabRun(1, 'push', 'success'), gitlabRun(2, 'push', 'failed'),
+    gitlabRun(3, 'schedule', 'success'), gitlabRun(4, 'push', 'success')]
+  let journal = {}
+  // L’ancienne clé utilisait seulement « build », même si la source était connue.
+  const legacy = pipelineHook({ ...rows[1], name: null, source: 'build' }).incidentKey
+  for (let turn = 1; turn <= 4; turn++) {
+    const now = instant(20 + turn)
+    const request = async path => {
+      const ok = data => ({ status: 200, data, headers: {} })
+      if (path === 'projects/demo%2Fapp') return ok({ id: 5, path_with_namespace: 'demo/app' })
+      if (path.includes('/jobs?') || path.includes('source=parent_pipeline')) return ok([])
+      return ok(rows.slice(0, turn).reverse())
+    }
+    const result = await collectRepositoryEvents({ provider: 'gitlab', repo: 'demo/app', accountId: '5',
+      families: config.families, comparisonRule: config, state: journal.state, request, now: Date.parse(now) })
+    journal = JSON.parse(JSON.stringify(repositoryBatch(journal, result, config, now)))
+    if (turn === 2) {
+      for (const table of [journal.incidents, journal.state.incidents]) {
+        table[legacy] = table[journal.pending[0].incidentKey]
+        delete table[journal.pending[0].incidentKey]
+      }
+      journal.pending[0].incidentKey = legacy
+    }
+    if (turn === 3) assert.deepEqual(actions(journal), ['failed'])
+  }
+  assert.deepEqual(actions(journal), ['failed', 'recovered'])
+  assert.deepEqual(journal.pending.map(e => Number(e.url.split('/').at(-1))), [2, 4])
+  assert.equal(journal.incidents[legacy], undefined)
+})

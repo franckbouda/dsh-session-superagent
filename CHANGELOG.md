@@ -1,5 +1,14 @@
 # Journal des versions
 
+## [1.0.84] - 2026-12-22
+
+Version en préparation, non publiée.
+
+- Sur GitLab, un pipeline enfant ou planifié qui réussit ne clôt plus un incident d’un autre processus de même nom sur la même branche. Le relais et le sondage distinguent aussi les noms longs.
+- Une période à vérifier signale désormais un sondage retardé en l’absence de relais continu, même si les lectures ont repris.
+- Les confirmations et les descriptions accessibles affichent l’identifiant complet de la session. Le message de confirmation se place sous les onglets du panneau global.
+- Rechargez les serveurs et les panneaux des deux profils, ainsi que le relais si vous l’utilisez. Les intervalles de collecte restent inchangés.
+
 ## [1.0.83] - 2026-12-21
 
 Version en préparation, non publiée.

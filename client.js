@@ -150,7 +150,9 @@ window.__ModuleLoader__.load({
           text: item.text,
           tone: item.tone,
           holdMs: 3000,
-          icon: item.tone === 'error' ? hostH(primitive('IconWarningOutlineMedium')) : undefined,
+          icon: item.tone === 'error' ? hostH(primitive('IconWarningOutlineMedium'))
+            : item.tone === 'info' && primitives.IconInfoOutlineRegular
+              ? hostH(primitives.IconInfoOutlineRegular, { className: 'sa-toast-symbol' }) : undefined,
           onDone: () => onDone(item.id),
         })
       }
@@ -549,7 +551,7 @@ window.__ModuleLoader__.load({
 
     const SAVE_FAILURE = 'Impossible d’enregistrer les modifications. Réessayez.'
     const DELETE_HINT = 'Suppression en cours. Vous pourrez fermer cette fenêtre une fois la suppression terminée.'
-    const CLIENT_VERSION = '1.0.83'
+    const CLIENT_VERSION = '1.0.84'
 
     const GLOBAL_PANEL_ID = 'session-superagent'
     const RIGHT_TAB_ID = 'dsh-session-superagent/session'
@@ -1000,6 +1002,31 @@ window.__ModuleLoader__.load({
     /** Accroche les styles portés au document ; une seule fois. */
     /** Réserver le style calculé à la position du panneau flottant. */
     const DOCK_CSS = `
+/* Le portail de DSH est extérieur au panneau. Ne déplacer que ses
+   confirmations, jamais les erreurs ni les notifications d’une autre extension. */
+.dt-page[data-scope='global'] .dt-tabs-arena { anchor-name: --sa-global-tabs; }
+.sa-toast-symbol { color: var(--dsw-alias-toast-label); }
+body > [role='alert']:has(.sa-toast-symbol), .dt-page .dt-toast:not(.dt-danger) {
+  overflow-wrap: anywhere;
+  top: auto;
+  bottom: 40px;
+  @supports (position-anchor: --sa-global-tabs) {
+    position-anchor: --sa-global-tabs;
+    top: max(40px, anchor(--sa-global-tabs bottom, 30px) + 10px);
+    bottom: auto;
+    position-try-fallbacks: --sa-toast-above, --sa-toast-bottom;
+  }
+}
+@position-try --sa-toast-above { top: auto; bottom: calc(anchor(--sa-global-tabs top) + 10px); }
+@position-try --sa-toast-bottom { top: auto; bottom: 40px; }
+/* Une confirmation précédente ne doit pas recouvrir une boîte ouverte ensuite. */
+body:has([role='dialog'][aria-modal='true']) > [role='alert']:has(.sa-toast-symbol),
+body:has([role='dialog'][aria-modal='true']) .dt-page .dt-toast:not(.dt-danger) { visibility: hidden; }
+.sa-target-dialog[role='dialog'], .dt-modal-description { overflow-wrap: anywhere; }
+.sa-target-dialog[role='dialog'] { max-height: 100%; overflow-y: auto; }
+.sa-target-dialog[role='dialog'] [id]:not(button) { white-space: pre-line; }
+.dt-page[data-scope='global']:has(.sa-toast-space) { overflow-anchor: none; }
+.sa-toast-space { flex: none; pointer-events: none; }
 /* Le bouton natif dessine le trait à l’intérieur de sa bordure transparente. */
 button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
   --dsh-button-outline-color: var(--dsw-alias-label-tertiary);
@@ -3312,7 +3339,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           preventDismissOnBusy && busy ? h(Hint, null, busyHint) : null)
         : null
       return h(ModalView, {
-        open,
+        open, className: ModalView === Modal ? undefined : 'sa-target-dialog',
         title,
         description: message || ('Exécuter l’action « ' + label + ' » ?'),
         onClose: dismiss,
@@ -3550,18 +3577,32 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       try { fetch(BASE + '/client-note?key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(String(value || ''))).catch(() => {}) } catch {}
     }
 
-    /** Le modèle peut donner le même titre à plusieurs sessions. Afficher l’identifiant
-     *  sur chaque ligne, abrégé à ses huit premiers et quatre derniers caractères s’il est long. */
-    const sessionTag = (id) => {
-      const raw = String(id || '')
-      const core = raw.indexOf('session-') === 0 ? raw.slice(8) : raw
-      return (core.length > 16 ? core.slice(0, 8) + '…' + core.slice(-4) : core) || '—'
+    // Une commande doit toujours donner l’identifiant intégral, y compris si
+    // le panneau ne montre plus l’autre session au moment de la confirmation.
+    const sessionReference = id => String(id || '—')
+    // Réserver les abréviations aux listes et aux aperçus sans homonyme.
+    const sessionLabels = watchers => {
+      const byId = new Map()
+      const used = new Set()
+      const clashes = new Set()
+      for (const { sessionId } of watchers) {
+        if (byId.has(sessionId)) continue
+        const core = sessionReference(sessionId).replace(/^session-/, '')
+        const tag = core.length > 16 ? core.slice(0, 8) + '…' + core.slice(-4) : core
+        if (used.has(tag)) clashes.add(tag)
+        used.add(tag)
+        byId.set(sessionId, tag)
+      }
+      return id => {
+        const tag = byId.get(id)
+        return tag && !clashes.has(tag) && !byId.has(tag) ? tag : sessionReference(id)
+      }
     }
     const watcherHost = w => w.host || ({ gitlab: 'gitlab.com', gitee: 'gitee.com' }[w.provider] || 'github.com')
     const watcherAddress = w => watcherHost(w) + '/' + w.repo
     const watcherKind = w => w.kind === 'repository' ? 'Dépôt entier' : w.kind === 'pr' ? 'Demandes de fusion' : 'Tickets'
     const watcherTarget = w => [
-      watcherAddress(w), watcherKind(w), w.title || 'Session sans titre', sessionTag(w.sessionId),
+      watcherAddress(w), watcherKind(w), w.title || 'Session sans titre', sessionReference(w.sessionId),
     ].map(displayExternal).join(' · ')
     const resumeBeforePoll = 'Reprenez ce suivi avant de le vérifier.'
     const watcherAction = (w, label, explanation) => {
@@ -3576,14 +3617,14 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
     // rendu grâce à white-space: pre-line sur .dt-modal-description (dialogue local) ; le
     // dialogue natif de l'hôte reçoit le même message sans changement de structure.
     const deleteConfirmMessage = (w) => {
-      const repo = watcherRepoSpec(w)
+      const repo = watcherAddress(w)
       const kind = w?.kind === 'repository' ? 'activité du dépôt' : String((w && w.kind) || '').toLowerCase() === 'pr' ? 'PR' : 'tickets'
       const title = String((w && w.title) || '').trim()
-      const tag = sessionTag(w && w.sessionId)
+      const tag = sessionReference(w && w.sessionId)
       const session = title
         ? 'session « ' + title + ' » (#' + tag + ')'
         : 'session ' + tag
-      return ('Supprimer le suivi ' + repo + ' (' + kind + ') de ' + session + ' ?\nSeul ce suivi est retiré. Les autres suivis du même dépôt restent en place.')
+      return ('Supprimer le suivi ' + repo + ' (' + kind + ') ?\nCible · ' + session + '.\nSeul ce suivi est retiré. Les autres suivis du même dépôt restent en place.')
     }
 
     /** Compresse les filtres en une ligne lisible ; une configuration vide renvoie une chaîne vide. */
@@ -3959,6 +4000,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const deleteError = typeof orbitError === 'string' && orbitError.startsWith('Échec de la suppression : ') ? orbitError : null
       const actionPending = (w, action) => actionLocks.current.has(orbitActionKey(w, action))
 
+      const sessionTag = sessionLabels(list)
       const whoName = (w) => String(w.title || '').trim() || ('Session ' + sessionTag(w.sessionId))
       const whoId = (w) => (String(w.title || '').trim() ? ' · #' + sessionTag(w.sessionId) : '')
       const shortSub = (w) => {
@@ -4183,11 +4225,32 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
     /** Employer la notification native de DSH si elle est disponible. */
     const TOAST_HOLD_MS = 3000
     const TOAST_FADE_MS = 1000
+    // Le portail est hors du flux. Réserver la taille réelle de l’avis
+    // sous les onglets, sans dupliquer son texte ni son annonce vocale.
+    function ToastSpace() {
+      const space = useRef(null)
+      const useMeasure = React.useLayoutEffect || useEffect
+      useMeasure(() => {
+        const node = space.current
+        const panel = node?.closest('.dt-page')
+        const message = panel?.querySelector('.dt-toast:not(.dt-danger)') ||
+          node?.ownerDocument.querySelector('body > [role="alert"]:has(.sa-toast-symbol)')
+        if (!message) return
+        const fit = () => { node.style.height = (message.offsetHeight + 20) + 'px' }
+        fit()
+        if (typeof ResizeObserver !== 'function') return
+        const observer = new ResizeObserver(fit)
+        observer.observe(message)
+        return () => observer.disconnect()
+      }, [])
+      return h('div', { ref: space, className: 'sa-toast-space', 'aria-hidden': 'true' })
+    }
+
     function useToast() {
       if (hostUi) {
         const { item, notify, dismiss } = hostUi.createToastState()
         const view = h(hostUi.Toast, { item, onDone: dismiss })
-        return [view, (text, tone) => notify(displayExternal(text), tone), () => { if (item) dismiss(item.id) }]
+        return [view, (text, tone) => notify(displayExternal(text), tone), () => { if (item) dismiss(item.id) }, item]
       }
       const [item, setItem] = useState(null)
       const timer = useRef(null)
@@ -4211,7 +4274,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
         if (!item) return
         if (timer.current) clearTimeout(timer.current)
         setItem(current => dismissToast(current, item.id))
-      }]
+      }, item]
     }
 
     // La valeur « seen » d’une demande de fusion peut être un identifiant
@@ -5135,7 +5198,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const [token, setToken] = useState('')
       const [goalDraft, setGoalDraft] = useState('')
       const [goalTouched, setGoalTouched] = useState(false)
-      const [toastView, notify, clearToast] = useToast()
+      const [toastView, notify, clearToast, toastItem] = useToast()
       const setTab = next => {
         if (next !== tab) {
           clearToast()
@@ -5382,6 +5445,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
       const BRAND = displayBrand(typeof body.brandName === 'string' && body.brandName.trim())
       const ACK_DEFAULTS = body.defaultAckLabels || null
       const watchers = body.watchers || []
+      const sessionTag = sessionLabels(watchers)
       const providerLabels = { github: 'GitHub', gitlab: 'GitLab', gitee: 'Gitee' }
       const resultLabel = code => {
         if (code !== 'ratelimit') return Object.hasOwn(DEFER_LABELS, code)
@@ -7453,6 +7517,7 @@ button[data-sa-outline]:not(:disabled, [aria-disabled="true"]) {
           ],
           value: tab, onChange: setTab, label: 'Rubriques de SuperAgent',
         }),
+        scope === 'global' && toastItem?.tone === 'info' ? h(ToastSpace, { key: toastItem.id }) : null,
         // Issue #97 : le volet de session (314 px) masque le sélecteur complet — sans
         // remplacement, le tableau de bord des tickets (vues modulaires) n'avait aucun
         // point d'entrée : seule la vue d'ensemble était montée. Un sélecteur compact

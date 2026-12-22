@@ -201,7 +201,7 @@ for (const host of [false, true]) {
     assert.deepEqual(classes(trigger), ['dt-btn', 'dt-btn-ghost', 'sa-orbit-trigger'])
     assert.equal(trigger.props['aria-label'], 'Suivis de session SuperAgent : 1 en cours (total : 1)')
     assert.equal(trigger.props['aria-expanded'], 'false')
-    assert.equal(trigger.props.title, 'github.com/a/b · Tickets · Session test · abcdefgh · Suivi actif')
+    assert.equal(trigger.props.title, 'github.com/a/b · Tickets · Session test · session-abcdefgh · Suivi actif')
     assert.equal(typeof trigger.props.onClick, 'function')
     assert.ok(trigger.ref, 'la ref d’ancrage doit être conservée')
     const mark = markOf(trigger)

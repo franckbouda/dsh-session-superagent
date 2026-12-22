@@ -313,6 +313,38 @@ test('#151 : suivis homonymes — chaque confirmation ne nomme et ne retire que 
   assert.ok(!secondDescription.includes('aaaaaaaa'), 'la seconde confirmation ne cite pas l\'autre suivi')
 })
 
+for (const sessions of [['agent-groupe-a-support', 'agent-groupe-b-support'], ['support', 'session-support']]) {
+  test('Les cibles de même titre restent distinctes dans les commandes et fenêtres · ' + sessions.join(' et '), () => {
+    const list = sessions.map(sessionId => watcher('a/b', { id: 'a/b#' + sessionId, sessionId, title: 'Recette' }))
+    const client = loadClient()
+    const base = deskQueue(stateWith(list))
+    for (const [i, id] of sessions.entries()) {
+      const tree = rendered(client.render, deskOf(client), [...base, i === 0, false, i === 1, false])
+      const description = text(modalDescription(modal(tree)))
+      assert.ok(description.includes('github.com/a/b'), description)
+      assert.ok(description.includes('\nCible · session'), description)
+      assert.ok(description.includes('(#' + id + ')'), description)
+      for (const label of ['Suspendre', 'Supprimer']) {
+        const controls = all(tree, node => node.type === 'button' && text(node) === label)
+        assert.equal(controls.length, 2)
+        const props = controls[i].props
+        assert.ok(props['aria-description'].endsWith(' · ' + id), props['aria-description'])
+        assert.ok(props.title.endsWith(' · ' + id), props.title)
+      }
+    }
+  })
+}
+
+test('Une abréviation ne remplace pas l’identifiant intégral d’une troisième session', () => {
+  const sessions = ['support', 'session-support', 'session-session-support']
+  const list = sessions.map(sessionId => watcher('a/b', { id: 'a/b#' + sessionId, sessionId, title: 'Recette' }))
+  const client = loadClient()
+  const tree = rendered(client.render, deskOf(client), deskQueue(stateWith(list)))
+  const labels = all(tree, node => node.props?.className === 'dt-ticket-note')
+    .map(text).filter(label => label.startsWith('Recette · ')).map(label => label.split(' · ')[1])
+  assert.deepEqual(labels, sessions)
+})
+
 test('#151 : session sans titre — la confirmation s\'appuie sur l\'identifiant', () => {
   const list = [watcher('a/b', { id: 'a/b#s2', sessionId: 'session-bbbbbbbb2222', title: null })]
   const client = loadClient()

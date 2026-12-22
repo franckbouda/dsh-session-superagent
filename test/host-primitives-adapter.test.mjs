@@ -148,6 +148,12 @@ test('Modal : open=false renvoie null ; à l’ouverture, il se contente de tran
 
 test('Toast : key=item.id, holdMs=3000, success n’écrase pas la coche intégrée de l’hôte, onDone ne renvoie que l’id', () => {
   const { ui } = harness()
+  const notice = { item: { id: 'repère', text: 'Suivi suspendu', tone: 'info' }, onDone() {} }
+  assert.equal(ui.Toast(notice).props.icon, undefined)
+  const host = harness({ IconInfoOutlineRegular: function Info() {} })
+  const info = host.ui.Toast(notice)
+  assert.equal(info.props.icon.type, host.primitives.IconInfoOutlineRegular)
+  assert.equal(info.props.icon.props.className, 'sa-toast-symbol')
   const done = []
   const node = ui.Toast({ item: { id: 'notice-1', text: 'Enregistré', tone: 'success' }, onDone: (...args) => done.push(args) })
   assert.equal(node.key, 'notice-1')
