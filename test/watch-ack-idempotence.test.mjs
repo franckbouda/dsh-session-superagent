@@ -78,7 +78,7 @@ function fixture(t) {
     assert.deepEqual(answer.acked, ['7'])
     return answer
   }
-  return { notes, writes, get, current, decide, markDelivery, ack, addNote, ctx }
+  return { issue, notes, writes, get, current, decide, markDelivery, ack, addNote, ctx }
 }
 
 test('Deux demandes manuelles identiques sans livraison préalable publient une seule note', async t => {
@@ -192,6 +192,81 @@ test('Une livraison et un acquittement de même position ne provoquent pas une s
   await h.ack({ comment: false })
   await h.ack({ comment: false })
   assert.deepEqual(h.writes, ['PUT'])
+})
+
+// Rendre l’essai de reprise indépendant du délai de cinq secondes entre tentatives.
+function makeRetryDue() {
+  const file = join(process.env.DSH_SUPERAGENT_STATE, 'watchers.json')
+  const state = JSON.parse(readFileSync(file, 'utf8'))
+  const failed = state.outbox.find(m => m.channel.type === 'ack' && m.status === 'failed')
+  assert.equal(failed.attempts, 1)
+  failed.nextAt = '2000-01-01T00:00:00Z'
+  writeFileSync(file, JSON.stringify(state))
+}
+
+for (const delivered of [true, false]) {
+  const origine = delivered ? 'après livraison' : 'commande manuelle'
+  for (const situation of ['avant la relecture', 'avant la reprise', 'sans autre réponse']) {
+    test('GitLab · réponse ' + situation + ' · ' + origine, async t => {
+      const h = fixture(t)
+      if (delivered) h.markDelivery()
+      const reply = () => h.addNote('collègue', 'Une question en attente')
+      const lost = situation !== 'avant la relecture'
+      const expected = situation === 'sans autre réponse' ? 0 : 1
+      const send = globalThis.fetch
+      globalThis.fetch = async (...args) => {
+        const response = await send(...args)
+        if (args[1]?.method === 'POST' && new URL(args[0]).pathname.endsWith('/notes')) {
+          if (lost) throw new Error('Réponse perdue après publication')
+          reply()
+        }
+        return response
+      }
+      if (lost) {
+        await h.ack({}, false)
+        assert.equal(h.notes.length, 1)
+        if (expected) reply()
+        makeRetryDue()
+      }
+      await h.ack()
+      const saved = readState().outbox[0]
+      await h.ack()
+      assert.deepEqual(readState().outbox, [saved])
+      assert.equal(saved.status, 'sent')
+      assert.equal(saved.attempts, lost ? 2 : 1)
+      assert.equal(saved.receipt.cursor, h.get().obs[key].handled.cursor)
+      assert.equal(h.writes.filter(method => method === 'POST').length, 1)
+      assert.equal(h.notes.length, 1 + expected)
+      assert.equal(h.decide().fresh.length, expected)
+
+      // Passer aussi par le cycle de réveil, avec les deux notes datées à la même seconde.
+      const notified = []
+      h.ctx.agents.get = () => ({ status: 'idle' })
+      const entry = { ...h.get(), intervalSec: 60, batchLimit: 5, wakeTimes: [], history: [], filters: {} }
+      const body = JSON.stringify([normalizeGitlabItem(h.issue())])
+      await mod.__test.pollWithItems(h.ctx, entry, 60000, { status: 200, body }, null, {
+        async fetchLastComments(repo, items) {
+          const login = h.notes.at(-1).author.username
+          for (const item of items) item.lastComment = { login, self: login === 'essai' }
+        },
+        wake(ctx, sessionId, text, settle) {
+          notified.push(sessionId)
+          settle({ ok: true })
+          return { ok: true }
+        },
+      })
+      assert.deepEqual(notified, expected ? ['alice'] : [])
+    })
+  }
+}
+
+test('GitLab · la pose de la seule étiquette ne traite pas la réponse arrivée entre-temps', async t => {
+  const h = fixture(t)
+  h.markDelivery()
+  h.addNote('collègue', 'Question non livrée')
+  await h.ack({ comment: false })
+  assert.deepEqual(h.writes, ['PUT'])
+  assert.equal(h.decide().fresh.length, 1)
 })
 
 function removeLegacyCursor() {

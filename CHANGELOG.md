@@ -1,5 +1,13 @@
 # Journal des versions
 
+## [1.0.85] - 2026-12-22
+
+Version en préparation, non publiée.
+
+- Sur GitHub et GitLab, une réponse arrivée pendant l’acquittement d’un ticket ou avant la reprise de son envoi reste à traiter. La reprise retrouve le commentaire déjà publié.
+- Après un sondage retardé, le retrait d’un relais en panne avant la fin du rattrapage laisse une période à vérifier. Si le relais a tout transmis avant son retrait, le suivi évite un avertissement inutile.
+- Rechargez les serveurs et panneaux des deux profils. La fréquence des sondages et la configuration du relais restent inchangées.
+
 ## [1.0.84] - 2026-12-22
 
 Version en préparation, non publiée.

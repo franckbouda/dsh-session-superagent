@@ -35,6 +35,25 @@ test('Outbox marker distant : le dédoublonnage renvoie found ; l’échec de le
   assert.doesNotMatch(failed.error, /offline/)
 })
 
+test('GitHub · pour reprendre une commande manuelle, compter les dates antérieures au marqueur sur toutes les pages lues', async () => {
+  const mod = await import('../lib/index.js?outbox-marker-limit=' + Date.now())
+  const when = '2026-01-02T03:04:05Z'
+  const earlier = { body: 'Avant', created_at: '2026-01-02T03:04:04Z' }
+  const simultaneous = { body: 'Simultané', created_at: when }
+  const later = { body: 'Après', created_at: '2026-01-02T03:04:06Z' }
+  const pages = [
+    [...Array(96).fill(earlier), simultaneous, later, { body: 'Sans date' }, { body: 'Date illisible', created_at: '?' }],
+    [earlier, { body: mod.__test.outboxMarker('outbox:abc'), created_at: when }, later],
+  ]
+  let reads = 0
+  const result = await mod.__test.findOutboxComment({ provider: 'github', repo: 'o/r' }, 7, 'issue', 'outbox:abc', {
+    withLimit: true,
+    run: async () => ({ code: 0, stdout: JSON.stringify(pages[reads++]) }),
+  })
+  assert.equal(reads, 2)
+  assert.deepEqual(result, { ok: true, found: true, limit: 98 })
+})
+
 test('GitHub/Gitee : le marker de la deuxième page est aussi dédoublonné, sans faux « non envoyé »', async () => {
   const mod = await import('../lib/index.js?outbox-marker-pages=' + Date.now())
   const pages = []

@@ -473,11 +473,11 @@ test('Interruption · les pages en attente, l’absence de tâche et un quota ne
   assert.deepEqual(restored.coverageGaps, [{ code: 'interruption', source: 'issue', from: instant(6), to: instant(9) }])
 })
 
-function scheduledScan(previous, start, { end = start, interval = 30, relay = false } = {}) {
+function scheduledScan(previous, start, { end = start, interval = 30, relay = false, complete = true } = {}) {
   const result = {
     events: [], state: { projectId: '23', streams: { issue: {} } },
     coverage: { issues: { status: 'active' } }, sources: [{ key: 'issue', status: 'active' }],
-    pollIntervalMs: interval * 1000, relayConfigured: relay, relayCheck: relay ? { complete: true } : undefined,
+    pollIntervalMs: interval * 1000, relayConfigured: relay, relayCheck: relay ? { complete } : undefined,
   }
   return repositoryBatch(previous, result, rule, instant(end), instant(0), instant(start))
 }
@@ -514,4 +514,34 @@ test('Sondage retardé · tolérer une lecture lente, la marge prévue et un cha
   assert.equal(scheduledScan({ ...initial, selectionChanged: true }, 200).coverageGaps, undefined)
   assert.equal(scheduledScan({ ...initial, accessSuspended: true }, 200).coverageGaps.length, 1)
   assert.equal(scheduledScan({ ...initial, accessSuspended: true }, 200).coverageGaps[0].code, 'interruption')
+})
+
+test('Sondage retardé · le retrait du relais en panne rend la période à vérifier visible une seule fois', () => {
+  const initial = scheduledScan({}, 1, { relay: true })
+  const failed = scheduledScan(initial, 76, { relay: true, complete: false })
+  const later = scheduledScan(JSON.parse(JSON.stringify(failed)), 106, { relay: true, complete: false })
+  assert.equal(later.coverageGaps, undefined)
+  const removed = scheduledScan(later, 136)
+  const stable = scheduledScan(removed, 166)
+  assert.deepEqual(stable.coverageGaps, [{ code: 'delay', from: instant(1), to: instant(136), source: 'all' }])
+  assert.match(repositoryStatus({ repositoryJournal: stable }).coverageGaps[0].reason, /retardé/)
+  assert.equal(stable.pending.length, 0)
+})
+
+test('Sondage retardé · un rattrapage complet avant le retrait du relais évite une fausse alerte', () => {
+  const initial = scheduledScan({}, 1, { relay: true })
+  const failed = scheduledScan(initial, 76, { relay: true, complete: false })
+  const caughtUp = scheduledScan(failed, 106, { relay: true })
+  assert.equal(caughtUp.hookCheckedAt, instant(106))
+  assert.equal(scheduledScan(caughtUp, 136).coverageGaps, undefined)
+  const onTime = scheduledScan(initial, 31, { relay: true, complete: false })
+  assert.equal(scheduledScan(onTime, 61).coverageGaps, undefined)
+})
+
+test('Sondage retardé · plusieurs attentes sans rattrapage gardent la première borne même après redémarrage', () => {
+  const initial = scheduledScan({}, 1, { relay: true })
+  const first = scheduledScan(initial, 76, { relay: true, complete: false })
+  const second = scheduledScan(first, 151, { relay: true, complete: false })
+  const removed = scheduledScan(JSON.parse(JSON.stringify(second)), 226)
+  assert.deepEqual(removed.coverageGaps, [{ code: 'delay', from: instant(1), to: instant(226), source: 'all' }])
 })

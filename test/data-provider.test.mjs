@@ -327,6 +327,19 @@ test('GitHub · un libellé déjà présent laisse aboutir l’acquittement et l
   assert.deepEqual(calls, ['repos/o/r/labels', 'repos/o/r/issues/7/labels', 'repos/o/r/issues/7'])
 })
 
+for (const comments of [4, 5]) {
+  test('GitHub · acquittement de trois commentaires suivi de ' + (comments === 4 ? 'la seule note de la session' : 'deux notes concurrentes'), async () => {
+    const initial = { ...sample, comments: 3 }
+    const current = { ...sample, comments, labels: [...(sample.labels || []), { name: 'lu' }] }
+    const provider = createGithubProvider({ run: async () => ({ code: 0, stdout: JSON.stringify(current) }) })
+    const cursor = item => issueCursor(item, { ackLabel: 'lu' })
+    const ackWindow = { source: cursor(initial), comment: true }
+    const result = await provider.acknowledge({ repo: 'o/r', number: 7, label: 'lu', note: 'Pris en charge', ackWindow })
+    assert.equal(result.ok, true)
+    assert.equal(result.cursor, comments === 4 ? cursor(current) : cursor(initial))
+  })
+}
+
 test('GitLab refuse les commandes rapides avant toute écriture, même avec le marqueur de livraison', async () => {
   let calls = 0
   const provider = createGitlabProvider({ fetchImpl: async () => { calls++; return Response.json({}) } })
